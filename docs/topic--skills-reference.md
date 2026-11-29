@@ -136,7 +136,7 @@ flowchart TD
 - **Invocation Triggers**:
   - *Explicit*: `/along-team <slug>`, `/goal <task>`.
   - *Semantic / Automatic*: Triggered automatically for multi-file feature requests, complex refactorings, or prompts like *"Implement this feature with the agent team"*.
-- **Entities Operated On**: `.along/ISSUES/<type>--<slug>.md`, `.along/.session/<slug>/` (ephemeral blackboard: `living_plan.md`, `execution_trace.md`, `blackboard.md`), `docs/`.
+- **Entities Operated On**: `.along/ISSUES/<type>--<slug>.md`, `.along/ISSUES/<type>--<slug>/plan.md`, `.along/.session/<slug>/` (ephemeral blackboard: `research.md`, `execution_trace.md`, `state.json`, `reviews/`), `docs/`.
 - **Ecosystem Chaining**: Uses `along-build`, `along-test`, `along-graph-check` during step loops, and finishes via `along-wrap`.
 
 ---

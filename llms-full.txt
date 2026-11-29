@@ -270,7 +270,7 @@ This repo carries its own agent context, provider-agnostically. Follow it every 
 
 ## Anchor work to an issue
 1. Find or create the issue with `status: in-progress`; `along start <slug>` binds this session.
-2. Source edits unlock after the user approves the plan (`EnterPlanMode` -> `ExitPlanMode`, or `along plan approve --plan-file <path>` after their explicit yes). Questions get read-only answers.
+2. Write plans in `.along/ISSUES/<key>/plan.md` (no temp/scratch), `along plan draft`, show path. Source edits unlock after the user approves the plan (`ExitPlanMode` or `along plan approve` after yes). Questions read-only.
 3. Commit via `/along-commit`: bound to the slug, no AI `Co-Authored-By:` trailers.
 4. Finish with the completion checklist, ending in `along wrap <slug> --summary "..." (--decisions <ADR...> | --no-decisions)`.
 
@@ -1083,7 +1083,7 @@ To prevent multi-agent coordination data from leaking across sessions or clutter
 - **Location**: `.along/.session/<issue-slug>/` (automatically excluded in `.gitignore`).
 - **Artifacts**:
   - `state.json`: Phase, approval, execution mode (`direct` / `role-based`), steps and retry counters.
-  - `plan.md`: The approved Living Plan; later plans are appended as `## Revision N`.
+  - `plan.md`: The Living Plan for an issue belongs in `.along/ISSUES/<type>--<slug>/plan.md` (drafted via `along plan draft`, approved in place via `along plan approve`, later corrections appended as `## Revision N`); blackboards without an issue keep `plan.md` here.
   - `research.md`: Scout findings (symbols, constraints, patterns).
   - `execution_trace.md`: Edits, test runs with results, gate denials, approvals, phase and step changes (written by the hooks and Along commands).
   - `reviews/step-N.md`: Reviewer reports and verdicts per step.
@@ -1668,18 +1668,20 @@ Manages session logs in `.along/SESSIONS/` and records engineering provenance.
   ```
 
 ### `along plan`
-Plan approval for this agent session ([gate: require-plan-approval]).
+Draft, inspect, and approve plans for this agent session ([gate: require-plan-approval]); resolves issues across root and nested subprojects.
 - **Subcommands**:
-  - `along plan approve [<slug>] [--plan-file <path>]`: Records the user's approval of the presented plan for the bound issue (or for the next `along start` when none is bound). Run it only after the user's explicit yes; in Claude Code accepting a plan via `ExitPlanMode` records it automatically, plan text included. `--plan-file` writes the approved plan into the issue's plan, `.along/ISSUES/<key>/plan.md` (committed with the ticket; the scaffold becomes `## Revision 1`, later plans are appended as `## Revision N`); a blackboard without an issue keeps its own `plan.md`. With an issue, approval is refused (exit 2) while the plan is still the scaffold. Every approval also sets the ticket's `plan_status: approved` and appends an approval event to `.along/.session/plan-approvals.jsonl`. **Before `along start`** (no blackboard yet) it approves ahead: the plan comes from `--plan-file`, from this session's `ExitPlanMode` acceptance made before any issue was bound, or from the existing `.along/ISSUES/<key>/plan.md`; the issue is not started and no blackboard is created; the next `along start <slug>` runs the plan without asking again. Where the runtime records user messages (Claude Code `UserPromptSubmit` hook), approval is also refused when the plan file changed after the user's last message ("plan changed after the user's last message; show it and wait for a reply"); with no recorded message it passes as `approved_via: cli-unverified`. The binding records `approved_via` (`exit-plan-mode` | `cli` | `cli-unverified`), `approved_at` and `plan_sha256`.
+  - `along plan draft [<slug>] [--plan-file <path>]`: Scaffolds or validates `.along/ISSUES/<key>/plan.md` directly (or imports `--plan-file <path>`) and sets `plan_status: needs-approval`. Drafts belong directly in `.along/ISSUES/<key>/plan.md` (never in temp or scratch directories).
+  - `along plan approve [<slug>] [--plan-file <path>]`: Records the user's approval of `.along/ISSUES/<key>/plan.md` in place (run only after the user's explicit yes; in Claude Code accepting a plan via `ExitPlanMode` records it automatically, plan text included). `--plan-file` optionally imports an external plan file; blackboards without an issue keep `.along/.session/<slug>/plan.md`. Approval is refused (exit 2) while `plan.md` is missing or still the scaffold, and sets `plan_status: approved` plus an approval event in `.along/.session/plan-approvals.jsonl`. **Before `along start`** (no blackboard yet) it approves ahead from `.along/ISSUES/<key>/plan.md` (or `--plan-file` / `ExitPlanMode`): the issue is not started and no blackboard is created; the next `along start <slug>` runs the plan without asking again. Where the runtime records user messages (Claude Code `UserPromptSubmit` hook), approval is also refused when the plan file changed after the user's last message ("plan changed after the user's last message; show it and wait for a reply"); with no recorded message it passes as `approved_via: cli-unverified`. The binding records `approved_via` (`exit-plan-mode` | `cli` | `cli-unverified`), `approved_at` and `plan_sha256`.
+  - `along plan approve --from <dir> [--dry-run]`: Batch-approves candidate plan files in `<dir>` into matching root or subproject issues.
   - `along plan revise <slug> --plan-file <path> --reason "..."`: Appends a correction made during the work as the plan's next revision, with a `Reason:` line. The status stays as it is; corrections within the ticket's requirements need no new approval.
   - `along plan rework <slug> --reason "..."`: The plan cannot be followed within the ticket: sets `plan_status: needs-rework`, appends a `## Rework requested` note to the plan, logs it, and returns a started session to `planning` unapproved. Then stop and ask the user.
-  - `along plan status [<slug>]`: Also prints the issue plan's state (`approved (ready; confirmed on this machine)`, `approved in the ticket, not confirmed on this machine`, `needs-approval`, `needs-rework`, or `none`) and its path.
   - `along plan approve --closeout <slug>... | --closeout --ready`: Records the user's approval to close these issues out (`--ready`: every issue `along session list` shows ready) in this session's binding; works from a fresh session. `along session close` of those issues passes with it; the closeout consumes it; it lapses after 72 h. Run it only after the user's explicit yes.
-  - `along plan status`: Prints the session key, the resolved issue (`binding`, `single`, `ambiguous`, `elsewhere`, `none`), the phase and the approval.
+  - `along plan status [<slug>]`: Prints the session key, the resolved issue (`binding`, `single`, `ambiguous`, `elsewhere`, `none`), phase, approval flag, and issue plan state/path (`.along/ISSUES/<key>/plan.md`).
 - **Usage**:
   ```bash
+  along plan draft token-refresh
   along plan status
-  along plan approve token-refresh --plan-file plan.md
+  along plan approve token-refresh
   ```
 
 ### `along decision`
@@ -1700,7 +1702,7 @@ Manages ephemeral multi-agent session blackboard memory (`.along/.session/<slug>
   - `along scratch state <slug> [--json]`: Displays current step progress, status, and retry counters.
   - `along scratch patch <slug> <json-delta> [--file <path>] [--show]`: Atomically updates structured working memory in `blackboard.json` using the deterministic merge operator ($\Sigma_{t+1} = \Sigma_t \oplus \Delta \Sigma_t$) with null-deletion semantics (passing `null` deletes the key). Supports `active_hypotheses`, `discovered_symbols`, `touched_files` (deduplicated), `open_defects`, and `custom` nested dicts.
   - `along scratch phase <slug> <inquiry|planning|execution> [--approve]`: Sets the session phase; `--approve` also marks the plan as approved.
-  - `along scratch approve <slug>` (alias: `plan-approve`): Grants plan approval and moves the session to the `execution` phase. Refused while `plan.md` is the scaffold.
+  - `along scratch approve <slug>` (alias: `plan-approve`): Grants plan approval and moves the session to the `execution` phase. Refused while `.along/ISSUES/<key>/plan.md` (or unbound `plan.md`) is missing or still the scaffold.
   - `along scratch update <slug> [--step N] [--step-status {pending,in-progress,passed,failed}] [--inc-retry] [--status {in-progress,completed,failed}]`: Updates execution state.
   - `along scratch fallback <slug> --reason "..."`: Switches the blackboard to single-agent (`direct`) execution and records the reason in `execution_trace.md`. A bypass: where user messages are recorded, a team-step gate must have failed in this session and the user must have replied after that failure.
   - `approve`, `phase --approve` and `update --approve` follow the `along plan approve` check (refused when the plan changed after the user's last message).
@@ -2654,7 +2656,7 @@ Detailed problem statement, constraints, and verifiable acceptance criteria.
 The ticket says what and why; the plan says how. An issue's plan lives in the folder named after its ticket, is committed with it, and moves with it (`along wrap`, `along issue done`, `reopen`, `rename`, `supersede`; `delete` removes it). It is one living file: the approved baseline as `## Revision 1`, then each correction made during the work as the next revision with a `Reason:` line, and `## Rework requested` notes. Session blackboards and `along-team` read and write this file (`session.plan_path`); a blackboard without an issue keeps its own `plan.md`.
 
 `plan_status` in the ticket front-matter records where the plan stands:
-- **`needs-approval`**: written, waiting for the user's yes (set by the agent).
+- **`needs-approval`**: written in `.along/ISSUES/<type>--<slug>/plan.md` and marked by `along plan draft <slug>` (waiting for the user's yes before `along plan approve <slug>`).
 - **`approved`**: ready to run. Set only by `along plan approve` after the user's explicit yes, which also appends an approval event to the machine-local `.along/.session/plan-approvals.jsonl`. `along start` and the orchestrator trust `approved` only with such an event on this machine; otherwise they ask the user again. File-tool edits that set `approved` are denied by `require-plan-approval`.
 - **`needs-rework`**: the plan cannot be followed within the ticket (`along plan rework <slug> --reason "..."`); the user decides how to proceed.
 - absent: no plan yet.
@@ -4080,9 +4082,9 @@ Several agent sessions may work in one repository at once, so gates never read a
 
 - **Binding**: `along start <slug>` writes `.along/.session/bindings/<runtime>--<session_id>.json` (`slug`, `context`, `plan_approved`, `approved_slug`). The session id comes from the hook payload (`session_id`, antigravity conversation id) and, for CLI calls, from `CLAUDE_CODE_SESSION_ID`, `ANTIGRAVITY_CONVERSATION_ID`, `CODEX_SESSION_ID` or `ALONG_SESSION_ID` (+ `ALONG_SESSION_RUNTIME`). Bindings live in the outermost `.along/` of the workspace (up to the git top, never `~/.along`); `context` names the `.along/` the issue belongs to, so a session bound to a subproject issue is visible at the root.
 - **Resolution** (`session.resolve_active_session`): `ALONG_ISSUE_SLUG` (runner) > own binding > the single in-progress blackboard not bound to another session > none. Several unbound candidates are `ambiguous`: gates refuse and point at `along start <slug>`. A single candidate names the issue, but its blackboard's `plan_approved` counts only for the session bound to it (or a runner's `ALONG_ISSUE_SLUG`): an unbound session with a known id never inherits the approval of a blackboard whose session ended. Runtimes that pass no session id keep it.
-- **Plan approval**: `along start` binds with `phase: planning`, `plan_approved: false`. Approval is recorded per session when the user accepts a plan in Claude Code (`PostToolUse` on `ExitPlanMode`; the plan text from `tool_input.plan` is written into the blackboard `plan.md`, or kept as `pending_plan` in the binding until the first `along start`), or by `along plan approve [<slug>] [--plan-file <path>]` after the user's explicit yes, which is refused while `plan.md` is still the scaffold (`session.is_scaffold_plan`); an approval given before `along start` carries over to the first bound slug, and an `ExitPlanMode` approval carries over to a newly started slug until the user's next message (the plan is recorded under the new slug). `along start --approved` is for scripted runs.
-- **Issue plans approved ahead** ([feat--pre-approved-plans], ADR-2026-10-23--issue-plans-approved-ahead): an issue's plan is `.along/ISSUES/<key>/plan.md` (`session.plan_path`; a plan written into an issue's blackboard `plan.md` is moved there on first use). Every CLI or `ExitPlanMode` approval of a slug with a ticket also sets the ticket's `plan_status: approved` (`session.approve_issue_plan`) and appends `{slug, event: approve, at, via, session}` to `.along/.session/plan-approvals.jsonl`; `along plan rework` appends `event: rework`. `along plan approve <slug>` before `along start` does only that (no blackboard). `along start` binds approved when `session.issue_plan_state` is `ready` (status `approved` and the log's last event for the slug an approval). The plan gate denies file-tool writes to the log (`APPROVAL_RECORD_PATTERNS`) and file-tool edits of a ticket that add `plan_status: approved` (`_sets_plan_approved`), and at Stop reports tickets the turn changed that say `approved` with no logged approval (`_unlogged_plan_approvals`).
-- **User reply check** (`session.record_user_prompt`, `session.check_cli_approval`): the Claude Code `UserPromptSubmit` hook records the time of the user's last message in `.along/.session/prompts/<key>.json` (it does not bind the session). CLI approvals (`along plan approve`, `along start --approved`, `along scratch approve|phase --approve|update --approve`) are refused when the plan file changed after that message ("plan changed after the user's last message; show it and wait for a reply"); with no recorded message they pass as `approved_via: cli-unverified`. Bindings record `approved_via` (`exit-plan-mode` | `cli` | `cli-unverified`), `approved_at` and `plan_sha256`. The denial hint reads: "Call EnterPlanMode, write the plan, then ExitPlanMode. If plan mode is unavailable, show the plan in chat and wait for the user's reply; run 'along plan approve' only after that reply."
+- **Plan approval**: `along start` binds with `phase: planning`, `plan_approved: false`. Write draft plans directly into `.along/ISSUES/<key>/plan.md` and run `along plan draft <slug>` (`plan_status: needs-approval`), never in temp or scratch directories. Approval is recorded per session when the user accepts a plan in Claude Code (`PostToolUse` on `ExitPlanMode`; the plan text from `tool_input.plan` is written into `.along/ISSUES/<key>/plan.md`, or kept as `pending_plan` in the binding until the first `along start`), or by `along plan approve [<slug>]` in place after the user's explicit yes (`--plan-file <path>` optionally imports from an external path), which is refused while `plan.md` is missing or still the scaffold (`session.is_scaffold_plan`); an approval given before `along start` carries over to the first bound slug, and an `ExitPlanMode` approval carries over to a newly started slug until the user's next message (the plan is recorded under the new slug). `along start --approved` is for scripted runs.
+- **Issue plans approved ahead** ([feat--pre-approved-plans], ADR-2026-10-23--issue-plans-approved-ahead): an issue's plan is `.along/ISSUES/<key>/plan.md` (`session.plan_path`; a plan written into an issue's blackboard `plan.md` is moved there on first use). Every CLI or `ExitPlanMode` approval of a slug with a ticket also sets the ticket's `plan_status: approved` (`session.approve_issue_plan`) and appends `{slug, event: approve, at, via, session}` to `.along/.session/plan-approvals.jsonl`; `along plan rework` appends `event: rework`. `along plan draft <slug>` scaffolds/validates `.along/ISSUES/<key>/plan.md` and sets `plan_status: needs-approval`; `along plan approve <slug>` before `along start` approves it ahead (both resolve across nested subprojects without creating a blackboard). `along start` binds approved when `session.issue_plan_state` is `ready` (status `approved` and the log's last event for the slug an approval). The plan gate denies file-tool writes to the log (`APPROVAL_RECORD_PATTERNS`) and file-tool edits of a ticket that add `plan_status: approved` (`_sets_plan_approved`), while allowing pre-approval writes to `.along/ISSUES/<key>/plan.md` and `plan_status: needs-approval`; at Stop it reports tickets the turn changed that say `approved` with no logged approval (`_unlogged_plan_approvals`).
+- **User reply check** (`session.record_user_prompt`, `session.check_cli_approval`): the Claude Code `UserPromptSubmit` hook records the time of the user's last message in `.along/.session/prompts/<key>.json` (it does not bind the session). CLI approvals (`along plan approve`, `along start --approved`, `along scratch approve|phase --approve|update --approve`) are refused when the plan file changed after that message ("plan changed after the user's last message; show it and wait for a reply"); with no recorded message they pass as `approved_via: cli-unverified`. Bindings record `approved_via` (`exit-plan-mode` | `cli` | `cli-unverified`), `approved_at` and `plan_sha256`. The denial hint reads: "EnterPlanMode / ExitPlanMode, or write the plan directly into .along/ISSUES/<key>/plan.md ('along plan draft <slug>'), show that path, and run 'along plan approve <slug>' after the user's yes".
 - **What the plan gate holds** (see 2.6): file-tool writes to repository files before approval, and at turn end the files the turn changed according to `git status`. Shell commands are never classified before they run. File-tool writes to `.along/ISSUES|SESSIONS|.session|diagnostics` (spike issues included), compiled projections (`closeout.is_compiled_projection`), and planning artifacts (`implementation_plan.md`, `walkthrough.md`, `living_plan.md`) pass, and the end-of-turn check ignores Along state under `.along/` (except `.along/scripts/`), so an issue can be written and started before a plan exists.
 - **Unbound sessions**: `require_plan_approval` and `test_before_stop` hold only sessions bound to an issue (`along start`, or `ALONG_ISSUE_SLUG` from a runner). A repository that wants unbound sessions held too sets `enforce_unbound: true` for those gates in `.along/rules/gates.yaml` (this repository does). `require_active_issue` is unaffected: source edits still need an in-progress issue.
 - **Completion tokens**: `along wrap` purges the blackboard and every binding of the wrapped slug. The wrapping session, if its plan for that slug was approved, keeps a token in its binding (`completed: [{slug, approved_at, wrapped_at}]`; `slug` and approval cleared). The token is ignored after 72 h (by `wrapped_at`), survives `along start <other>`, and leaves with the binding (`along session gc`). `along scratch purge` leaves no token. Tokens and closeout approvals serve `along session close` and the `wrapped_work_uncommitted` warning; commits are not held by `require_plan_approval`.
@@ -4342,7 +4344,7 @@ Each issue in progress has a blackboard in `.along/.session/<slug>/` (not tracke
 | File | Content | Written by |
 | --- | --- | --- |
 | `state.json` | phase, approval, execution mode, steps, retries | `along start`, `along scratch`, approval |
-| `plan.md` | the approved plan, with `## Revision N` sections | `ExitPlanMode`, `along plan approve --plan-file`, the agent |
+| `plan.md` | the plan (`## Revision N`); stored in `.along/ISSUES/<key>/plan.md` for issues (only unbound blackboards keep `.along/.session/<slug>/plan.md`) | `along plan draft`, `ExitPlanMode`, `along plan approve` |
 | `research.md` | findings (role-based work) | the agent |
 | `execution_trace.md` | edits, test runs and results, gate denials, approvals, phase and step changes | hooks and Along commands |
 | `events.jsonl` | the event ledger: one record per edit, test run, plan, approval and gate denial (with its resolve / ack), used for attribution and closeout | hooks and Along commands |
@@ -4355,14 +4357,15 @@ along-team step loop). Both are recorded the same way; `direct` only means "no s
 
 The plan the user approved is part of the record:
 
-- **Claude Code**: accepting a plan with `ExitPlanMode` stores its text in `plan.md` of the bound
+- **Claude Code**: accepting a plan with `ExitPlanMode` stores its text in `.along/ISSUES/<key>/plan.md` of the bound
   issue. A plan accepted before `along start` waits in the session binding and goes to the first
   issue started; an accepted plan also carries to a newly started slug until the user's next
   message (the plan is recorded under the new slug).
-- **Elsewhere**: after the user's explicit yes, write the plan to a file and run
-  `along plan approve <slug> --plan-file <path>`, or write it into `plan.md` yourself and run
-  `along plan approve <slug>`.
-- Approval is refused while `plan.md` is still the scaffold `along start` created.
+- **Elsewhere**: write the draft plan directly into `.along/ISSUES/<key>/plan.md` (never in temp or
+  scratch directories), run `along plan draft <slug>` to scaffold/validate it and mark `plan_status:
+  needs-approval`, show that path to the user, and after their explicit yes run
+  `along plan approve <slug>` in place (`--plan-file <path>` is optional for external imports).
+- Approval is refused while `.along/ISSUES/<key>/plan.md` is missing or still a scaffold.
 - Where user messages are recorded (Claude Code `UserPromptSubmit` hook, in
   `.along/.session/prompts/<key>.json`), a CLI approval is refused when the plan file changed
   after the user's last message: show the plan and wait for a reply. With no recorded message
@@ -4372,7 +4375,8 @@ The plan the user approved is part of the record:
 
 ```bash
 along start token-refresh
-along plan approve token-refresh --plan-file plan.md
+along plan draft token-refresh
+along plan approve token-refresh
 ```
 
 ## 3. The execution trace
@@ -4923,8 +4927,8 @@ sequenceDiagram
 - **Atomic Initialization**:
   - Sets issue `status: in-progress` and updates `updated: YYYY-MM-DD`.
   - Recompiles the active board projection (`.along/ISSUES.md`).
-  - Initializes session blackboard in `.along/.session/<slug>/` (`state.json` and `.along/ISSUES/<type>--<slug>/plan.md` if absent) and binds the active agent session to the issue.
-  - Leaves the session in `phase: planning` (`plan_approved: false`) by default: binding alone does not unlock source edits, which remain blocked by `[gate: require-plan-approval]` until the user explicitly approves the plan (via `ExitPlanMode` or `along plan approve [--plan-file <path>]` after the user's explicit yes; or `--approved` for scripted runs after a user reply, or automatically when `plan_status: approved` was already logged on this machine).
+  - Initializes session blackboard in `.along/.session/<slug>/` (`state.json`) and binds the active agent session to the issue.
+  - Leaves the session in `phase: planning` (`plan_approved: false`) by default: binding alone does not unlock source edits, which remain blocked by `[gate: require-plan-approval]` until the user explicitly approves the plan (via `ExitPlanMode`, or by drafting directly into `.along/ISSUES/<type>--<slug>/plan.md`, running `along plan draft <slug>`, showing that path, and running `along plan approve <slug>` in place after the user's explicit yes; or `--approved` for scripted runs after a user reply, or automatically when `plan_status: approved` was already logged on this machine). Never keep draft plans in temp or scratch directories.
   - If `--worktree` is specified, provisions an isolated Git worktree at `.along/worktrees/<slug>` with linked dependencies.
 - **Mid-Flight Metadata Adjustments**:
   Use `along issue update <slug> [--milestone <m>] [--priority <p>] [--tags <t>]` to adjust issue metadata without manually editing YAML frontmatter.
@@ -5157,7 +5161,7 @@ flowchart TD
 - **Invocation Triggers**:
   - *Explicit*: `/along-team <slug>`, `/goal <task>`.
   - *Semantic / Automatic*: Triggered automatically for multi-file feature requests, complex refactorings, or prompts like *"Implement this feature with the agent team"*.
-- **Entities Operated On**: `.along/ISSUES/<type>--<slug>.md`, `.along/.session/<slug>/` (ephemeral blackboard: `living_plan.md`, `execution_trace.md`, `blackboard.md`), `docs/`.
+- **Entities Operated On**: `.along/ISSUES/<type>--<slug>.md`, `.along/ISSUES/<type>--<slug>/plan.md`, `.along/.session/<slug>/` (ephemeral blackboard: `research.md`, `execution_trace.md`, `state.json`, `reviews/`), `docs/`.
 - **Ecosystem Chaining**: Uses `along-build`, `along-test`, `along-graph-check` during step loops, and finishes via `along-wrap`.
 
 ---
@@ -5761,7 +5765,7 @@ Along provides dedicated diagnostic commands to inspect repository health and is
 
 ### Gate Messages
 
-- **`PLAN_REQUIRED [gate: require-plan-approval]: this turn changed <files> ...`** at the end of a turn: the turn changed repository files (by a file tool or a shell command) while the bound issue has no approved plan. Fix: ask the user, then either approve the plan (`EnterPlanMode` / `ExitPlanMode`, or `along plan approve --plan-file <path>` after the user's yes) or revert the listed files (`git checkout -- <files>`, delete new files). Files that were already dirty before the turn and unchanged are not listed.
+- **`PLAN_REQUIRED [gate: require-plan-approval]: this turn changed <files> ...`** at the end of a turn: the turn changed repository files (by a file tool or a shell command) while the bound issue has no approved plan. Fix: write the plan directly into `.along/ISSUES/<key>/plan.md` (`along plan draft <slug>`), show that path to the user, then either approve the plan (`EnterPlanMode` / `ExitPlanMode`, or `along plan approve <slug>` in place after the user's yes) or revert the listed files (`git checkout -- <files>`, delete new files). Files that were already dirty before the turn and unchanged are not listed.
   - **Compiled projections (`INDEX.md`, `ISSUES.md`, `DECISIONS.md`)**: Projections generated by `along kb-sync` or wrap pipelines at any workspace depth (including package-level index files such as `packages/<pkg>/docs/INDEX.md` carrying `protocol: along` and `type: index`) are compiled views and exempt from plan approval (`closeout.is_compiled_projection`). If a custom index file triggers `PLAN_REQUIRED`, ensure it carries standard front-matter metadata identifying it as a projection.
   - **Concurrent or external writes**: The Stop check isolates session-attributed writes (`turn_writes` from file tools or pending shell diff snapshots), preventing background processes or parallel sessions from causing false positives in the active turn.
   - **Acknowledging Stop denials**: Stop-time denials generate deterministic IDs (`d-stop-require-plan-approval-...`) recorded in the session activity trace. They can be inspected via `along gates denials` and acknowledged via `along gates ack <id> --note "..."` even after the issue session unbinds or wraps.

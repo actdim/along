@@ -1401,6 +1401,21 @@ _SCAFFOLD_PLAN_LINE = re.compile(r"^(# Living Plan:.*|Title:.*|## Steps|- \[[ x]
 _PLAN_REVISION = re.compile(r"^## Revision (\d+) \(", re.MULTILINE)
 
 
+def scaffold_plan_text(
+    slug: str,
+    title: str,
+    steps: Optional[List[Dict[str, Any]]] = None,
+) -> str:
+    """Default placeholder plan text recognized by `is_scaffold_plan`."""
+    step_items = steps if steps is not None else [{"step": 1, "title": "Step 1"}]
+    step_lines = "\n".join(f"- [ ] Step {s['step']}: {s['title']}" for s in step_items)
+    return (
+        f"# Living Plan: {_bare_slug(slug)}\n\n"
+        f"Title: {title}\n\n"
+        f"## Steps\n{step_lines}\n"
+    )
+
+
 def is_scaffold_plan(text: Optional[str]) -> bool:
     """True when `text` holds nothing but the `init_session` scaffold (or nothing at all)."""
     for line in (text or "").splitlines():
@@ -2037,12 +2052,7 @@ def init_session(
     # Initialize plan.md; an issue's plan lives in its issue folder and gets no scaffold.
     plan_file = os.path.join(session_dir, "plan.md")
     if issue_plan_file(repo_root, slug) is None and (not os.path.exists(plan_file) or force_restart):
-        step_lines = "\n".join(f"- [ ] Step {s['step']}: {s['title']}" for s in steps_list)
-        plan_content = (
-            f"# Living Plan: {slug}\n\n"
-            f"Title: {effective_title}\n\n"
-            f"## Steps\n{step_lines}\n"
-        )
+        plan_content = scaffold_plan_text(slug, effective_title, steps=steps_list)
         textio.write_text(plan_file, plan_content, newline="\n")
 
     # Initialize research.md

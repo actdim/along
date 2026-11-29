@@ -8,7 +8,7 @@ updated: 2026-09-22
 tags: [domain-model, entities, schemas, dag, metadata, issues, milestones, spikes, sessions]
 sources:
   - path: AGENTS.md
-    hash: "ffe96701da7fb881e3cce05de5d4cfe4a92bd05487a0c0d1c44cfc5e5d68337d"
+    hash: "71c3c2c60c9a98c7056e9d1973fa4ca63a7b081146ab82aea9c91d28e26a9c3c"
   - path: dashboard/schemas/entities.py
     hash: "365e4096e0103403487a1785ac13dab45376c73ed2b179d14dac263b15285f8c"
 ---
@@ -119,7 +119,7 @@ Detailed problem statement, constraints, and verifiable acceptance criteria.
 The ticket says what and why; the plan says how. An issue's plan lives in the folder named after its ticket, is committed with it, and moves with it (`along wrap`, `along issue done`, `reopen`, `rename`, `supersede`; `delete` removes it). It is one living file: the approved baseline as `## Revision 1`, then each correction made during the work as the next revision with a `Reason:` line, and `## Rework requested` notes. Session blackboards and `along-team` read and write this file (`session.plan_path`); a blackboard without an issue keeps its own `plan.md`.
 
 `plan_status` in the ticket front-matter records where the plan stands:
-- **`needs-approval`**: written, waiting for the user's yes (set by the agent).
+- **`needs-approval`**: written in `.along/ISSUES/<type>--<slug>/plan.md` and marked by `along plan draft <slug>` (waiting for the user's yes before `along plan approve <slug>`).
 - **`approved`**: ready to run. Set only by `along plan approve` after the user's explicit yes, which also appends an approval event to the machine-local `.along/.session/plan-approvals.jsonl`. `along start` and the orchestrator trust `approved` only with such an event on this machine; otherwise they ask the user again. File-tool edits that set `approved` are denied by `require-plan-approval`.
 - **`needs-rework`**: the plan cannot be followed within the ticket (`along plan rework <slug> --reason "..."`); the user decides how to proceed.
 - absent: no plan yet.

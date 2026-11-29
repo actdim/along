@@ -88,6 +88,74 @@ def find_issue_by_slug(repo_root: str, slug: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def resolve_issue_context(
+    repo_root: str,
+    slug: str,
+    include_done: bool = True,
+) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    """Resolve an issue across `repo_root` and nested Along subproject contexts.
+
+    Accepts bare slugs, typed keys (`feat--x`), or qualified refs (`apps/web:feat--x`,
+    `web:x`, `root:x`). Returns `(ctx, issue)` or `(None, None)`. Raises `ValueError` when
+    an unqualified slug matches issues in multiple contexts without disambiguation.
+    """
+    from .. import repo
+
+    raw = str(slug or "").strip()
+    if not raw:
+        return None, None
+
+    qualifier, clean_ref = _ref_key(raw)
+    abs_root = os.path.abspath(repo_root)
+    contexts = list(repo.find_agent_contexts(abs_root))
+    if not any(repo._same_path(c, abs_root) for c in contexts) and repo.is_installed(abs_root):
+        contexts.insert(0, abs_root)
+    if not contexts:
+        contexts = [abs_root]
+
+    if qualifier:
+        q_norm = qualifier.strip("/")
+        if q_norm.lower() == ROOT_QUALIFIER:
+            contexts = [c for c in contexts if repo._same_path(c, abs_root)]
+        else:
+            exact = [c for c in contexts if repo.canonical_relpath(c, abs_root) == q_norm]
+            contexts = exact or [
+                c for c in contexts
+                if os.path.basename(c) == q_norm or repo.canonical_relpath(c, abs_root).endswith("/" + q_norm)
+            ]
+
+    matches: List[Tuple[str, Dict[str, Any]]] = []
+    for ctx in contexts:
+        iss = find_issue_by_slug(ctx, clean_ref)
+        if not iss:
+            continue
+        if not include_done and (iss.get("done") or iss.get("status") in CLOSED_ISSUE_STATUSES):
+            continue
+        matches.append((ctx, iss))
+
+    if not matches:
+        return None, None
+    if len(matches) == 1:
+        return matches[0]
+
+    open_matches = [
+        (ctx, iss) for ctx, iss in matches
+        if not iss.get("done") and iss.get("status") not in CLOSED_ISSUE_STATUSES
+    ]
+    if len(open_matches) == 1:
+        return open_matches[0]
+
+    pool = open_matches or matches
+    ctx_labels = ", ".join(
+        ROOT_QUALIFIER if repo._same_path(ctx, abs_root) else repo.canonical_relpath(ctx, abs_root)
+        for ctx, _ in pool
+    )
+    raise ValueError(
+        f"Ambiguous issue '{slug}': found in multiple contexts ({ctx_labels}); "
+        f"qualify as '<context>:{clean_ref}'."
+    )
+
+
 def resolve_active_issue(repo_root: str,
                          explicit_slug: Optional[str] = None,
                          branch_name: Optional[str] = None,

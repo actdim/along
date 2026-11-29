@@ -108,6 +108,33 @@ class TestPlanApproveBatch(unittest.TestCase):
         with open(os.path.join(self.issues_dir, "task--alpha.md"), "r", encoding="utf-8") as f:
             self.assertIn("plan_status: approved", f.read())
 
+    def test_batch_plan_approve_resolves_nested_subproject(self):
+        sub_root = os.path.join(self.tmp, "apps", "api")
+        sub_issues = os.path.join(sub_root, ".along", "ISSUES")
+        os.makedirs(sub_issues, exist_ok=True)
+        with open(os.path.join(sub_root, ".along", "ISSUES.md"), "w", encoding="utf-8") as f:
+            f.write("# Issues\n")
+        with open(os.path.join(sub_issues, "feat--sub-task.md"), "w", encoding="utf-8") as f:
+            f.write(
+                "---\nprotocol: along\nprotocol_version: \"4.9.1\"\n"
+                "slug: sub-task\ntype: feat\nstatus: open\npriority: high\n---\n\n"
+                "# Sub Task\n\n## Problem\nSubproject work\n\n"
+                "## Requirements\n- REQ-1: Implement API\n\n"
+                "## Acceptance Criteria\n- [ ] API passes\n"
+            )
+        with open(os.path.join(self.plans_dir, "01--feat--sub-task.md"), "w", encoding="utf-8") as f:
+            f.write("# Sub Plan\n\n1. Update API endpoint\n")
+
+        res = self._run("plan", "approve", "--from", self.plans_dir)
+        self.assertEqual(res.returncode, 0, f"stdout: {res.stdout}\nstderr: {res.stderr}")
+        self.assertIn("apps/api/.along/ISSUES/feat--sub-task/plan.md", res.stdout)
+        self.assertTrue(os.path.isfile(os.path.join(sub_issues, "feat--sub-task", "plan.md")))
+        with open(os.path.join(sub_issues, "feat--sub-task.md"), "r", encoding="utf-8") as f:
+            self.assertIn("plan_status: approved", f.read())
+        self.assertTrue(os.path.isfile(os.path.join(sub_root, ".along", ".session", "plan-approvals.jsonl")))
+        with open(os.path.join(sub_root, ".along", "ISSUES.md"), "r", encoding="utf-8") as f:
+            self.assertIn("plan approved", f.read())
+
 
 if __name__ == "__main__":
     unittest.main()

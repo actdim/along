@@ -450,7 +450,7 @@ To prevent multi-agent coordination data from leaking across sessions or clutter
 - **Location**: `.along/.session/<issue-slug>/` (automatically excluded in `.gitignore`).
 - **Artifacts**:
   - `state.json`: Phase, approval, execution mode (`direct` / `role-based`), steps and retry counters.
-  - `plan.md`: The approved Living Plan; later plans are appended as `## Revision N`.
+  - `plan.md`: The Living Plan for an issue belongs in `.along/ISSUES/<type>--<slug>/plan.md` (drafted via `along plan draft`, approved in place via `along plan approve`, later corrections appended as `## Revision N`); blackboards without an issue keep `plan.md` here.
   - `research.md`: Scout findings (symbols, constraints, patterns).
   - `execution_trace.md`: Edits, test runs with results, gate denials, approvals, phase and step changes (written by the hooks and Along commands).
   - `reviews/step-N.md`: Reviewer reports and verdicts per step.

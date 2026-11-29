@@ -36,7 +36,7 @@ ROUTERS = {
     "milestone": ["sync", "list", "show", "create"],
     "start": [],
     "session": ["create", "wrap", "bindings", "gc", "list", "close"],
-    "plan": ["approve", "status"],
+    "plan": ["draft", "approve", "revise", "rework", "status"],
     "decision": ["create", "add", "sync"],
     "scratch": ["init", "state", "update", "approve", "plan-approve", "phase", "fallback", "purge"],
     "worktree": ["create", "remove", "merge", "list", "status", "gc"],

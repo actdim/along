@@ -3,14 +3,16 @@ protocol: along
 protocol_version: "4.9.1"
 slug: issue-bound-draft-plans
 type: feat
-status: open
+status: done
+completed: 2026-11-29
 priority: high
 created: 2026-11-24
-updated: 2026-11-24
+updated: 2026-11-29
 agent: antigravity
 tags: [cli, planning, subprojects, protocol]
 blocked_by: []
 related: []
+plan_status: approved
 ---
 
 # Issue-bound draft plans and nested subproject plan approval
@@ -25,8 +27,8 @@ Agents write draft plans to scratch or temp directories and pass `--plan-file <s
 - REQ-4: `AGENTS.md` (managed block / `along-init`) and `along plan` CLI messages MUST instruct agents to write plans directly into `.along/ISSUES/<key>/plan.md` (`needs-approval`), show that path to the user, approve in place after their yes, and never keep plans in temp or scratch directories.
 
 ## Acceptance Criteria
-- [ ] `along plan draft <slug>` sets `plan_status: needs-approval` and `along plan approve <slug>` approves `.along/ISSUES/<key>/plan.md` in place
-- [ ] `along plan approve` and `along plan approve --from <dir>` resolve issues in nested subprojects
-- [ ] `[gate: require-plan-approval]` permits writing `.along/ISSUES/<key>/plan.md` prior to approval while still blocking `plan_status: approved` forgery
-- [ ] `AGENTS.md` and `along plan` CLI help/error messages document `.along/ISSUES/<key>/plan.md` as the single draft location
-- [ ] Automated tests covering `along plan draft`, in-place approval, and nested subproject resolution pass
+- [x] `along plan draft <slug>` sets `plan_status: needs-approval` and `along plan approve <slug>` approves `.along/ISSUES/<key>/plan.md` in place
+- [x] `along plan approve` and `along plan approve --from <dir>` resolve issues in nested subprojects
+- [x] `[gate: require-plan-approval]` permits writing `.along/ISSUES/<key>/plan.md` prior to approval while still blocking `plan_status: approved` forgery
+- [x] `AGENTS.md` and `along plan` CLI help/error messages document `.along/ISSUES/<key>/plan.md` as the single draft location
+- [x] Automated tests covering `along plan draft`, in-place approval, and nested subproject resolution pass

@@ -359,5 +359,121 @@ class TestOrchestratorUsesApprovedPlan(PlanFixture):
         self.assertEqual(calls, [])
 
 
+class TestDraftPlansAndGatePermissions(PlanFixture):
+    def test_draft_scaffolds_validates_and_approves_in_place(self):
+        self.issue("alpha")
+        plan_file = os.path.join(self.root, ".along", "ISSUES", "feat--alpha", "plan.md")
+        self.assertFalse(os.path.exists(plan_file))
+
+        # 1. Scaffold draft when absent -> sets plan_status: needs-approval
+        code, out, err = self.run_cli(along_exec.handle_plan_command, ["draft", "alpha"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("needs-approval", out)
+        self.assertTrue(os.path.isfile(plan_file))
+        self.assertEqual(self.status_of("alpha"), "needs-approval")
+        self.assertTrue(session.is_scaffold_plan(textio.read_text(plan_file)))
+
+        # Cannot approve while still a scaffold
+        code, _out, err = self.run_cli(along_exec.handle_plan_command, ["approve", "alpha"])
+        self.assertEqual(code, 2, err)
+
+        # 2. Populate concrete plan directly in .along/ISSUES/<key>/plan.md, validate via draft
+        textio.write_text(plan_file, PLAN, newline="\n")
+        code, out, err = self.run_cli(along_exec.handle_plan_command, ["draft", "alpha"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.status_of("alpha"), "needs-approval")
+        self.assertIn("Draft plan ready", out)
+        board = textio.read_text(os.path.join(self.root, ".along", "ISSUES.md"))
+        self.assertIn("plan: needs approval", board)
+
+        # 3. Approve in place without --plan-file
+        code, out, err = self.run_cli(along_exec.handle_plan_command, ["approve", "alpha"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.status_of("alpha"), "approved")
+        self.assertTrue(session.plan_recorded(self.root, "alpha"))
+        self.assertIn(".along/ISSUES/feat--alpha/plan.md", out)
+
+        # 4. Subsequent start skips planning gate
+        code, out, _err = self.run_cli(along_exec.handle_start_command, ["alpha"])
+        self.assertEqual(code, 0, out)
+        self.assertTrue(session.is_plan_approved(self.root, slug="alpha"))
+
+    def test_gate_permits_plan_md_and_needs_approval_before_approval(self):
+        iss_path = self.issue("alpha")
+        self.run_cli(along_exec.handle_start_command, ["alpha"])
+        plan_abs = os.path.join(self.root, ".along", "ISSUES", "feat--alpha", "plan.md")
+        norm_rel_plan = os.path.join(self.root, "src", "..", ".along", "ISSUES", "feat--alpha", "plan.md")
+        textio.write_text(
+            os.path.join(self.root, ".along", "rules", "gates.yaml"),
+            "gates:\n  require_plan_approval:\n    enforce_unbound: true\n",
+            newline="\n",
+        )
+        engine = HookEngine(config=hook_config.HooksConfig(profile="standard"), repo_root=self.root)
+
+        # Writing plan.md directly (and via normalized relative path) is allowed prior to approval
+        for target in (plan_abs, norm_rel_plan):
+            res = engine.evaluate(HookEvent(
+                event_type=HookEventType.PRE_TOOL_USE,
+                tool_name="write_to_file",
+                tool_args={"TargetFile": target, "CodeContent": PLAN},
+                workspace_root=self.root,
+                runtime="claude",
+                conversation_id="sess-test",
+            ))
+            self.assertTrue(res.is_allowed, f"Expected pre-approval write to '{target}' to pass, got: {res.reason}")
+
+        # Setting plan_status: needs-approval is allowed, setting approved stays blocked
+        needs_res = engine.evaluate(HookEvent(
+            event_type=HookEventType.PRE_TOOL_USE,
+            tool_name="edit_file",
+            tool_args={
+                "TargetFile": iss_path,
+                "TargetContent": "status: in-progress",
+                "ReplacementContent": "status: in-progress\nplan_status: needs-approval",
+            },
+            workspace_root=self.root,
+            runtime="claude",
+            conversation_id="sess-test",
+        ))
+        self.assertTrue(needs_res.is_allowed, f"Expected needs-approval edit to pass, got: {needs_res.reason}")
+
+        forge_res = engine.evaluate(HookEvent(
+            event_type=HookEventType.PRE_TOOL_USE,
+            tool_name="edit_file",
+            tool_args={
+                "TargetFile": iss_path,
+                "TargetContent": "status: in-progress",
+                "ReplacementContent": "status: in-progress\nplan_status: approved",
+            },
+            workspace_root=self.root,
+            runtime="claude",
+            conversation_id="sess-test",
+        ))
+        self.assertFalse(forge_res.is_allowed)
+        self.assertIn("along plan approve", forge_res.reason or "")
+
+    def test_draft_refuses_closed_stub_and_draft_marked_plan(self):
+        self.issue("done-one", status="done")
+        code, _out, _err = self.run_cli(along_exec.handle_plan_command, ["draft", "done-one"])
+        self.assertEqual(code, 1)
+
+        stub_path = os.path.join(self.root, ".along", "ISSUES", "feat--stub-one.md")
+        textio.write_text(
+            stub_path,
+            "---\nprotocol: along\nslug: stub-one\ntype: feat\nstatus: open\npriority: medium\n---\n\n"
+            "# Stub\n\n## Problem\nDescribe the feature and motivation.\n\n## Acceptance Criteria\n- [ ] Task criterion 1\n",
+            newline="\n",
+        )
+        code, _out, err = self.run_cli(along_exec.handle_plan_command, ["draft", "stub-one"])
+        self.assertEqual(code, 2, err)
+
+        self.issue("drafted")
+        plan_file = os.path.join(self.root, ".along", "ISSUES", "feat--drafted", "plan.md")
+        textio.write_text(plan_file, "---\nstatus: draft\n---\n\n# Plan\n1. WIP\n", newline="\n")
+        code, _out, err = self.run_cli(along_exec.handle_plan_command, ["draft", "drafted"])
+        self.assertEqual(code, 2)
+        self.assertIn("status: draft", err)
+
+
 if __name__ == "__main__":
     unittest.main()

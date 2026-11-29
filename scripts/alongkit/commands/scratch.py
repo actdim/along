@@ -199,7 +199,9 @@ def handle_scratch_command(repo_root: str, args: List[str]):
         if not session.plan_recorded(repo_root, slug):
             raise ValidationError(
                 f"No plan recorded for '{slug}': plan.md is still the scaffold. "
-                f"Use 'along plan approve {slug} --plan-file <path>' or write the plan into plan.md."
+                f"Write the plan into .along/ISSUES/<key>/plan.md (run 'along plan draft {slug}'), show it, "
+                f"then run 'along plan approve {slug}' after the user's yes.",
+                exit_code=2,
             )
         cli_approval_or_exit(repo_root, slug)
         st = session.approve_plan(repo_root, slug)

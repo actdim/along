@@ -303,9 +303,11 @@ def handle_start_command(repo_root: str, args: List[str]):
         print(f"-> The plan in {plan_rel} needs rework (see its last 'Rework requested' note): revise it with the "
               f"user, then approve it.")
     if not approved:
-        print("-> Edits unlock after the user approves the plan. Call EnterPlanMode, write the plan, then "
-              "ExitPlanMode. Outside plan mode, write the plan to a file and run "
-              "'along plan approve --plan-file <path>' after the user's explicit yes.")
+        print(
+            f"-> Edits unlock after the user approves the plan. Write the plan directly into {plan_rel} "
+            f"(run 'along plan draft {issue['slug']}'), show that path, then run 'along plan approve {issue['slug']}' "
+            "after the user's explicit yes (or EnterPlanMode / ExitPlanMode). Do not keep plans in temp/scratch dirs."
+        )
 
     if "--worktree" in args:
         from alongkit import worktree
@@ -330,10 +332,63 @@ def handle_start_command(repo_root: str, args: List[str]):
     return 0
 
 
+def _resolve_plan_target(
+    repo_root: str,
+    raw_slug: str,
+    allow_scratch_fallback: bool = False,
+) -> Tuple[str, str, Optional[Dict[str, Any]]]:
+    """Resolve `(ctx, slug, issue)` across root and nested subprojects.
+
+    Converts ambiguous cross-context matches into a exit-code 2 `ValidationError`.
+    When `allow_scratch_fallback` is True and no ticket matches, falls back to a local
+    scratch blackboard under `repo_root` if present.
+    """
+    try:
+        ctx, issue = entities.resolve_issue_context(repo_root, raw_slug.lower())
+    except ValueError as exc:
+        raise ValidationError(str(exc), exit_code=2)
+    if ctx and issue:
+        return ctx, str(issue["slug"]), issue
+
+    _, clean_ref = entities._ref_key(raw_slug.lower())
+    _, clean_slug = entities.parse_key(clean_ref)
+    if allow_scratch_fallback and session.load_state(repo_root, clean_slug) is not None:
+        return repo_root, clean_slug, None
+    return repo_root, clean_slug, None
+
+
+def _validate_plan_issue_not_stub(
+    repo_root: str,
+    issue: Optional[Dict[str, Any]],
+    slug: str,
+    action: str = "Plan approval",
+) -> None:
+    """Refuse plan actions on issues whose ticket still holds unfilled scaffold placeholders."""
+    if not issue or not os.path.isfile(issue.get("file_path", "")):
+        return
+    try:
+        iss_txt = textio.read_text(issue["file_path"], strict=False)
+    except OSError:
+        return
+    is_stub, stub_reasons = entities.is_issue_stub(iss_txt)
+    if is_stub:
+        rel = repo.normalize_posix(repo.safe_relpath(issue["file_path"], repo_root))
+        raise ValidationError(
+            f"{action} refused: issue '{slug}' contains unfilled scaffold placeholders:\n"
+            + "\n".join(f"  - {r}" for r in stub_reasons)
+            + f"\n  Populate '{rel}' with actual requirements first.",
+            exit_code=2,
+        )
+
+
 def _validate_issue_verify_for_approval(repo_root: str, slug: str) -> Optional[Dict[str, Any]]:
     from .. import entities, verify as verify_mod
-    ctx = entities.reference_context(repo_root, slug) or repo_root
-    iss = entities.find_issue_by_slug(ctx, slug)
+    try:
+        resolved_ctx, iss = entities.resolve_issue_context(repo_root, slug)
+    except ValueError as exc:
+        raise CommandError(f"Plan approval refused: {exc}", exit_code=1)
+    ctx = resolved_ctx or entities.reference_context(repo_root, slug) or repo_root
+    iss = iss or entities.find_issue_by_slug(ctx, slug)
     if not iss or not iss.get("frontmatter"):
         return None
     raw_verify = iss["frontmatter"].get("verify")
@@ -384,7 +439,7 @@ def _handle_batch_plan_approve(repo_root: str, from_dir: str, dry_run: bool, key
         if not target_key:
             m = re.match(r"^(?:\d+[-_]+)?(?P<type>feat|bug|debt|task|docs|spike)--(?P<slug>[a-z0-9_-]+)(?:\.plan)?\.md$", fname, re.IGNORECASE)
             if m:
-                target_key = m.group("slug")
+                target_key = f"{m.group('type')}--{m.group('slug')}"
             else:
                 m2 = re.match(r"^(?:\d+[-_]+)?(?P<slug>[a-z0-9_-]+)(?:\.plan)?\.md$", fname, re.IGNORECASE)
                 if m2:
@@ -395,9 +450,17 @@ def _handle_batch_plan_approve(repo_root: str, from_dir: str, dry_run: bool, key
             has_errors = True
             continue
 
-        clean_type, clean_slug = entities.parse_key(str(target_key).lower())
-        issue = entities.find_issue_by_slug(repo_root, clean_slug)
-        if not issue:
+        ref = str(target_key).lower()
+        _, clean_ref = entities._ref_key(ref)
+        _, clean_slug = entities.parse_key(clean_ref)
+        try:
+            cand_ctx, issue = entities.resolve_issue_context(repo_root, ref)
+        except ValueError as exc:
+            candidates.append({"file": fname, "path": p, "slug": clean_slug, "error": str(exc)})
+            has_errors = True
+            continue
+
+        if not cand_ctx or not issue:
             candidates.append({"file": fname, "path": p, "slug": clean_slug, "error": f"Issue '{clean_slug}' not found in .along/ISSUES/"})
             has_errors = True
             continue
@@ -407,14 +470,22 @@ def _handle_batch_plan_approve(repo_root: str, from_dir: str, dry_run: bool, key
             has_errors = True
             continue
 
+        resolved_slug = str(issue["slug"])
         try:
-            _validate_issue_verify_for_approval(repo_root, clean_slug)
+            _validate_issue_verify_for_approval(cand_ctx, resolved_slug)
         except CommandError as err:
-            candidates.append({"file": fname, "path": p, "slug": clean_slug, "error": str(err)})
+            candidates.append({"file": fname, "path": p, "slug": resolved_slug, "error": str(err)})
             has_errors = True
             continue
 
-        candidates.append({"file": fname, "path": p, "slug": clean_slug, "content": content, "error": None})
+        candidates.append({
+            "file": fname,
+            "path": p,
+            "ctx": cand_ctx,
+            "slug": resolved_slug,
+            "content": content,
+            "error": None,
+        })
 
     if dry_run:
         print(f"Batch Plan Approval Preview (from '{from_dir}'):")
@@ -435,28 +506,35 @@ def _handle_batch_plan_approve(repo_root: str, from_dir: str, dry_run: bool, key
         raise ValidationError(msg, exit_code=2)
 
     approved_count = 0
+    touched_contexts: List[str] = []
     for c in candidates:
+        cand_ctx = c["ctx"]
         slug = c["slug"]
         text = c["content"]
-        verify_block = _validate_issue_verify_for_approval(repo_root, slug)
-        session.write_issue_plan(repo_root, slug, text, f"plan approve --from {from_dir}")
-        session.approve_issue_plan(repo_root, slug, session.APPROVED_VIA_CLI, key=key, verify=verify_block)
-        plan_rel = repo.normalize_posix(repo.safe_relpath(session.plan_path(repo_root, slug), repo_root))
+        verify_block = _validate_issue_verify_for_approval(cand_ctx, slug)
+        session.write_issue_plan(cand_ctx, slug, text, f"plan approve --from {from_dir}")
+        session.approve_issue_plan(cand_ctx, slug, session.APPROVED_VIA_CLI, key=key, verify=verify_block)
+        plan_rel = repo.normalize_posix(repo.safe_relpath(session.plan_path(cand_ctx, slug), repo_root))
         print(f"-> Approved plan for '{slug}' (kept in {plan_rel})")
         approved_count += 1
+        if not any(repo._same_path(cand_ctx, existing) for existing in touched_contexts):
+            touched_contexts.append(cand_ctx)
 
-    entities.sync_issues_board(repo_root, recent_done_limit=entities.RECENT_DONE_LIMIT)
+    for cand_ctx in touched_contexts:
+        entities.sync_issues_board(cand_ctx, recent_done_limit=entities.RECENT_DONE_LIMIT)
     print(f"-> Successfully batch-approved plans for {approved_count} issue(s).")
     return 0
 
 
 def handle_plan_command(repo_root: str, args: List[str]):
     if not args or args[0] in ("-h", "--help", "help"):
-        print("Usage: along plan approve [<slug>] [--plan-file <path>]")
-        print("                                     Record the user's approval of the plan (run only after an explicit yes);")
-        print("                                     --plan-file writes the approved plan into the issue's plan")
-        print("                                     (.along/ISSUES/<key>/plan.md). Before 'along start' it approves the")
-        print("                                     plan ahead: the next 'along start <slug>' runs it without asking again")
+        print("Usage: along plan draft [<slug>] [--plan-file <path>]")
+        print("                                     Scaffold or validate .along/ISSUES/<key>/plan.md and mark")
+        print("                                     plan_status: needs-approval before presenting to the user")
+        print("       along plan approve [<slug>] [--plan-file <path>]")
+        print("                                     Record the user's approval of .along/ISSUES/<key>/plan.md in place")
+        print("                                     (run only after an explicit yes; --plan-file imports from a path).")
+        print("                                     Before 'along start' it approves ahead: 'along start <slug>' runs it")
         print("       along plan approve --from <dir> [--dry-run]")
         print("                                     Batch-approve candidate plan files in <dir> into corresponding issues")
         print("       along plan revise <slug> --plan-file <path> --reason \"...\"")
@@ -469,6 +547,75 @@ def handle_plan_command(repo_root: str, args: List[str]):
         return 0
     sub = args[0].lower()
     key = session.current_session_key()
+    if sub == "draft":
+        raw_slug = args[1].lower() if len(args) > 1 and not args[1].startswith("-") else None
+        plan_file = flag_value(args, "--plan-file")
+        if "--plan-file" in args and not plan_file:
+            raise ValidationError("--plan-file needs a path.", exit_code=2)
+        usage = "along plan draft [<slug>] [--plan-file <path>]"
+        if raw_slug:
+            ctx, slug = _require_plan_issue(repo_root, ["draft", raw_slug], usage)
+        else:
+            bound = session.resolve_bound(repo_root, key)
+            if bound:
+                ctx, slug = _require_plan_issue(bound[0], ["draft", bound[1]], usage)
+            else:
+                active_slug = session.get_active_session_slug(repo_root, key)
+                if not active_slug:
+                    raise ValidationError(f"Usage: {usage}", exit_code=2)
+                ctx, slug = _require_plan_issue(repo_root, ["draft", active_slug], usage)
+        issue = entities.find_issue_by_slug(ctx, slug) or {}
+        _validate_plan_issue_not_stub(repo_root, issue, slug, action="Plan draft")
+
+        target_plan = session.plan_path(ctx, slug)
+        plan_rel = repo.normalize_posix(repo.safe_relpath(target_plan, repo_root))
+        draft_msg = (
+            f"-> Draft plan ready in {plan_rel} (plan_status: needs-approval). "
+            f"Show {plan_rel} to the user and run 'along plan approve {slug}' after their explicit yes."
+        )
+        if plan_file:
+            try:
+                text = textio.read_text(plan_file, strict=False)
+            except OSError as exc:
+                raise ValidationError(f"Cannot read --plan-file '{plan_file}': {exc}", exit_code=2)
+            if session.is_plan_draft(text):
+                raise ValidationError(
+                    f"Plan in '{plan_file}' is marked with status: draft; finalize it before requesting approval.",
+                    exit_code=2,
+                )
+            if not text.strip() or session.is_scaffold_plan(text):
+                raise ValidationError(f"Plan in '{plan_file}' is empty or still the scaffold.", exit_code=2)
+            _validate_issue_verify_for_approval(ctx, slug)
+            session.write_issue_plan(ctx, slug, text, "along plan draft --plan-file")
+        elif not os.path.isfile(target_plan) or not textio.read_text(target_plan, strict=False).strip():
+            title = str((issue.get("frontmatter") or {}).get("title") or slug.replace("-", " ").capitalize())
+            os.makedirs(os.path.dirname(target_plan), exist_ok=True)
+            textio.write_text(target_plan, session.scaffold_plan_text(slug, title), newline="\n")
+            draft_msg = (
+                f"-> Scaffolded draft plan in {plan_rel} (plan_status: needs-approval). "
+                f"Write the plan directly in {plan_rel}, show it to the user, and run 'along plan approve {slug}' after their yes."
+            )
+        else:
+            existing = textio.read_text(target_plan, strict=False)
+            if session.is_scaffold_plan(existing):
+                draft_msg = (
+                    f"-> Draft plan in {plan_rel} is still the scaffold (plan_status: needs-approval). "
+                    f"Populate {plan_rel}, show it to the user, and run 'along plan approve {slug}' after their yes."
+                )
+            elif session.is_plan_draft(existing):
+                raise ValidationError(
+                    f"Plan in {plan_rel} is marked with status: draft; finalize it before requesting approval.",
+                    exit_code=2,
+                )
+            else:
+                _validate_issue_verify_for_approval(ctx, slug)
+
+        session.set_plan_status(ctx, slug, "needs-approval")
+        entities.sync_issues_board(ctx, recent_done_limit=entities.RECENT_DONE_LIMIT)
+        if session.load_state(ctx, slug) is not None:
+            session.set_session_phase(ctx, "planning", slug=slug, plan_approved=False)
+        print(draft_msg)
+        return 0
     if sub == "approve" and "--from" in args:
         from_dir = flag_value(args, "--from")
         if not from_dir:
@@ -493,25 +640,44 @@ def handle_plan_command(repo_root: str, args: List[str]):
               "Next: 'along session close " + " ".join(slugs) + " [--push]'.")
         return 0
     if sub == "approve":
-        slug = args[1].lower() if len(args) > 1 and not args[1].startswith("-") else None
-        slug = slug or session.get_active_session_slug(repo_root, key)
+        raw_slug = args[1].lower() if len(args) > 1 and not args[1].startswith("-") else None
         plan_file = flag_value(args, "--plan-file")
         if "--plan-file" in args and not plan_file:
             raise ValidationError("--plan-file needs a path.", exit_code=2)
+        ctx = repo_root
+        slug: Optional[str] = None
+        bound_issue: Optional[Dict[str, Any]] = None
+        if raw_slug:
+            ctx, slug, bound_issue = _resolve_plan_target(repo_root, raw_slug, allow_scratch_fallback=True)
+        else:
+            bound = session.resolve_bound(repo_root, key)
+            if bound:
+                ctx, slug = bound
+                bound_issue = entities.find_issue_by_slug(ctx, slug)
+            else:
+                slug = session.get_active_session_slug(repo_root, key)
+                if slug:
+                    ctx = entities.reference_context(repo_root, slug) or repo_root
+                    bound_issue = entities.find_issue_by_slug(ctx, slug)
         if plan_file and not slug:
             raise ValidationError("--plan-file needs an issue: 'along start <slug>' first, or pass <slug>.", exit_code=2)
-        if slug and session.load_state(repo_root, slug) is None:
-            return _approve_ahead(repo_root, slug, key, plan_file) or 0
+        if slug and session.load_state(ctx, slug) is None:
+            return _approve_ahead(repo_root, raw_slug or slug, key, plan_file, ctx=ctx if bound_issue else None) or 0
         if slug:
-            plan_path = plan_file or session.plan_path(repo_root, slug)
+            plan_path = plan_file or session.plan_path(ctx, slug)
         else:
             plan_path = None
-        refusal, via = session.check_cli_approval(repo_root, key, plan_path)
+        refusal, via = session.check_cli_approval(ctx, key, plan_path)
         if refusal:
+            target_hint = (
+                repo.normalize_posix(repo.safe_relpath(session.plan_path(ctx, slug), repo_root))
+                if slug else ".along/ISSUES/<key>/plan.md"
+            )
             msg = (
                 f"Plan approval refused: {refusal}.\n"
-                "  Call EnterPlanMode, write the plan, then ExitPlanMode. Outside plan mode, write the "
-                "plan to a file and run 'along plan approve --plan-file <path>' after the user's explicit yes."
+                f"  Write the plan directly into {target_hint} (run 'along plan draft {slug or '<slug>'}'), "
+                "show that path to the user, and run 'along plan approve' in place after their explicit yes "
+                "(or use EnterPlanMode / ExitPlanMode; never keep plans in temp or scratch directories)."
             )
             raise ValidationError(msg, exit_code=2)
         if slug:
@@ -520,38 +686,31 @@ def handle_plan_command(repo_root: str, args: List[str]):
                     plan_text = textio.read_text(plan_file, strict=False)
                 except OSError as exc:
                     raise ValidationError(f"Cannot read --plan-file '{plan_file}': {exc}", exit_code=2)
-                rev = session.record_plan(repo_root, slug, plan_text, "plan approve --plan-file")
+                rev = session.record_plan(ctx, slug, plan_text, "plan approve --plan-file")
                 if rev:
-                    print(f"-> Recorded plan revision {rev} in .along/.session/{slug}/plan.md")
-            if not session.plan_recorded(repo_root, slug):
+                    plan_rel = repo.normalize_posix(repo.safe_relpath(session.plan_path(ctx, slug), repo_root))
+                    print(f"-> Recorded plan revision {rev} in {plan_rel}")
+            if not session.plan_recorded(ctx, slug):
+                plan_rel = repo.normalize_posix(repo.safe_relpath(session.plan_path(ctx, slug), repo_root))
                 msg = (
-                    f"No plan recorded for '{slug}': .along/.session/{slug}/plan.md is still the scaffold.\n"
-                    "  Write the approved plan to a file and pass '--plan-file <path>', or write it into plan.md."
+                    f"No plan recorded for '{slug}': {plan_rel} is still the scaffold.\n"
+                    f"  Write the plan directly into {plan_rel} (run 'along plan draft {slug}'), "
+                    f"show that path to the user, then run 'along plan approve {slug}' after their yes."
                 )
                 raise ValidationError(msg, exit_code=2)
-            bound_issue = entities.find_issue_by_slug(repo_root, slug)
-            if bound_issue and os.path.isfile(bound_issue.get("file_path", "")):
-                try:
-                    iss_txt = textio.read_text(bound_issue["file_path"], strict=False)
-                    is_stub, stub_reasons = entities.is_issue_stub(iss_txt)
-                    if is_stub:
-                        raise ValidationError(
-                            f"Plan approval refused: bound issue '{slug}' contains unfilled scaffold placeholders:\n"
-                            + "\n".join(f"  - {r}" for r in stub_reasons)
-                            + f"\n  Populate '{repo.safe_relpath(bound_issue['file_path'], repo_root)}' with actual requirements before approving the plan.",
-                            exit_code=2,
-                        )
-                except OSError:
-                    pass
-            verify_block = _validate_issue_verify_for_approval(repo_root, slug)
-            session.set_session_phase(repo_root, "execution", slug=slug, plan_approved=True)
-            plan_now = session.read_plan(repo_root, slug)
-            session.mark_approval(repo_root, key, via, plan_now)
-            session.approve_issue_plan(repo_root, slug, via, key=key, verify=verify_block)
+            bound_issue = bound_issue or entities.find_issue_by_slug(ctx, slug)
+            _validate_plan_issue_not_stub(repo_root, bound_issue, slug, action="Plan approval")
+            verify_block = _validate_issue_verify_for_approval(ctx, slug)
+            session.set_session_phase(ctx, "execution", slug=slug, plan_approved=True)
+            plan_now = session.read_plan(ctx, slug)
+            session.mark_approval(ctx, key, via, plan_now)
+            session.approve_issue_plan(ctx, slug, via, key=key, verify=verify_block)
+            if bound_issue:
+                entities.sync_issues_board(ctx, recent_done_limit=entities.RECENT_DONE_LIMIT)
             sha = session.plan_sha256(plan_now)
             trace_extra = f", plan_sha256: {sha[:12]}" if sha else ""
-            session.append_trace(repo_root, slug, f"plan approved (along plan approve) approved_via: {via}{trace_extra}")
-            session.append_event(repo_root, slug, key, "approve")
+            session.append_trace(ctx, slug, f"plan approved (along plan approve) approved_via: {via}{trace_extra}")
+            session.append_event(ctx, slug, key, "approve")
             print(f"-> Plan approved for '{slug}' (session: {key or 'none'}, via: {via}).")
         elif key:
             session.record_plan_approval(repo_root, key, via)
@@ -560,11 +719,11 @@ def handle_plan_command(repo_root: str, args: List[str]):
             raise CommandError("No issue bound and no agent session id; run 'along start <slug>' first.", exit_code=1)
         return 0
     if sub in ("revise", "rework"):
-        slug = _require_plan_issue(repo_root, args, f"along plan {sub} <slug>")
+        ctx, slug = _require_plan_issue(repo_root, args, f"along plan {sub} <slug>")
         reason = (flag_value(args, "--reason") or "").strip()
         if not reason:
             raise ValidationError(f"--reason is required: say why the plan {'changed' if sub == 'revise' else 'cannot be followed'}.", exit_code=2)
-        started = session.load_state(repo_root, slug) is not None
+        started = session.load_state(ctx, slug) is not None
         if sub == "revise":
             plan_file = flag_value(args, "--plan-file")
             if not plan_file:
@@ -574,51 +733,70 @@ def handle_plan_command(repo_root: str, args: List[str]):
             except OSError as exc:
                 raise ValidationError(f"Cannot read --plan-file '{plan_file}': {exc}", exit_code=2)
             if started:
-                rev = session.record_plan(repo_root, slug, text, "along plan revise", key=key, reason=reason)
+                rev = session.record_plan(ctx, slug, text, "along plan revise", key=key, reason=reason)
             else:
-                rev = session.write_issue_plan(repo_root, slug, text, "along plan revise", reason=reason)
+                rev = session.write_issue_plan(ctx, slug, text, "along plan revise", reason=reason)
             if not rev:
                 print("-> Plan unchanged: it already ends with this text.")
             else:
-                print(f"-> Recorded plan revision {rev} for '{slug}' (status: {session.plan_status(repo_root, slug) or 'none'}).")
+                print(f"-> Recorded plan revision {rev} for '{slug}' (status: {session.plan_status(ctx, slug) or 'none'}).")
             return 0
-        session.request_plan_rework(repo_root, slug, reason, key=key)
+        session.request_plan_rework(ctx, slug, reason, key=key)
+        entities.sync_issues_board(ctx, recent_done_limit=entities.RECENT_DONE_LIMIT)
         if started:
-            session.set_session_phase(repo_root, "planning", slug=slug, plan_approved=False)
-            session.append_trace(repo_root, slug, f"plan needs rework: {reason}")
+            session.set_session_phase(ctx, "planning", slug=slug, plan_approved=False)
+            session.append_trace(ctx, slug, f"plan needs rework: {reason}")
         print(f"-> Plan of '{slug}' marked needs-rework. Stop and ask the user: the ticket cannot be met "
               "as planned. Revise the plan with them, then 'along plan approve' after their yes.")
         return 0
     if sub == "status":
         named = args[1].lower() if len(args) > 1 and not args[1].startswith("-") else None
-        slug, how = (entities.parse_key(named)[1], "named") if named else session.resolve_active_session(repo_root, key)
+        ctx = repo_root
+        if named:
+            ctx, slug, _iss = _resolve_plan_target(repo_root, named, allow_scratch_fallback=True)
+            how = "named"
+        else:
+            bound = session.resolve_bound(repo_root, key)
+            slug, how = session.resolve_active_session(repo_root, key)
+            if how == "elsewhere" and bound:
+                ctx, slug = bound
+                how = "binding"
         print(f"Session key: {key or 'none (no session id in environment)'}")
         print(f"Issue:       {slug or '-'} ({how})")
-        print(f"Phase:       {session.get_session_phase(repo_root, slug=slug, key=key)}")
-        print(f"Approved:    {str(session.is_plan_approved(repo_root, slug=slug, key=key)).lower()}")
-        if slug and session.issue_file(repo_root, slug):
-            state = session.issue_plan_state(repo_root, slug)
+        print(f"Phase:       {session.get_session_phase(ctx, slug=slug, key=key)}")
+        print(f"Approved:    {str(session.is_plan_approved(ctx, slug=slug, key=key)).lower()}")
+        if slug and session.issue_file(ctx, slug):
+            state = session.issue_plan_state(ctx, slug)
             shown = {session.PLAN_READY: "approved (ready; confirmed on this machine)",
                      session.PLAN_UNCONFIRMED: "approved in the ticket, not confirmed on this machine"}.get(state, state)
-            plan_rel = repo.normalize_posix(repo.safe_relpath(session.plan_path(repo_root, slug), repo_root))
+            plan_rel = repo.normalize_posix(repo.safe_relpath(session.plan_path(ctx, slug), repo_root))
             print(f"Issue plan:  {shown or 'none'} ({plan_rel})")
         return 0
-    raise ValidationError(f"Unknown plan subcommand '{sub}'. Use: approve, revise, rework, status.", exit_code=2)
+    raise ValidationError(f"Unknown plan subcommand '{sub}'. Use: draft, approve, revise, rework, status.", exit_code=2)
 
 
-def _require_plan_issue(repo_root: str, args: List[str], usage: str) -> str:
-    """The open issue named in args[1], by bare slug; exits on a missing or closed issue."""
+def _require_plan_issue(repo_root: str, args: List[str], usage: str) -> Tuple[str, str]:
+    """The open issue named in args[1], as `(ctx, bare_slug)`; exits on missing, ambiguous, or closed issue."""
     if len(args) < 2 or args[1].startswith("-"):
         raise ValidationError(f"Usage: {usage}", exit_code=2)
-    issue = entities.find_issue_by_slug(repo_root, args[1].lower())
-    if not issue:
+    try:
+        ctx, issue = entities.resolve_issue_context(repo_root, args[1].lower())
+    except ValueError as exc:
+        raise ValidationError(str(exc), exit_code=2)
+    if not ctx or not issue:
         raise CommandError(f"Issue '{args[1]}' not found in .along/ISSUES/.", exit_code=1)
     if issue.get("done") or issue.get("status") in entities.CLOSED_ISSUE_STATUSES:
         raise CommandError(f"Issue '{issue['slug']}' is closed; reopen it first ('along issue reopen {issue['slug']}').", exit_code=1)
-    return str(issue["slug"])
+    return ctx, str(issue["slug"])
 
 
-def _approve_ahead(repo_root: str, slug: str, key: Optional[str], plan_file: Optional[str]) -> None:
+def _approve_ahead(
+    repo_root: str,
+    slug: str,
+    key: Optional[str],
+    plan_file: Optional[str],
+    ctx: Optional[str] = None,
+) -> None:
     """Approve the plan of an issue that has not started; the next `along start` runs it.
 
     The plan comes from --plan-file, from this session's plan-mode acceptance (ExitPlanMode
@@ -626,30 +804,24 @@ def _approve_ahead(repo_root: str, slug: str, key: Optional[str], plan_file: Opt
     the user's last message exactly like a started issue's. No blackboard is created.
     [feat--pre-approved-plans]
     """
-    slug = _require_plan_issue(repo_root, ["approve", slug], "along plan approve <slug>")
-    issue = entities.find_issue_by_slug(repo_root, slug) or {}
-    try:
-        is_stub, stub_reasons = entities.is_issue_stub(textio.read_text(issue.get("file_path", ""), strict=False))
-    except OSError:
-        is_stub, stub_reasons = False, []
-    if is_stub:
-        msg = (
-            f"Plan approval refused: issue '{slug}' contains unfilled scaffold placeholders:\n"
-            + "\n".join(f"  - {r}" for r in stub_reasons)
-        )
-        raise ValidationError(msg, exit_code=2)
+    target_root = ctx or repo_root
+    target_ref = entities._ref_key(slug.lower())[1] if ctx else slug
+    resolved_ctx, clean_slug = _require_plan_issue(target_root, ["approve", target_ref], "along plan approve <slug>")
+    issue = entities.find_issue_by_slug(resolved_ctx, clean_slug) or {}
+    _validate_plan_issue_not_stub(repo_root, issue, clean_slug, action="Plan approval")
 
-    accepted = None if plan_file else session.pending_accepted_plan(repo_root, key)
+    accepted = None if plan_file else session.pending_accepted_plan(resolved_ctx, key)
     if accepted:
         text, via, source = accepted, session.APPROVED_VIA_EXIT_PLAN_MODE, "ExitPlanMode"
     else:
-        source_path = plan_file or session.issue_plan_file(repo_root, slug)
-        refusal, via = session.check_cli_approval(repo_root, key, source_path)
+        source_path = plan_file or session.issue_plan_file(resolved_ctx, clean_slug)
+        refusal, via = session.check_cli_approval(resolved_ctx, key, source_path)
         if refusal:
+            plan_rel = repo.normalize_posix(repo.safe_relpath(session.plan_path(resolved_ctx, clean_slug), repo_root))
             msg = (
                 f"Plan approval refused: {refusal}.\n"
-                "  Write the plan, show it to the user and run 'along plan approve <slug> --plan-file <path>' "
-                "after their explicit yes."
+                f"  Write the plan directly into {plan_rel} (run 'along plan draft {clean_slug}'), "
+                f"show that path to the user, and run 'along plan approve {clean_slug}' in place after their explicit yes."
             )
             raise ValidationError(msg, exit_code=2)
         text, source = None, "plan approve --plan-file"
@@ -658,18 +830,19 @@ def _approve_ahead(repo_root: str, slug: str, key: Optional[str], plan_file: Opt
                 text = textio.read_text(plan_file, strict=False)
             except OSError as exc:
                 raise ValidationError(f"Cannot read --plan-file '{plan_file}': {exc}", exit_code=2)
-    verify_block = _validate_issue_verify_for_approval(repo_root, slug)
+    verify_block = _validate_issue_verify_for_approval(resolved_ctx, clean_slug)
     if text:
-        session.write_issue_plan(repo_root, slug, text, source)
-    if not session.plan_recorded(repo_root, slug):
-        raise ValidationError(f"No plan for '{slug}': pass '--plan-file <path>' or write .along/ISSUES/<key>/plan.md.", exit_code=2)
-    session.approve_issue_plan(repo_root, slug, via, key=key, verify=verify_block)
+        session.write_issue_plan(resolved_ctx, clean_slug, text, source)
+    if not session.plan_recorded(resolved_ctx, clean_slug):
+        plan_rel = repo.normalize_posix(repo.safe_relpath(session.plan_path(resolved_ctx, clean_slug), repo_root))
+        raise ValidationError(f"No plan for '{clean_slug}': write {plan_rel} or pass '--plan-file <path>'.", exit_code=2)
+    session.approve_issue_plan(resolved_ctx, clean_slug, via, key=key, verify=verify_block)
     if accepted:
-        session.release_pending_plan(repo_root, key)
-    entities.sync_issues_board(repo_root, recent_done_limit=entities.RECENT_DONE_LIMIT)
-    plan_rel = repo.normalize_posix(repo.safe_relpath(session.plan_path(repo_root, slug), repo_root))
-    print(f"-> Plan approved ahead for '{slug}' (via: {via}); kept in {plan_rel}. "
-          f"The next 'along start {slug}' runs it without asking again.")
+        session.release_pending_plan(resolved_ctx, key)
+    entities.sync_issues_board(resolved_ctx, recent_done_limit=entities.RECENT_DONE_LIMIT)
+    plan_rel = repo.normalize_posix(repo.safe_relpath(session.plan_path(resolved_ctx, clean_slug), repo_root))
+    print(f"-> Plan approved ahead for '{clean_slug}' (via: {via}); kept in {plan_rel}. "
+          f"The next 'along start {clean_slug}' runs it without asking again.")
     return 0
 
 

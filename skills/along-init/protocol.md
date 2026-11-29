@@ -13,7 +13,7 @@ This repo carries its own agent context, provider-agnostically. Follow it every 
 ## Anchor work to an issue
 1. Find or create the issue with `status: in-progress`; `along start <slug>` binds this session.
 <!-- profile: !light -->
-2. Source edits unlock after the user approves the plan (`EnterPlanMode` -> `ExitPlanMode`, or `along plan approve --plan-file <path>` after their explicit yes). Questions get read-only answers.
+2. Write plans in `.along/ISSUES/<key>/plan.md` (no temp/scratch), `along plan draft`, show path. Source edits unlock after the user approves the plan (`ExitPlanMode` or `along plan approve` after yes). Questions read-only.
 <!-- /profile -->
 <!-- profile: light -->
 2. Align the plan with the user; formal plan mode is recommended for complex refactors. Questions get read-only answers.

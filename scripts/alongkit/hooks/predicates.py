@@ -853,9 +853,9 @@ def _repo_relative(target: str, repo_root: str) -> Optional[str]:
         if rel.startswith("..") or os.path.isabs(rel):
             return None
         return repo.normalize_posix(rel)
-    rel = repo.normalize_posix(target)
-    while rel.startswith("./"):
-        rel = rel[2:]
+    rel = posixpath.normpath(repo.normalize_posix(target))
+    if rel == ".":
+        return ""
     return rel
 
 
@@ -1797,7 +1797,10 @@ def check_mutation_authorization(event: HookEvent, repo_root: str, options: Opti
     target = f"issue '{slug}'" if slug else "this session"
     if how == "ambiguous":
         target = "this session (several in-progress issues, none bound to it)"
-    approve = "EnterPlanMode / ExitPlanMode, or 'along plan approve --plan-file <path>' after the user's yes"
+    approve = (
+        "EnterPlanMode / ExitPlanMode, or write the plan directly into .along/ISSUES/<key>/plan.md "
+        "('along plan draft <slug>'), show that path, and run 'along plan approve <slug>' after the user's yes"
+    )
     if event.event_type == HookEventType.STOP:
         turn_start = session.last_user_prompt_at(repo_root, key)
         did = stop_denial_id("require_plan_approval", key, changed, turn_start)
@@ -2551,7 +2554,7 @@ def check_subproject_boundary(event: HookEvent, repo_root: str, **kwargs: Any) -
     # issue's parent chain (the umbrella), else it belongs in the subproject's .along/.
     # Decided from the target path and the binding, not the shell cwd
     # [bug--subproject-boundary-cwd-context].
-    if rel_path.startswith(".along/") and not rel_path.startswith(".along/.session/"):
+    if rel_path.lower().startswith(".along/") and not rel_path.lower().startswith(".along/.session/"):
         subpath = _bound_subproject_owns_root_entity(repo_root, rel_path, event_session_key(event))
         if subpath:
             return (

@@ -22,7 +22,7 @@ Each issue in progress has a blackboard in `.along/.session/<slug>/` (not tracke
 | File | Content | Written by |
 | --- | --- | --- |
 | `state.json` | phase, approval, execution mode, steps, retries | `along start`, `along scratch`, approval |
-| `plan.md` | the approved plan, with `## Revision N` sections | `ExitPlanMode`, `along plan approve --plan-file`, the agent |
+| `plan.md` | the plan (`## Revision N`); stored in `.along/ISSUES/<key>/plan.md` for issues (only unbound blackboards keep `.along/.session/<slug>/plan.md`) | `along plan draft`, `ExitPlanMode`, `along plan approve` |
 | `research.md` | findings (role-based work) | the agent |
 | `execution_trace.md` | edits, test runs and results, gate denials, approvals, phase and step changes | hooks and Along commands |
 | `events.jsonl` | the event ledger: one record per edit, test run, plan, approval and gate denial (with its resolve / ack), used for attribution and closeout | hooks and Along commands |
@@ -35,14 +35,15 @@ along-team step loop). Both are recorded the same way; `direct` only means "no s
 
 The plan the user approved is part of the record:
 
-- **Claude Code**: accepting a plan with `ExitPlanMode` stores its text in `plan.md` of the bound
+- **Claude Code**: accepting a plan with `ExitPlanMode` stores its text in `.along/ISSUES/<key>/plan.md` of the bound
   issue. A plan accepted before `along start` waits in the session binding and goes to the first
   issue started; an accepted plan also carries to a newly started slug until the user's next
   message (the plan is recorded under the new slug).
-- **Elsewhere**: after the user's explicit yes, write the plan to a file and run
-  `along plan approve <slug> --plan-file <path>`, or write it into `plan.md` yourself and run
-  `along plan approve <slug>`.
-- Approval is refused while `plan.md` is still the scaffold `along start` created.
+- **Elsewhere**: write the draft plan directly into `.along/ISSUES/<key>/plan.md` (never in temp or
+  scratch directories), run `along plan draft <slug>` to scaffold/validate it and mark `plan_status:
+  needs-approval`, show that path to the user, and after their explicit yes run
+  `along plan approve <slug>` in place (`--plan-file <path>` is optional for external imports).
+- Approval is refused while `.along/ISSUES/<key>/plan.md` is missing or still a scaffold.
 - Where user messages are recorded (Claude Code `UserPromptSubmit` hook, in
   `.along/.session/prompts/<key>.json`), a CLI approval is refused when the plan file changed
   after the user's last message: show the plan and wait for a reply. With no recorded message
@@ -52,7 +53,8 @@ The plan the user approved is part of the record:
 
 ```bash
 along start token-refresh
-along plan approve token-refresh --plan-file plan.md
+along plan draft token-refresh
+along plan approve token-refresh
 ```
 
 ## 3. The execution trace

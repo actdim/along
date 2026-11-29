@@ -1453,9 +1453,10 @@ def execute_wrap(
     if has_blackboard and not session.plan_recorded(repo_root, clean_slug):
         if not force_reason:
             _check_failed()
-            print(f"[Error] Wrap aborted: no plan recorded for '{clean_slug}' (.along/.session/{clean_slug}/plan.md "
-                  "is the scaffold).\n  Record the approved plan ('along plan approve <slug> --plan-file <path>', "
-                  "or write it into plan.md), or pass --force-reason \"...\".", file=sys.stderr)
+            print(f"[Error] Wrap aborted: no plan recorded for '{clean_slug}' (.along/ISSUES/<key>/plan.md "
+                  "is missing or still the scaffold).\n"
+                  f"  Write the plan directly into .along/ISSUES/<key>/plan.md ('along plan draft {clean_slug}' -> "
+                  f"'along plan approve {clean_slug}'), or pass --force-reason \"...\".", file=sys.stderr)
             return 2
         if not _force_allowed():
             return 2

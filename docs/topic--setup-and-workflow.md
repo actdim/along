@@ -10,7 +10,7 @@ sources:
   - path: README.md
     hash: "6ead80ea543b0b076a276fc6bf0c0a628cf080112ca740b695f92f7e7c004bad"
   - path: AGENTS.md
-    hash: "ffe96701da7fb881e3cce05de5d4cfe4a92bd05487a0c0d1c44cfc5e5d68337d"
+    hash: "71c3c2c60c9a98c7056e9d1973fa4ca63a7b081146ab82aea9c91d28e26a9c3c"
 ---
 
 # Setup & Developer Workflow
@@ -489,8 +489,8 @@ sequenceDiagram
 - **Atomic Initialization**:
   - Sets issue `status: in-progress` and updates `updated: YYYY-MM-DD`.
   - Recompiles the active board projection (`.along/ISSUES.md`).
-  - Initializes session blackboard in `.along/.session/<slug>/` (`state.json` and `.along/ISSUES/<type>--<slug>/plan.md` if absent) and binds the active agent session to the issue.
-  - Leaves the session in `phase: planning` (`plan_approved: false`) by default: binding alone does not unlock source edits, which remain blocked by `[gate: require-plan-approval]` until the user explicitly approves the plan (via `ExitPlanMode` or `along plan approve [--plan-file <path>]` after the user's explicit yes; or `--approved` for scripted runs after a user reply, or automatically when `plan_status: approved` was already logged on this machine).
+  - Initializes session blackboard in `.along/.session/<slug>/` (`state.json`) and binds the active agent session to the issue.
+  - Leaves the session in `phase: planning` (`plan_approved: false`) by default: binding alone does not unlock source edits, which remain blocked by `[gate: require-plan-approval]` until the user explicitly approves the plan (via `ExitPlanMode`, or by drafting directly into `.along/ISSUES/<type>--<slug>/plan.md`, running `along plan draft <slug>`, showing that path, and running `along plan approve <slug>` in place after the user's explicit yes; or `--approved` for scripted runs after a user reply, or automatically when `plan_status: approved` was already logged on this machine). Never keep draft plans in temp or scratch directories.
   - If `--worktree` is specified, provisions an isolated Git worktree at `.along/worktrees/<slug>` with linked dependencies.
 - **Mid-Flight Metadata Adjustments**:
   Use `along issue update <slug> [--milestone <m>] [--priority <p>] [--tags <t>]` to adjust issue metadata without manually editing YAML frontmatter.

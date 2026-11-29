@@ -4,6 +4,8 @@
 <!-- No active issues -->
 
 ## Backlog
+- [ ] `(bug)` [windows-dsh-cmd-case-test](ISSUES/bug--windows-dsh-cmd-case-test.md)
+- [ ] `(bug)` [xdist-bootstrap-project-env](ISSUES/bug--xdist-bootstrap-project-env.md)
 - [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
 - [ ] `(debt)` [canonical-path-gate-expansion](ISSUES/debt--canonical-path-gate-expansion.md)
 - [ ] `(debt)` [dashboard-retire-risk-spike-views](ISSUES/debt--dashboard-retire-risk-spike-views.md)
@@ -36,7 +38,6 @@
 - [ ] `(feat)` [external-issue-trackers-sync-and-import](ISSUES/feat--external-issue-trackers-sync-and-import.md)
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
 - [ ] `(feat)` [golang-ecosystem-support](ISSUES/feat--golang-ecosystem-support.md)
-- [ ] `(feat)` [issue-bound-draft-plans](ISSUES/feat--issue-bound-draft-plans.md)
 - [ ] `(feat)` [jvm-ecosystem-support](ISSUES/feat--jvm-ecosystem-support.md)
 - [ ] `(feat)` [kb-search-hybrid-retrieval](ISSUES/feat--kb-search-hybrid-retrieval.md)
 - [ ] `(feat)` [local-llm-micro-orchestrator](ISSUES/feat--local-llm-micro-orchestrator.md)
@@ -65,9 +66,9 @@
 - [ ] `(task)` [reconcile-dashboard-ui-core-conventions](ISSUES/task--reconcile-dashboard-ui-core-conventions.md)
 
 ## Done (recent)
+- [x] `(feat)` [issue-bound-draft-plans](ISSUES/done/feat--issue-bound-draft-plans.md)
 - [x] `(bug)` [wrap-commit-and-antigravity-hooks](ISSUES/done/bug--wrap-commit-and-antigravity-hooks.md)
 - [x] `(debt)` [decouple-protocol-and-toolchain-versioning](ISSUES/done/debt--decouple-protocol-and-toolchain-versioning.md)
 - [x] `(task)` [deepseek-telemetry-and-timeout](ISSUES/done/task--deepseek-telemetry-and-timeout.md)
 - [x] `(feat)` [cursor-agent-and-rules-integration](ISSUES/done/feat--cursor-agent-and-rules-integration.md)
-- [x] `(docs)` [count-claim-and-plan-approval-drift](ISSUES/done/docs--count-claim-and-plan-approval-drift.md)
-<!-- 371 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 372 older completed issue(s) archived in .along/ISSUES/done/ -->
