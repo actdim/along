@@ -12,6 +12,7 @@ import json
 from typing import Any, Dict, Optional, Tuple
 
 from .base import BaseAdapter
+from . import normalize
 from ..models import GateResult, HookEvent, HookEventType
 
 
@@ -166,34 +167,36 @@ class CodexAdapter(BaseAdapter):
         # Fallback if arguments were passed directly in root payload
         if not tool_args and isinstance(payload, dict):
             for k in (
-                "TargetFile", "target_file", "file_path", "path", "filePath", "FilePath",
+                "TargetFile", "target_file", "Path", "file_path", "path", "filePath", "FilePath",
                 "AbsolutePath", "DirectoryPath", "SearchPath", "SearchDirectory", "Directory",
-                "filename", "content", "text", "code", "file_text",
-                "new_string", "replacement", "new_content", "patch", "command", "cmd", "script",
+                "filename", "CodeContent", "Content", "content", "text", "code", "file_text",
+                "ReplacementContent", "Replacement", "new_string", "replacement", "new_content",
+                "patch", "edits", "ReplacementChunks", "command", "cmd", "script",
             ):
                 if k in payload:
                     tool_args = dict(payload)
                     break
 
         # Normalize arguments:
-        # file_path, path, filePath, AbsolutePath, ... -> TargetFile
+        # Path, file_path, path, filePath, AbsolutePath, ... -> TargetFile
         for key in (
-            "file_path", "path", "filePath", "FilePath", "target_file",
+            "Path", "file_path", "path", "filePath", "FilePath", "target_file",
             "AbsolutePath", "DirectoryPath", "filename",
         ):
             if key in tool_args and tool_args[key] is not None:
                 tool_args.setdefault("TargetFile", tool_args[key])
                 break
 
-        # content, text, code, file_text -> CodeContent (and content)
-        for key in ("content", "text", "code", "file_text"):
+        # Content, content, text, code, file_text -> CodeContent (and content)
+        for key in ("Content", "content", "text", "code", "file_text"):
             if key in tool_args and tool_args[key] is not None:
                 tool_args.setdefault("CodeContent", tool_args[key])
                 tool_args.setdefault("content", tool_args[key])
                 break
 
-        # new_string, replacement, new_content, patch -> ReplacementContent (and content)
-        for key in ("new_string", "replacement", "new_content", "patch"):
+        # edits / ReplacementChunks / Replacement / new_string / replacement -> ReplacementContent (and content)
+        normalize.apply_multi_edit_content(tool_args)
+        for key in ("Replacement", "new_string", "replacement", "new_content", "patch"):
             if key in tool_args and tool_args[key] is not None:
                 tool_args.setdefault("ReplacementContent", tool_args[key])
                 if tool_name == "replace_file_content":

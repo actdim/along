@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from typing import Any, Dict, FrozenSet, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from ..models import HookEvent
 
@@ -54,12 +54,41 @@ _MUTATION_NAME = re.compile(
     r"(?i)(write|edit|patch|create|replace|insert|append|delete|remove|move|rename|notebook)"
 )
 _PATH_KEYS: Tuple[str, ...] = (
-    "file_path", "path", "notebook_path", "TargetFile", "target_file", "FilePath", "filename",
+    "TargetFile", "target_file", "Path", "file_path", "path", "notebook_path", "FilePath", "filename",
 )
 _CONTENT_KEYS: Tuple[str, ...] = (
-    "content", "new_string", "new_source", "edits", "CodeContent", "ReplacementContent",
-    "text", "patch", "diff",
+    "CodeContent", "Content", "content", "ReplacementContent", "Replacement", "replacement_content",
+    "replacement", "new_string", "newString", "new_source", "new_content", "edits",
+    "ReplacementChunks", "text", "patch", "diff",
 )
+
+
+def extract_multi_edit_text(chunks: Any) -> Optional[str]:
+    """Extract combined replacement text from `edits` or Antigravity `ReplacementChunks`."""
+    if not isinstance(chunks, list):
+        return None
+    parts: List[str] = []
+    for item in chunks:
+        if not isinstance(item, dict):
+            continue
+        for key in (
+            "ReplacementContent", "replacement_content", "Replacement",
+            "new_string", "newString", "replacement", "content",
+        ):
+            if key in item and item[key] is not None:
+                parts.append(str(item[key]))
+                break
+    return "\n".join(parts)
+
+
+def apply_multi_edit_content(tool_args: Dict[str, Any]) -> None:
+    """Populate `ReplacementContent` and `content` from `edits` or `ReplacementChunks`."""
+    for key in ("edits", "ReplacementChunks"):
+        combined = extract_multi_edit_text(tool_args.get(key))
+        if combined is not None:
+            tool_args.setdefault("ReplacementContent", combined)
+            tool_args.setdefault("content", combined)
+            return
 
 
 def is_canonical(tool_name: str) -> bool:

@@ -242,7 +242,7 @@ def audit_target(event: HookEvent) -> Optional[str]:
     """The command or file path an event acts on, cut to AUDIT_TARGET_MAX (not yet redacted)."""
     args = event.tool_args or {}
     for key in ("CommandLine", "command", "cmd", "TargetFile", "target_file", "file_path", "FilePath",
-                "path", "notebook_path"):
+                "Path", "path", "notebook_path"):
         value = args.get(key)
         if isinstance(value, str) and value.strip():
             text = " ".join(value.split())
@@ -351,6 +351,15 @@ _DSH_FORBIDDEN_CLAUDE_NAMES: FrozenSet[str] = frozenset((
 
 #: Native tool-name aliases per runtime, merged with the catalogue runtime gate union when
 #: generating PreToolUse / PostToolUse manifest matchers.
+ANTIGRAVITY_PRE_TOOL_ALIASES: Tuple[str, ...] = (
+    "write_to_file", "write_file", "replace_file_content", "edit_file",
+    "multi_replace_file_content", "view_file", "read_file", "view_file_outline",
+    "view_code_item", "list_dir", "find_by_name", "grep_search", "run_command",
+)
+ANTIGRAVITY_POST_TOOL_ALIASES: Tuple[str, ...] = (
+    "write_to_file", "write_file", "replace_file_content", "edit_file",
+    "multi_replace_file_content", "run_command",
+)
 CLAUDE_PRE_TOOL_ALIASES: Tuple[str, ...] = (
     "Write", "WriteFile", "write_file", "Edit", "EditFile", "edit_file",
     "MultiEdit", "NotebookEdit", "Bash", "bash", "PowerShell", "powershell",
@@ -612,10 +621,12 @@ def audit_manifest_coverage(
 
     # Also verify runtime-native aliases in the adapter map are matched for non-OpenCode manifests
     unmatched_aliases: List[str] = []
-    if has_hook and rt in ("claude", "codex", "cursor", "dsh"):
+    if has_hook and rt in ("antigravity", "claude", "codex", "cursor", "dsh"):
         required_set = set(required)
         alias_source: Sequence[str] = ()
-        if rt == "claude":
+        if rt == "antigravity":
+            alias_source = ANTIGRAVITY_PRE_TOOL_ALIASES
+        elif rt == "claude":
             from .adapters.claude import TOOL_NAME_MAP as _CLAUDE_MAP
             alias_source = [k for k, v in _CLAUDE_MAP.items() if v in required_set]
         elif rt == "codex":
@@ -703,8 +714,8 @@ def get_antigravity_hook_manifest(
     gates_file: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Canonical hook configuration dictionary for Google Antigravity."""
-    pre_matcher = build_pre_tool_matcher(gates_file=gates_file)
-    post_matcher = build_post_tool_matcher(gates_file=gates_file)
+    pre_matcher = build_pre_tool_matcher(ANTIGRAVITY_PRE_TOOL_ALIASES, gates_file=gates_file)
+    post_matcher = build_post_tool_matcher(ANTIGRAVITY_POST_TOOL_ALIASES, gates_file=gates_file)
     return {
         "along-runtime-gates": {
             "PreToolUse": [

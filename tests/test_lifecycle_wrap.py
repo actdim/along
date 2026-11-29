@@ -919,6 +919,253 @@ class TestLifecycleWrap(unittest.TestCase):
         self.assertEqual(len(runs), 1)
         self.assertIn("Tests passed on this tree", out)
 
+    def test_28_wrap_aborts_preflight_on_blackboard_and_plan_typography(self):
+        """Pre-flight typography check rejects banned Unicode in research/plan/reviews/notes/summary."""
+        em_dash = chr(0x2014)
+        sdir = session.get_session_dir(self.root, "fixture-sample-task")
+        src_issue = os.path.join(self.root, ".along", "ISSUES", "task--fixture-sample-task.md")
+        dest_issue = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        board_file = os.path.join(self.root, ".along", "ISSUES.md")
+        history_file = os.path.join(self.root, ".along", "HISTORY.md")
+
+        board_before = textio.read_text(board_file)
+        history_before = textio.read_text(history_file) if os.path.isfile(history_file) else ""
+
+        research_file = os.path.join(sdir, "research.md")
+        textio.write_text(research_file, f"# Research\n- item {em_dash} detail\n")
+        with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+            code = lifecycle.execute_wrap(
+                self.root, "fixture-sample-task", status="done", no_verify=True, decisions=[],
+            )
+            err = mock_stderr.getvalue()
+        self.assertEqual(code, 1)
+        self.assertIn("research.md", err)
+        self.assertTrue(os.path.isfile(src_issue))
+        self.assertFalse(os.path.isfile(dest_issue))
+        self.assertTrue(os.path.isdir(sdir))
+        self.assertEqual(textio.read_text(board_file), board_before)
+        self.assertEqual(textio.read_text(history_file) if os.path.isfile(history_file) else "", history_before)
+
+        # Clean research, dirty review & plan & summary individually.
+        textio.write_text(research_file, "# Research\n- clean\n")
+        rev_dir = os.path.join(sdir, "reviews")
+        os.makedirs(rev_dir, exist_ok=True)
+        rev_file = os.path.join(rev_dir, "step-1.md")
+        textio.write_text(rev_file, f"# Review\nVerdict {em_dash} FAIL\n")
+        code_rev = lifecycle.execute_wrap(
+            self.root, "fixture-sample-task", status="done", no_verify=True, decisions=[],
+        )
+        self.assertEqual(code_rev, 1)
+        self.assertTrue(os.path.isdir(sdir))
+
+        os.remove(rev_file)
+        plan_file = session.plan_path(self.root, "fixture-sample-task")
+        old_plan = textio.read_text(plan_file)
+        textio.write_text(plan_file, f"# Plan\n1. Step {em_dash} one\n")
+        code_plan = lifecycle.execute_wrap(
+            self.root, "fixture-sample-task", status="done", no_verify=True, decisions=[],
+        )
+        self.assertEqual(code_plan, 1)
+        self.assertTrue(os.path.isfile(src_issue))
+
+        textio.write_text(plan_file, old_plan)
+        code_sum = lifecycle.execute_wrap(
+            self.root, "fixture-sample-task", status="done", summary=f"bad {em_dash} sum", no_verify=True, decisions=[],
+        )
+        self.assertEqual(code_sum, 1)
+        self.assertTrue(os.path.isfile(src_issue))
+
+    def test_29_wrap_aborts_preflight_on_repo_typography_and_hides_ok_on_commit_fail(self):
+        """Repo deliverable banned typography fails pre-flight; failed auto-commit does not print [OK]."""
+        em_dash = chr(0x2014)
+        proc.run_capture(["git", "init", "-q"], cwd=self.root)
+        proc.run_capture(["git", "config", "user.email", "t@example.com"], cwd=self.root)
+        proc.run_capture(["git", "config", "user.name", "T"], cwd=self.root)
+        textio.write_text(os.path.join(self.root, "README.md"), "# Fixture\n")
+        proc.run_capture(["git", "add", "-A"], cwd=self.root)
+        proc.run_capture(["git", "commit", "-q", "-m", "init"], cwd=self.root)
+
+        bad_src = os.path.join(self.root, "src", "bad.py")
+        os.makedirs(os.path.dirname(bad_src), exist_ok=True)
+        textio.write_text(bad_src, f"# comment {em_dash} bad\n")
+
+        sdir = session.get_session_dir(self.root, "fixture-sample-task")
+        src_issue = os.path.join(self.root, ".along", "ISSUES", "task--fixture-sample-task.md")
+        with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+            code = lifecycle.execute_wrap(
+                self.root, "fixture-sample-task", status="done", no_verify=False, decisions=[],
+            )
+            err = mock_stderr.getvalue()
+        self.assertEqual(code, 1)
+        self.assertIn("banned typography", err)
+        self.assertTrue(os.path.isfile(src_issue))
+        self.assertTrue(os.path.isdir(sdir))
+
+        # Now clean bad.py and simulate post-tx auto-commit failure: [OK] must not be printed.
+        textio.write_text(bad_src, "# comment - clean\n")
+        with patch.object(lifecycle, "_auto_commit_wrapped_work", return_value=2), \
+             patch("sys.stdout", new_callable=io.StringIO) as mock_stdout, \
+             patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+            code2 = lifecycle.execute_wrap(
+                self.root, "fixture-sample-task", status="done", no_verify=True, decisions=[],
+            )
+            out2 = mock_stdout.getvalue()
+            err2 = mock_stderr.getvalue()
+        self.assertEqual(code2, 2)
+        self.assertNotIn("Successfully wrapped up", out2)
+        self.assertIn("auto-commit failed", err2)
+
+    def test_30_wrap_commit_and_next_hint_include_deliverables_and_exclude_unrelated_decision_index(self):
+        """Failed wrap next: hint and wrap commit include session deliverables & exclude unrelated ADR index."""
+        proc.run_capture(["git", "init", "-q"], cwd=self.root)
+        proc.run_capture(["git", "config", "user.email", "t@example.com"], cwd=self.root)
+        proc.run_capture(["git", "config", "user.name", "T"], cwd=self.root)
+        textio.write_text(os.path.join(self.root, "README.md"), "# Fixture\n")
+        os.makedirs(os.path.join(self.root, "docs", "decisions"), exist_ok=True)
+        textio.write_text(
+            os.path.join(self.root, "docs", "decisions", "INDEX.md"),
+            "---\nprotocol: along\ntype: index\n---\n\n# Decisions Index\n",
+        )
+        proc.run_capture(["git", "add", "-A"], cwd=self.root)
+        proc.run_capture(["git", "commit", "-q", "-m", "init"], cwd=self.root)
+
+        # Session-attributed deliverables + unrelated dirty docs/decisions/INDEX.md & unrelated uncommitted ADR.
+        os.makedirs(os.path.join(self.root, "src"), exist_ok=True)
+        textio.write_text(os.path.join(self.root, "src", "deliv_a.py"), "a = 1\n")
+        textio.write_text(os.path.join(self.root, "src", "deliv_b.py"), "b = 2\n")
+        session.append_event(self.root, "fixture-sample-task", "antigravity--s1", "edit", "src/deliv_a.py")
+        session.append_event(self.root, "fixture-sample-task", "antigravity--s1", "edit", "src/deliv_b.py")
+
+        os.makedirs(os.path.join(self.root, ".along", "DECISIONS"), exist_ok=True)
+        textio.write_text(
+            os.path.join(self.root, ".along", "DECISIONS", "ADR-2026-11-28--unrelated.md"),
+            "---\nprotocol: along\nid: ADR-2026-11-28--unrelated\nslug: unrelated\nstatus: accepted\n"
+            "date: 2026-11-28\n---\n\n# Unrelated ADR\n",
+        )
+        textio.write_text(
+            os.path.join(self.root, "docs", "decisions", "INDEX.md"),
+            "---\nprotocol: along\ntype: index\n---\n\n# Decisions Index\n\n- [Unrelated](ADR-2026-11-28--unrelated.md)\n",
+        )
+        textio.write_text(
+            os.path.join(self.root, "docs", "decisions", "ADR-2026-11-28--unrelated.md"),
+            "# Unrelated ADR\n",
+        )
+
+        # Force along_commit.py to fail on this run and inspect the emitted `next:` hint.
+        real_run_capture = proc.run_capture
+
+        def fail_along_commit(cmd, **kwargs):
+            if any("along_commit.py" in str(arg) for arg in cmd):
+                return proc.Result(cmd=cmd, returncode=1, stdout="", stderr="simulated commit gate failure")
+            return real_run_capture(cmd, **kwargs)
+
+        with patch.object(proc, "run_capture", side_effect=fail_along_commit), \
+             patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+            code = lifecycle.execute_wrap(
+                self.root, "fixture-sample-task", status="done", no_verify=True, decisions=[],
+            )
+            err = mock_stderr.getvalue()
+
+        self.assertEqual(code, 1)
+        next_lines = [ln for ln in err.splitlines() if "next: along commit -i fixture-sample-task --paths " in ln]
+        self.assertEqual(len(next_lines), 1, err)
+        hint = next_lines[0]
+        self.assertIn("src/deliv_a.py", hint)
+        self.assertIn("src/deliv_b.py", hint)
+        self.assertNotIn("docs/decisions/INDEX.md", hint)
+        self.assertNotIn("ADR-2026-11-28--unrelated.md", hint)
+
+    def test_31_subproject_wrap_resolves_workspace_relative_deliverables(self):
+        """Subproject wrap resolves attributed paths via session.binding_root(repo_root)."""
+        proc.run_capture(["git", "init", "-q"], cwd=self.root)
+        proc.run_capture(["git", "config", "user.email", "t@example.com"], cwd=self.root)
+        proc.run_capture(["git", "config", "user.name", "T"], cwd=self.root)
+        sub_root = os.path.join(self.root, "packages", "subpkg")
+        os.makedirs(os.path.join(sub_root, ".along", "ISSUES"), exist_ok=True)
+        textio.write_text(
+            os.path.join(sub_root, ".along", "ISSUES", "task--sub-task.md"),
+            "---\nprotocol: along\nslug: sub-task\ntype: task\nstatus: in-progress\n---\n\n# Sub Task\n",
+        )
+        textio.write_text(os.path.join(sub_root, "src.py"), "x = 0\n")
+        proc.run_capture(["git", "add", "-A"], cwd=self.root)
+        proc.run_capture(["git", "commit", "-q", "-m", "init subpkg"], cwd=self.root)
+
+        session.init_session(sub_root, "sub-task", title="Sub Task")
+        session.record_plan(sub_root, "sub-task", "1. Sub plan.", "test")
+        # Record path relative to workspace root (`binding_root` == self.root), as hooks do.
+        textio.write_text(os.path.join(sub_root, "src.py"), "x = 1\n")
+        session.append_event(sub_root, "sub-task", "antigravity--sub", "edit", "packages/subpkg/src.py")
+
+        buf = io.StringIO()
+        import contextlib
+        with contextlib.redirect_stdout(buf):
+            code = lifecycle._auto_commit_wrapped_work(
+                sub_root, "sub-task", session.attributed_files(sub_root, "sub-task"), dry_run=True,
+            )
+        self.assertEqual(code, 0)
+        self.assertIn("packages/subpkg/src.py", buf.getvalue())
+
+    def test_32_wrap_with_decisions_commits_owned_adr_and_index(self):
+        """Passing --decisions commits owned ADR export & docs/decisions/INDEX.md when links are safe."""
+        proc.run_capture(["git", "init", "-q"], cwd=self.root)
+        proc.run_capture(["git", "config", "user.email", "t@example.com"], cwd=self.root)
+        proc.run_capture(["git", "config", "user.name", "T"], cwd=self.root)
+        os.makedirs(os.path.join(self.root, "docs", "decisions"), exist_ok=True)
+        textio.write_text(
+            os.path.join(self.root, "docs", "decisions", "INDEX.md"),
+            "---\nprotocol: along\ntype: index\n---\n\n# Decisions Index\n",
+        )
+        proc.run_capture(["git", "add", "-A"], cwd=self.root)
+        proc.run_capture(["git", "commit", "-q", "-m", "init"], cwd=self.root)
+
+        os.makedirs(os.path.join(self.root, ".along", "DECISIONS"), exist_ok=True)
+        textio.write_text(
+            os.path.join(self.root, ".along", "DECISIONS", "ADR-2026-11-28--owned.md"),
+            "---\nprotocol: along\nid: ADR-2026-11-28--owned\nslug: owned\ntitle: Owned ADR\nstatus: accepted\n"
+            "date: 2026-11-28\n---\n\n# Owned ADR\n",
+        )
+        textio.write_text(
+            os.path.join(self.root, "docs", "decisions", "ADR-2026-11-28--owned.md"),
+            "---\nprotocol: along\nid: ADR-2026-11-28--owned\nslug: owned\ntitle: Owned ADR\nstatus: accepted\n"
+            "date: 2026-11-28\n---\n\n# Owned ADR\n",
+        )
+        textio.write_text(
+            os.path.join(self.root, "docs", "decisions", "INDEX.md"),
+            "---\nprotocol: along\ntype: index\n---\n\n# Decisions Index\n\n- [Owned](ADR-2026-11-28--owned.md)\n",
+        )
+
+        import contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = lifecycle._auto_commit_wrapped_work(
+                self.root, "fixture-sample-task", {}, dry_run=True, decisions=["owned"],
+            )
+        self.assertEqual(code, 0)
+        out = buf.getvalue()
+        self.assertIn(".along/DECISIONS/ADR-2026-11-28--owned.md", out)
+        self.assertIn("docs/decisions/ADR-2026-11-28--owned.md", out)
+        self.assertIn("docs/decisions/INDEX.md", out)
+
+        # If INDEX.md also links to an unrelated untracked ADR outside this commit, exclude INDEX.md only.
+        textio.write_text(
+            os.path.join(self.root, "docs", "decisions", "ADR-2026-11-28--dangling.md"),
+            "# Dangling\n",
+        )
+        textio.write_text(
+            os.path.join(self.root, "docs", "decisions", "INDEX.md"),
+            "---\nprotocol: along\ntype: index\n---\n\n# Decisions Index\n\n"
+            "- [Owned](ADR-2026-11-28--owned.md)\n- [Dangling](ADR-2026-11-28--dangling.md)\n",
+        )
+        buf2 = io.StringIO()
+        with contextlib.redirect_stdout(buf2):
+            code2 = lifecycle._auto_commit_wrapped_work(
+                self.root, "fixture-sample-task", {}, dry_run=True, decisions=["owned"],
+            )
+        self.assertEqual(code2, 0)
+        out2 = buf2.getvalue()
+        self.assertIn("docs/decisions/ADR-2026-11-28--owned.md", out2)
+        self.assertNotIn("     docs/decisions/INDEX.md", out2)
+
 
 if __name__ == "__main__":
     unittest.main()

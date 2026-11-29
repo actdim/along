@@ -121,6 +121,17 @@ class TestAutoCommitIncludesEngineWrites(_GitRepo):
         self.assertNotIn("     AGENTS.md", out)
         self.assertIn(".along/PROTOCOL.md", out)
 
+    def test_unrelated_dirty_kb_and_decision_projections_stay_out(self):
+        for rel, body in (
+            ("docs/INDEX.md", "---\nprotocol: along\ntype: index\n---\n# Docs\n"),
+            ("docs/decisions/INDEX.md", "---\nprotocol: along\ntype: index\n---\n# Decisions\n"),
+            ("llms.txt", "# llms\n"),
+            ("llms-full.txt", "# llms full\n"),
+        ):
+            _we_write(self.root, rel, body)
+        out = self._plan()
+        self.assertEqual(out, "")
+
 
 class TestRetiredGateArtifacts(unittest.TestCase):
 

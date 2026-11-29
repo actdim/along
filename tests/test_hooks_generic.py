@@ -119,6 +119,27 @@ class TestGenericCliAdapter(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(out, "Blocked by gate.")
 
+    def test_parse_multiedit_and_path_content_replacement(self):
+        ev = self.adapter.parse(json.dumps({
+            "hook_event_name": "PostToolUse",
+            "tool_name": "multiedit",
+            "tool_input": {
+                "Path": "src/m.py",
+                "edits": [{"oldString": "x", "newString": "y"}],
+            },
+        }))
+        self.assertEqual(ev.tool_name, "replace_file_content")
+        self.assertEqual(ev.tool_args["TargetFile"], "src/m.py")
+        self.assertEqual(ev.tool_args["ReplacementContent"], "y")
+
+        ev_w = self.adapter.parse(json.dumps({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "write_file",
+            "tool_input": {"Path": "src/w.py", "Content": "ok = True\n"},
+        }))
+        self.assertEqual(ev_w.tool_args["TargetFile"], "src/w.py")
+        self.assertEqual(ev_w.tool_args["CodeContent"], "ok = True\n")
+
 
 class TestAlongRunCliProxy(unittest.TestCase):
     def test_along_run_benign_command_exits_zero(self):

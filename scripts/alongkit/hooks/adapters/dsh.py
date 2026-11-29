@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from .claude import ClaudeCodeAdapter, EVENT_TYPE_MAP as CLAUDE_EVENT_MAP
 from .base import BaseAdapter
+from . import normalize
 from ..models import GateDecision, GateResult, HookEvent, HookEventType
 
 
@@ -214,9 +215,10 @@ class DeepSeekHarnessAdapter(ClaudeCodeAdapter):
         # Normalize file path and content for filesystem mutations. The gates read
         # TargetFile/CodeContent/ReplacementContent/content; a payload that carried only
         # `new_string` would otherwise reach no content gate at all.
-        if tool_name in ("write_to_file", "replace_file_content"):
+        if tool_name in ("write_to_file", "replace_file_content", "view_file", "read_file", "delete_file"):
             path = (
-                tool_args.get("Path")
+                tool_args.get("TargetFile")
+                or tool_args.get("Path")
                 or tool_args.get("file_path")
                 or tool_args.get("path")
                 or ""
@@ -230,6 +232,7 @@ class DeepSeekHarnessAdapter(ClaudeCodeAdapter):
             tool_args.setdefault("CodeContent", tool_args["content"])
 
         if tool_name == "replace_file_content":
+            normalize.apply_multi_edit_content(tool_args)
             for key in ("new_string", "new_content", "new_source", "content"):
                 if tool_args.get(key):
                     tool_args.setdefault("ReplacementContent", tool_args[key])

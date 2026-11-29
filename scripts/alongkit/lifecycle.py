@@ -29,7 +29,7 @@ import sys
 import tempfile
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
-from . import closeout, entities, frontmatter, gates, markdown, proc, repo, session, testruns, textio, transaction, verify, worktree
+from . import closeout, entities, frontmatter, gates, markdown, proc, repo, session, testruns, textio, transaction, typography, verify, worktree
 
 LIFECYCLE_ACTIONS: tuple = ("build", "test", "dev", "debug")
 
@@ -828,6 +828,11 @@ def _issue_folder_changes(dest_file: Optional[str], top: str, changed_keys: Dict
     return found
 
 
+def _format_commit_paths_cli(paths: Sequence[str]) -> str:
+    """Format git-top relative paths for copy-pasteable `--paths` hints."""
+    return " ".join(shlex.quote(p) if (" " in p or "\t" in p) else p for p in paths)
+
+
 def _warn_uncommitted_work(
     repo_root: str,
     slug: str,
@@ -845,8 +850,9 @@ def _warn_uncommitted_work(
         return []
     changed_keys = {closeout.path_key(p): p for p in changes}
 
-    attributed_paths = [repo.canonical_relpath(os.path.join(repo_root, p), top) for p in attributed_map]
-    dirty_attributed = [changed_keys[closeout.path_key(p)] for p in attributed_paths if closeout.path_key(p) in changed_keys]
+    dirty_attributed = closeout.resolve_attributed_paths(
+        repo_root, top, attributed_map, changed_keys, log_path=log_path,
+    )
     if not dirty_attributed:
         return []
 
@@ -862,7 +868,7 @@ def _warn_uncommitted_work(
     print(f"[Warning] Issue '{slug}' wrapped with uncommitted attributed files:")
     for p in uncommitted:
         print(f"  - {p}")
-    paths_str = " ".join(uncommitted)
+    paths_str = _format_commit_paths_cli(uncommitted)
     print(f"Commit them with:\n  along commit -i {slug} --paths {paths_str}")
     return uncommitted
 
@@ -880,6 +886,7 @@ def _auto_commit_wrapped_work(
     no_verify: bool = False,
     bypass_reason: Optional[str] = None,
     extra_projections: Optional[List[str]] = None,
+    decisions: Optional[List[str]] = None,
 ) -> int:
     """Automatically commit attributed files and wrap metadata [feat--atomic-wrap-commit-and-start-guard] REQ-1."""
     from . import closeout
@@ -891,8 +898,9 @@ def _auto_commit_wrapped_work(
         return 0
     changed_keys = {closeout.path_key(p): p for p in changes}
 
-    attributed_paths = [repo.canonical_relpath(os.path.join(repo_root, p), top) for p in attributed_map]
-    dirty_attributed = [changed_keys[closeout.path_key(p)] for p in attributed_paths if closeout.path_key(p) in changed_keys]
+    dirty_attributed = closeout.resolve_attributed_paths(
+        repo_root, top, attributed_map, changed_keys, log_path=log_path,
+    )
 
     dirty_entities: List[str] = _issue_folder_changes(dest_file, top, changed_keys)
     for path in (dest_file, log_path):
@@ -902,24 +910,56 @@ def _auto_commit_wrapped_work(
             if pk in changed_keys:
                 dirty_entities.append(changed_keys[pk])
 
-    dirty_projections: List[str] = []
-    for proj in closeout.PROJECTION_FILES:
+    state_projections: List[str] = []
+    for proj in closeout.WRAP_STATE_PROJECTION_FILES:
         proj_abs = os.path.join(repo_root, proj)
         if os.path.isfile(proj_abs):
             top_rel = repo.canonical_relpath(proj_abs, top)
             pk = closeout.path_key(top_rel)
             if pk in changed_keys:
-                dirty_projections.append(changed_keys[pk])
-
-    for p in extra_projections or []:
-        pk = closeout.path_key(p)
-        if pk in changed_keys:
-            dirty_projections.append(changed_keys[pk])
+                state_projections.append(changed_keys[pk])
 
     # Engine-refreshed managed blocks carry no edit events [bug--wrap-misses-engine-writes].
     dirty_managed = closeout.managed_only_agents_changes(repo_root, changes)
 
-    commit_paths = sorted(dict.fromkeys(dirty_attributed + dirty_entities + dirty_projections + dirty_managed))
+    kb_candidates: List[str] = []
+    extra_non_index: List[str] = []
+    for p in extra_projections or []:
+        pk = closeout.path_key(p)
+        if pk not in changed_keys:
+            continue
+        cand = changed_keys[pk]
+        if closeout.is_compiled_projection(cand, top):
+            kb_candidates.append(cand)
+        else:
+            extra_non_index.append(cand)
+
+    owned_adr_docs = closeout.session_decision_docs(
+        repo_root, top, changes,
+        decision_slugs=decisions or (),
+        attributed_paths=dirty_attributed,
+    )
+    for cand in owned_adr_docs:
+        if cand not in extra_non_index:
+            extra_non_index.append(cand)
+
+    base_commit_paths = dirty_attributed + dirty_entities + state_projections + dirty_managed + extra_non_index
+    allow_dec_index = closeout.has_session_adr(base_commit_paths, decisions=decisions or ())
+    if allow_dec_index:
+        # Include docs/decisions/INDEX.md when an owned ADR belongs to this wrap, even if written pre-wrap.
+        dec_idx_abs = os.path.join(repo_root, "docs", "decisions", "INDEX.md")
+        if os.path.isfile(dec_idx_abs):
+            pk = closeout.path_key(repo.canonical_relpath(dec_idx_abs, top))
+            if pk in changed_keys:
+                kb_candidates.append(changed_keys[pk])
+
+    dirty_projections, excluded_projs = closeout.filter_safe_projections(
+        top, kb_candidates, base_commit_paths, changes, allow_decision_index=allow_dec_index,
+    )
+    for excl_path, excl_reason in excluded_projs:
+        print(f"[Notice] Excluded '{excl_path}' from wrap commit: {excl_reason}.")
+
+    commit_paths = sorted(dict.fromkeys(base_commit_paths + dirty_projections))
     if not commit_paths:
         return 0
 
@@ -959,7 +999,7 @@ def _auto_commit_wrapped_work(
         # without affecting any unrelated files already in the index.
         proc.git(["reset", "HEAD", "--", *abs_paths], cwd=top)
         err_line = result.stderr.strip() if result.stderr else (result.stdout.strip().splitlines()[-1] if result.stdout else "pre-commit gate failed")
-        paths_str = " ".join(commit_paths)
+        paths_str = _format_commit_paths_cli(commit_paths)
         print(f"wrap: failed to commit ({err_line}); next: along commit -i {slug} --paths {paths_str}", file=sys.stderr)
         return result.returncode
 
@@ -1230,6 +1270,89 @@ def _check_webdev_wrap_blockers(repo_root: str, slug: str) -> List[str]:
     return blockers
 
 
+def _wrap_typography_findings(
+    repo_root: str,
+    slug: str,
+    src_file: str,
+    summary: Optional[str],
+) -> List[Tuple[str, List[Tuple[int, int, str]]]]:
+    """Collect banned typography findings in all wrap inputs and rendered blackboard output."""
+    found: List[Tuple[str, List[Tuple[int, int, str]]]] = []
+    candidates: List[Tuple[str, str]] = []
+
+    if src_file and os.path.isfile(src_file):
+        candidates.append((repo.safe_relpath(src_file, repo_root), src_file))
+
+    plan_file = session.plan_path(repo_root, slug)
+    if plan_file and os.path.isfile(plan_file):
+        candidates.append((repo.safe_relpath(plan_file, repo_root), plan_file))
+
+    sdir = session.get_session_dir(repo_root, slug)
+    if os.path.isdir(sdir):
+        for name in ("research.md", "notes.md", "execution_trace.md", "handoff.md", "blackboard.json", "plan.md"):
+            path = os.path.join(sdir, name)
+            if os.path.isfile(path):
+                candidates.append((repo.safe_relpath(path, repo_root), path))
+        for sub in ("reviews", "questions"):
+            subdir = os.path.join(sdir, sub)
+            if os.path.isdir(subdir):
+                for entry in sorted(os.listdir(subdir)):
+                    path = os.path.join(subdir, entry)
+                    if os.path.isfile(path):
+                        candidates.append((repo.safe_relpath(path, repo_root), path))
+
+    seen_paths = set()
+    for label, path in candidates:
+        real = os.path.realpath(path)
+        if real in seen_paths:
+            continue
+        seen_paths.add(real)
+        try:
+            text = textio.read_text(path, strict=True)
+        except (OSError, UnicodeDecodeError) as exc:
+            found.append((f"{label} ({exc})", [(1, 1, "unreadable UTF-8")]))
+            continue
+        hits = typography.findings(text)
+        if hits:
+            found.append((label, hits))
+
+    if summary:
+        sum_hits = typography.findings(summary)
+        if sum_hits:
+            found.append(("--summary", sum_hits))
+
+    rendered = session.render_blackboard_markdown(repo_root, slug)
+    if rendered:
+        ren_hits = typography.findings(rendered)
+        if ren_hits and not found:
+            found.append((f"rendered blackboard for '{slug}'", ren_hits))
+
+    return found
+
+
+def _format_typography_findings(
+    findings_by_source: Sequence[Tuple[str, List[Tuple[int, int, str]]]],
+) -> str:
+    """Format per-file typography findings without mutating inputs."""
+    from collections import Counter
+
+    lines: List[str] = []
+    for label, hits in findings_by_source:
+        counts = Counter(
+            ch if ch == "unreadable UTF-8" else typography.name_of(ch)
+            for _line, _col, ch in hits
+        )
+        summary_parts = ", ".join(f"{n} {name}" for name, n in counts.items())
+        line_nums = sorted({ln for ln, _col, _ch in hits})
+        if len(line_nums) == 1:
+            loc = f"line {line_nums[0]}"
+        else:
+            shown = ", ".join(str(x) for x in line_nums[:5])
+            loc = f"lines {shown}" + (f", +{len(line_nums) - 5} more" if len(line_nums) > 5 else "")
+        lines.append(f"  {label}: {summary_parts} ({loc})")
+    return "\n".join(lines)
+
+
 def execute_wrap(
     repo_root: str,
     slug: str,
@@ -1431,6 +1554,26 @@ def execute_wrap(
             if not _force_allowed():
                 return 2
             forced.append(f"Wrapped with unverified webdev checks ({'; '.join(webdev_blockers)}): {force_reason}")
+
+    # 0. Pre-Flight Typography Gate (validate blackboard/wrap inputs & repo before mutations)
+    if not dry_run:
+        wrap_typo = _wrap_typography_findings(repo_root, clean_slug, src_file, summary)
+        if wrap_typo:
+            print(
+                "[Error] Wrap aborted: banned typography found in wrap inputs:\n"
+                + _format_typography_findings(wrap_typo)
+                + "\n  Clean the typography before wrapping. Nothing was changed.",
+                file=sys.stderr,
+            )
+            return 1
+        if not no_commit and not no_verify:
+            if not gates.typography_gate(repo_root, "Wrap Quality Gate"):
+                print(
+                    "[Error] Wrap aborted: repository contains banned typography that would fail auto-commit. "
+                    "Clean the typography (or run 'along sanitize --write') before wrapping. Nothing was changed.",
+                    file=sys.stderr,
+                )
+                return 1
 
     # 1. Pre-Flight Test Gate
     if not no_verify and not dry_run:
@@ -1648,9 +1791,9 @@ def execute_wrap(
         # transaction cannot undo, so they run after the commit; a failure warns.
         # [bug--wrap-not-transactional] REQ-2
         kb_written: List[str] = []
+        top = closeout.git_top(repo_root)
         kb_script = repo.resolve_tool_script("along_kb_sync.py", repo_root)
         if kb_script:
-            top = closeout.git_top(repo_root)
             pre = closeout.content_fingerprint(top, sorted(closeout.git_changes(repo_root))) if top else {}
             kb_cmd = [kb_script, repo_root]
             issue_type = str(issue.get("type", "")).lower()
@@ -1684,10 +1827,10 @@ def execute_wrap(
                             print(f"[Notice] Worktree removal deferred (file locks); run 'along worktree gc' later.")
                     except OSError as exc:
                         print(f"[Notice] Worktree not removed: {exc}. Run 'along worktree remove {clean_slug}'.")
-        print(f"-> [OK] Successfully wrapped up '{clean_slug}'.")
-        if usage_line:
-            print(f"-> Token usage: {usage_line}")
         if no_commit:
+            print(f"-> [OK] Successfully wrapped up '{clean_slug}'.")
+            if usage_line:
+                print(f"-> Token usage: {usage_line}")
             _warn_uncommitted_work(repo_root, clean_slug, attributed_map, dest_file, log_path)
             return 0
         code = _auto_commit_wrapped_work(
@@ -1703,7 +1846,17 @@ def execute_wrap(
             no_verify=no_verify,
             bypass_reason=bypass_reason or force_reason,
             extra_projections=kb_written,
+            decisions=decisions,
         )
+        if code == 0:
+            print(f"-> [OK] Successfully wrapped up '{clean_slug}'.")
+            if usage_line:
+                print(f"-> Token usage: {usage_line}")
+        else:
+            print(
+                f"[Error] Wrap updated entity state for '{clean_slug}', but auto-commit failed (exit {code}).",
+                file=sys.stderr,
+            )
         return code
 
     except (OSError, RuntimeError, ValueError, KeyError, frontmatter.FrontmatterError) as exc:

@@ -65,9 +65,9 @@
 - [ ] `(task)` [reconcile-dashboard-ui-core-conventions](ISSUES/task--reconcile-dashboard-ui-core-conventions.md)
 
 ## Done (recent)
+- [x] `(bug)` [wrap-commit-and-antigravity-hooks](ISSUES/done/bug--wrap-commit-and-antigravity-hooks.md)
 - [x] `(debt)` [decouple-protocol-and-toolchain-versioning](ISSUES/done/debt--decouple-protocol-and-toolchain-versioning.md)
 - [x] `(task)` [deepseek-telemetry-and-timeout](ISSUES/done/task--deepseek-telemetry-and-timeout.md)
 - [x] `(feat)` [cursor-agent-and-rules-integration](ISSUES/done/feat--cursor-agent-and-rules-integration.md)
 - [x] `(docs)` [count-claim-and-plan-approval-drift](ISSUES/done/docs--count-claim-and-plan-approval-drift.md)
-- [x] `(debt)` [docs-and-skills-test-hardening](ISSUES/done/debt--docs-and-skills-test-hardening.md)
-<!-- 370 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 371 older completed issue(s) archived in .along/ISSUES/done/ -->

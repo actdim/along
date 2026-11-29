@@ -228,6 +228,7 @@ def _extract_target_file(event: HookEvent) -> str:
     return (
         args.get("TargetFile")
         or args.get("target_file")
+        or args.get("Path")
         or args.get("path")
         or args.get("FilePath")
         or args.get("file_path")
@@ -236,16 +237,20 @@ def _extract_target_file(event: HookEvent) -> str:
 
 
 def _extract_content(event: HookEvent) -> str:
+    from .adapters.normalize import extract_multi_edit_text
+
     tool = event.tool_name
     args = event.tool_args
     if tool in ("write_to_file", "write_file", "create_file"):
-        return args.get("CodeContent") or args.get("content") or ""
-    elif tool in ("replace_file_content", "edit_file", "patch_file"):
+        return args.get("CodeContent") or args.get("Content") or args.get("content") or ""
+    elif tool in ("replace_file_content", "edit_file", "patch_file", "multi_replace_file_content", "multiedit"):
         return (
             args.get("ReplacementContent")
             or args.get("replacement_content")
+            or args.get("Replacement")
             or args.get("new_string")
             or args.get("content")
+            or extract_multi_edit_text(args.get("edits") or args.get("ReplacementChunks"))
             or ""
         )
     return ""
@@ -1108,7 +1113,7 @@ def _extract_all_target_paths(event: HookEvent) -> List[str]:
     args = event.tool_args or {}
     paths: List[str] = []
     for k in (
-        "TargetFile", "target_file", "path", "FilePath", "file_path",
+        "TargetFile", "target_file", "Path", "path", "FilePath", "file_path",
         "AbsolutePath", "TargetPath", "target_path", "filename", "file",
     ):
         val = args.get(k)

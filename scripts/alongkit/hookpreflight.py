@@ -43,7 +43,7 @@ _CWD_KEYS = ("cwd", "workspace_root", "workspaceRoot", "workdir")
 
 #: Tool argument keys naming the path a read or search targets.
 _PATH_KEYS = (
-    "TargetFile", "target_file", "file_path", "FilePath", "notebook_path", "path",
+    "TargetFile", "target_file", "file_path", "FilePath", "Path", "notebook_path", "path",
     "AbsolutePath", "DirectoryPath", "SearchDirectory", "SearchPath", "Directory", "filename",
 )
 

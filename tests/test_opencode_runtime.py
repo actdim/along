@@ -127,6 +127,20 @@ class TestOpenCodeAdapter(unittest.TestCase):
         )
         self.assertEqual(tw_ev.tool_name, "write_to_file")
 
+    def test_parse_multiedit_tool(self):
+        payload = json.dumps({
+            "tool": "multiedit",
+            "args": {
+                "filePath": "src/multi.py",
+                "edits": [{"oldString": "a", "newString": "b"}],
+            },
+            "sessionID": "ses-opencode-108",
+        })
+        ev = self.adapter.parse(payload, event_type=HookEventType.POST_TOOL_USE)
+        self.assertEqual(ev.tool_name, "replace_file_content")
+        self.assertEqual(ev.tool_args.get("TargetFile"), "src/multi.py")
+        self.assertEqual(ev.tool_args.get("ReplacementContent"), "b")
+
 
 class TestOpenCodeSessionAndDetection(unittest.TestCase):
     def test_detect_agent_from_session_id(self):

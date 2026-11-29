@@ -56,7 +56,7 @@ PATH_READ_TOOLS: Tuple[str, ...] = ("view_file", "read_file", "view_image", "lis
 
 #: Keys that name the path a tool touches, across runtimes.
 PATH_ARG_KEYS: Tuple[str, ...] = (
-    "TargetFile", "target_file", "file_path", "FilePath", "notebook_path", "path",
+    "TargetFile", "target_file", "file_path", "FilePath", "Path", "notebook_path", "path",
     "AbsolutePath", "DirectoryPath", "SearchDirectory", "SearchPath", "Directory", "filename",
 )
 CWD_ARG_KEYS: Tuple[str, ...] = ("Cwd", "cwd", "working_directory", "WorkingDirectory")

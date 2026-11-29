@@ -835,6 +835,37 @@ class TestCloseoutScenario(unittest.TestCase):
         changes = closeout.git_changes(self.root)
         self.assertNotIn("src/alpha.py", changes)
 
+    def test_closeout_excludes_unrelated_dirty_decision_index_and_adr(self):
+        """[bug--wrap-commit-and-antigravity-hooks]: closeout skips unrelated dirty docs/decisions/INDEX.md."""
+        from alongkit import closeout
+        _co_put(self.root, "docs/decisions/INDEX.md", "---\nprotocol: along\ntype: index\n---\n# Decisions\n")
+        _co_git(self.root, "add", "docs/decisions/INDEX.md")
+        _co_git(self.root, "commit", "-q", "-m", "add decision index")
+        self.base = _co_git(self.root, "rev-parse", "HEAD").strip()
+
+        # Unrelated pre-existing dirty decision ADR + updated index (neither belongs to alpha/beta).
+        _co_put(
+            self.root,
+            ".along/DECISIONS/ADR-2026-11-28--other.md",
+            "---\nprotocol: along\nid: ADR-2026-11-28--other\nslug: other\nstatus: accepted\ndate: 2026-11-28\n---\n\n# Other\n",
+        )
+        _co_put(self.root, "docs/decisions/ADR-2026-11-28--other.md", "# Other\n")
+        _co_put(
+            self.root,
+            "docs/decisions/INDEX.md",
+            "---\nprotocol: along\ntype: index\n---\n# Decisions\n\n- [Other](ADR-2026-11-28--other.md)\n",
+        )
+
+        session.record_closeout_approval(self.root, self.closer, ["alpha", "beta"])
+        self.assertEqual(self.close(ready=True, push=False), 0)
+        commits = self.commits()
+        committed_all = set().union(*(paths for _subj, paths in commits))
+        self.assertNotIn("docs/decisions/INDEX.md", committed_all)
+        self.assertNotIn("docs/decisions/ADR-2026-11-28--other.md", committed_all)
+        remaining_changes = closeout.git_changes(self.root)
+        self.assertIn("docs/decisions/INDEX.md", remaining_changes)
+        self.assertIn("docs/decisions/ADR-2026-11-28--other.md", remaining_changes)
+
 
 class TestWrapCommitsPackageIndex(GitFixture):
     """Verifies wrap commits package-level compiled projections changed by kb-sync. [bug--stop-gate-false-positives] REQ-3"""

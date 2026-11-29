@@ -13,6 +13,7 @@ import json
 from typing import Any, Dict, Optional, Tuple
 
 from .base import BaseAdapter
+from . import normalize
 from ..models import GateResult, HookEvent, HookEventType
 
 
@@ -101,6 +102,9 @@ TOOL_NAME_MAP: Dict[str, str] = {
     "StrReplace": "replace_file_content",
     "str_replace": "replace_file_content",
     "MultiEdit": "replace_file_content",
+    "multiedit": "replace_file_content",
+    "multi_edit": "replace_file_content",
+    "multi_replace_file_content": "replace_file_content",
     "NotebookEdit": "replace_file_content",
     "edit_notebook": "replace_file_content",
     "search_replace": "replace_file_content",
@@ -238,17 +242,17 @@ class GenericCliAdapter(BaseAdapter):
         else:
             # Check if arguments are in root payload
             for k in (
-                "CommandLine", "command", "cmd", "TargetFile", "target_file", "file_path",
+                "CommandLine", "command", "cmd", "TargetFile", "target_file", "Path", "file_path",
                 "FilePath", "AbsolutePath", "DirectoryPath", "SearchPath", "SearchDirectory",
-                "Directory", "filename", "path", "file", "CodeContent", "content",
-                "ReplacementContent", "new_string", "patch",
+                "Directory", "filename", "path", "file", "CodeContent", "Content", "content",
+                "ReplacementContent", "Replacement", "new_string", "patch", "edits", "ReplacementChunks",
             ):
                 if k in payload:
                     tool_args[k] = payload[k]
 
         # Normalize file targets
         for key in (
-            "file_path", "filePath", "FilePath", "target_file", "AbsolutePath",
+            "Path", "file_path", "filePath", "FilePath", "target_file", "AbsolutePath",
             "DirectoryPath", "path", "file", "target", "filename",
         ):
             if key in tool_args and "TargetFile" not in tool_args:
@@ -256,14 +260,15 @@ class GenericCliAdapter(BaseAdapter):
                 break
 
         # Normalize write content
-        for key in ("content", "code", "text", "file_text", "CodeContent"):
+        for key in ("Content", "content", "code", "text", "file_text", "CodeContent"):
             if key in tool_args and "CodeContent" not in tool_args:
                 if tool_name not in ("run_command", "execute", "bash", "shell", "powershell", "cmd"):
                     tool_args["CodeContent"] = tool_args[key]
                     break
 
         # Normalize edit / replacement content
-        for key in ("new_string", "newString", "replacement", "new_content", "patch", "ReplacementContent"):
+        normalize.apply_multi_edit_content(tool_args)
+        for key in ("Replacement", "new_string", "newString", "replacement", "new_content", "patch", "ReplacementContent"):
             if key in tool_args:
                 tool_args.setdefault("ReplacementContent", tool_args[key])
                 tool_args.setdefault("content", tool_args[key])

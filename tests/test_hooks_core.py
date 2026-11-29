@@ -237,6 +237,107 @@ class TestAntigravityAdapter(unittest.TestCase):
         self.assertEqual(data["decision"], "deny")
         self.assertEqual(data["reason"], "Forbidden character")
 
+    def test_format_allow_notice_omits_system_message_and_additional_context(self):
+        self.adapter.parse(json.dumps({
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "Get-Process | ? { $_ -match 'pytest' }"}},
+        }), event_type=HookEventType.PRE_TOOL_USE)
+        result = GateResult(decision=GateDecision.ALLOW, notice="[Along] Raw test advisory.")
+        code, output_str = self.adapter.format_response(result)
+        self.assertEqual(code, 0)
+        data = json.loads(output_str)
+        self.assertEqual(data["decision"], "allow")
+        self.assertEqual(data["reason"], "[Along] Raw test advisory.")
+        self.assertNotIn("systemMessage", data)
+        self.assertNotIn("additionalContext", data)
+        self.assertTrue(set(data.keys()).issubset({"decision", "reason", "permissionOverrides", "overwrite"}))
+
+    def test_parse_antigravity2_path_content_replacement_and_multi_replace(self):
+        ev_write = self.adapter.parse(json.dumps({
+            "toolCall": {"name": "write_file", "args": {"Path": "src/a.py", "Content": "x = 1\n"}},
+        }), event_type=HookEventType.POST_TOOL_USE)
+        self.assertEqual(ev_write.tool_name, "write_file")
+        self.assertEqual(ev_write.tool_args["TargetFile"], "src/a.py")
+        self.assertEqual(ev_write.tool_args["CodeContent"], "x = 1\n")
+
+        ev_edit = self.adapter.parse(json.dumps({
+            "toolCall": {"name": "edit_file", "args": {"Path": "src/b.py", "Target": "a", "Replacement": "b"}},
+        }), event_type=HookEventType.POST_TOOL_USE)
+        self.assertEqual(ev_edit.tool_name, "edit_file")
+        self.assertEqual(ev_edit.tool_args["TargetFile"], "src/b.py")
+        self.assertEqual(ev_edit.tool_args["ReplacementContent"], "b")
+        self.assertEqual(ev_edit.tool_args["OldString"], "a")
+
+        ev_multi = self.adapter.parse(json.dumps({
+            "toolCall": {
+                "name": "multi_replace_file_content",
+                "args": {
+                    "TargetFile": "src/c.py",
+                    "ReplacementChunks": [{"ReplacementContent": "c1"}, {"ReplacementContent": "c2"}],
+                },
+            },
+        }), event_type=HookEventType.POST_TOOL_USE)
+        self.assertEqual(ev_multi.tool_name, "replace_file_content")
+        self.assertEqual(ev_multi.tool_args["TargetFile"], "src/c.py")
+        self.assertEqual(ev_multi.tool_args["ReplacementContent"], "c1\nc2")
+
+    def test_post_tool_use_antigravity_tools_record_attribution(self):
+        from alongkit import session, textio
+        from alongkit.hooks.predicates import record_tool_activity
+
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, ".along", "ISSUES"), exist_ok=True)
+            textio.write_text(
+                os.path.join(tmp, ".along", "ISSUES", "feat--alpha.md"),
+                "---\nprotocol: along\nslug: alpha\ntype: feat\nstatus: in-progress\n---\n\n# alpha\n",
+                newline="\n",
+            )
+            key = session.session_key("antigravity", "conv-agy-attr")
+            session.init_session(tmp, "alpha")
+            session.bind_session(tmp, "alpha", key=key)
+
+            for name, args in (
+                ("write_file", {"Path": os.path.join(tmp, "src", "w.py"), "Content": "w = 1\n"}),
+                ("edit_file", {"Path": os.path.join(tmp, "src", "e.py"), "Target": "a", "Replacement": "b"}),
+                ("multi_replace_file_content", {
+                    "TargetFile": os.path.join(tmp, "src", "m.py"),
+                    "ReplacementChunks": [{"ReplacementContent": "m = 1\n"}],
+                }),
+            ):
+                ev = self.adapter.parse(json.dumps({
+                    "toolCall": {"name": name, "args": args},
+                    "conversationId": "conv-agy-attr",
+                    "workspacePaths": [tmp],
+                }), event_type=HookEventType.POST_TOOL_USE)
+                record_tool_activity(ev, tmp)
+
+            attr = session.attributed_files(tmp, "alpha")
+            self.assertEqual(sorted(attr.keys()), ["src/e.py", "src/m.py", "src/w.py"])
+
+    def test_cli_invocation_advisory_notice_has_no_system_message(self):
+        script_path = os.path.join(SCRIPTS_DIR, "along_hook.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, ".along", "ISSUES"), exist_ok=True)
+            os.makedirs(os.path.join(tmp, ".along", "scripts"), exist_ok=True)
+            with open(os.path.join(tmp, ".along", "scripts", "test.py"), "w", encoding="utf-8") as fh:
+                fh.write("# Status: verified\nprint('ok')\n")
+            payload = json.dumps({
+                "toolCall": {
+                    "name": "run_command",
+                    "args": {"CommandLine": "Get-Process | Where-Object { $_.CommandLine -match 'pytest' }"},
+                },
+                "workspacePaths": [tmp],
+            })
+            res = proc.run_capture(
+                [sys.executable, script_path, "--runtime", "antigravity", "--event", "PreToolUse", "--repo-root", tmp],
+                stdin_text=payload,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            data = json.loads(res.stdout)
+            self.assertEqual(data["decision"], "allow")
+            self.assertIn("test_before_stop", data.get("reason", ""))
+            self.assertNotIn("systemMessage", data)
+            self.assertNotIn("additionalContext", data)
+
 
 class TestEngineGovernanceAndAudit(unittest.TestCase):
     def test_shadow_mode_permits_execution_and_logs(self):

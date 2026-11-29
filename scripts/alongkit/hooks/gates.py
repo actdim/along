@@ -15,6 +15,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from .. import repo, sanitizer, typography
+from .adapters.normalize import extract_multi_edit_text
 from .models import GateDecision, GateResult, HookEvent, HookEventType
 from .predicates import (
     DANGEROUS_CLI_PATTERNS,
@@ -45,13 +46,21 @@ class TypographyGate(BaseGate):
         tool = event.tool_name
         args = event.tool_args
 
-        target_file = args.get("TargetFile") or args.get("target_file") or args.get("path") or ""
+        target_file = (
+            args.get("TargetFile") or args.get("target_file") or args.get("Path")
+            or args.get("file_path") or args.get("path") or ""
+        )
         content = ""
 
         if tool in ("write_to_file", "write_file", "create_file"):
-            content = args.get("CodeContent") or args.get("content") or ""
-        elif tool in ("replace_file_content", "edit_file", "patch_file"):
-            content = args.get("ReplacementContent") or args.get("replacement_content") or args.get("content") or ""
+            content = args.get("CodeContent") or args.get("Content") or args.get("content") or ""
+        elif tool in ("replace_file_content", "edit_file", "patch_file", "multi_replace_file_content", "multiedit"):
+            content = (
+                args.get("ReplacementContent") or args.get("replacement_content")
+                or args.get("Replacement") or args.get("new_string") or args.get("content")
+                or extract_multi_edit_text(args.get("edits") or args.get("ReplacementChunks"))
+                or ""
+            )
         else:
             return GateResult(decision=GateDecision.ALLOW, gate_name=self.name)
 
@@ -111,11 +120,14 @@ class ProjectionProtectionGate(BaseGate):
             return GateResult(decision=GateDecision.ALLOW, gate_name=self.name)
 
         tool = event.tool_name
-        if tool not in ("write_to_file", "write_file", "replace_file_content", "edit_file", "patch_file"):
+        if tool not in ("write_to_file", "write_file", "replace_file_content", "edit_file", "patch_file", "multi_replace_file_content", "multiedit"):
             return GateResult(decision=GateDecision.ALLOW, gate_name=self.name)
 
         args = event.tool_args
-        target = args.get("TargetFile") or args.get("target_file") or args.get("path") or ""
+        target = (
+            args.get("TargetFile") or args.get("target_file") or args.get("Path")
+            or args.get("file_path") or args.get("path") or ""
+        )
         if not target:
             return GateResult(decision=GateDecision.ALLOW, gate_name=self.name)
 

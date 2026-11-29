@@ -4,7 +4,7 @@ slug: session-lifecycle
 title: Session & Blackboard Lifecycle Guide
 type: guide
 created: 2026-10-06
-updated: 2026-10-06
+updated: 2026-11-28
 tags: [session, blackboard, plan, trace, wrap, purge, issue-done, session-log, gates]
 ---
 
@@ -118,6 +118,7 @@ Every way a blackboard leaves the repository writes it into the issue's session 
 
 ## 6. Committing wrapped work
 
-- **Atomic wrap auto-commit**: By default, `along wrap` automatically creates an atomic Git commit linked to the wrapped issue slug (`<type>: <summary> (refs #<slug>)`), bundling all attributed files, the moved issue file in `done/`, today's session log, and recompiled projections. Engine-written files carry no edit events, so two rules cover them. The managed `.along/PROTOCOL.md` counts as a projection. A changed `AGENTS.md` (root or nested) is included when its only difference from `HEAD` lies inside the managed `ALONG-PROTOCOL` / `ALONG-RULES` blocks; a hand edit outside them leaves it to attribution. `along session close` applies the same rules.
+- **Pre-flight typography validation**: Before mutating entity state, `along wrap` validates ASCII typography across all wrap-consumed inputs (the issue file, `plan.md`, `.along/.session/<slug>/{research.md,notes.md,execution_trace.md,handoff.md,blackboard.json,reviews/*,questions/*}`, `--summary`, and rendered blackboard markdown) and, when auto-committing without `--no-verify`, runs `gates.typography_gate` repo-wide so typography violations abort cleanly with zero mutated state. `along session close` likewise checks deliverable typography before wrapping ready issues.
+- **Atomic wrap auto-commit**: By default, `along wrap` automatically creates an atomic Git commit linked to the wrapped issue slug (`<type>: <summary> (refs #<slug>)`), bundling all session-attributed deliverables (resolved against `session.binding_root`, with session-log `files:` fallback on re-wraps), the moved issue file in `done/`, today's session log, and state/engine projections (`.along/ISSUES.md`, `.along/HISTORY.md`, `.along/PROTOCOL.md`, plus managed-only `AGENTS.md` changes). Compiled KB/ADR projections (`docs/INDEX.md`, `docs/decisions/INDEX.md`, `llms.txt`, `llms-full.txt`) ride along only when modified by the wrap (or belonging to `--decisions` / session-owned ADRs) and free of dangling links to uncommitted new files outside the commit set (`closeout.filter_safe_projections`). If auto-commit fails, `[OK] Successfully wrapped up` is suppressed and the emitted `next: along commit -i <slug> --paths ...` command carries the exact scoped deliverable and projection paths. `along session close` applies the same projection-safety and ADR-ownership filtering.
 - **Opting out with `--no-commit`**: When `--no-commit` is passed, `along wrap` leaves changes uncommitted. The wrap purge removes the session's binding but preserves a completion token, so a subsequent manual `along commit -i <slug> --paths ...` passes the plan gate without a new approval and consumes the token.
 - **Parallel closeout**: Several issues finished in parallel are closed in one step with `along session close`; the log of each one then also lists its attributed files in `files:`. See [Parallel Sessions](./topic--parallel-sessions.md).

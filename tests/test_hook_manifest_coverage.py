@@ -463,6 +463,14 @@ class TestDoctorManifestAndCursorNarrowing(unittest.TestCase):
 
     def test_doctor_clean_after_installing_updated_antigravity_manifest(self):
         install_antigravity_hooks(is_global=True, target_home=os.path.join(self.home, ".gemini", "config"))
+        cov = audit_manifest_coverage("antigravity")
+        self.assertTrue(cov["is_superset"], f"Antigravity manifest gaps: {cov}")
+        manifest = install_antigravity_hooks.__globals__["get_antigravity_hook_manifest"]()
+        pre_matcher = manifest["along-runtime-gates"]["PreToolUse"][0]["matcher"]
+        post_matcher = manifest["along-runtime-gates"]["PostToolUse"][0]["matcher"]
+        for alias in ("write_file", "edit_file", "multi_replace_file_content"):
+            self.assertIn(alias, pre_matcher.split("|"))
+            self.assertIn(alias, post_matcher.split("|"))
         out = self._run_doctor("antigravity")
         self.assertNotIn("excludes", out)
         self.assertNotIn("Runtime hook narrowing", out)

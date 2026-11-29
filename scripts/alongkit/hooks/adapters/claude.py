@@ -12,6 +12,7 @@ import json
 from typing import Any, Dict, Optional, Tuple
 
 from .base import BaseAdapter
+from . import normalize
 from ..models import GateDecision, GateResult, HookEvent, HookEventType
 
 
@@ -111,13 +112,8 @@ class ClaudeCodeAdapter(BaseAdapter):
             tool_args.setdefault("TargetFile", tool_args["path"])
 
         # MultiEdit carries a list of edits; the gates inspect the combined new text.
-        edits = tool_args.get("edits")
-        if raw_tool_name == "MultiEdit" and isinstance(edits, list):
-            combined = "\n".join(
-                str(e.get("new_string", "")) for e in edits if isinstance(e, dict)
-            )
-            tool_args.setdefault("ReplacementContent", combined)
-            tool_args.setdefault("content", combined)
+        if raw_tool_name == "MultiEdit":
+            normalize.apply_multi_edit_content(tool_args)
 
         # NotebookEdit carries the new cell source.
         if "new_source" in tool_args:

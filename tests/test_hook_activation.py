@@ -363,6 +363,18 @@ class TestActivityTrace(_TempRoot):
         self.assertIn("test_before_stop", data.get("systemMessage", ""))
         self.assertIn("additionalContext", data.get("hookSpecificOutput", {}))
 
+        from alongkit.hooks.adapters.antigravity import AntigravityAdapter
+        agy = AntigravityAdapter()
+        agy.parse(json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "pnpm run test"}}}),
+                  event_type=HookEventType.PRE_TOOL_USE)
+        agy_code, agy_out = agy.format_response(result)
+        self.assertEqual(agy_code, 0)
+        agy_data = json.loads(agy_out)
+        self.assertEqual(agy_data["decision"], "allow")
+        self.assertIn("test_before_stop", agy_data.get("reason", ""))
+        self.assertNotIn("systemMessage", agy_data)
+        self.assertNotIn("additionalContext", agy_data)
+
     def test_raw_test_runner_has_no_notice_without_lifecycle_hook(self):
         engine = HookEngine(config=HooksConfig(mode="enforce"), repo_root=self.root)
         event = _bash_tool_event("pnpm run test", self.root)

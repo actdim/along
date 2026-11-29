@@ -21,9 +21,9 @@ if __name__ == "__main__":
 import os
 import re
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import entities, frontmatter, proc, repo, session, textio
+from . import entities, frontmatter, markdown, proc, repo, sanitizer, session, textio
 
 #: Merge-like operations during which nothing may be closed.
 _OPERATION_MARKERS: Tuple[Tuple[str, str], ...] = (
@@ -407,6 +407,15 @@ PROJECTION_FILES: Tuple[str, ...] = (".along/ISSUES.md", ".along/HISTORY.md", "d
                                      "docs/decisions/INDEX.md", "llms.txt", "llms-full.txt",
                                      ".along/PROTOCOL.md")
 
+#: State/protocol projections every wrap or closeout updates unconditionally.
+#: Compiled KB/ADR indexes (`docs/INDEX.md`, `docs/decisions/INDEX.md`, `llms*.txt`)
+#: are included only when written by the current wrap/closeout and free of dangling links.
+WRAP_STATE_PROJECTION_FILES: Tuple[str, ...] = (
+    ".along/ISSUES.md",
+    ".along/HISTORY.md",
+    ".along/PROTOCOL.md",
+)
+
 #: File names `along kb-sync` / `along decision sync` compile at any level (root,
 #: subproject, package doc root). [bug--stop-gate-false-positives] REQ-1
 COMPILED_PROJECTION_NAMES: Tuple[str, ...] = ("llms.txt", "llms-full.txt")
@@ -587,6 +596,194 @@ def _is_wrap_byproduct(path: str) -> bool:
     return session.path_kind(path) in ("state", "docs") or name in ("llms.txt", "llms-full.txt")
 
 
+def resolve_attributed_paths(
+    repo_root: str,
+    top: str,
+    attributed_map: Dict[str, Any],
+    changed_keys: Dict[str, str],
+    log_path: Optional[str] = None,
+) -> List[str]:
+    """Resolve session-attributed deliverables to dirty git-top-relative paths.
+
+    Edit events record paths relative to `session.binding_root(repo_root)` (the workspace
+    root rather than a nested subproject). Falls back to `repo_root` when needed, and reads
+    `files:` from `log_path` when the ledger was already purged (e.g. already-done re-wrap).
+    """
+    source_map = attributed_map
+    if not source_map and log_path and os.path.isfile(log_path):
+        try:
+            source_map = _session_log_files(textio.read_text(log_path, strict=False))
+        except OSError:
+            source_map = {}
+
+    bind_root = session.binding_root(repo_root)
+    roots = (bind_root,) if repo._same_path(bind_root, repo_root) else (bind_root, repo_root)
+    resolved: List[str] = []
+    for raw_path in source_map:
+        for base in roots:
+            top_rel = repo.canonical_relpath(os.path.join(base, raw_path), top)
+            pk = path_key(top_rel)
+            if pk in changed_keys:
+                resolved.append(changed_keys[pk])
+                break
+    return list(dict.fromkeys(resolved))
+
+
+def _is_adr_doc_path(path: str) -> bool:
+    """True when `path` is an ADR markdown file under `.along/DECISIONS/` or `docs/decisions/`."""
+    norm = path_key(path).lstrip("/")
+    if not norm.endswith(".md"):
+        return False
+    fname = norm.rsplit("/", 1)[-1]
+    if fname in ("index.md", "decisions.md"):
+        return False
+    return (
+        norm.startswith(".along/decisions/")
+        or "/.along/decisions/" in norm
+        or norm.startswith("docs/decisions/")
+        or "/docs/decisions/" in norm
+    )
+
+
+def has_session_adr(paths: Sequence[str], decisions: Sequence[str] = ()) -> bool:
+    """True when the commit set or `--decisions` owns at least one ADR document."""
+    if any(str(d or "").strip() for d in decisions):
+        return True
+    return any(_is_adr_doc_path(p) for p in paths)
+
+
+def _match_decision_filenames(repo_root: str, decision_slugs: Sequence[str]) -> set:
+    """Collect canonical `ADR-*.md` filenames referenced by `decision_slugs`."""
+    names = set()
+    wanted = [str(s).strip() for s in decision_slugs if str(s or "").strip()]
+    if not wanted:
+        return names
+    for item in entities.scan_decisions(repo_root):
+        fname = str(item.get("filename") or "")
+        slug = str(item.get("slug") or "")
+        stem = fname[:-3] if fname.endswith(".md") else fname
+        for w in wanted:
+            w_clean = w[:-3] if w.endswith(".md") else w
+            if w_clean in (slug, stem) or stem.endswith(f"--{w_clean}"):
+                if fname:
+                    names.add(fname)
+    return names
+
+
+def session_decision_docs(
+    repo_root: str,
+    top: str,
+    changes: Dict[str, str],
+    *,
+    decision_slugs: Sequence[str] = (),
+    attributed_paths: Sequence[str] = (),
+) -> List[str]:
+    """Return dirty `.along/DECISIONS/ADR-*.md` and exported `docs/decisions/ADR-*.md` owned by the session."""
+    owned_names = _match_decision_filenames(repo_root, decision_slugs)
+    for p in attributed_paths:
+        if _is_adr_doc_path(p):
+            owned_names.add(repo.normalize_posix(p).rsplit("/", 1)[-1])
+    if not owned_names:
+        return []
+
+    changed_keys = {path_key(p): p for p in changes}
+    owned_files: List[str] = []
+    root_rel = repo.canonical_relpath(repo_root, top)
+    root_prefix = "" if root_rel in ("", ".") else root_rel
+    state_rel = repo.canonical_relpath(os.path.realpath(repo.state_dir(repo_root)), top)
+    state_prefix = "" if state_rel in ("", ".") else state_rel
+
+    for fname in sorted(owned_names):
+        for rel in (
+            f"{state_prefix}/DECISIONS/{fname}".lstrip("/"),
+            f"{root_prefix}/docs/decisions/{fname}".lstrip("/") if root_prefix else f"docs/decisions/{fname}",
+        ):
+            pk = path_key(rel)
+            if pk in changed_keys:
+                owned_files.append(changed_keys[pk])
+    return list(dict.fromkeys(owned_files))
+
+
+def _is_decision_index_path(path: str) -> bool:
+    norm = path_key(path).lstrip("/")
+    return norm == "docs/decisions/index.md" or norm.endswith("/docs/decisions/index.md")
+
+
+def _index_links_to_absent_target(
+    top: str,
+    rel_path: str,
+    commit_set: set,
+    changes: Dict[str, str],
+) -> bool:
+    """True if markdown projection `rel_path` links to an uncommitted new file outside `commit_set`."""
+    norm_p = repo.normalize_posix(rel_path).lstrip("/")
+    file_abs = os.path.join(top, *norm_p.split("/"))
+    if not os.path.isfile(file_abs):
+        return False
+    try:
+        text = textio.read_text(file_abs, strict=False)
+    except OSError:
+        return False
+
+    change_keys = {path_key(p): code for p, code in changes.items()}
+    file_dir = os.path.dirname(file_abs)
+    for link in markdown.find_links(text, skip_external=True):
+        target_rel = link.target.split("#", 1)[0].strip()
+        if not target_rel or markdown.is_placeholder(target_rel):
+            continue
+        abs_target = os.path.normpath(os.path.join(file_dir, target_rel))
+        if not repo.is_within(abs_target, top):
+            continue
+        target_pk = path_key(repo.canonical_relpath(abs_target, top))
+        status = change_keys.get(target_pk, "")
+        # Untracked (`??`) or staged-new (`A`) files are absent on clean checkout unless committed together.
+        is_new = status == "??" or (len(status) >= 2 and (status[0] == "A" or status[1] == "A"))
+        if is_new and target_pk not in commit_set:
+            return True
+    return False
+
+
+def filter_safe_projections(
+    top: str,
+    candidates: Sequence[str],
+    commit_base_paths: Sequence[str],
+    changes: Dict[str, str],
+    *,
+    allow_decision_index: bool,
+) -> Tuple[List[str], List[Tuple[str, str]]]:
+    """Exclude decision indexes without session ADR ownership and indexes with dangling links."""
+    remaining = list(dict.fromkeys(candidates))
+    excluded: List[Tuple[str, str]] = []
+
+    if not allow_decision_index:
+        kept_step1: List[str] = []
+        for p in remaining:
+            if _is_decision_index_path(p):
+                excluded.append((p, "no ADR in this commit owns docs/decisions/INDEX.md"))
+            else:
+                kept_step1.append(p)
+        remaining = kept_step1
+
+    base_set = {path_key(p) for p in commit_base_paths}
+    # Iterate until fixed point in case dropping an untracked index makes another index dangle.
+    while True:
+        current_set = base_set | {path_key(p) for p in remaining}
+        dropped_any = False
+        next_remaining: List[str] = []
+        for p in remaining:
+            if p.lower().endswith(".md") and is_compiled_projection(p, top):
+                if _index_links_to_absent_target(top, p, current_set, changes):
+                    excluded.append((p, "links to uncommitted file(s) outside this commit"))
+                    dropped_any = True
+                    continue
+            next_remaining.append(p)
+        remaining = next_remaining
+        if not dropped_any:
+            break
+
+    return remaining, excluded
+
+
 def issue_folder_files(issues_dir: str, ticket_name: str) -> List[str]:
     """Files of a ticket's folder (its plan) at both places a wrap touches: the open folder
     (deleted by the move) and the folder in done/. [feat--pre-approved-plans]"""
@@ -736,8 +933,27 @@ def run_closeout(repo_root: str, keys: Optional[List[str]] = None, ready: bool =
                "pushed": False, "today": entities.today_iso()}
         _save_run(real_root, run)
 
-    # Tests once for the whole closeout, before anything is wrapped.
+    # Tests and deliverable typography once before anything is wrapped.
     if not run["tested"]:
+        typo_bad: List[str] = []
+        for group in run["groups"]:
+            for rel in group.get("files", []):
+                abs_p = os.path.join(top, *repo.normalize_posix(rel).split("/"))
+                ext = os.path.splitext(abs_p)[1].lower()
+                if ext not in sanitizer.DEFAULT_SUFFIXES or not os.path.isfile(abs_p):
+                    continue
+                finding, skipped = sanitizer.inspect_file(abs_p, real_root)
+                if finding or skipped:
+                    typo_bad.append(rel)
+        if typo_bad:
+            print(
+                "[Error] Closeout aborted: banned typography or unreadable UTF-8 in deliverable(s):\n"
+                + "\n".join(f"  - {p}" for p in sorted(set(typo_bad)))
+                + "\n  Nothing was wrapped or committed.",
+                file=sys.stderr,
+            )
+            return 1
+
         outcome = gates.run_test_gate(real_root, "Closeout Quality Gate")
         if outcome not in (gates.TESTS_PASSED, gates.TESTS_SKIPPED):
             print(f"[Error] Test gate failed ({gates.test_gate_abort_reason(outcome)}): nothing was "
@@ -808,14 +1024,36 @@ def run_closeout(repo_root: str, keys: Optional[List[str]] = None, ready: bool =
         state_prefix = "" if state_rel in ("", ".") else state_rel
         root_rel = repo.canonical_relpath(real_root, top)
         root_prefix = "" if root_rel in ("", ".") else root_rel
-        projections = [((f"{state_prefix}/{p[len('.along/'):]}".lstrip("/")) if p.startswith(".along/")
-                        else (f"{root_prefix}/{p}".lstrip("/") if root_prefix else p)) for p in PROJECTION_FILES]
-        # Docs and state the wraps rewrote (KB provenance) go with the projections.
-        projections += [p for p in run.get("byproducts", []) if _is_wrap_byproduct(p)]
+        state_projs = [((f"{state_prefix}/{p[len('.along/'):]}".lstrip("/")) if p.startswith(".along/")
+                        else (f"{root_prefix}/{p}".lstrip("/") if root_prefix else p)) for p in WRAP_STATE_PROJECTION_FILES]
+        committed_base = [
+            f for g in run.get("groups", []) for f in g.get("files", [])
+        ] + [
+            f for ef in run.get("entity_files", {}).values() for f in ef
+        ]
+        allow_dec_index = has_session_adr(committed_base)
+        owned_adr_names = {
+            repo.normalize_posix(p).rsplit("/", 1)[-1]
+            for p in committed_base
+            if _is_adr_doc_path(p)
+        }
+        # Docs and state the wraps rewrote (KB provenance) go with the projections,
+        # excluding ADR exports not owned by any wrapped issue in this closeout.
+        byproducts = [
+            p for p in run.get("byproducts", [])
+            if _is_wrap_byproduct(p)
+            and (not _is_adr_doc_path(p) or repo.normalize_posix(p).rsplit("/", 1)[-1] in owned_adr_names)
+        ]
         current_changes = git_changes(real_root)
-        projections += managed_only_agents_changes(real_root, current_changes)
-        changed = {path_key(p) for p in current_changes}
-        projections = [p for p in dict.fromkeys(projections) if path_key(p) in changed]
+        dirty_managed = managed_only_agents_changes(real_root, current_changes)
+        changed_keys = {path_key(p): p for p in current_changes}
+        state_candidates = [changed_keys[path_key(p)] for p in state_projs + dirty_managed if path_key(p) in changed_keys]
+        kb_candidates = [changed_keys[path_key(p)] for p in byproducts if path_key(p) in changed_keys]
+        safe_kb, _excluded = filter_safe_projections(
+            top, kb_candidates, committed_base + state_candidates, current_changes,
+            allow_decision_index=allow_dec_index,
+        )
+        projections = list(dict.fromkeys(state_candidates + safe_kb))
         if projections:
             code = _commit(real_root, top, _commit_message(run["keys"], run["titles"], projections=True),
                            entities.parse_key(run["keys"][0])[1], projections)

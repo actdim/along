@@ -12,7 +12,26 @@ import json
 from typing import Any, Dict, Tuple
 
 from .base import BaseAdapter
+from . import normalize
 from ..models import GateDecision, GateResult, HookEvent, HookEventType
+
+
+#: Mapping from Antigravity IDE / 2.0 tool names to canonical hook tool names.
+TOOL_NAME_MAP: Dict[str, str] = {
+    "write_to_file": "write_to_file",
+    "write_file": "write_file",
+    "replace_file_content": "replace_file_content",
+    "edit_file": "edit_file",
+    "multi_replace_file_content": "replace_file_content",
+    "view_file": "view_file",
+    "read_file": "read_file",
+    "view_file_outline": "view_file",
+    "view_code_item": "view_file",
+    "list_dir": "list_dir",
+    "find_by_name": "find_by_name",
+    "grep_search": "grep_search",
+    "run_command": "run_command",
+}
 
 
 class AntigravityAdapter(BaseAdapter):
@@ -58,15 +77,34 @@ class AntigravityAdapter(BaseAdapter):
         tool_args: Dict[str, Any] = {}
         tool_call = payload.get("toolCall", {})
         if isinstance(tool_call, dict) and (tool_call.get("name") or tool_call.get("args")):
-            tool_name = tool_call.get("name", "")
-            tool_args = tool_call.get("args", {})
-            if not isinstance(tool_args, dict):
-                tool_args = {}
+            tool_name = str(tool_call.get("name") or "")
+            raw_args = tool_call.get("args", {})
+            tool_args = dict(raw_args) if isinstance(raw_args, dict) else {}
         elif payload:
             tool_name = str(payload.get("tool_name") or payload.get("tool") or "")
             raw_args = payload.get("tool_input") or payload.get("tool_args") or payload.get("args")
             if isinstance(raw_args, dict):
                 tool_args = dict(raw_args)
+
+        tool_name = TOOL_NAME_MAP.get(tool_name, tool_name)
+
+        # Normalize Antigravity 2.0 (Path/Content/Replacement) and IDE multi-chunk args.
+        for key in ("TargetFile", "Path", "file_path", "FilePath", "target_file", "AbsolutePath", "DirectoryPath", "path"):
+            val = tool_args.get(key)
+            if isinstance(val, str) and val.strip():
+                tool_args.setdefault("TargetFile", val)
+                tool_args.setdefault("file_path", val)
+                break
+
+        if "Content" in tool_args and tool_args["Content"] is not None:
+            tool_args.setdefault("CodeContent", tool_args["Content"])
+            tool_args.setdefault("content", tool_args["Content"])
+        if "Replacement" in tool_args and tool_args["Replacement"] is not None:
+            tool_args.setdefault("ReplacementContent", tool_args["Replacement"])
+            tool_args.setdefault("content", tool_args["Replacement"])
+        if "Target" in tool_args and tool_args["Target"] is not None:
+            tool_args.setdefault("OldString", tool_args["Target"])
+        normalize.apply_multi_edit_content(tool_args)
 
         workspace_root = ""
         ws_paths = payload.get("workspacePaths", [])
@@ -135,7 +173,10 @@ class AntigravityAdapter(BaseAdapter):
             response["permissionOverrides"] = result.permission_overrides
 
         if result.notice and getattr(self, "_last_event_type", None) == HookEventType.PRE_TOOL_USE:
-            response["systemMessage"] = result.notice
-            response["additionalContext"] = result.notice
+            # Antigravity PreToolUse protojson accepts only decision/reason/permissionOverrides/overwrite.
+            if "reason" not in response or not response["reason"]:
+                response["reason"] = result.notice
+            elif result.notice not in str(response["reason"]):
+                response["reason"] = f"{response['reason']}\n{result.notice}"
 
         return 0, json.dumps(response)

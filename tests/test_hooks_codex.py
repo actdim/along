@@ -211,6 +211,19 @@ class TestCodexAdapter(unittest.TestCase):
         self.assertEqual(event2.tool_args["ReplacementContent"], "y")
         self.assertEqual(event2.tool_args["old_string"], "x")
 
+    def test_parse_path_and_multiedit_edits(self):
+        payload = json.dumps({
+            "hook_event_name": "PostToolUse",
+            "tool_name": "MultiEdit",
+            "tool_input": {
+                "Path": "src/multi.py",
+                "edits": [{"old_string": "a", "new_string": "b"}, {"old_string": "c", "new_string": "d"}],
+            },
+        })
+        ev = self.adapter.parse(payload)
+        self.assertEqual(ev.tool_args["TargetFile"], "src/multi.py")
+        self.assertEqual(ev.tool_args["ReplacementContent"], "b\nd")
+
     def test_parse_empty_and_malformed_json_payloads(self):
         # Empty string
         event1 = self.adapter.parse("")

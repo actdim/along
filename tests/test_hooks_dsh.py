@@ -287,6 +287,18 @@ class TestDshModelFacingToolNames(unittest.TestCase):
         carried = event.tool_args.get("ReplacementContent") or event.tool_args.get("content")
         self.assertEqual(carried, "b", "the replacement text reaches no content gate")
 
+    def test_multiedit_edits_and_read_path_reach_gates(self):
+        multi = normalize.fail_closed(
+            self.adapter.parse(
+                bridge_payload("MultiEdit", {"Path": "src/m.py", "edits": [{"old_string": "a", "new_string": "x"}]})
+            )
+        )
+        self.assertEqual(multi.tool_name, "replace_file_content")
+        self.assertEqual(multi.tool_args.get("TargetFile"), "src/m.py")
+        self.assertEqual(multi.tool_args.get("ReplacementContent"), "x")
+        read_ev = normalize.fail_closed(self.adapter.parse(bridge_payload("read", {"Path": "src/r.py"})))
+        self.assertEqual(read_ev.tool_args.get("TargetFile"), "src/r.py")
+
 
 class TestDshAskCapability(unittest.TestCase):
     """The Claude-dialect bridge supports ask on PreToolUse, so a DSH session must be asked."""
