@@ -2,6 +2,11 @@
 
 All notable changes to this project, newest first.
 
+## v4.9.4 - 2026-11-29
+
+- fix: validate wrap typography pre-flight, scope wrap/closeout deliverables and projections, and fix Antigravity hook schema (refs #wrap-commit-and-antigravity-hooks)
+- refactor: Decoupled CURRENT_PROTOCOL_VERSION from CURRENT_VERSION across version.py, pyproject.toml, along_version_bump.py, doctor diagnostics, and release tests (refs #decouple-protocol-and-toolchain-versioning)
+
 ## v4.9.3 - 2026-11-25
 
 - fix(changelog): prioritize primary commit types in deduplicator and rebuild CHANGELOG.md (refs #changelog-deduplicator-priority-and-rebuild)
