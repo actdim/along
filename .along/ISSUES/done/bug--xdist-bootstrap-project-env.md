@@ -3,14 +3,16 @@ protocol: along
 protocol_version: "4.9.1"
 slug: xdist-bootstrap-project-env
 type: bug
-status: open
+status: done
+completed: 2026-11-29
 priority: low
 created: 2026-11-27
-updated: 2026-11-27
+updated: 2026-11-29
 agent: antigravity
 tags: [tests, bootstrap, windows]
 blocked_by: []
 related: []
+plan_status: approved
 ---
 
 # ensure_project_env test fails under xdist worker sys.argv
@@ -22,5 +24,5 @@ When running the suite with `python .along/scripts/test.py -n=auto -q`, `pytest-
 - REQ-1: `TestUpdateAndHooksHardening.test_ensure_project_env_reexecs_through_uv_project` (or `ensure_project_env`) MUST remain hermetic regardless of worker `sys.argv[0]` values during parallel test execution.
 
 ## Acceptance Criteria
-- [ ] `tests/test_update_and_hooks_hardening.py` passes both standalone and under `python .along/scripts/test.py -n=auto -q`
-- [ ] Automated tests in `tests/test_update_and_hooks_hardening.py` pass
+- [x] `tests/test_update_and_hooks_hardening.py` passes both standalone and under `python .along/scripts/test.py -n=auto -q`
+- [x] Automated tests in `tests/test_update_and_hooks_hardening.py` pass

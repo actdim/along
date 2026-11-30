@@ -4,7 +4,6 @@
 <!-- No active issues -->
 
 ## Backlog
-- [ ] `(bug)` [xdist-bootstrap-project-env](ISSUES/bug--xdist-bootstrap-project-env.md) - plan approved
 - [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
 - [ ] `(debt)` [canonical-path-gate-expansion](ISSUES/debt--canonical-path-gate-expansion.md)
 - [ ] `(debt)` [dashboard-retire-risk-spike-views](ISSUES/debt--dashboard-retire-risk-spike-views.md)
@@ -66,8 +65,8 @@
 
 ## Done (recent)
 - [x] `(feat)` [issue-bound-draft-plans](ISSUES/done/feat--issue-bound-draft-plans.md)
+- [x] `(bug)` [xdist-bootstrap-project-env](ISSUES/done/bug--xdist-bootstrap-project-env.md)
 - [x] `(bug)` [wrap-commit-and-antigravity-hooks](ISSUES/done/bug--wrap-commit-and-antigravity-hooks.md)
 - [x] `(bug)` [windows-dsh-cmd-case-test](ISSUES/done/bug--windows-dsh-cmd-case-test.md)
 - [x] `(debt)` [decouple-protocol-and-toolchain-versioning](ISSUES/done/debt--decouple-protocol-and-toolchain-versioning.md)
-- [x] `(task)` [deepseek-telemetry-and-timeout](ISSUES/done/task--deepseek-telemetry-and-timeout.md)
-<!-- 373 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 374 older completed issue(s) archived in .along/ISSUES/done/ -->

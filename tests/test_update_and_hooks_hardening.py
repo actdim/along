@@ -229,7 +229,7 @@ class TestUpdateAndHooksHardening(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.strip(), "absent")
 
-    def _run_ensure_project_env(self, root, have=False, which="uv", guard=None):
+    def _run_ensure_project_env(self, root, have=False, which="uv", guard=None, argv=None):
         """Run ensure_project_env; return (re-exec command or None, guard passed to _reexec)."""
         from alongkit import bootstrap
         captured = {}
@@ -239,7 +239,9 @@ class TestUpdateAndHooksHardening(unittest.TestCase):
             raise SystemExit(0)
 
         env = {bootstrap.PROJECT_GUARD_ENV: guard} if guard else {}
-        with mock.patch.object(bootstrap, "have_deps", return_value=have), \
+        effective_argv = [os.path.abspath(__file__)] if argv is None else list(argv)
+        with mock.patch.object(sys, "argv", effective_argv), \
+                mock.patch.object(bootstrap, "have_deps", return_value=have), \
                 mock.patch.object(bootstrap, "_reexec", side_effect=fake_reexec), \
                 mock.patch("shutil.which", return_value=which), \
                 mock.patch.dict(os.environ, env):
@@ -264,10 +266,11 @@ class TestUpdateAndHooksHardening(unittest.TestCase):
         self.assertEqual(guard, bootstrap.PROJECT_GUARD_ENV)
 
     def test_ensure_project_env_returns_when_it_cannot_or_need_not_help(self):
-        """Present modules, a set guard, no uv or no pyproject: no re-exec, never an exit."""
+        """Present modules, a set guard, no uv, no pyproject, or non-file argv: no re-exec, never an exit."""
         with tempfile.TemporaryDirectory() as root:
             self.assertIsNone(self._run_ensure_project_env(root)[0], "no pyproject.toml")
             textio.write_text(os.path.join(root, "pyproject.toml"), "[project]\nname = \"x\"\n")
+            self.assertIsNone(self._run_ensure_project_env(root, argv=["-c"])[0], "non-file argv[0] (xdist -c)")
             self.assertIsNone(self._run_ensure_project_env(root, which=None)[0], "no uv")
             self.assertIsNone(self._run_ensure_project_env(root, guard="1")[0], "already re-executed")
             command, _, guard_left = self._run_ensure_project_env(root, have=True, guard="1")
