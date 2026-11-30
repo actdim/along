@@ -433,7 +433,38 @@ class TestDeepSeekEnvironmentAndBinaryFallback(unittest.TestCase):
             repo_root=self.repo,
         )
         resolved = runner_default.resolve_binary()
-        self.assertTrue(resolved.endswith("dsh") or resolved.endswith("dsh.cmd"))
+        base_lower = os.path.basename(resolved).lower()
+        self.assertIn(base_lower, ("dsh", "dsh.cmd", "dsh.exe"))
+
+        with self.subTest("windows_uppercase_cmd_from_path"):
+            with mock.patch("shutil.which", return_value=r"C:\bin\dsh.CMD"):
+                cmd_resolved = runner_default.resolve_binary()
+            self.assertTrue(cmd_resolved.lower().endswith("dsh.cmd"))
+
+        with self.subTest("fallback_when_not_on_path_or_localappdata"):
+            with tempfile.TemporaryDirectory() as empty_appdata, \
+                    mock.patch("shutil.which", return_value=None), \
+                    mock.patch.dict(os.environ, {"LOCALAPPDATA": empty_appdata}):
+                self.assertEqual(runner_default.resolve_binary(), "dsh")
+
+        with self.subTest("localappdata_fallback_when_not_on_path"):
+            with tempfile.TemporaryDirectory() as fake_appdata:
+                fallback_bin = os.path.join(
+                    fake_appdata,
+                    "Programs",
+                    "DeepSeek Harness",
+                    "resources",
+                    "runtime",
+                    "cli",
+                    "bin",
+                    "dsh.cmd",
+                )
+                os.makedirs(os.path.dirname(fallback_bin), exist_ok=True)
+                with open(fallback_bin, "w", encoding="utf-8") as handle:
+                    handle.write("@echo off\n")
+                with mock.patch("shutil.which", return_value=None), \
+                        mock.patch.dict(os.environ, {"LOCALAPPDATA": fake_appdata}):
+                    self.assertEqual(runner_default.resolve_binary(), fallback_bin)
 
 
 class TestOutputParsing(unittest.TestCase):
