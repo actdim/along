@@ -107,6 +107,11 @@ def main(argv=None) -> int:
         default=None,
         help="Tick the specified phase checkbox in the issue body",
     )
+    parser.add_argument(
+        "--allow-new-root",
+        action="store_true",
+        help="Allow committing brand-new top-level files or directories not present in HEAD",
+    )
 
     args = parser.parse_args(argv if argv is not None else sys.argv[1:])
     repo_root = repo.find_repo_root()
@@ -127,6 +132,7 @@ def main(argv=None) -> int:
         no_commit=args.no_commit,
         keep_open=args.keep_open,
         phase=args.phase,
+        allow_new_root=args.allow_new_root,
     )
     if code == 0:
         # Not verifiable mechanically, so the engine only reminds (skills/along-wrap Phase A).

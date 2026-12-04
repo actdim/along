@@ -498,6 +498,14 @@ def handle_doctor_command(repo_root: str, args: List[str]):
     else:
         print("[OK] No orphan blackboards.")
 
+    # Empty untracked non-ignored directories in repo root (invisible to git status)
+    empty_root_dirs = lifecycle.empty_untracked_root_dirs(repo_root)
+    if empty_root_dirs:
+        sample = ", ".join(empty_root_dirs[:5]) + (", ..." if len(empty_root_dirs) > 5 else "")
+        print(f"[WARN] {len(empty_root_dirs)} empty untracked director(y/ies) in repository root: {sample}. "
+              "Git status hides empty directories; remove leftover temp dirs if unintended.")
+        warnings += 1
+
     # Stale bindings and in-progress issues nobody is bound to
     stale = session.gc_bindings(repo_root, dry_run=True)
     if stale:

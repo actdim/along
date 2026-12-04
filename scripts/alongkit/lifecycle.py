@@ -779,6 +779,75 @@ def orphan_blackboards(repo_root: str) -> List[Tuple[str, str]]:
     return found
 
 
+_STANDARD_ROOT_ENTRIES = frozenset({
+    ".along", "AGENTS.md", "CLAUDE.md", ".gitattributes",
+    "llms.txt", "llms-full.txt", "docs",
+})
+
+
+def empty_untracked_root_dirs(repo_root: str) -> List[str]:
+    """Return sorted names of empty, non-hidden, non-gitignored directories in `repo_root`."""
+    candidates: List[str] = []
+    try:
+        entries = sorted(os.scandir(repo_root), key=lambda e: e.name)
+    except OSError:
+        return []
+    for entry in entries:
+        if not entry.is_dir(follow_symlinks=False) or entry.name.startswith("."):
+            continue
+        try:
+            with os.scandir(entry.path) as sub:
+                if next(sub, None) is None:
+                    candidates.append(entry.name)
+        except OSError:
+            continue
+    if not candidates:
+        return []
+    from . import closeout
+    top = closeout.git_top(repo_root)
+    if top:
+        res = proc.run_capture(["git", "check-ignore", "--", *candidates], cwd=repo_root, check=False)
+        if res.stdout:
+            ignored = {line.strip().rstrip("/") for line in res.stdout.splitlines() if line.strip()}
+            if sys.platform == "win32":
+                ignored_cmp = {i.lower() for i in ignored}
+                candidates = [c for c in candidates if c.lower() not in ignored_cmp]
+            else:
+                candidates = [c for c in candidates if c not in ignored]
+    return candidates
+
+
+def new_root_entries(repo_root: str, paths: List[str]) -> List[str]:
+    """Return sorted top-level entries in `paths` absent from git HEAD (excluding standard protocol entries)."""
+    from . import closeout
+    top = closeout.git_top(repo_root)
+    if not top:
+        return []
+    res = proc.git(["ls-tree", "--name-only", "HEAD"], cwd=top)
+    if not res.ok:
+        return []
+    head_entries = {line.strip() for line in res.stdout.splitlines() if line.strip()}
+    if sys.platform == "win32":
+        head_cmp = {e.lower() for e in head_entries}
+        std_cmp = {e.lower() for e in _STANDARD_ROOT_ENTRIES}
+    else:
+        head_cmp = head_entries
+        std_cmp = set(_STANDARD_ROOT_ENTRIES)
+    found: List[str] = []
+    seen = set()
+    for p in paths:
+        norm = repo.normalize_posix(str(p)).lstrip("/")
+        if not norm:
+            continue
+        root_seg = norm.split("/", 1)[0]
+        key = root_seg.lower() if sys.platform == "win32" else root_seg
+        if key in head_cmp or key in std_cmp or key in seen:
+            continue
+        seen.add(key)
+        found.append(root_seg)
+    return sorted(found)
+
+
 def gc_closed_blackboards(repo_root: str, dry_run: bool = False) -> List[str]:
     """Archive and remove unbound blackboards whose issue is already closed.
 
@@ -962,6 +1031,16 @@ def _auto_commit_wrapped_work(
     commit_paths = sorted(dict.fromkeys(base_commit_paths + dirty_projections))
     if not commit_paths:
         return 0
+
+    commit_keys = {closeout.path_key(p) for p in commit_paths}
+    leftover_unattributed = sorted(
+        p for p in changes
+        if closeout.path_key(p) not in commit_keys
+        and not p.startswith(".along/")
+    )
+    if leftover_unattributed:
+        sample = ", ".join(leftover_unattributed[:5]) + (", ..." if len(leftover_unattributed) > 5 else "")
+        print(f"[Notice] {len(leftover_unattributed)} unattributed dirty file(s) remain outside this commit: {sample}.")
 
     if dry_run:
         print(f"-> [dry-run] Would commit {len(commit_paths)} file(s) for '{slug}':")
@@ -1368,6 +1447,7 @@ def execute_wrap(
     no_commit: bool = False,
     keep_open: bool = False,
     phase: Optional[str] = None,
+    allow_new_root: bool = False,
 ) -> int:
     """Execute automated session and issue wrap-up.
 
@@ -1500,6 +1580,26 @@ def execute_wrap(
                 file=sys.stderr,
             )
             return 2
+
+    if guard_bypass and not no_commit and not allow_new_root:
+        top = closeout.git_top(repo_root)
+        if top:
+            changes = closeout.git_changes(repo_root)
+            changed_keys = {closeout.path_key(p): p for p in changes}
+            attr_map = session.attributed_files(repo_root, clean_slug)
+            dirty_attr = closeout.resolve_attributed_paths(repo_root, top, attr_map, changed_keys)
+            new_roots = new_root_entries(repo_root, dirty_attr)
+            if new_roots:
+                roots_str = ", ".join(new_roots)
+                if dry_run:
+                    print(f"[Notice] Would introduce new top-level root entry/entries not in HEAD: {roots_str} (pass --allow-new-root to confirm).")
+                else:
+                    print(
+                        f"[Error] Wrap blocked: this session introduces new top-level root entry/entries not in HEAD: {roots_str}.\n"
+                        "  Move files into an existing directory, or re-run with --allow-new-root if the new root entry is intentional.",
+                        file=sys.stderr,
+                    )
+                    return 2
 
     # Verify that issue acceptance criteria checklist items are completed and issue is not a stub
     src_content = textio.read_text(src_file, strict=False)

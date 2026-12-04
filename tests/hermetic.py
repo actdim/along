@@ -136,6 +136,24 @@ def to_short_path(path: str) -> str:
     return path
 
 
+def _mkdtemp_outside_repo(prefix: str) -> str:
+    """Create a temp directory and fail fast if TEMP/TMP resolved inside REPO_ROOT."""
+    raw = tempfile.mkdtemp(prefix=prefix)
+    real_raw = os.path.realpath(os.path.abspath(raw))
+    real_repo = os.path.realpath(os.path.abspath(REPO_ROOT))
+    try:
+        inside = os.path.commonpath([real_raw, real_repo]) == real_repo
+    except ValueError:
+        inside = False
+    if inside:
+        shutil.rmtree(raw, ignore_errors=True)
+        raise RuntimeError(
+            f"Refusing to create test fixture inside REPO_ROOT ({raw}). "
+            "Check TEMP/TMP/TMPDIR environment variables."
+        )
+    return raw
+
+
 def make_repo_fixture(prefix: str = "along-fixture-",
                       protocol_version: str | None = None,
                       with_docs: bool = True,
@@ -147,7 +165,7 @@ def make_repo_fixture(prefix: str = "along-fixture-",
     a real index or history.
     """
     version = protocol_version or CURRENT_PROTOCOL_VERSION
-    raw_root = tempfile.mkdtemp(prefix=prefix)
+    raw_root = _mkdtemp_outside_repo(prefix=prefix)
     root = to_short_path(raw_root) if simulate_short_path else raw_root
     put = textio.write_text
 
@@ -207,7 +225,7 @@ def isolated_home() -> str:
     """One empty throwaway home directory per test process, removed at exit."""
     global _ISOLATED_HOME
     if _ISOLATED_HOME is None or not os.path.isdir(_ISOLATED_HOME):
-        raw = tempfile.mkdtemp(prefix="along-home-")
+        raw = _mkdtemp_outside_repo(prefix="along-home-")
         _ISOLATED_HOME = to_short_path(raw)
         atexit.register(shutil.rmtree, raw, True)
     return _ISOLATED_HOME
@@ -252,7 +270,7 @@ def make_installer_checkout(prefix: str = "along checkout ") -> str:
     the exact case the fallback exists to serve.
     See `[bug--installer-parity-and-destructive-rules-overwrite]` REQ-5.
     """
-    root = tempfile.mkdtemp(prefix=prefix)
+    root = _mkdtemp_outside_repo(prefix=prefix)
     for name in CHECKOUT_CONTENTS:
         source = os.path.join(REPO_ROOT, name)
         target = os.path.join(root, name)
