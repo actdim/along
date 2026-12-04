@@ -2,6 +2,15 @@
 
 All notable changes to this project, newest first.
 
+## v4.9.5 - 2026-12-04
+
+- feat: Add minimal workspace root hygiene guards in hermetic tests, doctor, and wrap (refs #workspace-root-hygiene-guards)
+- chore: Remove 61 leftover root temp dirs and move dashboard webdev example from examples/ to tests/fixtures/webdev/ (refs #cleanup-root-temp-and-examples)
+- fix: Fix along webdev Windows runtime bootstrap, session validation, checklist/NL compilation, orphan blackboard, and add Along Dashboard browser test example (refs #webdev-windows-fixes)
+- fix: Make ensure_project_env test hermetic against xdist worker sys.argv (refs #xdist-bootstrap-project-env)
+- fix: Normalize dsh.CMD casing and isolate PATH in test_deepseek_binary_resolution (refs #windows-dsh-cmd-case-test)
+- feat: Implement issue-bound draft plans and nested subproject plan approval (refs #issue-bound-draft-plans)
+
 ## v4.9.4 - 2026-11-29
 
 - fix: validate wrap typography pre-flight, scope wrap/closeout deliverables and projections, and fix Antigravity hook schema (refs #wrap-commit-and-antigravity-hooks)
