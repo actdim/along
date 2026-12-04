@@ -30,6 +30,34 @@ bootstrap.ensure_deps()
 from alongkit import repo
 from alongkit.webdev import browser, cft
 
+WEBDEV_RUNTIME_DEPS = ("ruamel.yaml>=0.18", "playwright>=1.40.0")
+WEBDEV_RUNTIME_MODULES = ("ruamel.yaml", "playwright")
+
+
+def _requires_playwright(args: argparse.Namespace) -> bool:
+    """Return True when the invoked webdev subcommand requires the Playwright runtime."""
+    sub = getattr(args, "subcommand", None)
+    if sub in ("run", "shot", "mcp"):
+        return True
+    if sub == "session":
+        return getattr(args, "action", None) in ("start", "_worker")
+    if sub == "nl":
+        return bool(getattr(args, "run", False))
+    return False
+
+
+def _ensure_webdev_runtime(args: argparse.Namespace) -> None:
+    """Auto-bootstrap the isolated webdev Playwright venv when needed."""
+    if os.environ.get("ALONG_WEBDEV_HERMETIC") == "1":
+        return
+    if not _requires_playwright(args):
+        return
+    bootstrap.ensure_runtime(
+        "webdev",
+        dependencies=WEBDEV_RUNTIME_DEPS,
+        modules=WEBDEV_RUNTIME_MODULES,
+    )
+
 
 def handle_bootstrap(args: argparse.Namespace) -> int:
     """Handle along webdev bootstrap command."""
@@ -144,12 +172,13 @@ def handle_nl_cli(args: argparse.Namespace) -> int:
     try:
         run_args = argparse.Namespace(
             scenario=tmp_path,
-            viewport=None,
-            theme=None,
-            record=False,
-            out=None,
+            issue=None,
+            check=[],
+            matrix=[],
+            headed=False,
+            file_failures=False,
+            keep_evidence=None,
             json=False,
-            keep_browser=False,
         )
         return runner.handle_run_cli(run_args)
     finally:
@@ -246,6 +275,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not args.subcommand:
         parser.print_help()
         return 0
+
+    _ensure_webdev_runtime(args)
 
     if args.subcommand == "bootstrap":
         return handle_bootstrap(args)

@@ -10,6 +10,11 @@ from typing import Any, Dict, List, Optional, Tuple
 import ruamel.yaml
 
 from .. import entities, frontmatter, repo, textio
+from . import config, session
+from .compiler import NLScenarioCompiler
+
+
+URL_IN_TEXT_RE = re.compile(r"https?://[^\s,)\"']+", re.IGNORECASE)
 
 
 CHECKLIST_ITEM_RE = re.compile(
@@ -106,12 +111,53 @@ def extract_checklist_from_issue(repo_root: str, issue_key: str) -> Tuple[str, L
     return iss["slug"], items
 
 
+def _resolve_project_defaults(
+    repo_root: str,
+    items: List[Dict[str, Any]],
+) -> Tuple[List[str], List[str], str, str]:
+    """Resolve origins, services, viewport, and theme from project config and checklist items."""
+    cfg = config.load_config(repo_root)
+    origins: List[str] = list(cfg.origins)
+
+    for svc in cfg.services.values():
+        probe_url = None
+        if isinstance(svc.probe, dict):
+            if isinstance(svc.probe.get("http"), dict):
+                probe_url = svc.probe["http"].get("url")
+            elif isinstance(svc.probe.get("http"), str):
+                probe_url = svc.probe["http"]
+            else:
+                probe_url = svc.probe.get("url")
+        if isinstance(probe_url, str):
+            orig = session.get_origin(probe_url)
+            if orig and orig not in origins:
+                origins.append(orig)
+        if svc.kind == "static" and svc.static_port:
+            orig = f"http://127.0.0.1:{svc.static_port}"
+            if orig not in origins:
+                origins.append(orig)
+
+    for item in items:
+        for url in URL_IN_TEXT_RE.findall(item.get("title", "")):
+            orig = session.get_origin(url)
+            if orig and orig not in origins:
+                origins.append(orig)
+
+    if not origins:
+        origins = ["http://localhost:5173", "http://localhost:8000"]
+
+    services_list = list(cfg.services.keys())
+    default_viewport = str(cfg.defaults.get("viewport") or "desktop-1280x800")
+    default_theme = str(cfg.defaults.get("theme") or "light")
+    return origins, services_list, default_viewport, default_theme
+
+
 def compile_checklist(
     repo_root: str,
     target: str,
     output_path: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Compile Markdown checklist (file or issue slug) into scenario skeleton (REQ-10)."""
+    """Compile Markdown checklist (file or issue slug) into scenario (REQ-10)."""
     issue_slug = target
     items: List[Dict[str, Any]] = []
 
@@ -122,6 +168,9 @@ def compile_checklist(
         issue_slug = os.path.splitext(os.path.basename(target))[0]
     else:
         issue_slug, items = extract_checklist_from_issue(repo_root, target)
+
+    origins, services_list, default_viewport, default_theme = _resolve_project_defaults(repo_root, items)
+    nl_compiler = NLScenarioCompiler(base_url=origins[0], allowed_origins=origins)
 
     checks: List[Dict[str, Any]] = []
     for item in items:
@@ -141,8 +190,13 @@ def compile_checklist(
         if matrix_spec:
             chk_def["matrix"] = matrix_spec
 
-        # Empty steps array marked for agent completion
-        chk_def["steps"] = []
+        # Compile actionable checklist text into runnable steps when possible;
+        # leave empty only for purely descriptive prose items (NOT RUN: not-compiled).
+        try:
+            compiled_steps = nl_compiler.compile_with_template(item["title"])
+        except ValueError:
+            compiled_steps = []
+        chk_def["steps"] = compiled_steps
         checks.append(chk_def)
 
     scenario_obj: Dict[str, Any] = {
@@ -150,11 +204,11 @@ def compile_checklist(
             "issue": issue_slug,
             "title": f"Compiled browser verification checklist for {issue_slug}",
         },
-        "services": [],
+        "services": services_list,
         "defaults": {
-            "origins": ["http://localhost:5173", "http://localhost:8000"],
-            "viewport": "desktop-1280x800",
-            "theme": "light",
+            "origins": origins,
+            "viewport": default_viewport,
+            "theme": default_theme,
         },
         "checks": checks,
     }

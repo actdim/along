@@ -1,0 +1,14 @@
+# Along WebDev project configuration for local dashboard browser verification
+services:
+  dashboard:
+    command: uv run --project . python scripts/along_dash.py --web --no-browser --port 8765
+    probe:
+      http:
+        url: http://127.0.0.1:8765/
+        timeout: 30
+defaults:
+  origins:
+    - http://127.0.0.1:8765
+    - http://localhost:8765
+  viewport: desktop-1440x900
+  theme: light

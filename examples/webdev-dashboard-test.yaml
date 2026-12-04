@@ -1,0 +1,49 @@
+meta:
+  issue: webdev-windows-fixes
+  title: Along Dashboard Browser Smoke Test
+
+services:
+  - dashboard
+
+defaults:
+  origins:
+    - http://127.0.0.1:8765
+    - http://localhost:8765
+  viewport: desktop-1440x900
+  theme: light
+
+checks:
+  - id: C1
+    title: Dashboard home loads cleanly on desktop without horizontal overflow
+    matrix:
+      viewport:
+        - desktop-1440x900
+      theme:
+        - light
+    steps:
+      - action: goto
+        url: http://127.0.0.1:8765/
+      - action: wait_for
+        timeout_ms: 1500
+      - action: eval
+        eval: "() => ({ overflow: document.documentElement.scrollWidth > window.innerWidth })"
+        expect:
+          $.overflow: false
+      - action: assert_no_console_errors
+      - action: screenshot
+        path: testing/latest-desktop.png
+
+  - id: C2
+    title: Dashboard renders on mobile 375x812 viewport and captures screenshot
+    matrix:
+      viewport:
+        - mobile-375x812
+      theme:
+        - light
+    steps:
+      - action: goto
+        url: http://127.0.0.1:8765/
+      - action: wait_for
+        timeout_ms: 1000
+      - action: screenshot
+        path: testing/latest-mobile.png

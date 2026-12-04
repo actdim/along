@@ -203,7 +203,7 @@ def run_scenario(
                 try:
                     for s_idx, step_obj in enumerate(step_list):
                         steps.execute_step(page, step_obj, harvester=harvester, redactor=redactor)
-                        if "screenshot" in step_obj:
+                        if "screenshot" in step_obj or step_obj.get("action") == "screenshot":
                             ev_name = evidence.evidence_filename(cid, vp, theme, f"step_{s_idx}")
                             ev_path = os.path.join(run_dir, ev_name)
                             evidence.capture_screenshot(page, ev_path)
@@ -243,12 +243,21 @@ def run_scenario(
                         )
                         page = ctx.new_page()
                         harvester.attach(page)
-                        session.setup_origin_guard(page, defaults.get("origins") or [])
+                        origins = list(defaults.get("origins") or [])
+                        if not origins:
+                            for stp in step_list:
+                                nav_url = stp.get("url") or stp.get("goto") or stp.get("navigate")
+                                if isinstance(nav_url, str):
+                                    orig = session.get_origin(nav_url)
+                                    if orig and orig not in origins:
+                                        origins.append(orig)
+                        if origins:
+                            session.setup_origin_guard(page, origins)
                         session.setup_storage_seeding(page, defaults.get("storage") or {})
 
                         for s_idx, step_obj in enumerate(step_list):
                             steps.execute_step(page, step_obj, harvester=harvester, redactor=redactor)
-                            if "screenshot" in step_obj:
+                            if "screenshot" in step_obj or step_obj.get("action") == "screenshot":
                                 ev_name = evidence.evidence_filename(cid, vp, theme, f"step_{s_idx}")
                                 ev_path = os.path.join(run_dir, ev_name)
                                 evidence.capture_screenshot(page, ev_path)
@@ -256,7 +265,7 @@ def run_scenario(
                     finally:
                         b_inst.close()
                         pw.stop()
-            except (RuntimeError, AssertionError, ValueError, TypeError, KeyError, OSError, TimeoutError) as exc:
+            except steps.step_execution_errors() as exc:
                 status = "FAIL"
                 failure_reason = str(exc)
 
@@ -332,8 +341,11 @@ def handle_run_cli(args: argparse.Namespace) -> int:
 def handle_shot_cli(args: argparse.Namespace) -> int:
     """CLI handler for along webdev shot."""
     repo_root = repo.find_repo_root()
-    scenario_dict = {
+    abs_out = os.path.abspath(args.out)
+    origin = session.get_origin(args.url)
+    scenario_dict: Dict[str, Any] = {
         "meta": {"issue": args.issue or "shot", "title": f"Quick shot of {args.url}"},
+        "defaults": {"origins": [origin]} if origin else {},
         "checks": [
             {
                 "id": "shot",
@@ -341,10 +353,16 @@ def handle_shot_cli(args: argparse.Namespace) -> int:
                 "matrix": {"viewport": [args.viewport], "theme": [args.theme]},
                 "steps": [
                     {"action": "goto", "url": args.url},
-                    {"action": "screenshot"},
+                    {"action": "screenshot", "path": abs_out},
                 ],
             }
         ],
     }
-    code, _ = run_scenario(repo_root, scenario_dict, keep_evidence_dir=os.path.dirname(args.out))
+    code, rep = run_scenario(repo_root, scenario_dict)
+    if code == 0:
+        print(f"-> Saved screenshot to: {abs_out}")
+    else:
+        for res in rep.get("results", []):
+            if res.get("status") == "FAIL" and res.get("reason"):
+                print(f"[Error] {res['reason']}", file=sys.stderr)
     return code

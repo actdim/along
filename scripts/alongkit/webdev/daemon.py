@@ -76,6 +76,7 @@ class InteractiveSessionServer:
         self.b_proc: Optional[browser.BrowserProcess] = None
         self.pw: Optional[Any] = None
         self.page: Optional[Any] = None
+        self.startup_error: Optional[str] = None
         self.redactor = redact.Redactor()
         self.harvester = capture.DiagnosticsHarvester(redactor=self.redactor)
 
@@ -114,6 +115,8 @@ class InteractiveSessionServer:
                     self._send_json(200, {
                         "ok": True,
                         "alive": True,
+                        "browser_ready": server_instance.page is not None,
+                        "startup_error": server_instance.startup_error,
                         "issue": server_instance.issue_key,
                         "steps_count": len(server_instance.transcript),
                         "services": server_instance.service_names,
@@ -204,7 +207,8 @@ class InteractiveSessionServer:
                     self.pw = pw
                     self.page = page
                 except (RuntimeError, OSError, ValueError) as exc:
-                    print(f"[Warning] Interactive browser creation fallback: {exc}", file=sys.stderr)
+                    self.startup_error = str(exc)
+                    print(f"[Error] Interactive browser launch failed: {exc}", file=sys.stderr)
             ready_event.set()
             if self.httpd:
                 self.httpd.serve_forever()
@@ -257,11 +261,23 @@ class InteractiveSessionServer:
 
     def execute_step(self, step_obj: Dict[str, Any]) -> Dict[str, Any]:
         """Execute a single step against active page and record into transcript."""
+        try:
+            steps.validate_step(step_obj)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc), "step": step_obj}
+
+        is_hermetic = os.environ.get("ALONG_WEBDEV_HERMETIC") == "1"
+        if not is_hermetic and self.page is None:
+            return {
+                "ok": False,
+                "error": self.startup_error or "Browser page is not initialized for this session.",
+                "step": step_obj,
+            }
+
         if self.page:
             try:
                 steps.execute_step(self.page, step_obj, harvester=self.harvester, redactor=self.redactor)
-            except (RuntimeError, AssertionError, ValueError, TypeError, KeyError, OSError, TimeoutError) as exc:
-                self.transcript.append(step_obj)
+            except steps.step_execution_errors() as exc:
                 return {"ok": False, "error": str(exc), "step": step_obj}
 
         self.transcript.append(step_obj)
@@ -269,6 +285,17 @@ class InteractiveSessionServer:
 
     def save_transcript(self, output_path: str, issue_slug: str, title: str) -> str:
         """Convert transcript steps into scenario YAML file."""
+        cfg = config.load_config(self.repo_root)
+        origins: List[str] = list(cfg.origins)
+        for stp in self.transcript:
+            nav_url = stp.get("url") or stp.get("goto") or stp.get("navigate")
+            if isinstance(nav_url, str):
+                orig = session.get_origin(nav_url)
+                if orig and orig not in origins:
+                    origins.append(orig)
+        if not origins:
+            origins = ["http://localhost:5173", "http://localhost:8000"]
+
         scenario_data: Dict[str, Any] = {
             "meta": {
                 "issue": issue_slug,
@@ -276,9 +303,9 @@ class InteractiveSessionServer:
             },
             "services": self.service_names,
             "defaults": {
-                "origins": ["http://localhost:5173", "http://localhost:8000"],
-                "viewport": "desktop-1280x800",
-                "theme": "light",
+                "origins": origins,
+                "viewport": cfg.defaults.get("viewport") or "desktop-1280x800",
+                "theme": cfg.defaults.get("theme") or "light",
             },
             "checks": [
                 {
@@ -447,10 +474,17 @@ def session_start(
             info = read_session_info(repo_root)
             if info:
                 try:
-                    _dispatch_request(repo_root, "/status")
+                    st = _dispatch_request(repo_root, "/status")
                     log_handle.close()
+                    if st.get("startup_error"):
+                        session_stop(repo_root)
+                        raise RuntimeError(f"Interactive browser session failed to start: {st['startup_error']}")
                     return {"ok": True, "already_running": False, "session": info}
-                except (RuntimeError, OSError, ConnectionError, urllib.error.URLError):
+                except (ConnectionError, urllib.error.URLError, OSError):
+                    pass
+                except RuntimeError as exc:
+                    if "Interactive browser session failed to start" in str(exc):
+                        raise
                     pass
         log_handle.close()
         raise TimeoutError("Timed out waiting for session daemon to start.")
@@ -537,6 +571,7 @@ def normalize_step_payload(raw: Any) -> Dict[str, Any]:
         raw = " ".join(raw)
     if not isinstance(raw, str):
         if isinstance(raw, dict):
+            steps.validate_step(raw)
             return raw
         raise ValueError(f"Invalid step payload type: {type(raw)}")
 
@@ -551,29 +586,39 @@ def normalize_step_payload(raw: Any) -> Dict[str, Any]:
         if (raw.startswith("'") and raw.endswith("'")) or (raw.startswith('"') and raw.endswith('"')):
             raw = raw[1:-1].strip()
 
+    parsed_dict: Optional[Dict[str, Any]] = None
     try:
         parsed = json.loads(raw)
         if isinstance(parsed, dict):
-            return parsed
+            parsed_dict = parsed
     except ValueError:
         pass
 
-    try:
-        yaml = ruamel.yaml.YAML(typ="safe")
-        parsed = yaml.load(raw)
-        if isinstance(parsed, dict):
-            return parsed
-    except (ruamel.yaml.YAMLError, ValueError, TypeError):
-        pass
+    if parsed_dict is None:
+        try:
+            yaml = ruamel.yaml.YAML(typ="safe")
+            parsed = yaml.load(raw)
+            if isinstance(parsed, dict):
+                parsed_dict = parsed
+        except (ruamel.yaml.YAMLError, ValueError, TypeError):
+            pass
 
-    if "=" in raw and "{" not in raw and "\n" not in raw:
+    if parsed_dict is None and "=" in raw and "{" not in raw and "\n" not in raw:
         k, v = raw.split("=", 1)
         k, v = k.strip(), v.strip()
         if (v.startswith("'") and v.endswith("'")) or (v.startswith('"') and v.endswith('"')):
             v = v[1:-1]
-        return {k: v}
+        parsed_dict = {k: v}
 
-    raise ValueError(f"Could not parse step payload as JSON, YAML, or key=value: {raw}")
+    if parsed_dict is not None:
+        steps.validate_step(parsed_dict)
+        return parsed_dict
+
+    raise ValueError(
+        f"Could not parse step payload as a valid JSON/YAML step or key=value: {raw}. "
+        "Examples: --goto http://127.0.0.1:8765, --screenshot out.png, goto=http://127.0.0.1:8765, "
+        "or '{\"action\": \"goto\", \"url\": \"http://127.0.0.1:8765\"}'."
+    )
 
 
 def normalize_batch_payload(raw: Any) -> List[Dict[str, Any]]:
@@ -624,7 +669,11 @@ def handle_session_cli(args: Any) -> int:
         if not issue_key:
             active, _ = entities.resolve_active_issue(repo_root)
             issue_key = active["slug"] if active else "scratch"
-        res = session_start(repo_root, issue_key=issue_key, headed=getattr(args, "headed", False), spawn_process=True)
+        try:
+            res = session_start(repo_root, issue_key=issue_key, headed=getattr(args, "headed", False), spawn_process=True)
+        except (RuntimeError, TimeoutError, OSError) as exc:
+            print(f"[Error] {exc}", file=sys.stderr)
+            return 1
         if getattr(args, "json", False):
             print(json.dumps(res, indent=2))
         else:

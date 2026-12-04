@@ -147,6 +147,45 @@ class TestWebdevCliBootstrap(unittest.TestCase):
         dir_path = bootstrap.named_runtime_venv_dir("webdev")
         self.assertIn("webdev-venv", dir_path)
 
+    def test_webdev_runtime_auto_bootstrap_gating(self):
+        import argparse
+        self.assertTrue(along_webdev._requires_playwright(argparse.Namespace(subcommand="run")))
+        self.assertTrue(along_webdev._requires_playwright(argparse.Namespace(subcommand="shot")))
+        self.assertTrue(along_webdev._requires_playwright(argparse.Namespace(subcommand="session", action="start")))
+        self.assertFalse(along_webdev._requires_playwright(argparse.Namespace(subcommand="session", action="status")))
+        self.assertTrue(along_webdev._requires_playwright(argparse.Namespace(subcommand="nl", run=True)))
+        self.assertFalse(along_webdev._requires_playwright(argparse.Namespace(subcommand="nl", run=False)))
+        self.assertFalse(along_webdev._requires_playwright(argparse.Namespace(subcommand="bootstrap")))
+
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("ALONG_WEBDEV_HERMETIC", None)
+            with mock.patch.object(bootstrap, "ensure_runtime") as m_ensure:
+                along_webdev._ensure_webdev_runtime(argparse.Namespace(subcommand="shot"))
+                m_ensure.assert_called_once_with(
+                    "webdev",
+                    dependencies=along_webdev.WEBDEV_RUNTIME_DEPS,
+                    modules=along_webdev.WEBDEV_RUNTIME_MODULES,
+                )
+
+    def test_shot_cli_writes_exact_output_file_hermetic(self):
+        import argparse
+        from alongkit.webdev import runner
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            out_png = os.path.join(tmp_dir, "nested", "capture.png")
+            args = argparse.Namespace(
+                url="http://127.0.0.1:8765/",
+                out=out_png,
+                issue="shot-test",
+                viewport="desktop-1440x900",
+                theme="light",
+            )
+            with mock.patch.dict(os.environ, {"ALONG_WEBDEV_HERMETIC": "1"}), \
+                 mock.patch("alongkit.repo.find_repo_root", return_value=tmp_dir):
+                code = runner.handle_shot_cli(args)
+            self.assertEqual(code, 0)
+            self.assertTrue(os.path.isfile(out_png))
+
 
 if __name__ == "__main__":
     unittest.main()

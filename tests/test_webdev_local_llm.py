@@ -93,6 +93,25 @@ class TestNLScenarioCompiler(unittest.TestCase):
         self.assertEqual(step["action"], "wait_for")
         self.assertEqual(step["timeout_ms"], 5000)
 
+    def test_viewport_layout_and_screenshot_compilation(self) -> None:
+        compiler = NLScenarioCompiler(base_url="http://localhost:35173")
+        scenario = compiler.compile(
+            "Open /inbox at 375x812, check layout and screenshot",
+            backend="template",
+        )
+        ok, errors = schema.validate_scenario_dict(scenario)
+        self.assertTrue(ok, f"Validation errors: {errors}")
+
+        chk = scenario["checks"][0]
+        self.assertEqual(chk["matrix"]["viewport"], ["mobile-375x812"])
+        self.assertEqual(scenario["defaults"]["viewport"], "mobile-375x812")
+        steps = chk["steps"]
+        self.assertEqual(len(steps), 3)
+        self.assertEqual(steps[0], {"action": "goto", "goto": "http://localhost:35173/inbox"})
+        self.assertEqual(steps[1]["action"], "eval")
+        self.assertEqual(steps[1]["expect"], {"$.overflow": False})
+        self.assertEqual(steps[2], {"action": "screenshot", "path": "screenshot.png"})
+
     def test_security_origin_restriction(self) -> None:
         instruction = "open https://unauthorized-evil.com/phishing"
         with self.assertRaises(ValueError) as ctx:

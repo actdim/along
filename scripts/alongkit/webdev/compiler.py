@@ -19,6 +19,51 @@ ALLOWED_LOCAL_HOSTS: Tuple[str, ...] = (
     "::1",
 )
 
+VIEWPORT_DIRECTIVE_RE = re.compile(
+    r"(?:^|\s)(?:(?:at|on|in|при|на)\s+(?:viewport\s+)?)?((?:mobile-|tablet-|desktop-|custom-)?\d{3,4}x\d{3,4})(?=\b|[,\s;]|$)",
+    re.IGNORECASE,
+)
+
+LAYOUT_CHECK_RE = re.compile(
+    r"^(?:check|verify|assert|проверь|убедись(?:\s+в)?)\s+(?:the\s+)?(?:layout|no\s+overflow|horizontal\s+overflow|верстк[уа]|макет)(?:\s+.*)?$",
+    re.IGNORECASE,
+)
+
+_ACTION_SPLIT_VERBS = (
+    r"кликни|нажми|введи|заполни|напечатай|открой|перейди|загрузи|проверь|убедись|"
+    r"сделай\s+скриншот|скриншот|подожди|"
+    r"click|type|enter|fill|open|visit|go\s+to|navigate\s+to|assert|verify|check|"
+    r"take\s+screenshot|screenshot|wait"
+)
+
+
+def normalize_viewport_token(raw_token: str) -> str:
+    """Normalize a viewport token like '375x812' into a canonical preset name."""
+    tok = raw_token.strip().lower()
+    if tok.startswith(("mobile-", "tablet-", "desktop-", "custom-")):
+        return tok
+    if tok == "375x812":
+        return "mobile-375x812"
+    if tok == "390x844":
+        return "mobile-390x844"
+    if tok == "900x800":
+        return "tablet-900x800"
+    if tok in ("1280x800", "1440x900", "1920x1080"):
+        return f"desktop-{tok}"
+    return f"custom-{tok}"
+
+
+def extract_viewport_directive(instruction: str) -> Tuple[Optional[str], str]:
+    """Extract viewport hint (e.g. 'at 375x812') and return (viewport_preset, cleaned_text)."""
+    m = VIEWPORT_DIRECTIVE_RE.search(instruction)
+    if not m:
+        return None, instruction
+    vp = normalize_viewport_token(m.group(1))
+    cleaned = (instruction[:m.start()] + " " + instruction[m.end():]).strip()
+    cleaned = re.sub(r"\s+,", ",", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned)
+    return vp, cleaned
+
 SYSTEM_PROMPT = """You are a deterministic test step compiler for Along WebDev.
 Given natural language testing instructions, return a JSON array of steps adhering strictly to Along WebDev schema.
 Each step MUST be an object with an 'action' field, chosen from:
@@ -140,7 +185,15 @@ class NLScenarioCompiler:
                 selector = target
             return {"action": "click", "selector": selector}
 
-        # 4. Assert Visible
+        # 4. Layout check (horizontal overflow / geometry)
+        if LAYOUT_CHECK_RE.match(text):
+            return {
+                "action": "eval",
+                "eval": "() => ({ overflow: document.documentElement.scrollWidth > window.innerWidth })",
+                "expect": {"$.overflow": False},
+            }
+
+        # 5. Assert Visible
         # e.g.: проверь, что виден .profile  or  assert .profile is visible
         assert_pattern = re.compile(
             r"^(?:проверь(?:,\s*что\s*виден|\s*видимость)?|убедись(?:,\s*что\s*виден)?|assert|verify|check)\s+(?:что\s+виден\s+|that\s+)?([^\s,].*?)(?:\s+is\s+visible)?$",
@@ -156,10 +209,10 @@ class NLScenarioCompiler:
                 selector = target
             return {"action": "assert_visible", "selector": selector}
 
-        # 5. Screenshot
-        # e.g.: сделай скриншот login.png  or  take screenshot login.png
+        # 6. Screenshot
+        # e.g.: сделай скриншот login.png  or  take screenshot login.png  or  screenshot
         shot_pattern = re.compile(
-            r"^(?:сделай\s+скриншот|скриншот|take\s+screenshot|screenshot)(?:\s+(?:как\s+|as\s+)?([^\s,]+))?",
+            r"^(?:сделай\s+скриншот|скриншот|take\s+(?:a\s+)?screenshot|screenshot)(?:\s+(?:как\s+|as\s+|to\s+)?([^\s,]+))?",
             re.IGNORECASE,
         )
         m = shot_pattern.match(text)
@@ -169,7 +222,7 @@ class NLScenarioCompiler:
                 path = f"{path}.png"
             return {"action": "screenshot", "path": path}
 
-        # 6. Wait
+        # 7. Wait
         # e.g.: подожди 2 секунды  or  wait 2 seconds
         wait_pattern = re.compile(
             r"^(?:подожди|wait)\s+(\d+)\s*(?:секунд[ы]?|сек|seconds|s)?",
@@ -184,8 +237,13 @@ class NLScenarioCompiler:
 
     def compile_with_template(self, instruction: str) -> List[Dict[str, Any]]:
         """Split natural language instruction into steps using deterministic template matching."""
-        # Split on newlines, semicolons, and common chaining conjunctions
-        segments = re.split(r"(?:\r?\n|;|\s+затем\s+|\s+потом\s+|\s+and\s+then\s+|\s+then\s+|,(?=\s*(?:кликни|нажми|введи|проверь|сделай|click|type|fill|assert|take)))", instruction, flags=re.IGNORECASE)
+        _, cleaned = extract_viewport_directive(instruction)
+        # Split on newlines, semicolons, chaining conjunctions, and commas/'and'/'и' before action verbs
+        split_re = (
+            r"(?:\r?\n|;|\s+затем\s+|\s+потом\s+|\s+and\s+then\s+|\s+then\s+|"
+            rf"(?:,|\s+and|\s+и)(?=\s*(?:{_ACTION_SPLIT_VERBS})\b))"
+        )
+        segments = re.split(split_re, cleaned, flags=re.IGNORECASE)
         steps: List[Dict[str, Any]] = []
 
         for seg in segments:
@@ -206,6 +264,7 @@ class NLScenarioCompiler:
         title: str = "Natural Language Scenario",
     ) -> Dict[str, Any]:
         """Compile natural language instruction into validated Along WebDev scenario dict."""
+        viewport_hint, _ = extract_viewport_directive(instruction)
         steps: Optional[List[Dict[str, Any]]] = None
 
         if backend in ("auto", "local-http") and self.client.is_available():
@@ -228,21 +287,25 @@ class NLScenarioCompiler:
         if not steps:
             steps = self.compile_with_template(instruction)
 
+        defaults: Dict[str, Any] = {
+            "origins": self.allowed_origins,
+        }
+        check_obj: Dict[str, Any] = {
+            "id": "nl-check-1",
+            "title": "Natural Language Verification",
+            "steps": steps,
+        }
+        if viewport_hint:
+            defaults["viewport"] = viewport_hint
+            check_obj["matrix"] = {"viewport": [viewport_hint]}
+
         scenario = {
             "meta": {
                 "issue": issue_key,
                 "title": title,
             },
-            "defaults": {
-                "origins": self.allowed_origins,
-            },
-            "checks": [
-                {
-                    "id": "nl-check-1",
-                    "title": "Natural Language Verification",
-                    "steps": steps,
-                }
-            ],
+            "defaults": defaults,
+            "checks": [check_obj],
         }
 
         ok, errors = schema.validate_scenario_dict(scenario)

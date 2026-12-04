@@ -93,6 +93,35 @@ class TestChecklistCompiler(unittest.TestCase):
         self.assertEqual(scenario_data["checks"][0]["id"], "C1")
         self.assertEqual(scenario_data["checks"][0]["ac"], "AC-1")
 
+    def test_compile_checklist_uses_project_origins_and_compiles_actionable_steps(self):
+        webdev_cfg = os.path.join(self.temp_repo, ".along", "webdev.yaml")
+        with open(webdev_cfg, "w", encoding="utf-8") as f:
+            f.write(
+                "defaults:\n"
+                "  origins:\n"
+                "    - http://localhost:35173\n"
+                "  viewport: desktop-1440x900\n"
+            )
+        chk_file = os.path.join(self.temp_repo, "actionable.md")
+        with open(chk_file, "w", encoding="utf-8") as f:
+            f.write(
+                "## Browser Verification\n"
+                "- [ ] C1: Open /inbox at 375x812, check layout and screenshot (AC-1)\n"
+                "- [ ] C2: Open /settings and verify .panel is visible\n"
+            )
+
+        scenario_data = checklist.compile_checklist(self.temp_repo, chk_file)
+        self.assertEqual(scenario_data["defaults"]["origins"], ["http://localhost:35173"])
+        self.assertEqual(scenario_data["checks"][0]["matrix"]["viewport"], ["mobile-375x812"])
+        c1_steps = scenario_data["checks"][0]["steps"]
+        self.assertEqual(len(c1_steps), 3)
+        self.assertEqual(c1_steps[0]["goto"], "http://localhost:35173/inbox")
+        self.assertEqual(c1_steps[1]["action"], "eval")
+        self.assertEqual(c1_steps[2]["action"], "screenshot")
+        c2_steps = scenario_data["checks"][1]["steps"]
+        self.assertEqual(len(c2_steps), 2)
+        self.assertEqual(c2_steps[1]["action"], "assert_visible")
+
 
 class TestInteractiveSessionDaemon(unittest.TestCase):
     """Hermetic tests for interactive session daemon and transcript recorder (REQ-10)."""
@@ -230,6 +259,19 @@ class TestInteractiveSessionDaemon(unittest.TestCase):
             daemon.normalize_step_payload(f"@{step_file}"),
             {"fill": {"locator": "input", "text": "hello"}}
         )
+
+        # 6. Malformed colon strings must be rejected (never silently accepted)
+        for malformed in ("goto:http://127.0.0.1:41999/", "screenshot:test.png"):
+            with self.assertRaises(ValueError):
+                daemon.normalize_step_payload(malformed)
+
+    def test_daemon_rejects_invalid_step_without_recording(self):
+        daemon.session_start(self.temp_repo, issue_key="invalid-step-test")
+        res = daemon.session_step(self.temp_repo, {"goto:http://127.0.0.1:41999/": None})
+        self.assertFalse(res["ok"])
+        self.assertIn("Unknown or invalid webdev step", res.get("error", ""))
+        st = daemon.session_status(self.temp_repo)
+        self.assertEqual(st["steps_count"], 0)
 
     def test_normalize_batch_payload(self):
         # 1. Pre-parsed dict list

@@ -147,5 +147,53 @@ class TestSyntheticFixtures(unittest.TestCase):
                 os.remove(path)
 
 
+class TestStepValidationAndReservedSessionDir(unittest.TestCase):
+    """Verify step validation, wait_for handling, and RESERVED_SESSION_DIRS for webdev."""
+
+    def test_validate_step_rejects_malformed_steps(self):
+        for bad in (
+            {},
+            {"goto:http://127.0.0.1:41999/": None},
+            {"screenshot:test.png": None},
+            {"unknown_action": "foo"},
+            {"action": "bogus"},
+            {"goto": ""},
+        ):
+            with self.assertRaises(ValueError):
+                steps.validate_step(bad)
+
+    def test_execute_step_wait_for_and_rejects_unknown(self):
+        from alongkit.webdev.runner import SimulatedPage
+        page = SimulatedPage()
+        old = os.environ.get("ALONG_WEBDEV_HERMETIC")
+        os.environ["ALONG_WEBDEV_HERMETIC"] = "1"
+        try:
+            res = steps.execute_step(page, {"action": "wait_for", "timeout_ms": 50})
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["action"], "wait_for")
+            with self.assertRaises(ValueError):
+                steps.execute_step(page, {"bogus:123": None})
+        finally:
+            if old is None:
+                os.environ.pop("ALONG_WEBDEV_HERMETIC", None)
+            else:
+                os.environ["ALONG_WEBDEV_HERMETIC"] = old
+
+    def test_webdev_dir_is_not_reported_as_orphan_blackboard(self):
+        import tempfile
+        import shutil
+        from alongkit import lifecycle
+        from alongkit import session as along_session
+
+        self.assertIn("webdev", along_session.RESERVED_SESSION_DIRS)
+        tmp_repo = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(tmp_repo, ".along", ".session", "webdev"), exist_ok=True)
+            orphans = lifecycle.orphan_blackboards(tmp_repo)
+            self.assertEqual(orphans, [])
+        finally:
+            shutil.rmtree(tmp_repo, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

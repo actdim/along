@@ -61,5 +61,8 @@ site/
 # Local OpenCode workspace configuration and plugins
 .opencode/
 
+# Local browser test screenshots and session artifacts
+testing/
+
 
 

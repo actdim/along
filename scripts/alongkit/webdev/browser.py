@@ -177,8 +177,9 @@ def connect_playwright(browser_process: BrowserProcess) -> Tuple[Any, Any]:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:
         raise RuntimeError(
-            "Playwright is not installed in the active environment. "
-            "Run via 'along webdev' to auto-bootstrap runtime dependencies."
+            "Playwright Python package is not installed in the active interpreter. "
+            "Ensure 'uv' is available for automatic webdev runtime provisioning (~/.along/runtimes/webdev-venv) "
+            "or install it manually with: pip install 'playwright>=1.40.0'."
         ) from exc
 
     pw = sync_playwright().start()

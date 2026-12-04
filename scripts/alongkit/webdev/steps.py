@@ -9,7 +9,95 @@ import tempfile
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import locators, probes, redact
+from . import locators, probes, redact, session
+
+KNOWN_STEP_ACTIONS = frozenset({
+    "goto",
+    "navigate",
+    "click",
+    "dblclick",
+    "hover",
+    "fill",
+    "type",
+    "press",
+    "back",
+    "forward",
+    "reload",
+    "upload",
+    "eval",
+    "wait_for",
+    "route",
+    "assert_visible",
+    "assert_hidden",
+    "assert_text",
+    "assert_no_console_errors",
+    "assert_no_failed_requests",
+    "screenshot",
+    "viewport",
+    "set_viewport",
+})
+
+
+def step_execution_errors() -> Tuple[type, ...]:
+    """Return narrow exception tuple covering step failures including Playwright's Error."""
+    base: Tuple[type, ...] = (
+        RuntimeError,
+        AssertionError,
+        ValueError,
+        TypeError,
+        KeyError,
+        OSError,
+        TimeoutError,
+    )
+    try:
+        from playwright.sync_api import Error as PlaywrightError
+        return base + (PlaywrightError,)
+    except ImportError:
+        return base
+
+
+def resolve_step_action(step: Any) -> Optional[str]:
+    """Return canonical action name for a step dict, or None if unrecognized."""
+    if not isinstance(step, dict) or not step:
+        return None
+    explicit = step.get("action")
+    if explicit is not None:
+        if isinstance(explicit, str) and explicit in KNOWN_STEP_ACTIONS:
+            return explicit
+        return None
+    for key in step:
+        if key in KNOWN_STEP_ACTIONS:
+            return key
+    return None
+
+
+def validate_step(step: Any) -> str:
+    """Validate step dict and return its canonical action name, or raise ValueError."""
+    action = resolve_step_action(step)
+    if not action:
+        raise ValueError(
+            f"Unknown or invalid webdev step: {step!r}. "
+            "Use a valid action (goto, click, fill, assert_visible, wait_for, screenshot, etc.) "
+            "or CLI flags (--goto, --click, --fill, --screenshot)."
+        )
+    if action in ("goto", "navigate"):
+        url = step.get("url") or step.get("goto") or step.get("navigate")
+        if not isinstance(url, str) or not url.strip():
+            raise ValueError(f"Step '{action}' requires a non-empty URL string: {step!r}")
+    elif action in ("click", "dblclick", "hover"):
+        target = step.get("selector") or step.get("locator") or step.get(action)
+        if not target:
+            raise ValueError(f"Step '{action}' requires a target selector or locator: {step!r}")
+    elif action in ("fill", "type"):
+        raw = step.get(action)
+        target = step.get("selector") or step.get("locator")
+        if not target and isinstance(raw, dict) and ("locator" in raw or "selector" in raw):
+            target = raw.get("selector") or raw.get("locator")
+        elif not target:
+            target = raw
+        if not target:
+            raise ValueError(f"Step '{action}' requires a target selector or locator: {step!r}")
+    return action
 
 
 def generate_synthetic_fixture(kind: str = "png", size_kb: int = 1, name: Optional[str] = None) -> str:
@@ -41,19 +129,19 @@ def execute_step(
     test_credentials: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Execute a single declarative step against Playwright Page."""
-    action = step.get("action")
-    if not action:
-        for k in ("goto", "click", "fill", "type", "press", "eval", "upload", "wait_for", "route", "assert_visible", "assert_text", "screenshot"):
-            if k in step:
-                action = k
-                break
+    action = validate_step(step)
 
     locators.validate_coordinates_allowed(step)
 
     # REQ-3 Password safety check
     if action in ("fill", "type"):
-        target_spec = step.get("selector") or step.get("locator") or step.get("fill") or step.get("type")
-        val = step.get("value", "")
+        raw_spec = step.get(action)
+        if isinstance(raw_spec, dict) and ("locator" in raw_spec or "selector" in raw_spec) and ("text" in raw_spec or "value" in raw_spec):
+            target_spec = raw_spec.get("selector") or raw_spec.get("locator")
+            val = raw_spec.get("value", raw_spec.get("text", ""))
+        else:
+            target_spec = step.get("selector") or step.get("locator") or raw_spec
+            val = step.get("value", "")
         if target_spec:
             loc = locators.resolve_playwright_locator(page, target_spec)
             try:
@@ -98,15 +186,25 @@ def execute_step(
         return {"action": "hover", "ok": True}
 
     if action == "fill":
-        target = step.get("selector") or step.get("locator") or step.get("fill")
-        val = step.get("value", "")
+        raw_spec = step.get("fill")
+        if isinstance(raw_spec, dict) and ("locator" in raw_spec or "selector" in raw_spec) and ("text" in raw_spec or "value" in raw_spec):
+            target = raw_spec.get("selector") or raw_spec.get("locator")
+            val = raw_spec.get("value", raw_spec.get("text", ""))
+        else:
+            target = step.get("selector") or step.get("locator") or raw_spec
+            val = step.get("value", "")
         loc = locators.resolve_playwright_locator(page, target)
         loc.fill(str(val))
         return {"action": "fill", "ok": True}
 
     if action == "type":
-        target = step.get("selector") or step.get("locator") or step.get("type")
-        val = step.get("value", "")
+        raw_spec = step.get("type")
+        if isinstance(raw_spec, dict) and ("locator" in raw_spec or "selector" in raw_spec) and ("text" in raw_spec or "value" in raw_spec):
+            target = raw_spec.get("selector") or raw_spec.get("locator")
+            val = raw_spec.get("value", raw_spec.get("text", ""))
+        else:
+            target = step.get("selector") or step.get("locator") or raw_spec
+            val = step.get("value", "")
         delay = float(step.get("delay", 20))
         loc = locators.resolve_playwright_locator(page, target)
         loc.type(str(val), delay=delay)
@@ -227,6 +325,32 @@ def execute_step(
                 raise AssertionError(f"Failed network requests detected: {fail_text}")
         return {"action": "assert_no_failed_requests", "ok": True}
 
+    if action == "wait_for":
+        spec = step.get("wait_for")
+        timeout_ms = int(step.get("timeout_ms") or (spec.get("timeout_ms") if isinstance(spec, dict) else 0) or (spec if isinstance(spec, (int, float)) else 0) or 1000)
+        selector = step.get("selector") or step.get("locator") or (spec.get("selector") if isinstance(spec, dict) else None)
+        url_pat = step.get("url") or (spec.get("url") if isinstance(spec, dict) else None)
+        if selector:
+            loc = locators.resolve_playwright_locator(page, selector)
+            if hasattr(loc, "wait_for"):
+                loc.wait_for(timeout=timeout_ms)
+        elif url_pat:
+            if hasattr(page, "wait_for_url"):
+                page.wait_for_url(url_pat, timeout=timeout_ms)
+        else:
+            if hasattr(page, "wait_for_timeout"):
+                page.wait_for_timeout(timeout_ms)
+            elif os.environ.get("ALONG_WEBDEV_HERMETIC") != "1":
+                time.sleep(min(timeout_ms / 1000.0, 30.0))
+        return {"action": "wait_for", "timeout_ms": timeout_ms, "ok": True}
+
+    if action in ("viewport", "set_viewport"):
+        vp_spec = step.get("viewport") or step.get("set_viewport") or step
+        vp_opts = session.parse_viewport_spec(vp_spec)
+        if hasattr(page, "set_viewport_size"):
+            page.set_viewport_size(vp_opts["viewport"])
+        return {"action": "viewport", "viewport": vp_opts["viewport"], "ok": True}
+
     if action == "screenshot":
         spec = step.get("screenshot")
         out_path = None
@@ -241,4 +365,4 @@ def execute_step(
         page.screenshot(path=abs_path)
         return {"action": "screenshot", "path": abs_path, "ok": True}
 
-    return {"action": action or "unknown", "ok": True}
+    raise ValueError(f"Unsupported webdev step action: {action!r}")

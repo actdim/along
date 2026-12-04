@@ -279,7 +279,8 @@ def save_global_session_state(repo_root: str, state: Dict[str, Any]) -> None:
 
 BINDINGS_DIRNAME: str = "bindings"
 PROMPTS_DIRNAME: str = "prompts"
-RESERVED_SESSION_DIRS: frozenset[str] = frozenset({BINDINGS_DIRNAME, PROMPTS_DIRNAME})
+WEBDEV_DIRNAME: str = "webdev"
+RESERVED_SESSION_DIRS: frozenset[str] = frozenset({BINDINGS_DIRNAME, PROMPTS_DIRNAME, WEBDEV_DIRNAME})
 #: Bindings untouched for this long are removed by `gc_bindings`.
 BINDING_MAX_AGE_HOURS: int = 72
 
