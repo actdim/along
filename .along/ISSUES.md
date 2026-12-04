@@ -64,9 +64,9 @@
 - [ ] `(task)` [reconcile-dashboard-ui-core-conventions](ISSUES/task--reconcile-dashboard-ui-core-conventions.md)
 
 ## Done (recent)
+- [x] `(task)` [cleanup-root-temp-and-examples](ISSUES/done/task--cleanup-root-temp-and-examples.md)
 - [x] `(bug)` [webdev-windows-fixes](ISSUES/done/bug--webdev-windows-fixes.md)
 - [x] `(feat)` [issue-bound-draft-plans](ISSUES/done/feat--issue-bound-draft-plans.md)
 - [x] `(bug)` [xdist-bootstrap-project-env](ISSUES/done/bug--xdist-bootstrap-project-env.md)
 - [x] `(bug)` [wrap-commit-and-antigravity-hooks](ISSUES/done/bug--wrap-commit-and-antigravity-hooks.md)
-- [x] `(bug)` [windows-dsh-cmd-case-test](ISSUES/done/bug--windows-dsh-cmd-case-test.md)
-<!-- 375 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 376 older completed issue(s) archived in .along/ISSUES/done/ -->

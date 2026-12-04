@@ -10,13 +10,14 @@ import time
 
 
 def main() -> int:
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    here = os.path.dirname(os.path.abspath(__file__))
+    repo_root = os.path.abspath(os.path.join(here, "..", "..", ".."))
     session_id = time.strftime("session-%Y%m%d-%H%M%S")
     session_dir = os.path.join(repo_root, "testing", session_id)
     os.makedirs(session_dir, exist_ok=True)
 
     webdev_script = os.path.join(repo_root, "scripts", "along_webdev.py")
-    scenario_path = os.path.join(repo_root, "examples", "webdev-dashboard-test.yaml")
+    scenario_path = os.path.join(here, "webdev-dashboard-test.yaml")
 
     print(f"-> Running Along Dashboard browser test (session: {session_id})")
     print(f"-> Screenshots will be saved to: {session_dir}")
