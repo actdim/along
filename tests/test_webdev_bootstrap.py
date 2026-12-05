@@ -92,11 +92,13 @@ class TestBrowserProcessTeardown(unittest.TestCase):
         with open(port_file, "w", encoding="utf-8") as handle:
             handle.write("9222\n/devtools/browser/fake-id\n")
 
-        # Launch a dummy python process that sleeps
+        # Launch a dummy python process in its own process group so POSIX killpg stays isolated
+        from alongkit import proc as along_proc
         proc = subprocess.Popen(
             [sys.executable, "-c", "import time; time.sleep(30)"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            **along_proc.spawn_group_kwargs(),
         )
 
         bp = browser.BrowserProcess(
@@ -115,6 +117,22 @@ class TestBrowserProcessTeardown(unittest.TestCase):
 
         self.assertFalse(bp.is_alive())
         self.assertFalse(os.path.isdir(temp_profile))
+
+    def test_kill_process_tree_posix_never_kills_own_process_group(self):
+        from alongkit import proc as along_proc
+
+        fake_popen = mock.MagicMock()
+        fake_popen.pid = 42424
+        fake_popen.poll.return_value = 0
+
+        with mock.patch("os.name", "posix"), \
+             mock.patch("os.getpgid", side_effect=[1000, 1000], create=True), \
+             mock.patch("os.killpg", create=True) as m_killpg, \
+             mock.patch("os.kill", create=True) as m_kill:
+            along_proc.kill_process_tree(fake_popen, grace=0.1)
+            m_killpg.assert_not_called()
+            m_kill.assert_called_once()
+            self.assertEqual(m_kill.call_args[0][0], 42424)
 
 
 class TestWebdevCliBootstrap(unittest.TestCase):

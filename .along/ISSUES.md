@@ -57,6 +57,7 @@
 - [ ] `(feat)` [team-worktree-concurrency-rules](ISSUES/feat--team-worktree-concurrency-rules.md)
 - [ ] `(feat)` [team-worktree-lifecycle](ISSUES/feat--team-worktree-lifecycle.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
+- [ ] `(feat)` [webdev-dashboard-visual-testing](ISSUES/feat--webdev-dashboard-visual-testing.md) - plan: needs approval
 - [ ] `(feat)` [webdev-nl-local-runner](ISSUES/feat--webdev-nl-local-runner.md)
 - [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
 - [ ] `(feat)` [zero-step-state-recovery-and-drift-detection](ISSUES/feat--zero-step-state-recovery-and-drift-detection.md)
@@ -64,9 +65,9 @@
 - [ ] `(task)` [reconcile-dashboard-ui-core-conventions](ISSUES/task--reconcile-dashboard-ui-core-conventions.md)
 
 ## Done (recent)
+- [x] `(bug)` [ci-linux-killpg-provenance-drift](ISSUES/done/bug--ci-linux-killpg-provenance-drift.md)
 - [x] `(task)` [cleanup-root-temp-and-examples](ISSUES/done/task--cleanup-root-temp-and-examples.md)
 - [x] `(feat)` [workspace-root-hygiene-guards](ISSUES/done/feat--workspace-root-hygiene-guards.md)
 - [x] `(bug)` [webdev-windows-fixes](ISSUES/done/bug--webdev-windows-fixes.md)
 - [x] `(feat)` [issue-bound-draft-plans](ISSUES/done/feat--issue-bound-draft-plans.md)
-- [x] `(bug)` [xdist-bootstrap-project-env](ISSUES/done/bug--xdist-bootstrap-project-env.md)
-<!-- 377 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 378 older completed issue(s) archived in .along/ISSUES/done/ -->

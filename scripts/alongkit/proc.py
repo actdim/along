@@ -377,16 +377,35 @@ def kill_process_tree(popen: Any, grace: float = 5.0) -> None:
         import signal
         try:
             pgid = os.getpgid(pid)
-            os.killpg(pgid, signal.SIGTERM)
+            own_pgid = os.getpgid(0)
+            same_group = pgid == own_pgid
+
+            def _send(sig: int) -> None:
+                if same_group:
+                    os.kill(pid, sig)
+                else:
+                    os.killpg(pgid, sig)
+
+            def _is_exited() -> bool:
+                if hasattr(popen, "poll"):
+                    return popen.poll() is not None
+                try:
+                    os.kill(pid, 0)
+                    return False
+                except ProcessLookupError:
+                    return True
+
+            _send(signal.SIGTERM)
             deadline = time.monotonic() + grace
             while time.monotonic() < deadline:
-                if popen.poll() is not None:
+                if _is_exited():
                     return
                 time.sleep(0.05)
-            os.killpg(pgid, signal.SIGKILL)
+            _send(signal.SIGKILL)
         except (ProcessLookupError, OSError):
-            try:
-                popen.kill()
-            except (OSError, AttributeError):
-                pass
+            if hasattr(popen, "kill"):
+                try:
+                    popen.kill()
+                except (OSError, AttributeError):
+                    pass
 
