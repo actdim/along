@@ -4,7 +4,8 @@ protocol_version: "4.9.1"
 slug: ci-stabilization-and-gate-unification
 title: "Unify process reaping, index-scoped commit gates, release provenance, and CI test execution"
 type: bug
-status: open
+status: done
+completed: 2026-12-06
 priority: high
 created: 2026-12-05
 updated: 2026-12-06
@@ -45,10 +46,10 @@ GitHub Actions CI run `47526157847` (`7f77c36`) and an audit of over 20 CI/test/
 
 ## Acceptance Criteria
 
-- [ ] `alongkit.proc.is_pid_alive()` and `alongkit.proc.kill_process_tree()` reap POSIX zombie children, report Linux `'Z'`/`'X'` states as dead, preserve `PermissionError -> True`, and are reused by `alongkit.daemon` and `alongkit.webdev.services`.
-- [ ] `services.serve_up()` closes the parent `log_file` handle immediately after spawning the child process, and `test_webdev_bootstrap.py` uses hermetic mocks instead of a real `sleep(30)` subprocess.
-- [ ] `along_commit.py` recompiles tracked `.along/` projections strictly from the Git index and enforces `gitgates.check_pre_commit()` + `gitgates.check_message()`, leaving untracked and unstaged `.along/ISSUES/` files on disk untouched while producing a CI-clean `.along/ISSUES.md` in `HEAD`.
-- [ ] `along_version_bump.py` updates `README.md` provenance hashes in `docs/topic--*.md` transactionally during dev-repo bumps (rolling them back on abort) and verifies staged release gates prior to `git commit`.
-- [ ] `.github/workflows/tests.yml` installs `pytest` + `pytest-xdist`, `.along/scripts/test.py` defaults full/unit runs to `-n=auto` when `xdist` is present while executing `test_zz_hermetic_suite` `test_01..test_03`, and existing `test_test_runner.py` / `test_integration_registry.py` contracts pass unchanged.
-- [ ] `test_docker_image_integration.py` retries transient DNS/HTTPS lookups on allowlisted targets without weakening blocked-egress checks.
-- [ ] Full automated test suite and `along gates check --ci --no-links` (verified in a clean checkout of `HEAD`) pass with zero violations.
+- [x] `alongkit.proc.is_pid_alive()` and `alongkit.proc.kill_process_tree()` reap POSIX zombie children, report Linux `'Z'`/`'X'` states as dead, preserve `PermissionError -> True`, and are reused by `alongkit.daemon` and `alongkit.webdev.services`.
+- [x] `services.serve_up()` closes the parent `log_file` handle immediately after spawning the child process, and `test_webdev_bootstrap.py` uses hermetic mocks instead of a real `sleep(30)` subprocess.
+- [x] `along_commit.py` recompiles tracked `.along/` projections strictly from the Git index and enforces `gitgates.check_pre_commit()` + `gitgates.check_message()`, leaving untracked and unstaged `.along/ISSUES/` files on disk untouched while producing a CI-clean `.along/ISSUES.md` in `HEAD`.
+- [x] `along_version_bump.py` updates `README.md` provenance hashes in `docs/topic--*.md` transactionally during dev-repo bumps (rolling them back on abort) and verifies staged release gates prior to `git commit`.
+- [x] `.github/workflows/tests.yml` installs `pytest` + `pytest-xdist`, `.along/scripts/test.py` defaults full/unit runs to `-n=auto` when `xdist` is present while executing `test_zz_hermetic_suite` `test_01..test_03`, and existing `test_test_runner.py` / `test_integration_registry.py` contracts pass unchanged.
+- [x] `test_docker_image_integration.py` retries transient DNS/HTTPS lookups on allowlisted targets without weakening blocked-egress checks.
+- [x] Full automated test suite and `along gates check --ci --no-links` (verified in a clean checkout of `HEAD`) pass with zero violations.

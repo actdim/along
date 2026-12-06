@@ -16,6 +16,7 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
 from .. import proc, repo
+from ..proc import is_pid_alive
 from . import config
 
 STATE_FILENAME = "services.json"
@@ -75,29 +76,6 @@ def is_port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.5) -> bo
         with socket.create_connection((host, port), timeout=timeout):
             return True
     except (OSError, TimeoutError):
-        return False
-
-
-def is_pid_alive(pid: Optional[int]) -> bool:
-    """Check if process with given PID is currently alive."""
-    if not pid or pid <= 0:
-        return False
-    if os.name == "nt":
-        import ctypes
-        kernel32 = ctypes.windll.kernel32
-        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-        if not handle:
-            return False
-        exit_code = ctypes.c_ulong()
-        kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
-        kernel32.CloseHandle(handle)
-        STILL_ACTIVE = 259
-        return exit_code.value == STILL_ACTIVE
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
         return False
 
 
@@ -293,14 +271,14 @@ def serve_up(
                 **spawn_kwargs,
             )
         except OSError as exc:
+            raise RuntimeError(f"Could not spawn service '{name}': {exc}") from exc
+        finally:
             log_file.close()
-            raise RuntimeError(f"Could not spawn service '{name}': {exc}")
 
         # Wait for readiness probe
         ok, reason = poll_probe(svc.probe, svc, log_path, process=process)
         if not ok:
             proc.kill_process_tree(process, grace=1.0)
-            log_file.close()
             tail = tail_log_lines(log_path, count=40)
             tail_msg = "\n".join(tail) if tail else "(no log output)"
             state[name] = {

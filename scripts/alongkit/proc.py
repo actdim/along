@@ -340,10 +340,90 @@ def spawn_group_kwargs(hide_window: bool = True) -> Dict[str, Any]:
     return {"start_new_session": True}
 
 
+def reap_child(pid: Optional[int]) -> bool:
+    """Non-blockingly reap an exited direct POSIX child process; return True if reaped."""
+    if os.name == "nt" or not pid or pid <= 0:
+        return False
+    waitpid_fn = getattr(os, "waitpid", None)
+    wnohang = getattr(os, "WNOHANG", 1)
+    if waitpid_fn is None:
+        return False
+    try:
+        reaped_pid, _status = waitpid_fn(pid, wnohang)
+        return reaped_pid == pid
+    except (ChildProcessError, OSError):
+        return False
+
+
+def _is_linux_zombie_or_dead(pid: int) -> bool:
+    """Return True if Linux /proc/<pid>/stat reports process state Z, X, or x."""
+    stat_path = f"/proc/{pid}/stat"
+    if not os.path.isfile(stat_path):
+        return False
+    try:
+        with open(stat_path, "r", encoding="utf-8", errors="replace") as handle:
+            raw = handle.read()
+        rparen = raw.rfind(")")
+        if rparen == -1:
+            return False
+        after = raw[rparen + 1 :].lstrip()
+        if not after:
+            return False
+        state_char = after[0]
+        return state_char in ("Z", "X", "x")
+    except OSError:
+        return False
+
+
+def is_pid_alive(pid: Optional[int]) -> bool:
+    """Return True if process with PID is currently alive (reaping POSIX zombies first)."""
+    if not pid or pid <= 0:
+        return False
+
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+        SYNCHRONIZE = 0x00100000
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, False, int(pid))
+        if not handle:
+            return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED implies process exists
+        try:
+            exit_code = wintypes.DWORD()
+            if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return int(exit_code.value) == STILL_ACTIVE
+            return False
+        finally:
+            kernel32.CloseHandle(handle)
+
+    if reap_child(pid):
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return not _is_linux_zombie_or_dead(pid)
+    except OSError:
+        return False
+    return not _is_linux_zombie_or_dead(pid)
+
+
 def kill_process_tree(popen: Any, grace: float = 5.0) -> None:
     """Kill a process tree started with spawn_group_kwargs.
 
-    On POSIX, signals the process group (SIGTERM, wait up to grace, SIGKILL).
+    On POSIX, signals the process group (SIGTERM, wait up to grace, SIGKILL) and reaps.
     On Windows, uses taskkill /PID <pid> /T /F, falling back to popen.kill().
     """
     pid = getattr(popen, "pid", None)
@@ -373,6 +453,11 @@ def kill_process_tree(popen: Any, grace: float = 5.0) -> None:
                 popen.kill()
             except (OSError, AttributeError):
                 pass
+        if hasattr(popen, "poll"):
+            try:
+                popen.poll()
+            except (OSError, AttributeError):
+                pass
     else:
         import signal
         try:
@@ -389,11 +474,7 @@ def kill_process_tree(popen: Any, grace: float = 5.0) -> None:
             def _is_exited() -> bool:
                 if hasattr(popen, "poll"):
                     return popen.poll() is not None
-                try:
-                    os.kill(pid, 0)
-                    return False
-                except ProcessLookupError:
-                    return True
+                return not is_pid_alive(pid)
 
             _send(signal.SIGTERM)
             deadline = time.monotonic() + grace
@@ -401,11 +482,17 @@ def kill_process_tree(popen: Any, grace: float = 5.0) -> None:
                 if _is_exited():
                     return
                 time.sleep(0.05)
-            _send(signal.SIGKILL)
+            _send(getattr(signal, "SIGKILL", 9))
+            kill_deadline = time.monotonic() + 0.5
+            while time.monotonic() < kill_deadline:
+                if _is_exited():
+                    return
+                time.sleep(0.05)
         except (ProcessLookupError, OSError):
             if hasattr(popen, "kill"):
                 try:
                     popen.kill()
                 except (OSError, AttributeError):
                     pass
+            reap_child(pid)
 

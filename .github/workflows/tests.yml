@@ -42,6 +42,7 @@ jobs:
           uv run --python ${{ matrix.python }} --no-project
           --with "ruamel.yaml>=0.18" --with "fastapi>=0.110.0" --with "uvicorn>=0.28.0"
           --with "pydantic>=2.0.0" --with "rich>=13.0.0"
+          --with "pytest>=7.0.0" --with "pytest-xdist>=3.5.0"
           python .along/scripts/test.py -q
 
   gates:

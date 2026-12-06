@@ -92,31 +92,90 @@ class TestBrowserProcessTeardown(unittest.TestCase):
         with open(port_file, "w", encoding="utf-8") as handle:
             handle.write("9222\n/devtools/browser/fake-id\n")
 
-        # Launch a dummy python process in its own process group so POSIX killpg stays isolated
+        state = {"rc": None}
+        fake_popen = mock.MagicMock()
+        fake_popen.pid = 54321
+        fake_popen.poll.side_effect = lambda: state["rc"]
+
+        def _fake_kill(p, grace=5.0):
+            state["rc"] = -15
+
+        with mock.patch("alongkit.proc.kill_process_tree", side_effect=_fake_kill) as m_kill:
+            bp = browser.BrowserProcess(
+                popen=fake_popen,
+                port=9222,
+                ws_path="/devtools/browser/fake-id",
+                user_data_dir=temp_profile,
+                is_temp_profile=True,
+            )
+
+            self.assertTrue(bp.is_alive())
+            self.assertEqual(bp.http_endpoint, "http://127.0.0.1:9222")
+            self.assertEqual(bp.ws_endpoint, "ws://127.0.0.1:9222/devtools/browser/fake-id")
+
+            bp.close(grace=0.5)
+
+            m_kill.assert_called_once_with(fake_popen, grace=0.5)
+            self.assertFalse(bp.is_alive())
+            self.assertFalse(os.path.isdir(temp_profile))
+
+    def test_posix_reap_zombie_stat_and_permission_error(self):
         from alongkit import proc as along_proc
-        proc = subprocess.Popen(
-            [sys.executable, "-c", "import time; time.sleep(30)"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            **along_proc.spawn_group_kwargs(),
-        )
 
-        bp = browser.BrowserProcess(
-            popen=proc,
-            port=9222,
-            ws_path="/devtools/browser/fake-id",
-            user_data_dir=temp_profile,
-            is_temp_profile=True,
-        )
+        # 1. reap_child returning True means process just exited and was reaped -> dead
+        with mock.patch("os.name", "posix"), \
+             mock.patch("os.waitpid", return_value=(9999, 0), create=True):
+            self.assertTrue(along_proc.reap_child(9999))
+            self.assertFalse(along_proc.is_pid_alive(9999))
 
-        self.assertTrue(bp.is_alive())
-        self.assertEqual(bp.http_endpoint, "http://127.0.0.1:9222")
-        self.assertEqual(bp.ws_endpoint, "ws://127.0.0.1:9222/devtools/browser/fake-id")
+        # 2. PermissionError on live non-zombie process -> alive
+        with mock.patch("os.name", "posix"), \
+             mock.patch("os.waitpid", side_effect=ChildProcessError(), create=True), \
+             mock.patch("os.kill", side_effect=PermissionError(), create=True), \
+             mock.patch.object(along_proc, "_is_linux_zombie_or_dead", return_value=False):
+            self.assertTrue(along_proc.is_pid_alive(9999))
 
-        bp.close(grace=0.5)
+        # 3. /proc/<pid>/stat with spaces and parens in comm and 'Z' state -> dead
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            stat_file = os.path.join(tmp_dir, "stat")
+            with open(stat_file, "w", encoding="utf-8") as f:
+                f.write("1234 (my worker (v2)) Z 1 1234 1234 0 -1\n")
+            orig_isfile = os.path.isfile
+            orig_open = open
 
-        self.assertFalse(bp.is_alive())
-        self.assertFalse(os.path.isdir(temp_profile))
+            def _mock_isfile(p):
+                if p == "/proc/1234/stat":
+                    return True
+                return orig_isfile(p)
+
+            def _mock_open(p, *a, **kw):
+                if p == "/proc/1234/stat":
+                    return orig_open(stat_file, *a, **kw)
+                return orig_open(p, *a, **kw)
+
+            with mock.patch("os.path.isfile", side_effect=_mock_isfile), \
+                 mock.patch("builtins.open", side_effect=_mock_open):
+                self.assertTrue(along_proc._is_linux_zombie_or_dead(1234))
+
+    def test_kill_process_tree_posix_reaps_after_sigkill(self):
+        import signal
+        from alongkit import proc as along_proc
+
+        calls = []
+
+        def _fake_alive(pid):
+            calls.append(pid)
+            return len(calls) < 3
+
+        with mock.patch("os.name", "posix"), \
+             mock.patch("os.getpgid", side_effect=[2000, 1000], create=True), \
+             mock.patch("os.killpg", create=True) as m_killpg, \
+             mock.patch.object(along_proc, "is_pid_alive", side_effect=_fake_alive):
+            along_proc.kill_process_tree(7777, grace=0.01)
+            sigs = [c[0][1] for c in m_killpg.call_args_list]
+            self.assertIn(signal.SIGTERM, sigs)
+            self.assertIn(getattr(signal, "SIGKILL", 9), sigs)
+            self.assertGreaterEqual(len(calls), 2)
 
     def test_kill_process_tree_posix_never_kills_own_process_group(self):
         from alongkit import proc as along_proc

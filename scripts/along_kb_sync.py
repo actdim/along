@@ -1313,8 +1313,7 @@ def _kb_generate_index(repo_root: str, docs_dir: str, articles, doc_cross_links,
     else:
         decisions_cand = os.path.join(repo_root, ".along", "DECISIONS.md")
         if os.path.exists(decisions_cand):
-            rel_decisions = repo.safe_relpath(decisions_cand, docs_dir).replace('\\', '/')
-            index_body_lines.append(f"- [.along/DECISIONS.md]({rel_decisions}): Architectural Decision Records.")
+            index_body_lines.append("- Architectural Decisions: Tracked in `.along/DECISIONS.md` (see `AGENTS.md`).")
 
     domain_cand = os.path.join(docs_dir, "topic--domain-model.md")
     if os.path.isfile(domain_cand):

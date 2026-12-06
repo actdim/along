@@ -51,8 +51,8 @@ from alongkit import bootstrap
 bootstrap.ensure_deps()
 
 
-from alongkit import (bypass, entities, frontmatter, gates, proc, repo, sanitizer, semver, testruns,
-                      textio, transaction, version)
+from alongkit import (bypass, entities, frontmatter, gates, gitgates, proc, provenance, repo,
+                      sanitizer, semver, testruns, textio, transaction, version)
 
 #: Label every gate and abort message carries, so the source of a failure is unambiguous.
 GATE_LABEL = "Release Quality Gate"
@@ -169,6 +169,24 @@ def bump_along_dev_repo(repo_root, new_toolchain_version, tx, new_protocol_versi
         if os.path.isdir(docs_dir):
             for doc_file in glob.glob(os.path.join(docs_dir, "topic--*.md")):
                 apply(doc_file, [protocol_mention])
+
+    if modified_files:
+        rel_mods = [repo.canonical_relpath(p, repo_root) for p in modified_files]
+        drifted_by_topic = {}
+        for topic_rel, src_rel, _rec, _act in provenance.drift_for(repo_root, rel_mods):
+            drifted_by_topic.setdefault(topic_rel, []).append(src_rel)
+        for topic_rel, src_list in drifted_by_topic.items():
+            topic_full = os.path.join(repo_root, topic_rel)
+            ctx_dir = os.path.dirname(os.path.dirname(topic_full))
+            src_candidates = list(src_list)
+            for src_rel in src_list:
+                rel_ctx = os.path.relpath(os.path.join(repo_root, src_rel), ctx_dir).replace("\\", "/")
+                if rel_ctx not in src_candidates:
+                    src_candidates.append(rel_ctx)
+            tx.protect(topic_full)
+            _, accepted = provenance.accept(repo_root, topic_rel, sources=src_candidates)
+            if accepted and topic_full not in modified_files:
+                modified_files.append(topic_full)
 
     return modified_files
 
@@ -805,7 +823,7 @@ def update_changelog(repo_root, new_version, tx):
 
 
 def create_release_commit(repo_root, new_version, paths, tx, do_push=False,
-                          commit_msg=None, create_tag=True):
+                          commit_msg=None, create_tag=True, skip_verify=False):
     """Stage exactly `paths`, commit, and optionally create the annotated tag `v<version>`.
 
     Staging used to be `git add -A`, which swept the entire working tree into the release
@@ -826,6 +844,24 @@ def create_release_commit(repo_root, new_version, paths, tx, do_push=False,
     staged = proc.git(["add", "--", *paths], cwd=repo_root)
     if not staged.ok:
         raise ReleaseAborted(f"git staging failed: {staged.stderr.strip()}")
+
+    if not skip_verify:
+        diff = proc.git(
+            ["diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--", *paths],
+            cwd=repo_root,
+        ).stdout
+        norm_paths = [p.replace("\\", "/") for p in paths if p]
+        idx_reader = gitgates._index_reader(repo_root)
+        violations = (
+            gitgates.check_diff(diff, repo_root, "git")
+            + gitgates.check_repo_state(repo_root, norm_paths, "git", idx_reader)
+            + gitgates.check_rule_packs(norm_paths, "git", idx_reader)
+            + gitgates.check_doc_routing(norm_paths, "git", idx_reader)
+            + gitgates.check_provenance(repo_root, norm_paths, "git", idx_reader)
+        )
+        if violations:
+            proc.git(["reset", "HEAD", "--", *paths], cwd=repo_root)
+            raise ReleaseAborted(gitgates.format_report(violations, GATE_LABEL))
 
     commit_msg = commit_msg or f"release: v{new_version} - bump version and release reconciliation"
     committed = proc.git(["commit", "-m", commit_msg], cwd=repo_root)
@@ -970,12 +1006,12 @@ def main():
         if do_commit:
             if bump_toolchain:
                 complete = create_release_commit(repo_root, new_version, written, tx,
-                                                 do_push=do_push)
+                                                 do_push=do_push, skip_verify=skip_verify)
             else:
                 complete = create_release_commit(
                     repo_root, new_version, written, tx, do_push=do_push,
                     commit_msg=f"chore(protocol): ALONG-PROTOCOL v{new_version}",
-                    create_tag=False,
+                    create_tag=False, skip_verify=skip_verify,
                 )
         else:
             print(f"-> Version updated on disk across {len(written)} file(s):")

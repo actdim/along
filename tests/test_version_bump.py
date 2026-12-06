@@ -23,11 +23,12 @@ from along_version_bump import (
     ReleaseAborted,
     _build_parser,
     _normalize_argv,
+    create_release_commit,
     deduplicate_log_entries,
     detect_and_bump_project,
     report_rollback,
 )
-from alongkit import transaction, version as along_version
+from alongkit import proc, provenance, transaction, version as along_version
 
 
 class TestVersionBumpCli(unittest.TestCase):
@@ -302,6 +303,65 @@ class TestDecoupledDevRepoBump(unittest.TestCase):
         self.assertFalse(along_version.is_protocol_supported("99.0.0"))
         self.assertFalse(along_version.is_protocol_supported(""))
         self.assertFalse(along_version.is_protocol_supported("invalid"))
+
+    def test_toolchain_bump_settles_provenance_and_rolls_back_byte_for_byte(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._make_dev_repo(tmp, toolchain_v="5.1.0", protocol_v="4.9.1")
+            readme_before = _read_fixture_file(tmp, "README.md")
+            initial_hash = provenance.compute_content_hash(readme_before)
+            topic_before = (
+                "---\n"
+                "protocol: along\n"
+                "slug: workflow\n"
+                "title: Workflow\n"
+                "type: guide\n"
+                "sources:\n"
+                f'  - path: README.md\n    hash: "{initial_hash}"\n'
+                "---\n\n"
+                "# Workflow\nALONG-PROTOCOL v4.9.1\n"
+            )
+            _write_fixture_file(tmp, "docs/topic--workflow.md", topic_before)
+
+            tx = transaction.FileTransaction(tmp, "test-provenance")
+            new_v = detect_and_bump_project(tmp, "patch", tx)
+            self.assertEqual(new_v, "5.1.1")
+
+            self.assertEqual(provenance.drift_for(tmp, ["README.md"]), [])
+            changed = [p.replace("\\", "/") for p in tx.changed()]
+            self.assertIn("README.md", changed)
+            self.assertIn("docs/topic--workflow.md", changed)
+
+            readme_after = _read_fixture_file(tmp, "README.md")
+            expected_hash = provenance.compute_content_hash(readme_after)
+            self.assertIn(expected_hash, _read_fixture_file(tmp, "docs/topic--workflow.md"))
+
+            tx.rollback()
+            self.assertEqual(_read_fixture_file(tmp, "README.md"), readme_before)
+            self.assertEqual(_read_fixture_file(tmp, "docs/topic--workflow.md"), topic_before)
+
+    def test_create_release_commit_post_staging_gate_aborts_and_unstages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._make_dev_repo(tmp, toolchain_v="5.1.0", protocol_v="4.9.1")
+            proc.git(["init"], cwd=tmp)
+            proc.git(["config", "user.email", "test@along.local"], cwd=tmp)
+            proc.git(["config", "user.name", "Along Test"], cwd=tmp)
+            proc.git(["add", "-A"], cwd=tmp)
+            proc.git(["commit", "-m", "chore: initial baseline"], cwd=tmp)
+
+            readme_before = _read_fixture_file(tmp, "README.md")
+            tx = transaction.FileTransaction(tmp, "test-post-staging-gate")
+            tx.write(
+                os.path.join(tmp, "README.md"),
+                readme_before + "\n<<<<<<< HEAD\nconflict\n=======\nother\n>>>>>>> branch\n",
+            )
+            with self.assertRaises(ReleaseAborted) as ctx:
+                create_release_commit(tmp, "5.1.1", ["README.md"], tx)
+            self.assertIn("commit-no-conflict-markers", str(ctx.exception))
+
+            staged = proc.git(["diff", "--cached", "--name-only"], cwd=tmp).stdout.strip()
+            self.assertEqual(staged, "")
+            tx.rollback()
+            self.assertEqual(_read_fixture_file(tmp, "README.md"), readme_before)
 
 
 if __name__ == "__main__":

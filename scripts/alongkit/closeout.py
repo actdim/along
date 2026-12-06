@@ -562,7 +562,8 @@ def _commit_message(keys: List[str], titles: Dict[str, str], projections: bool =
     return f"chore: changes shared by {', '.join(keys)} {refs}"
 
 
-def _commit(repo_root: str, top: str, message: str, key: str, files: List[str]) -> int:
+def _commit(repo_root: str, top: str, message: str, key: str, files: List[str],
+            *, defer_projections: bool = False) -> int:
     real_root = os.path.realpath(os.path.abspath(repo_root))
     real_top = os.path.realpath(os.path.abspath(top))
     script = repo.resolve_tool_script("along_commit.py", real_root)
@@ -570,8 +571,9 @@ def _commit(repo_root: str, top: str, message: str, key: str, files: List[str]) 
         print("[Error] along_commit.py not found.", file=sys.stderr)
         return 1
     paths = [os.path.join(real_top, *p.split("/")) for p in files]
+    env = dict(os.environ, ALONG_CLOSEOUT_DEFER_PROJECTIONS="1") if defer_projections else None
     result = proc.run_capture([sys.executable, script, message, "-i", key, "--paths", *paths],
-                              cwd=real_root, check=False)
+                              cwd=real_root, env=env, check=False)
     print(result.stdout.rstrip())
     if not result.ok:
         print(result.stderr.rstrip(), file=sys.stderr)
@@ -1011,7 +1013,8 @@ def run_closeout(repo_root: str, keys: Optional[List[str]] = None, ready: bool =
         files = [f for f in dict.fromkeys(files) if path_key(f) in changed]
         if files:
             code = _commit(real_root, top, _commit_message(group["keys"], run["titles"]),
-                           entities.parse_key(group["keys"][0])[1], files)
+                           entities.parse_key(group["keys"][0])[1], files,
+                           defer_projections=True)
             if code != 0:
                 _save_run(real_root, run)
                 print("[Error] Commit failed; re-run 'along session close' to continue.", file=sys.stderr)

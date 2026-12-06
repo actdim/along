@@ -186,6 +186,40 @@ class TestWebdevServicesLifecycle(unittest.TestCase):
         self.assertNotIn(secret_value, content)
         services.serve_down(self.temp_repo)
 
+    def test_serve_up_closes_parent_log_handle(self):
+        self.assertIs(services.is_pid_alive, proc.is_pid_alive)
+        raw_cfg = {
+            "services": {
+                "mock_svc": {
+                    "command": f"{sys.executable} dummy.py",
+                    "probe": {"port": 18080},
+                }
+            }
+        }
+        cfg = config.parse_webdev_config(raw_cfg, self.temp_repo)
+        opened_handles = []
+        orig_open = open
+
+        def _tracking_open(path, mode="r", *a, **kw):
+            h = orig_open(path, mode, *a, **kw)
+            if str(path).endswith("mock_svc.log") and "w" in mode:
+                opened_handles.append(h)
+            return h
+
+        fake_popen = mock.MagicMock()
+        fake_popen.pid = 43210
+        fake_popen.poll.return_value = None
+
+        with mock.patch("builtins.open", side_effect=_tracking_open), \
+             mock.patch.object(services, "check_probe", side_effect=[False, True]), \
+             mock.patch("subprocess.Popen", return_value=fake_popen):
+            res = services.serve_up(self.temp_repo, cfg=cfg)
+            self.assertTrue(res["ok"])
+            self.assertEqual(len(opened_handles), 1)
+            self.assertTrue(opened_handles[0].closed)
+            # Clear mock state before tearDown serve_down
+            services.save_services_state(self.temp_repo, {})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -333,6 +333,118 @@ class TestAlongCommitStaging(unittest.TestCase):
             finally:
                 os.chdir(orig_cwd)
 
+    def test_15_index_scoped_projection_sync_ignores_dirty_worktree_issues(self):
+        """REQ-4, REQ-5: along_commit compiles ISSUES.md from Git index, ignoring untracked/unstaged issues."""
+        import shutil
+        import tempfile
+        from alongkit import gitgates
+
+        valid_done_issue = (
+            "---\nprotocol: along\nprotocol_version: \"4.9.1\"\nslug: clean-done\n"
+            "type: bug\nstatus: done\ncompleted: 2026-12-06\npriority: high\n"
+            "created: 2026-12-06\nupdated: 2026-12-06\nagent: test\ntags: [ci]\n"
+            "verify:\n  tests: none\n  reason: fixture\n  tracked_by: feat--tracked-open\n---\n\n"
+            "# Clean Done Issue\n\nFixed bug.\n\n## Requirements\n- REQ-1: System MUST pass.\n\n"
+            "## Acceptance Criteria\n- [x] Verified clean.\n"
+        )
+        valid_open_issue = (
+            "---\nprotocol: along\nprotocol_version: \"4.9.1\"\nslug: tracked-open\n"
+            "type: feat\nstatus: open\npriority: medium\n"
+            "created: 2026-12-06\nupdated: 2026-12-06\nagent: test\ntags: [ci]\n---\n\n"
+            "# Tracked Open Issue\n\nContext.\n\n## Requirements\n- REQ-1: System MUST work.\n\n"
+            "## Acceptance Criteria\n- [ ] Pending work.\n"
+        )
+
+        with tempfile.TemporaryDirectory(prefix="commit-idx-proj-") as root:
+            self._init_git_repo(root)
+            issues_dir = os.path.join(root, ".along", "ISSUES")
+            done_dir = os.path.join(issues_dir, "done")
+            os.makedirs(done_dir, exist_ok=True)
+            textio.write_text(os.path.join(issues_dir, "feat--tracked-open.md"), valid_open_issue)
+            entities.sync_issues_board(root)
+            proc.git(["add", ".along"], cwd=root)
+            proc.git(["commit", "-m", "chore(along): baseline issues"], cwd=root)
+
+            # Stage a completed issue while ALSO polluting working tree ISSUES.md with an untracked issue
+            done_path = os.path.join(done_dir, "bug--clean-done.md")
+            untracked_path = os.path.join(issues_dir, "feat--untracked-wip.md")
+            textio.write_text(done_path, valid_done_issue)
+            textio.write_text(
+                untracked_path,
+                valid_open_issue.replace("slug: tracked-open", "slug: untracked-wip"),
+            )
+            entities.sync_issues_board(root)
+            self.assertIn("untracked-wip", textio.read_text(os.path.join(root, ".along", "ISSUES.md")))
+
+            orig_cwd = os.getcwd()
+            try:
+                os.chdir(root)
+                along_commit.main([
+                    "fix: complete clean-done",
+                    "-i", "bug--clean-done",
+                    "--paths", ".along/ISSUES/done/bug--clean-done.md",
+                ])
+            finally:
+                os.chdir(orig_cwd)
+
+            # Untracked file on disk must remain untouched
+            self.assertTrue(os.path.isfile(untracked_path))
+            # Committed HEAD:.along/ISSUES.md must include clean-done and NOT untracked-wip
+            committed_board = proc.git(["show", "HEAD:.along/ISSUES.md"], cwd=root).stdout
+            self.assertIn("clean-done", committed_board)
+            self.assertNotIn("untracked-wip", committed_board)
+
+            # Export HEAD into a clean checkout and verify check_ci passes with 0 violations
+            clean_dir = tempfile.mkdtemp(prefix="commit-clean-ci-")
+            try:
+                proc.git(["clone", root, clean_dir], cwd=root, check=True)
+                ci_violations = gitgates.check_ci(clean_dir, "HEAD^..HEAD", links=False)
+                self.assertEqual(ci_violations, [])
+            finally:
+                shutil.rmtree(clean_dir, ignore_errors=True)
+
+    def test_16_unified_pre_commit_blocks_conflict_markers(self):
+        """REQ-5: along_commit without -n blocks conflict markers via gitgates.check_pre_commit()."""
+        import tempfile
+
+        valid_issue = (
+            "---\nprotocol: along\nprotocol_version: \"4.9.1\"\nslug: active-work\n"
+            "type: bug\nstatus: in-progress\npriority: high\n"
+            "created: 2026-12-06\nupdated: 2026-12-06\nagent: test\ntags: [ci]\n"
+            "verify:\n  tests: none\n  reason: fixture\n  tracked_by: debt--later\n---\n\n"
+            "# Active Work\n\nContext.\n\n## Requirements\n- REQ-1: System MUST work.\n\n"
+            "## Acceptance Criteria\n- [ ] Work.\n"
+        )
+        debt_issue = (
+            "---\nprotocol: along\nprotocol_version: \"4.9.1\"\nslug: later\n"
+            "type: debt\nstatus: open\npriority: low\n"
+            "created: 2026-12-06\nupdated: 2026-12-06\nagent: test\ntags: [ci]\n---\n\n"
+            "# Later Debt\n\nContext.\n\n## Requirements\n- REQ-1: Add tests.\n\n"
+            "## Acceptance Criteria\n- [ ] Add tests.\n"
+        )
+
+        with tempfile.TemporaryDirectory(prefix="commit-conflict-") as root:
+            self._init_git_repo(root)
+            issues_dir = os.path.join(root, ".along", "ISSUES")
+            os.makedirs(issues_dir, exist_ok=True)
+            textio.write_text(os.path.join(issues_dir, "bug--active-work.md"), valid_issue)
+            textio.write_text(os.path.join(issues_dir, "debt--later.md"), debt_issue)
+            entities.sync_issues_board(root)
+            proc.git(["add", ".along"], cwd=root)
+            proc.git(["commit", "-m", "chore(along): setup"], cwd=root)
+
+            bad_doc = os.path.join(root, "NOTES.md")
+            textio.write_text(bad_doc, "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n")
+
+            orig_cwd = os.getcwd()
+            try:
+                os.chdir(root)
+                with self.assertRaises(SystemExit) as ctx:
+                    along_commit.main(["docs: bad merge", "-i", "bug--active-work", "--paths", "NOTES.md"])
+                self.assertNotEqual(ctx.exception.code, 0)
+            finally:
+                os.chdir(orig_cwd)
+
 
 if __name__ == "__main__":
     unittest.main()

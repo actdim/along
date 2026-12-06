@@ -11,8 +11,10 @@ gate, and the resolved dependencies set up here. Pass `-q` / `--quiet` for dot o
 """
 
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 
@@ -213,6 +215,26 @@ def main():
         else:
             i += 1
 
+    if xdist_workers is not None and xdist_workers.strip().lower() in ("0", "none", "false"):
+        xdist_workers = None
+        force_sequential = True
+    else:
+        force_sequential = False
+
+    if (
+        xdist_workers is None
+        and not force_sequential
+        and not positional_args
+        and not is_doc
+        and not k_pattern
+        and os.environ.get("ALONG_NO_XDIST") != "1"
+    ):
+        try:
+            import xdist  # noqa: F401
+            xdist_workers = "auto"
+        except ImportError:
+            pass
+
     if xdist_workers:
         try:
             import xdist  # noqa: F401
@@ -223,26 +245,34 @@ def main():
         if not has_xdist:
             print("[Notice] pytest-xdist is not installed; falling back to sequential test runner.", file=sys.stderr)
         else:
-            from test_zz_hermetic_suite import porcelain_snapshot, classify_snapshot_changes
+            from test_zz_hermetic_suite import (
+                TestSuiteLeavesTheRepositoryAlone,
+                classify_snapshot_changes,
+                porcelain_snapshot,
+            )
             baseline = porcelain_snapshot(repo_root)
+            pytest_tmp_root = tempfile.mkdtemp(prefix="along-pytest-")
+            try:
+                pytest_cmd = [
+                    sys.executable, "-m", "pytest",
+                    f"-n={xdist_workers}",
+                    "--dist=loadfile",
+                    "-p", "no:cacheprovider",
+                    f"--basetemp={os.path.join(pytest_tmp_root, 'basetemp')}",
+                ]
+                if quiet:
+                    pytest_cmd.append("-q")
+                if is_unit:
+                    pytest_cmd.extend(["-m", "not integration"])
+                if k_pattern:
+                    pytest_cmd.extend(["-k", k_pattern])
+                if positional_args:
+                    pytest_cmd.extend(positional_args)
 
-            pytest_cmd = [
-                sys.executable, "-m", "pytest",
-                f"-n={xdist_workers}",
-                "--dist=loadfile",
-                "-p", "no:cacheprovider",
-            ]
-            if quiet:
-                pytest_cmd.append("-q")
-            if is_unit:
-                pytest_cmd.extend(["-m", "not integration"])
-            if k_pattern:
-                pytest_cmd.extend(["-k", k_pattern])
-            if positional_args:
-                pytest_cmd.extend(positional_args)
-
-            env = dict(os.environ, ALONG_TEST_RUNNER="pytest")
-            res = subprocess.run(pytest_cmd, cwd=repo_root, env=env)
+                env = dict(os.environ, ALONG_TEST_RUNNER="pytest")
+                res = subprocess.run(pytest_cmd, cwd=repo_root, env=env)
+            finally:
+                shutil.rmtree(pytest_tmp_root, ignore_errors=True)
             if res.returncode != 0:
                 sys.exit(res.returncode)
 
@@ -257,6 +287,14 @@ def main():
                             file=sys.stderr,
                         )
                         sys.exit(1)
+
+                meta_suite = unittest.TestSuite([
+                    TestSuiteLeavesTheRepositoryAlone("test_02_no_test_targets_the_repository_root"),
+                    TestSuiteLeavesTheRepositoryAlone("test_03_no_unapproved_derived_projections_are_tracked"),
+                ])
+                meta_res = unittest.TextTestRunner(verbosity=0 if quiet else 1).run(meta_suite)
+                if not meta_res.wasSuccessful():
+                    sys.exit(1)
 
                 tree = testruns.tree_hash(repo_root)
                 if tree:

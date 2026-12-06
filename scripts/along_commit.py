@@ -227,31 +227,34 @@ def main(argv=None):
         print("Stage files with 'git add <files>', pass '--paths <file>...', or pass '--all' / '-a' to stage all changes.", file=sys.stderr)
         sys.exit(1)
 
-    # 5. Entity reference integrity of the staged .along/ entities: block only the
-    # dangling references / enum violations this commit introduces.
-    if not parsed.skip_tests and gitgates.touches_entities(staged_files):
-        head = "HEAD" if proc.git(["rev-parse", "--verify", "-q", "HEAD"], cwd=repo_root).ok else None
-        broken = gitgates.check_entity_references(repo_root, staged_files, "git", "index", head)
-        if broken:
-            print(gitgates.format_report(broken, "Pre-Commit Quality Gate"), file=sys.stderr)
-            _abort(repo_root, "Commit aborted. Fix the entity references before committing.")
-        print("-> [Pre-Commit Quality Gate] Entity references intact.")
+    if bypass_trailer:
+        final_msg = f"{final_msg}\n\n{bypass_trailer}"
+
+    # 5a. Index-scoped projection synchronization: recompile tracked .along/ boards
+    # strictly from the Git index so dirty working-tree entities never leak into commits.
+    # Intermediate deliverable commits inside `along session close` defer projections to
+    # the final closeout projections commit.
+    defer_projections = os.environ.get("ALONG_CLOSEOUT_DEFER_PROJECTIONS") == "1"
+    if not parsed.skip_tests and not defer_projections:
+        updated_projs = gitgates.sync_index_projections(repo_root, gitgates.along_roots(staged_files))
+        if updated_projs:
+            for p in updated_projs:
+                print(f"-> [Pre-Commit Quality Gate] Synced index projection: {p}")
+            staged_status = proc.git(["diff", "--cached", "--name-only"], cwd=repo_root)
+            staged_files = [f.strip() for f in (staged_status.stdout or "").splitlines() if f.strip()]
 
     # 5b. Issue stub and completion quality gate on staged .along/ISSUES/ files
     if not parsed.skip_tests:
         staged_issue_violations = []
+        idx_read = gitgates._index_reader(repo_root)
         for path in staged_files:
             norm_p = path.replace("\\", "/")
             if "/.along/ISSUES/" in norm_p or norm_p.startswith(".along/ISSUES/"):
                 # Files kept in an issue's folder (its plan) are not tickets.
                 if not entities.is_issue_ticket_path(norm_p):
                     continue
-                abs_p = os.path.join(repo_root, *path.split("/"))
-                if not os.path.isfile(abs_p):
-                    continue
-                try:
-                    iss_content = textio.read_text(abs_p, strict=False)
-                except OSError:
+                iss_content = idx_read(norm_p)
+                if iss_content is None:
                     continue
                 if "/done/" in norm_p or norm_p.startswith(".along/ISSUES/done/"):
                     comp_ok, comp_reasons = entities.validate_issue_completion(iss_content, "done")
@@ -271,24 +274,16 @@ def main(argv=None):
         if any("/.along/ISSUES/" in p.replace("\\", "/") or p.replace("\\", "/").startswith(".along/ISSUES/") for p in staged_files):
             print("-> [Pre-Commit Quality Gate] Staged issues verified (no stubs, criteria valid).")
 
-
-    # 6. Blackboard Records of committed session logs are append-only
-    # [bug--session-records-not-captured] REQ-7.
+    # 6. Unified pre-commit & commit-message gate funnel (matches git hooks & CI).
     if not parsed.skip_tests:
-        head = "HEAD" if proc.git(["rev-parse", "--verify", "-q", "HEAD"], cwd=repo_root).ok else None
-        cut = gitgates.check_session_records(repo_root, staged_files, "git", head)
-        if cut:
-            print(gitgates.format_report(cut, "Pre-Commit Quality Gate"), file=sys.stderr)
-            _abort(repo_root, "Commit aborted. Restore the removed Blackboard Record lines.")
-
-        # 7. Documentation provenance drift check [feat--provenance-drift-gate]
-        cut_prov = gitgates.check_provenance(repo_root, staged_files, "git", gitgates._index_reader(repo_root))
-        if cut_prov:
-            print(gitgates.format_report(cut_prov, "Pre-Commit Quality Gate"), file=sys.stderr)
-            _abort(repo_root, "Commit aborted. Settle doc provenance drift before committing.")
-
-    if bypass_trailer:
-        final_msg = f"{final_msg}\n\n{bypass_trailer}"
+        violations = (
+            gitgates.check_pre_commit(repo_root, include_projections=not defer_projections)
+            + gitgates.check_message(final_msg, repo_root, "git")
+        )
+        if violations:
+            print(gitgates.format_report(violations, "Pre-Commit Quality Gate"), file=sys.stderr)
+            _abort(repo_root, "Commit aborted due to pre-commit quality gate violations.")
+        print("-> [Pre-Commit Quality Gate] Unified index and commit-message gates passed.")
 
     print(f"-> Committing {len(staged_files)} staged file(s):")
     for f in staged_files[:10]:

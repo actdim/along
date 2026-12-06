@@ -24,6 +24,21 @@ if not os.environ.get("ALONG_TEST_RUNNER"):
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def _run_with_retry(
+    cmd: list[str], attempts: int = 3, delay: float = 2.0
+) -> subprocess.CompletedProcess:
+    """Retry transient container exec/DNS commands up to `attempts` times."""
+    last_res: subprocess.CompletedProcess | None = None
+    for attempt in range(attempts):
+        last_res = subprocess.run(cmd, capture_output=True, text=True)
+        if last_res.returncode == 0:
+            return last_res
+        if attempt + 1 < attempts:
+            time.sleep(delay)
+    assert last_res is not None
+    return last_res
+
+
 @unittest.skipUnless(
     os.environ.get("ALONG_DOCKER_TESTS") == "1" and shutil.which("docker"),
     "Opt-in integration test suite requiring ALONG_DOCKER_TESTS=1 and docker on PATH"
@@ -109,11 +124,18 @@ class TestDockerImageIntegration(unittest.TestCase):
 
     def test_dns_resolution_and_default_allowlist(self):
         """DNS resolution works through Docker embedded resolver and allowlisted endpoints succeed."""
-        res_dns = subprocess.run(["docker", "exec", self.container_id, "getent", "hosts", "github.com"], capture_output=True, text=True)
+        res_dns = _run_with_retry(
+            ["docker", "exec", self.container_id, "getent", "hosts", "github.com"]
+        )
         self.assertEqual(res_dns.returncode, 0, f"DNS resolution failed: {res_dns.stderr}")
 
         res_curl = subprocess.run(
-            ["docker", "exec", self.container_id, "curl", "-sS", "-o", "/dev/null", "--max-time", "15", "https://api.anthropic.com"],
+            [
+                "docker", "exec", self.container_id,
+                "curl", "-sS", "-o", "/dev/null",
+                "--retry", "3", "--retry-delay", "2", "--retry-all-errors",
+                "--max-time", "15", "https://api.anthropic.com",
+            ],
             capture_output=True, text=True
         )
         self.assertEqual(res_curl.returncode, 0, f"Curl to api.anthropic.com failed: {res_curl.stderr}")
@@ -121,7 +143,12 @@ class TestDockerImageIntegration(unittest.TestCase):
     def test_extra_egress_allowlist_reachable(self):
         """Extra allowlist endpoint example.org configured via ALONG_EXTRA_EGRESS is reachable."""
         res = subprocess.run(
-            ["docker", "exec", self.container_id, "curl", "-sS", "-o", "/dev/null", "--max-time", "15", "https://example.org"],
+            [
+                "docker", "exec", self.container_id,
+                "curl", "-sS", "-o", "/dev/null",
+                "--retry", "3", "--retry-delay", "2", "--retry-all-errors",
+                "--max-time", "15", "https://example.org",
+            ],
             capture_output=True, text=True
         )
         self.assertEqual(res.returncode, 0, f"Curl to extra allowlist example.org failed: {res.stderr}")

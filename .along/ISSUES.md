@@ -4,7 +4,6 @@
 <!-- No active issues -->
 
 ## Backlog
-- [ ] `(bug)` [ci-stabilization-and-gate-unification](ISSUES/bug--ci-stabilization-and-gate-unification.md) - plan approved
 - [ ] `(bug)` [dashboard-search-modal-input](ISSUES/bug--dashboard-search-modal-input.md)
 - [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
 - [ ] `(debt)` [canonical-path-gate-expansion](ISSUES/debt--canonical-path-gate-expansion.md)
@@ -66,5 +65,5 @@
 - [~] `(feat)` [runtime-integration-tests-local-llm](ISSUES/done/feat--runtime-integration-tests-local-llm.md)
 - [~] `(feat)` [local-llm-substrate-env-config](ISSUES/done/feat--local-llm-substrate-env-config.md)
 - [~] `(feat)` [local-llm-runtime-harness](ISSUES/done/feat--local-llm-runtime-harness.md)
-- [~] `(feat)` [webdev-nl-local-runner](ISSUES/done/feat--webdev-nl-local-runner.md)
-<!-- 384 older completed issue(s) archived in .along/ISSUES/done/ -->
+- [x] `(bug)` [ci-stabilization-and-gate-unification](ISSUES/done/bug--ci-stabilization-and-gate-unification.md)
+<!-- 385 older completed issue(s) archived in .along/ISSUES/done/ -->

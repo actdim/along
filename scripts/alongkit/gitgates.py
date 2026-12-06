@@ -222,8 +222,85 @@ def _snapshot_from_index(repo_root: str, roots: Sequence[str], dest: str) -> Non
     if not files:
         return
     prefix = dest.replace("\\", "/").rstrip("/") + "/"
-    proc.run_capture(["git", "checkout-index", "-f", f"--prefix={prefix}", "--", *files],
-                     cwd=repo_root, check=False)
+    proc.run_capture(["git", "checkout-index", "--stdin", "-z", "-f", f"--prefix={prefix}"],
+                     cwd=repo_root, stdin_text="\0".join(files) + "\0", check=False)
+
+
+def sync_index_projections(repo_root: str, roots: Sequence[str]) -> List[str]:
+    """Recompile tracked `.along/` projections inside a clean index snapshot and stage updated blobs.
+
+    Never reads or mutates untracked or unstaged working-tree files.
+    """
+    if not roots:
+        return []
+    from . import entities
+
+    listing = proc.run_capture(["git", "ls-files", "-z"], cwd=repo_root, check=False)
+    along_files = [
+        f for f in listing.stdout.split("\0")
+        if f and (f.startswith(".along/") or "/.along/" in f)
+    ]
+    if not along_files:
+        return []
+
+    updated: List[str] = []
+    idx_read = _index_reader(repo_root)
+    tmp = tempfile.mkdtemp(prefix="along-idx-sync-")
+    try:
+        prefix = tmp.replace("\\", "/").rstrip("/") + "/"
+        proc.run_capture(
+            ["git", "checkout-index", "--stdin", "-z", "-f", f"--prefix={prefix}"],
+            cwd=repo_root,
+            stdin_text="\0".join(along_files) + "\0",
+            check=False,
+        )
+        for root in roots:
+            ctx = os.path.join(tmp, root) if root else tmp
+            sdir = os.path.join(ctx, ".along")
+            if not os.path.isdir(sdir):
+                continue
+            rel_prefix = (root + "/" if root else "") + ".along/"
+            targets: List[str] = []
+            if os.path.isdir(os.path.join(sdir, "ISSUES")) and os.path.isfile(os.path.join(sdir, "ISSUES.md")):
+                targets.append("ISSUES.md")
+            if os.path.isdir(os.path.join(sdir, "DECISIONS")):
+                if os.path.isfile(os.path.join(sdir, "DECISIONS.md")):
+                    targets.append("DECISIONS.md")
+                if os.path.isfile(os.path.join(sdir, "CONSTRAINTS.md")):
+                    targets.append("CONSTRAINTS.md")
+            if not targets:
+                continue
+
+            if "ISSUES.md" in targets:
+                entities.sync_issues_board(ctx)
+            if "DECISIONS.md" in targets or "CONSTRAINTS.md" in targets:
+                entities.compile_decisions_board(ctx)
+                entities.sync_constraints(ctx)
+
+            for name in targets:
+                rel_proj = rel_prefix + name
+                current_idx = idx_read(rel_proj)
+                fresh_text = _read_or_empty(os.path.join(sdir, name))
+                if current_idx is None or fresh_text is None:
+                    continue
+                if _norm(current_idx) != _norm(fresh_text):
+                    lf_text = fresh_text.replace("\r\n", "\n")
+                    hashed = proc.run_capture(
+                        ["git", "hash-object", "-w", "--stdin"],
+                        cwd=repo_root,
+                        stdin_text=lf_text,
+                        check=True,
+                    )
+                    blob_sha = hashed.out.strip()
+                    proc.run_capture(
+                        ["git", "update-index", "--add", "--cacheinfo", f"100644,{blob_sha},{rel_proj}"],
+                        cwd=repo_root,
+                        check=True,
+                    )
+                    updated.append(rel_proj)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return updated
 
 
 def _snapshot_from_tree(repo_root: str, roots: Sequence[str], dest: str) -> None:
@@ -823,19 +900,25 @@ def _range_base(repo_root: str, commit_range: Optional[str]) -> Optional[str]:
     return None
 
 
-def check_pre_commit(repo_root: str) -> List[Violation]:
+def check_pre_commit(repo_root: str, *, include_projections: bool = True) -> List[Violation]:
     diff = _git_out(repo_root, "diff", "--cached", "-U0", "--no-color", "--no-ext-diff")
     staged = _git_out(repo_root, "diff", "--cached", "--name-only").splitlines()
     added = _git_out(repo_root, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR").split("\0")
     head = "HEAD" if _git_out(repo_root, "rev-parse", "--verify", "-q", "HEAD") else None
-    violations = (check_diff(diff, repo_root, "git")
-                  + check_projections(repo_root, along_roots(staged), "index")
-                  + check_repo_state(repo_root, added, "git", _index_reader(repo_root))
-                  + check_rule_packs(added, "git", _index_reader(repo_root))
-                  + check_doc_routing(added, "git", _index_reader(repo_root))
-                  + check_provenance(repo_root, staged, "git", _index_reader(repo_root))
-                  + check_entity_references(repo_root, staged, "git", "index", head)
-                  + check_session_records(repo_root, staged, "git", head))
+    violations = check_diff(diff, repo_root, "git")
+    if include_projections:
+        violations += check_projections(repo_root, along_roots(staged), "index")
+    violations += (
+        check_repo_state(repo_root, added, "git", _index_reader(repo_root))
+        + check_rule_packs(added, "git", _index_reader(repo_root))
+        + check_doc_routing(added, "git", _index_reader(repo_root))
+    )
+    if include_projections:
+        violations += check_provenance(repo_root, staged, "git", _index_reader(repo_root))
+    violations += (
+        check_entity_references(repo_root, staged, "git", "index", head)
+        + check_session_records(repo_root, staged, "git", head)
+    )
     from . import gates
     for pv in gates.check_canonical_paths(repo_root):
         violations.append(Violation("canonical_paths", f"{pv.path}:{pv.line}", pv.message))
@@ -1092,8 +1175,8 @@ def hooks_status(repo_root: str) -> Dict[str, bool]:
 
 __all__: Sequence[str] = (
     "Violation", "added_lines", "check_diff", "check_message", "check_projections",
-    "check_pre_commit", "check_files", "check_commit_msg", "check_ci", "default_ci_range",
-    "enforcement_matrix", "format_report", "hook_script", "install_hooks", "hooks_status",
-    "hooks_dir", "along_roots", "stale_projections", "check_entity_references",
+    "sync_index_projections", "check_pre_commit", "check_files", "check_commit_msg", "check_ci",
+    "default_ci_range", "enforcement_matrix", "format_report", "hook_script", "install_hooks",
+    "hooks_status", "hooks_dir", "along_roots", "stale_projections", "check_entity_references",
     "entity_problems", "touches_entities",
 )

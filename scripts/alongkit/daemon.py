@@ -39,6 +39,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from . import entities, handoff, orchestrator, proc, repo, textio, worktree
+from .proc import is_pid_alive
 from .telegram import (
     API_BASE,
     TelegramAuthError,
@@ -94,40 +95,6 @@ def get_state_file(repo_root: str) -> str:
 def get_log_file(repo_root: str) -> str:
     """Return the filesystem path for the daemon log file."""
     return os.path.join(get_daemon_dir(repo_root), LOG_FILE_NAME)
-
-
-def is_pid_alive(pid: int) -> bool:
-    """Check whether a process with the given PID is currently active."""
-    if pid <= 0:
-        return False
-
-    if os.name == "nt":
-        import ctypes
-        kernel32 = ctypes.windll.kernel32
-        SYNCHRONIZE = 0x00100000
-        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, False, pid)
-        if not handle:
-            err = kernel32.GetLastError()
-            return err == 5  # ERROR_ACCESS_DENIED implies process exists
-        try:
-            exit_code = ctypes.c_ulong()
-            if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
-                STILL_ACTIVE = 259
-                return exit_code.value == STILL_ACTIVE
-            return False
-        finally:
-            kernel32.CloseHandle(handle)
-    else:
-        try:
-            os.kill(pid, 0)
-            return True
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            return True
-        except OSError:
-            return False
 
 
 def process_identity(pid: int) -> Optional[str]:
