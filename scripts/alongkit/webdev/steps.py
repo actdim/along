@@ -223,7 +223,12 @@ _HUD_INSTALL_JS = """
   }
   if (existing) existing.remove();
 
-  window.__along_user_state__ = { confirmed: false, error: '' };
+  window.__along_user_state__ = {
+    confirmed: false,
+    error: '',
+    conditionMet: !cfg.hasUntilJs,
+    errorUntil: 0,
+  };
 
   const host = document.createElement('div');
   host.id = '__along_webdev_hud__';
@@ -275,10 +280,8 @@ _HUD_INSTALL_JS = """
         const el = document.querySelector(cfg.untilSelector);
         if (!el) return false;
       }
-      if (cfg.untilJs) {
-        const fn = (0, eval)('(' + cfg.untilJs + ')');
-        const val = typeof fn === 'function' ? fn() : Boolean(fn);
-        if (!val) return false;
+      if (cfg.hasUntilJs) {
+        return Boolean(window.__along_user_state__ && window.__along_user_state__.conditionMet);
       }
       return true;
     } catch (err) {
@@ -287,14 +290,19 @@ _HUD_INSTALL_JS = """
   };
 
   const refreshHint = () => {
-    if (!cfg.untilJs && !cfg.untilSelector) {
+    const now = Date.now();
+    if (!cfg.hasUntilJs && !cfg.untilSelector) {
       status.textContent = 'Ready - click Continue when done.';
       status.style.color = '#34d399';
       return;
     }
     if (checkCondition()) {
+      if (window.__along_user_state__) window.__along_user_state__.errorUntil = 0;
       status.textContent = 'Condition met - click Continue.';
       status.style.color = '#34d399';
+    } else if (window.__along_user_state__ && window.__along_user_state__.errorUntil > now) {
+      status.textContent = 'Please complete the requested action before continuing.';
+      status.style.color = '#f87171';
     } else {
       status.textContent = 'Waiting for required interaction on page...';
       status.style.color = '#fbbf24';
@@ -306,6 +314,9 @@ _HUD_INSTALL_JS = """
 
   btn.addEventListener('click', () => {
     if (!checkCondition()) {
+      if (window.__along_user_state__) {
+        window.__along_user_state__.errorUntil = Date.now() + 2000;
+      }
       status.textContent = 'Please complete the requested action before continuing.';
       status.style.color = '#f87171';
       return;
@@ -375,15 +386,30 @@ def _execute_wait_for_user(page: Any, step: Dict[str, Any], action: str, headed:
     hud_cfg = {
         "message": message,
         "buttonLabel": button_label,
-        "untilJs": until_js,
+        "hasUntilJs": bool(until_js),
         "untilSelector": until_selector,
     }
+
+    def _sync_until_js() -> bool:
+        """Evaluate until_js via CDP page.evaluate (CSP-safe) and sync conditionMet to HUD."""
+        if not until_js:
+            return True
+        try:
+            cond_ok = bool(page.evaluate(until_js))
+        except step_execution_errors():
+            cond_ok = False
+        page.evaluate(
+            "(ok) => { if (window.__along_user_state__) window.__along_user_state__.conditionMet = Boolean(ok); }",
+            cond_ok,
+        )
+        return cond_ok
 
     try:
         page.evaluate(_HUD_INSTALL_JS, hud_cfg)
 
         if simulate_js:
             page.evaluate(simulate_js)
+            _sync_until_js()
             clicked = page.evaluate(
                 """() => {
                   const host = document.getElementById('__along_webdev_hud__');
@@ -430,6 +456,7 @@ def _execute_wait_for_user(page: Any, step: Dict[str, Any], action: str, headed:
                 }
             if not page.evaluate("() => Boolean(document.getElementById('__along_webdev_hud__'))"):
                 page.evaluate(_HUD_INSTALL_JS, hud_cfg)
+            _sync_until_js()
             if hasattr(page, "wait_for_timeout"):
                 page.wait_for_timeout(150)
             else:
@@ -900,7 +927,7 @@ def execute_step(
     if action in ("viewport", "set_viewport"):
         vp_spec = step.get("viewport") or step.get("set_viewport") or step
         vp_opts = session.parse_viewport_spec(vp_spec)
-        if hasattr(page, "set_viewport_size"):
+        if vp_opts.get("viewport") and hasattr(page, "set_viewport_size"):
             page.set_viewport_size(vp_opts["viewport"])
         return {"action": "viewport", "viewport": vp_opts["viewport"], "ok": True}
 

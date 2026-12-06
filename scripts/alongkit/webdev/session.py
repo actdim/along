@@ -43,6 +43,14 @@ def parse_viewport_spec(spec: Any) -> Dict[str, Any]:
 
     if isinstance(spec, str):
         cleaned = spec.strip().lower()
+        if cleaned in ("fluid", "responsive", "window", "none"):
+            return {
+                "viewport": None,
+                "no_viewport": True,
+                "is_mobile": False,
+                "has_touch": False,
+                "device_scale_factor": 1.0,
+            }
         if cleaned in VIEWPORT_PRESETS:
             return VIEWPORT_PRESETS[cleaned]
         if "x" in cleaned:

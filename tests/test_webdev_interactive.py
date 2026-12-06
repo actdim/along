@@ -280,6 +280,53 @@ class TestInteractiveSessionDaemon(unittest.TestCase):
             f.write('[{"goto": "/test"}]')
         self.assertEqual(daemon.normalize_batch_payload(f"@{batch_file}"), [{"goto": "/test"}])
 
+    def test_run_scenario_closes_startup_pages_and_honors_fluid_viewport(self):
+        from unittest.mock import MagicMock, patch
+
+        mock_bp = MagicMock()
+        mock_bp.__enter__.return_value = mock_bp
+        mock_bp.__exit__.return_value = None
+        mock_pw = MagicMock()
+        mock_b_inst = MagicMock()
+
+        startup_page = MagicMock()
+        startup_ctx = MagicMock()
+        startup_ctx.pages = [startup_page]
+        mock_b_inst.contexts = [startup_ctx]
+
+        scenario_ctx = MagicMock()
+        scenario_page = MagicMock()
+        scenario_ctx.new_page.return_value = scenario_page
+        mock_b_inst.new_context.return_value = scenario_ctx
+
+        scenario_spec = {
+            "meta": {"issue": "test-fluid", "title": "Fluid Single Window Check"},
+            "defaults": {"viewport": "fluid", "theme": "light"},
+            "checks": [
+                {
+                    "id": "C1",
+                    "title": "Single window fluid check",
+                    "steps": [{"goto": "http://127.0.0.1:8765/"}],
+                }
+            ],
+        }
+
+        old_herm = os.environ.pop("ALONG_WEBDEV_HERMETIC", None)
+        try:
+            with patch("alongkit.webdev.browser.launch_cft", return_value=mock_bp), \
+                 patch("alongkit.webdev.browser.connect_playwright", return_value=(mock_pw, mock_b_inst)):
+                exit_code, report = runner.run_scenario(self.temp_repo, scenario_spec, headed=True)
+
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(report["summary"]["passed"], 1)
+            startup_page.close.assert_called_once()
+            ctx_kwargs = mock_b_inst.new_context.call_args.kwargs
+            self.assertTrue(ctx_kwargs.get("no_viewport"))
+            self.assertNotIn("viewport", ctx_kwargs)
+        finally:
+            if old_herm is not None:
+                os.environ["ALONG_WEBDEV_HERMETIC"] = old_herm
+
 
 
 if __name__ == "__main__":

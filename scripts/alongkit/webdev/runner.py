@@ -276,14 +276,27 @@ def run_scenario(
                     try:
                         vp_opts = session.parse_viewport_spec(vp)
                         color_scheme = "dark" if theme == "dark" else "light"
-                        ctx = b_inst.new_context(
-                            viewport=vp_opts.get("viewport"),
-                            is_mobile=vp_opts.get("is_mobile", False),
-                            has_touch=vp_opts.get("has_touch", False),
-                            device_scale_factor=vp_opts.get("device_scale_factor", 1.0),
-                            color_scheme=color_scheme,
-                        )
+                        initial_contexts = list(getattr(b_inst, "contexts", []) or [])
+                        ctx_kwargs: Dict[str, Any] = {
+                            "is_mobile": vp_opts.get("is_mobile", False),
+                            "has_touch": vp_opts.get("has_touch", False),
+                            "color_scheme": color_scheme,
+                        }
+                        if vp_opts.get("no_viewport") or vp_opts.get("viewport") is None:
+                            ctx_kwargs["no_viewport"] = True
+                        else:
+                            ctx_kwargs["viewport"] = vp_opts.get("viewport")
+                            ctx_kwargs["device_scale_factor"] = vp_opts.get("device_scale_factor", 1.0)
+                        ctx = b_inst.new_context(**ctx_kwargs)
                         page = ctx.new_page()
+                        for init_ctx in initial_contexts:
+                            if init_ctx is ctx:
+                                continue
+                            for init_page in list(getattr(init_ctx, "pages", []) or []):
+                                try:
+                                    init_page.close()
+                                except (AttributeError, RuntimeError, OSError):
+                                    pass
                         harvester.attach(page)
                         origins = list(defaults.get("origins") or [])
                         if not origins:

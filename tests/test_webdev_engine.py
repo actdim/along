@@ -394,6 +394,125 @@ class TestExtendedStepsAndNetworkIdle(unittest.TestCase):
             if old_herm is not None:
                 os.environ["ALONG_WEBDEV_HERMETIC"] = old_herm
 
+    def test_wait_for_user_evaluates_until_js_without_in_page_eval(self):
+        self.assertNotIn("(0, eval)", steps._HUD_INSTALL_JS)
+
+        class CspSafeMockPage:
+            def __init__(self):
+                self.query_val = ""
+                self.condition_met = False
+                self.confirmed = False
+                self.poll_count = 0
+                self.hud_removed = False
+
+            def evaluate(self, script, arg=None):
+                s = str(script)
+                if "__along_webdev_hud__" in s and "attachShadow" in s:
+                    self.condition_met = not bool(arg.get("hasUntilJs"))
+                    return True
+                if "until_fn" in s:
+                    return bool(self.query_val.strip())
+                if "window.__along_user_state__.conditionMet" in s:
+                    self.condition_met = bool(arg)
+                    return None
+                if "simulate_set" in s:
+                    self.query_val = "webdev"
+                    return None
+                if "along-continue-btn" in s:
+                    if self.condition_met:
+                        self.confirmed = True
+                    return self.confirmed
+                if "window.__along_user_state__.confirmed" in s:
+                    self.poll_count += 1
+                    if self.poll_count == 2:
+                        self.query_val = "gate"
+                    if self.poll_count >= 3 and self.condition_met:
+                        self.confirmed = True
+                    return self.confirmed
+                if "Boolean(document.getElementById('__along_webdev_hud__'))" in s:
+                    return True
+                if "if (el) el.remove()" in s:
+                    self.hud_removed = True
+                    return None
+                return None
+
+            def wait_for_timeout(self, ms):
+                pass
+
+        old_herm = os.environ.pop("ALONG_WEBDEV_HERMETIC", None)
+        try:
+            # 1. Live polling evaluates until_js via page.evaluate (CSP-safe) and enables confirmation
+            live_page = CspSafeMockPage()
+            live_res = steps.execute_step(
+                live_page,
+                {
+                    "wait_for_user": {
+                        "message": "Type query",
+                        "until_js": "() => 'until_fn'",
+                        "timeout_ms": 5000,
+                    }
+                },
+                headed=True,
+            )
+            self.assertTrue(live_res["ok"])
+            self.assertFalse(live_res["simulated"])
+            self.assertTrue(live_page.condition_met)
+            self.assertTrue(live_page.hud_removed)
+
+            # 2. simulate_js failing until_js raises AssertionError
+            fail_page = CspSafeMockPage()
+            with self.assertRaises(AssertionError):
+                steps.execute_step(
+                    fail_page,
+                    {
+                        "wait_for_user": {
+                            "message": "Type query",
+                            "until_js": "() => 'until_fn'",
+                            "simulate_js": "() => 'noop'",
+                        }
+                    },
+                    headed=False,
+                )
+
+            # 3. simulate_js satisfying until_js passes via CDP conditionMet sync
+            pass_page = CspSafeMockPage()
+            pass_res = steps.execute_step(
+                pass_page,
+                {
+                    "wait_for_user": {
+                        "message": "Type query",
+                        "until_js": "() => 'until_fn'",
+                        "simulate_js": "() => 'simulate_set'",
+                    }
+                },
+                headed=False,
+            )
+            self.assertTrue(pass_res["ok"])
+            self.assertTrue(pass_res["simulated"])
+            self.assertTrue(pass_page.condition_met)
+        finally:
+            if old_herm is not None:
+                os.environ["ALONG_WEBDEV_HERMETIC"] = old_herm
+
+    def test_parse_viewport_spec_fluid_and_step_guard(self):
+        for preset in ("fluid", "responsive", "window", "none"):
+            parsed = session.parse_viewport_spec(preset)
+            self.assertIsNone(parsed["viewport"])
+            self.assertTrue(parsed["no_viewport"])
+
+        class NoViewportPage:
+            def __init__(self):
+                self.called = False
+
+            def set_viewport_size(self, vp):
+                self.called = True
+
+        page = NoViewportPage()
+        res = steps.execute_step(page, {"viewport": "fluid"})
+        self.assertTrue(res["ok"])
+        self.assertIsNone(res["viewport"])
+        self.assertFalse(page.called)
+
 
 if __name__ == "__main__":
     unittest.main()

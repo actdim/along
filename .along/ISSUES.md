@@ -65,5 +65,5 @@
 - [~] `(feat)` [runtime-integration-tests-local-llm](ISSUES/done/feat--runtime-integration-tests-local-llm.md)
 - [~] `(feat)` [local-llm-substrate-env-config](ISSUES/done/feat--local-llm-substrate-env-config.md)
 - [~] `(feat)` [local-llm-runtime-harness](ISSUES/done/feat--local-llm-runtime-harness.md)
-- [x] `(bug)` [ci-stabilization-and-gate-unification](ISSUES/done/bug--ci-stabilization-and-gate-unification.md)
-<!-- 385 older completed issue(s) archived in .along/ISSUES/done/ -->
+- [x] `(bug)` [webdev-hud-csp-and-viewport](ISSUES/done/bug--webdev-hud-csp-and-viewport.md)
+<!-- 386 older completed issue(s) archived in .along/ISSUES/done/ -->

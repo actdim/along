@@ -117,6 +117,8 @@ def launch_cft(
 
     if headless:
         cmd.append("--headless=new")
+    elif not any(arg.startswith("--window-size=") for arg in (extra_args or [])):
+        cmd.append("--window-size=1440,900")
 
     if extra_args:
         cmd.extend(extra_args)

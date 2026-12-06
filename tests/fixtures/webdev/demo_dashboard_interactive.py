@@ -68,7 +68,7 @@ def build_interactive_scenario(out_shot: str, simulate: bool) -> Dict[str, Any]:
         "services": ["dashboard"],
         "defaults": {
             "origins": ["http://127.0.0.1:8765", "http://localhost:8765"],
-            "viewport": "desktop-1440x900",
+            "viewport": "fluid",
             "theme": "light",
         },
         "checks": [
