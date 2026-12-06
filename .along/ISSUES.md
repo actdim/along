@@ -4,6 +4,8 @@
 <!-- No active issues -->
 
 ## Backlog
+- [ ] `(bug)` [ci-stabilization-and-gate-unification](ISSUES/bug--ci-stabilization-and-gate-unification.md) - plan approved
+- [ ] `(bug)` [dashboard-search-modal-input](ISSUES/bug--dashboard-search-modal-input.md)
 - [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
 - [ ] `(debt)` [canonical-path-gate-expansion](ISSUES/debt--canonical-path-gate-expansion.md)
 - [ ] `(debt)` [dashboard-retire-risk-spike-views](ISSUES/debt--dashboard-retire-risk-spike-views.md)
@@ -38,17 +40,14 @@
 - [ ] `(feat)` [golang-ecosystem-support](ISSUES/feat--golang-ecosystem-support.md)
 - [ ] `(feat)` [jvm-ecosystem-support](ISSUES/feat--jvm-ecosystem-support.md)
 - [ ] `(feat)` [kb-search-hybrid-retrieval](ISSUES/feat--kb-search-hybrid-retrieval.md)
-- [ ] `(feat)` [local-llm-micro-orchestrator](ISSUES/feat--local-llm-micro-orchestrator.md)
-- [ ] `(feat)` [local-llm-runtime-harness](ISSUES/feat--local-llm-runtime-harness.md)
-- [ ] `(feat)` [local-llm-substrate-env-config](ISSUES/feat--local-llm-substrate-env-config.md)
 - [ ] `(feat)` [multi-runtime-and-omnichannel-expansion](ISSUES/feat--multi-runtime-and-omnichannel-expansion.md)
 - [ ] `(feat)` [native-ast-blast-radius-analyzer](ISSUES/feat--native-ast-blast-radius-analyzer.md)
 - [ ] `(feat)` [openclaw-and-hermes-agent-integration](ISSUES/feat--openclaw-and-hermes-agent-integration.md)
 - [ ] `(feat)` [operational-assets-and-playbooks](ISSUES/feat--operational-assets-and-playbooks.md)
+- [ ] `(feat)` [orchestrator-webdev-pipeline](ISSUES/feat--orchestrator-webdev-pipeline.md)
 - [ ] `(feat)` [per-model-rework-metrics](ISSUES/feat--per-model-rework-metrics.md)
 - [ ] `(feat)` [pi-harness-support](ISSUES/feat--pi-harness-support.md)
 - [ ] `(feat)` [planning-fields-and-ordering-gates](ISSUES/feat--planning-fields-and-ordering-gates.md)
-- [ ] `(feat)` [runtime-integration-tests-local-llm](ISSUES/feat--runtime-integration-tests-local-llm.md)
 - [ ] `(feat)` [session-commit-binding](ISSUES/feat--session-commit-binding.md)
 - [ ] `(feat)` [subagent-execution-discipline](ISSUES/feat--subagent-execution-discipline.md)
 - [ ] `(feat)` [system-invariants-and-health-probes](ISSUES/feat--system-invariants-and-health-probes.md)
@@ -57,17 +56,15 @@
 - [ ] `(feat)` [team-worktree-concurrency-rules](ISSUES/feat--team-worktree-concurrency-rules.md)
 - [ ] `(feat)` [team-worktree-lifecycle](ISSUES/feat--team-worktree-lifecycle.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
-- [ ] `(feat)` [webdev-dashboard-visual-testing](ISSUES/feat--webdev-dashboard-visual-testing.md) - plan: needs approval
-- [ ] `(feat)` [webdev-nl-local-runner](ISSUES/feat--webdev-nl-local-runner.md)
 - [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
 - [ ] `(feat)` [zero-step-state-recovery-and-drift-detection](ISSUES/feat--zero-step-state-recovery-and-drift-detection.md)
 - [ ] `(task)` [gate-event-remeasure](ISSUES/task--gate-event-remeasure.md)
 - [ ] `(task)` [reconcile-dashboard-ui-core-conventions](ISSUES/task--reconcile-dashboard-ui-core-conventions.md)
 
 ## Done (recent)
-- [x] `(bug)` [ci-linux-killpg-provenance-drift](ISSUES/done/bug--ci-linux-killpg-provenance-drift.md)
-- [x] `(task)` [cleanup-root-temp-and-examples](ISSUES/done/task--cleanup-root-temp-and-examples.md)
-- [x] `(feat)` [workspace-root-hygiene-guards](ISSUES/done/feat--workspace-root-hygiene-guards.md)
-- [x] `(bug)` [webdev-windows-fixes](ISSUES/done/bug--webdev-windows-fixes.md)
-- [x] `(feat)` [issue-bound-draft-plans](ISSUES/done/feat--issue-bound-draft-plans.md)
-<!-- 378 older completed issue(s) archived in .along/ISSUES/done/ -->
+- [x] `(feat)` [webdev-dashboard-visual-testing](ISSUES/done/feat--webdev-dashboard-visual-testing.md)
+- [~] `(feat)` [runtime-integration-tests-local-llm](ISSUES/done/feat--runtime-integration-tests-local-llm.md)
+- [~] `(feat)` [local-llm-substrate-env-config](ISSUES/done/feat--local-llm-substrate-env-config.md)
+- [~] `(feat)` [local-llm-runtime-harness](ISSUES/done/feat--local-llm-runtime-harness.md)
+- [~] `(feat)` [webdev-nl-local-runner](ISSUES/done/feat--webdev-nl-local-runner.md)
+<!-- 384 older completed issue(s) archived in .along/ISSUES/done/ -->

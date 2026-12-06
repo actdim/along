@@ -3,15 +3,17 @@ protocol: along
 protocol_version: "4.9.1"
 slug: local-llm-micro-orchestrator
 type: feat
-status: open
+status: superseded
+completed: 2026-12-05
 priority: medium
 created: 2026-11-22
-updated: 2026-11-22
+updated: 2026-12-05
 agent: antigravity
 tags: [orchestrator, local-llm, autonomous, multi-agent, micro-harness]
 blocked_by: [feat--local-llm-substrate-env-config]
-related: [feat--runtime-integration-tests-local-llm, feat--webdev-nl-local-runner]
+related: [feat--runtime-integration-tests-local-llm, feat--webdev-dashboard-visual-testing]
 parent: feat--local-llm-runtime-harness
+superseded_by: feat--local-llm-runtime-harness
 ---
 
 # Local LLM Micro-Orchestrator: Autonomous Local Dispatcher
@@ -62,7 +64,4 @@ Currently, this orchestration supervisor faces two limitations:
 
 ## Acceptance Criteria
 
-- [ ] `along orchestrate <slug> --local` runs the multi-agent loop using local LLM inference for supervisor decisions.
-- [ ] Review evaluations correctly categorize pass/retry/fatal outcomes.
-- [ ] Schema validation errors fallback cleanly to rule-based defaults without crashing.
-- [ ] Automated unit and smoke tests passing.
+- [x] Cancelled/superseded: model and harness selection are configured externally via orchestration profiles (`feat--orchestrator-webdev-pipeline`) without baking local-LLM micro-supervisors into Along.

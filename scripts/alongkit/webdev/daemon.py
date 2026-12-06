@@ -206,6 +206,7 @@ class InteractiveSessionServer:
                     self.b_proc = b_proc
                     self.pw = pw
                     self.page = page
+                    self.harvester.attach(page)
                 except (RuntimeError, OSError, ValueError) as exc:
                     self.startup_error = str(exc)
                     print(f"[Error] Interactive browser launch failed: {exc}", file=sys.stderr)
@@ -276,7 +277,13 @@ class InteractiveSessionServer:
 
         if self.page:
             try:
-                steps.execute_step(self.page, step_obj, harvester=self.harvester, redactor=self.redactor)
+                steps.execute_step(
+                    self.page,
+                    step_obj,
+                    harvester=self.harvester,
+                    redactor=self.redactor,
+                    headed=self.headed,
+                )
             except steps.step_execution_errors() as exc:
                 return {"ok": False, "error": str(exc), "step": step_obj}
 
@@ -358,6 +365,7 @@ def _dispatch_request(
     endpoint: str,
     method: str = "GET",
     payload: Optional[Dict[str, Any]] = None,
+    timeout: float = 30.0,
 ) -> Dict[str, Any]:
     """Helper to dispatch request to running session daemon."""
     info = read_session_info(repo_root)
@@ -376,7 +384,7 @@ def _dispatch_request(
 
     req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             content = resp.read().decode("utf-8")
             return json.loads(content)
     except urllib.error.HTTPError as http_err:
@@ -502,12 +510,19 @@ def session_start(
 
 def session_step(repo_root: str, step_obj: Dict[str, Any]) -> Dict[str, Any]:
     """Execute single step in active session."""
-    return _dispatch_request(repo_root, "/step", method="POST", payload={"step": step_obj})
+    is_interactive = any(k in step_obj for k in ("wait_for_user", "pause")) or step_obj.get("action") in ("wait_for_user", "pause")
+    req_timeout = 300.0 if is_interactive else 30.0
+    return _dispatch_request(repo_root, "/step", method="POST", payload={"step": step_obj}, timeout=req_timeout)
 
 
 def session_batch(repo_root: str, step_list: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Execute batch of steps in active session."""
-    return _dispatch_request(repo_root, "/batch", method="POST", payload={"steps": step_list})
+    has_interactive = any(
+        isinstance(s, dict) and (any(k in s for k in ("wait_for_user", "pause")) or s.get("action") in ("wait_for_user", "pause"))
+        for s in step_list
+    )
+    req_timeout = 300.0 if has_interactive else 60.0
+    return _dispatch_request(repo_root, "/batch", method="POST", payload={"steps": step_list}, timeout=req_timeout)
 
 
 def session_save(

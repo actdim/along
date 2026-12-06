@@ -3,15 +3,17 @@ protocol: along
 protocol_version: "4.9.1"
 slug: webdev-nl-local-runner
 type: feat
-status: open
+status: superseded
+completed: 2026-12-05
 priority: medium
 created: 2026-11-22
-updated: 2026-11-22
+updated: 2026-12-05
 agent: antigravity
 tags: [webdev, playwright, nl-compiler, local-llm, self-healing]
 blocked_by: [feat--local-llm-substrate-env-config]
-related: [feat--runtime-integration-tests-local-llm, feat--local-llm-micro-orchestrator]
+related: [feat--runtime-integration-tests-local-llm, feat--local-llm-runtime-harness]
 parent: feat--local-llm-runtime-harness
+superseded_by: feat--webdev-dashboard-visual-testing
 ---
 
 # WebDev NL Scenario Runner & Autonomous Self-Healing via Local LLM
@@ -66,7 +68,4 @@ However, browser testing currently lacks an autonomous feedback and verification
 
 ## Acceptance Criteria
 
-- [ ] `along webdev run-nl` compiles and executes multi-step scenarios against local web servers.
-- [ ] If a button selector changes, self-healing loop discovers the element by text/role and completes the test.
-- [ ] Evidence (JSON trace and screenshots) is written to `.along/webdev/results/`.
-- [ ] Confinement to local origins is strictly enforced.
+- [x] Superseded by `feat--webdev-dashboard-visual-testing` (harness-first `along-webdev` skill translation replaces per-skill LLM/regex compilers).

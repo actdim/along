@@ -93,7 +93,7 @@ class TestChecklistCompiler(unittest.TestCase):
         self.assertEqual(scenario_data["checks"][0]["id"], "C1")
         self.assertEqual(scenario_data["checks"][0]["ac"], "AC-1")
 
-    def test_compile_checklist_uses_project_origins_and_compiles_actionable_steps(self):
+    def test_compile_checklist_uses_project_origins_and_emits_skeleton(self):
         webdev_cfg = os.path.join(self.temp_repo, ".along", "webdev.yaml")
         with open(webdev_cfg, "w", encoding="utf-8") as f:
             f.write(
@@ -113,14 +113,8 @@ class TestChecklistCompiler(unittest.TestCase):
         scenario_data = checklist.compile_checklist(self.temp_repo, chk_file)
         self.assertEqual(scenario_data["defaults"]["origins"], ["http://localhost:35173"])
         self.assertEqual(scenario_data["checks"][0]["matrix"]["viewport"], ["mobile-375x812"])
-        c1_steps = scenario_data["checks"][0]["steps"]
-        self.assertEqual(len(c1_steps), 3)
-        self.assertEqual(c1_steps[0]["goto"], "http://localhost:35173/inbox")
-        self.assertEqual(c1_steps[1]["action"], "eval")
-        self.assertEqual(c1_steps[2]["action"], "screenshot")
-        c2_steps = scenario_data["checks"][1]["steps"]
-        self.assertEqual(len(c2_steps), 2)
-        self.assertEqual(c2_steps[1]["action"], "assert_visible")
+        self.assertEqual(scenario_data["checks"][0]["steps"], [])
+        self.assertEqual(scenario_data["checks"][1]["steps"], [])
 
 
 class TestInteractiveSessionDaemon(unittest.TestCase):

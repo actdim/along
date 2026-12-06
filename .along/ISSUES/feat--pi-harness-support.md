@@ -4,14 +4,14 @@ protocol_version: "3.7.0"
 slug: pi-harness-support
 type: feat
 status: open
-priority: high
+priority: medium
 created: 2026-09-18
-updated: 2026-09-18
+updated: 2026-12-06
 agent: antigravity
-tags: [pi, providers, installer, runtime, hooks, documentation]
+tags: [pi, providers, installer, runtime, hooks, orchestrator, documentation]
 milestone: v5.2.0-external-harness-expansion
 blocked_by: []
-related: [feat--runtime-enforcement-of-prose-rules, feat--deepseek-harness-bridge]
+related: []
 ---
 
 # Pi Coding Agent Runtime & Skill Integration
@@ -35,10 +35,10 @@ The Pi coding agent (`@earendil-works/pi-coding-agent`, created by Mario Zechner
    - Update `install.ps1` and `install.sh` to support `-Target pi` (and include `pi` in `all`).
    - Ensure `scripts/install_manifest.py` records installed Pi skill files in `install-manifest.json`.
    - Add installer parity tests in `tests/test_installers.py`.
-2. Runtime Gate & Workflow Design:
-   - Verify native `AGENTS.md` discovery in Pi project sessions.
-   - Document and test gate enforcement via Along CLI execution (`along run pi`).
-   - Define specification for an optional TypeScript bridge extension to intercept Pi tool calls and evaluate them against `along_hook.py`.
+2. Runtime Gate, Headless Runner & Orchestrator Integration:
+   - Verify native `AGENTS.md` and `SKILL.md` progressive discovery in Pi project sessions.
+   - Implement `PiRunner` in `scripts/alongkit/runner/pi.py` supporting headless JSON streaming (`pi -p --mode json` / `--mode rpc`) and register `pi` in `alongkit.runner.RUNNER_MAP` and `alongkit.orchestration_profiles.VALID_RUNTIMES` so orchestration profiles can select Pi with any configured model/provider.
+   - Implement lightweight TypeScript hook/extension bridge in `.pi/` (`hooks.json` / extension) calling `along_hook.py` for mechanical `PreToolUse`, `PostToolUse`, and `Stop` gate enforcement.
 3. Documentation & Knowledge Base:
    - Document Pi setup, skill discovery, and gate enforcement in `docs/topic--runtime-hooks-and-gates.md` and `docs/topic--setup-and-workflow.md`.
    - Update `docs/INDEX.md` and `README.md`.

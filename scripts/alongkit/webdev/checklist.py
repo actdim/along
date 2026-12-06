@@ -11,7 +11,6 @@ import ruamel.yaml
 
 from .. import entities, frontmatter, repo, textio
 from . import config, session
-from .compiler import NLScenarioCompiler
 
 
 URL_IN_TEXT_RE = re.compile(r"https?://[^\s,)\"']+", re.IGNORECASE)
@@ -170,7 +169,6 @@ def compile_checklist(
         issue_slug, items = extract_checklist_from_issue(repo_root, target)
 
     origins, services_list, default_viewport, default_theme = _resolve_project_defaults(repo_root, items)
-    nl_compiler = NLScenarioCompiler(base_url=origins[0], allowed_origins=origins)
 
     checks: List[Dict[str, Any]] = []
     for item in items:
@@ -190,13 +188,8 @@ def compile_checklist(
         if matrix_spec:
             chk_def["matrix"] = matrix_spec
 
-        # Compile actionable checklist text into runnable steps when possible;
-        # leave empty only for purely descriptive prose items (NOT RUN: not-compiled).
-        try:
-            compiled_steps = nl_compiler.compile_with_template(item["title"])
-        except ValueError:
-            compiled_steps = []
-        chk_def["steps"] = compiled_steps
+        # Emit clean skeleton steps for the harness agent to populate via along-webdev skill
+        chk_def["steps"] = []
         checks.append(chk_def)
 
     scenario_obj: Dict[str, Any] = {

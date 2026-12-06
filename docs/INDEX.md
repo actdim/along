@@ -4,7 +4,7 @@ slug: INDEX
 title: ActDim Along - Knowledge Base Topic Index
 type: index
 created: 2026-09-10
-updated: 2026-11-25
+updated: 2026-12-06
 tags: [index, kb, topics, map]
 ---
 
@@ -112,7 +112,7 @@ flowchart TD
 - **[Skills & Slash Commands Technical Reference](./topic--skills-reference.md)** (reference) `skills`, `commands`, `reference`, `runners`, `lifecycle`, `automation`, `multi-agent`, `cursor`
 - **[System Comparisons & Alternative Architectural Paradigms](./topic--system-comparisons.md)** (explanation) `comparisons`, `architecture`, `paradigms`, `memory`, `zero-vector`, `mechanical-gates`, `governance`, `engineering-decisions`
 - **[Troubleshooting & Developer Diagnostics Guide](./topic--troubleshooting.md)** (guide) `troubleshooting`, `diagnostics`, `packaging`, `alongkit`, `uv`, `pep-723`, `api-discovery`, `anti-patterns`
-- **[WebDev & Browser Execution Substrate](./topic--webdev-verification.md)** (reference) `webdev`, `browser`, `playwright`, `cft`, `verification`, `testing`, `runner`
+- **[WebDev & Browser Execution Substrate](./topic--webdev-verification.md)** (reference) `webdev`, `browser`, `playwright`, `cft`, `verification`, `testing`, `runner`, `interactive`
 
 ---
 

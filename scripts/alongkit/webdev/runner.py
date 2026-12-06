@@ -44,30 +44,72 @@ class SimulatedLocator:
     def is_visible(self) -> bool:
         return True
 
+    def wait_for(self, state: str = "visible", timeout: Optional[int] = None) -> None:
+        if state == "hidden":
+            return
+        return
+
+    def scroll_into_view_if_needed(self, timeout: Optional[int] = None) -> None:
+        pass
+
+    def screenshot(self, path: Optional[str] = None, **kw) -> bytes:
+        if path:
+            with open(path, "wb") as f:
+                f.write(b"simulated-element-screenshot")
+        return b""
+
     def inner_text(self) -> str:
         return "sample text"
 
-    def evaluate(self, expr: str, **kw) -> Any:
+    def evaluate(self, expr: str, *args: Any, **kw: Any) -> Any:
         return "text"
+
+
+class SimulatedMouse:
+    """Lightweight mouse mock for hermetic wheel scrolling."""
+    def wheel(self, delta_x: float, delta_y: float) -> None:
+        pass
 
 
 class SimulatedPage:
     """Lightweight Playwright Page mock that validates real step execution in hermetic mode."""
     def __init__(self) -> None:
         self.keyboard = self
+        self.mouse = SimulatedMouse()
         self._url = "about:blank"
 
     def goto(self, url: str, **kw) -> None:
         self._url = url
 
-    def evaluate(self, expr: str, **kw) -> Any:
+    def evaluate(self, expr: str, *args: Any, **kw: Any) -> Any:
         try:
             return eval(expr, {"__builtins__": {}}, {})
         except (ArithmeticError, SyntaxError, ValueError, TypeError, NameError):
-            return None
+            return True
+
+    def wait_for_function(self, expr: str, **kw: Any) -> Any:
+        res = self.evaluate(expr)
+        if res is False or res is None:
+            raise TimeoutError(f"Simulated wait_for_function falsy: {expr!r}")
+        return res
+
+    def wait_for_load_state(self, state: str = "load", **kw: Any) -> None:
+        pass
+
+    def wait_for_url(self, url_pat: str, **kw: Any) -> None:
+        pass
+
+    def wait_for_timeout(self, timeout_ms: int) -> None:
+        pass
+
+    def set_viewport_size(self, viewport: Dict[str, int]) -> None:
+        pass
 
     def locator(self, spec: Any, **kw) -> SimulatedLocator:
         return SimulatedLocator(spec)
+
+    def get_by_role(self, role: str, **kw) -> SimulatedLocator:
+        return SimulatedLocator(f"role={role}")
 
     def get_by_text(self, text: str, **kw) -> SimulatedLocator:
         return SimulatedLocator(f"text={text}")
@@ -202,7 +244,7 @@ def run_scenario(
                 page = SimulatedPage()
                 try:
                     for s_idx, step_obj in enumerate(step_list):
-                        steps.execute_step(page, step_obj, harvester=harvester, redactor=redactor)
+                        steps.execute_step(page, step_obj, harvester=harvester, redactor=redactor, headed=headed)
                         if "screenshot" in step_obj or step_obj.get("action") == "screenshot":
                             ev_name = evidence.evidence_filename(cid, vp, theme, f"step_{s_idx}")
                             ev_path = os.path.join(run_dir, ev_name)
@@ -256,7 +298,7 @@ def run_scenario(
                         session.setup_storage_seeding(page, defaults.get("storage") or {})
 
                         for s_idx, step_obj in enumerate(step_list):
-                            steps.execute_step(page, step_obj, harvester=harvester, redactor=redactor)
+                            steps.execute_step(page, step_obj, harvester=harvester, redactor=redactor, headed=headed)
                             if "screenshot" in step_obj or step_obj.get("action") == "screenshot":
                                 ev_name = evidence.evidence_filename(cid, vp, theme, f"step_{s_idx}")
                                 ev_path = os.path.join(run_dir, ev_name)
@@ -335,6 +377,12 @@ def handle_run_cli(args: argparse.Namespace) -> int:
             f"-> Scenario run completed: {summary.get('passed', 0)} PASS, "
             f"{summary.get('failed', 0)} FAIL, {summary.get('not_run', 0)} NOT RUN"
         )
+        for item in rep.get("results", []):
+            if item.get("status") == "FAIL":
+                print(
+                    f"   [FAIL] {item.get('check_id')} ({item.get('viewport')}/{item.get('theme')}): {item.get('reason')}",
+                    file=sys.stderr,
+                )
     return code
 
 

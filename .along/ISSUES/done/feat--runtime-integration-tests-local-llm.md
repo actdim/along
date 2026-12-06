@@ -3,14 +3,15 @@ protocol: along
 protocol_version: "4.9.1"
 slug: runtime-integration-tests-local-llm
 type: feat
-status: open
+status: cancelled
+completed: 2026-12-06
 priority: high
 created: 2026-11-22
-updated: 2026-11-22
+updated: 2026-12-06
 agent: antigravity
-tags: [integration, tests, runtimes, codex, opencode, dsh, local-llm]
+tags: [integration, tests, runtimes, pi, opencode, codex, local-llm]
 blocked_by: [feat--local-llm-substrate-env-config]
-related: [feat--local-llm-micro-orchestrator, feat--webdev-nl-local-runner]
+related: [feat--pi-harness-support]
 parent: feat--local-llm-runtime-harness
 ---
 
@@ -81,7 +82,4 @@ Without integration tests executing real CLI binaries against a local OpenAI-com
 
 ## Acceptance Criteria
 
-- [ ] `tests/test_runtime_e2e_local.py` runs end-to-end against local `llama-server` running Qwen2.5-Coder-7B.
-- [ ] Codex, OpenCode, and DSH passes and denials are mechanically verified.
-- [ ] Test gracefully skips when `llama-server` is not running.
-- [ ] Registered in `tests/_integration.py` and compatible with `python .along/scripts/test.py --integration`.
+- [x] Cancelled: Along does not mandate a local LLM runtime requirement.

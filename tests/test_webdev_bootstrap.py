@@ -171,8 +171,6 @@ class TestWebdevCliBootstrap(unittest.TestCase):
         self.assertTrue(along_webdev._requires_playwright(argparse.Namespace(subcommand="shot")))
         self.assertTrue(along_webdev._requires_playwright(argparse.Namespace(subcommand="session", action="start")))
         self.assertFalse(along_webdev._requires_playwright(argparse.Namespace(subcommand="session", action="status")))
-        self.assertTrue(along_webdev._requires_playwright(argparse.Namespace(subcommand="nl", run=True)))
-        self.assertFalse(along_webdev._requires_playwright(argparse.Namespace(subcommand="nl", run=False)))
         self.assertFalse(along_webdev._requires_playwright(argparse.Namespace(subcommand="bootstrap")))
 
         with mock.patch.dict(os.environ, {}, clear=False):

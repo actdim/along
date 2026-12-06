@@ -62,6 +62,14 @@ SCENARIO_JSON_SCHEMA: Dict[str, Any] = {
                     "not_run": {"type": "string"},
                     "steps": {
                         "type": "array",
+                        "description": (
+                            "Declarative browser steps supporting canonical {action: ...} or concise shorthand keys: "
+                            "goto, click, dblclick, hover, fill, type, press, scroll (to/position/delta_x/delta_y), "
+                            "wait_for (selector+state, js, load_state, network_idle, url, sleep_ms), "
+                            "wait_for_user / pause (message, until_js, until_selector, timeout_ms), "
+                            "eval (expr + expect JSON-path), assert_visible, assert_hidden, assert_text, "
+                            "assert_no_console_errors, assert_no_failed_requests, route, upload, viewport, screenshot."
+                        ),
                         "items": {"type": "object"},
                     },
                 },

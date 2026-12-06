@@ -195,5 +195,205 @@ class TestStepValidationAndReservedSessionDir(unittest.TestCase):
             shutil.rmtree(tmp_repo, ignore_errors=True)
 
 
+class TestExtendedStepsAndNetworkIdle(unittest.TestCase):
+    """Unit tests for scroll, wait_for (DOM/JS/load_state/network_idle), eval.expect, retries, and wait_for_user."""
+
+    def test_resolve_json_path_and_eval_expect(self):
+        data = {"overflow": False, "nested": {"count": 3}, "items": [{"id": "C1"}]}
+        self.assertEqual(steps.resolve_json_path(data, "$"), (True, data))
+        self.assertEqual(steps.resolve_json_path(data, "$.overflow"), (True, False))
+        self.assertEqual(steps.resolve_json_path(data, "$.nested.count"), (True, 3))
+        self.assertEqual(steps.resolve_json_path(data, "$.items[0].id"), (True, "C1"))
+        self.assertEqual(steps.resolve_json_path(data, "$.missing"), (False, None))
+        self.assertEqual(steps.resolve_json_path(data, "$.items[9].id"), (False, None))
+
+        class EvalMockPage:
+            def evaluate(self, expr):
+                return {"overflow": False, "scrolled": True, "count": 5}
+
+        page = EvalMockPage()
+        res = steps.execute_step(
+            page,
+            {
+                "eval": {
+                    "expr": "() => ({})",
+                    "expect": {"$.overflow": False, "$.scrolled": True, "$.count": 5},
+                }
+            },
+        )
+        self.assertTrue(res["ok"])
+
+        # Previously ignored custom JSON-path keys must now fail loudly on mismatch or missing path
+        with self.assertRaises(AssertionError) as ctx_mismatch:
+            steps.execute_step(page, {"action": "eval", "eval": "x", "expect": {"$.scrolled": False}})
+        self.assertIn("$.scrolled", str(ctx_mismatch.exception))
+
+        with self.assertRaises(AssertionError) as ctx_missing:
+            steps.execute_step(page, {"action": "eval", "eval": "x", "expect": {"$.nonexistent": True}})
+        self.assertIn("not found", str(ctx_missing.exception))
+
+    def test_scroll_step_variants_and_validation(self):
+        from alongkit.webdev.runner import SimulatedPage
+
+        page = SimulatedPage()
+        self.assertTrue(steps.execute_step(page, {"scroll": "text=Footer"})["ok"])
+        self.assertTrue(steps.execute_step(page, {"scroll": "bottom"})["ok"])
+        self.assertTrue(steps.execute_step(page, {"scroll": {"position": "top", "selector": ".panel"}})["ok"])
+        self.assertTrue(steps.execute_step(page, {"scroll": {"delta_y": 300}})["ok"])
+        self.assertTrue(steps.execute_step(page, {"scroll_into_view": {"role": "heading", "name": "Overview"}})["ok"])
+
+        for invalid in (
+            {"scroll": {}},
+            {"scroll": {"position": "diagonal"}},
+            {"scroll_into_view": ""},
+        ):
+            with self.assertRaises(ValueError):
+                steps.validate_step(invalid)
+
+    def test_wait_for_modes_and_sse_safe_network_idle(self):
+        class FakeReq:
+            def __init__(self, url: str, rtype: str = "fetch", headers: dict | None = None):
+                self.url = url
+                self.resource_type = rtype
+                self.headers = headers or {}
+
+        harvester = capture.DiagnosticsHarvester()
+        sse_req = FakeReq("http://127.0.0.1:8765/api/events", rtype="eventsource")
+        ws_req = FakeReq("ws://127.0.0.1:8765/ws", rtype="websocket")
+        fetch_sse_req = FakeReq("http://127.0.0.1:8765/stream", rtype="fetch", headers={"Accept": "text/event-stream"})
+        api_req = FakeReq("http://127.0.0.1:8765/api/data", rtype="fetch")
+
+        # Streaming requests must never block network_idle
+        harvester._handle_request(sse_req)
+        harvester._handle_request(ws_req)
+        harvester._handle_request(fetch_sse_req)
+        self.assertEqual(harvester.active_inflight_urls(), [])
+
+        # Non-streaming fetch request must be tracked until finished
+        harvester._handle_request(api_req)
+        self.assertEqual(harvester.active_inflight_urls(), ["http://127.0.0.1:8765/api/data"])
+
+        class DummyPage:
+            def wait_for_timeout(self, ms: int) -> None:
+                import time
+                time.sleep(min(ms, 20) / 1000.0)
+
+        dummy_page = DummyPage()
+        old_herm = os.environ.pop("ALONG_WEBDEV_HERMETIC", None)
+        try:
+            with self.assertRaises(TimeoutError):
+                harvester.wait_for_network_idle(dummy_page, idle_ms=30, timeout_ms=80)
+
+            harvester._handle_requestfinished(api_req)
+            info = steps.execute_step(
+                dummy_page,
+                {"wait_for": {"network_idle": True, "idle_ms": 20, "timeout_ms": 500}},
+                harvester=harvester,
+            )
+            self.assertTrue(info["ok"])
+            self.assertEqual(info["mode"], "network_idle")
+        finally:
+            if old_herm is not None:
+                os.environ["ALONG_WEBDEV_HERMETIC"] = old_herm
+
+        # Validate state & load_state rejection
+        with self.assertRaises(ValueError):
+            steps.validate_step({"wait_for": {"selector": "#x", "state": "bogus"}})
+        with self.assertRaises(ValueError):
+            steps.validate_step({"wait_for": {"load_state": "invalid"}})
+
+    def test_auto_retrying_assert_text_and_visibility(self):
+        class DelayedTextLocator:
+            def __init__(self):
+                self.calls = 0
+
+            def inner_text(self) -> str:
+                self.calls += 1
+                return "Loading..." if self.calls < 3 else "Loaded: webdev-dashboard-visual-testing"
+
+            def wait_for(self, state: str = "visible", timeout: int = 5000) -> None:
+                return None
+
+        loc_inst = DelayedTextLocator()
+
+        class DelayedPage:
+            def locator(self, spec):
+                return loc_inst
+
+            def wait_for_timeout(self, ms: int) -> None:
+                pass
+
+        old_herm = os.environ.pop("ALONG_WEBDEV_HERMETIC", None)
+        try:
+            page = DelayedPage()
+            res = steps.execute_step(
+                page,
+                {"assert_text": {"selector": "main", "contains": "webdev-dashboard", "timeout_ms": 1000}},
+            )
+            self.assertTrue(res["ok"])
+            self.assertGreaterEqual(loc_inst.calls, 3)
+
+            with self.assertRaises(AssertionError):
+                steps.execute_step(
+                    page,
+                    {"assert_text": {"selector": "main", "contains": "never-appears", "timeout_ms": 60}},
+                )
+        finally:
+            if old_herm is not None:
+                os.environ["ALONG_WEBDEV_HERMETIC"] = old_herm
+
+    def test_wait_for_user_refuses_unattended_headless_and_supports_simulation(self):
+        class HudMockPage:
+            def __init__(self):
+                self.confirmed = False
+                self.input_val = ""
+                self.hud_removed = False
+
+            def evaluate(self, script, arg=None):
+                s = str(script)
+                if "__along_webdev_hud__" in s and "attachShadow" in s:
+                    return True
+                if "simulate_fill" in s:
+                    self.input_val = "gate"
+                    return True
+                if "along-continue-btn" in s:
+                    self.confirmed = bool(self.input_val)
+                    return self.confirmed
+                if "capture_val" in s:
+                    return {"typed": self.input_val}
+                if "if (el) el.remove()" in s:
+                    self.hud_removed = True
+                    return None
+                return None
+
+        old_herm = os.environ.pop("ALONG_WEBDEV_HERMETIC", None)
+        try:
+            page = HudMockPage()
+            # Headless without simulate_js must fail fast
+            with self.assertRaises(RuntimeError) as ctx:
+                steps.execute_step(page, {"wait_for_user": "Type something"}, headed=False)
+            self.assertIn("--headed", str(ctx.exception))
+
+            # Headless WITH simulate_js executes HUD lifecycle cleanly
+            res = steps.execute_step(
+                page,
+                {
+                    "wait_for_user": {
+                        "message": "Type query",
+                        "simulate_js": "() => 'simulate_fill'",
+                        "capture_js": "() => 'capture_val'",
+                    }
+                },
+                headed=False,
+            )
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["simulated"])
+            self.assertEqual(res["captured"], {"typed": "gate"})
+            self.assertTrue(page.hud_removed)
+        finally:
+            if old_herm is not None:
+                os.environ["ALONG_WEBDEV_HERMETIC"] = old_herm
+
+
 if __name__ == "__main__":
     unittest.main()
