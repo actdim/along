@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-<!-- No active issues -->
+- [ ] `(feat)` [webdev-checklist-ps1-workflow](ISSUES/feat--webdev-checklist-ps1-workflow.md) - plan: needs approval
 
 ## Backlog
 - [ ] `(bug)` [dashboard-search-modal-input](ISSUES/bug--dashboard-search-modal-input.md)
