@@ -3597,10 +3597,27 @@ along orchestrate pipeline tests/pipelines/opencode-two-stage/pipeline.yaml \
 #### Pipeline Schema & Stage Fields
 
 A pipeline file declares top-level `stages:` (validated by `alongkit.orchestration_profiles.validate_pipeline_dict()`):
-- **`vars` and `defaults`**: Default template variables (`{workspace}`, `{config_dir}`, `{out_dir}`, overridden via `--set KEY=VAL` using targeted `{var}` substitution that preserves JSON and JS braces) and default `runtime`, `model`, `effort`, `timeout`, `args`, and `env_passthrough`.
+- **`vars` and `defaults`**: Default template variables (`{workspace}`, `{config_dir}`, `{out_dir}`, overridden via `--set KEY=VAL` using targeted `{var}` substitution that preserves JSON and JS braces) and default `runtime`, `model`, `effort`, `timeout`, `args`, `env_passthrough`, and `interactive` (boolean, default `false`).
 - **Deterministic `run:` stages**: Execute shell commands in `working_dir` (default `repo_root`) with process-group isolation. Commands starting with `along ` automatically rewrite to `"<python>" "<scripts>/along_exec.py"` in uninstalled dev checkouts.
 - **Universal `agent:` stages**: Support `runtime`, `model`, `effort`, `args`, `env_passthrough`, `timeout`, `skills` (injects `skills/<name>/SKILL.md`), `context_files` (fails fast on missing required inputs in live runs), `prompt` or `prompt_file`, `output_file` + `extract` (`raw`, `markdown`, `yaml`, `json` with syntax validation and atomic writes), `validate` (post-stage shell check), and `expect_verdict` (`VERDICT: PASS|FAIL`).
 - **Bounded `on_fail` rework loops**: `on_fail: <stage_id>` (targeting the current or an earlier stage) + `max_retries` (default `2`) injects failure stderr, validation errors, or `VERDICT: FAIL` excerpts under `## Rework Feedback (Attempt N)` on retry.
+- **Interactive Pause (`interactive: true`) vs Fail-Fast Autonomous Guard**: Stages default to `interactive: false` (alias `allow_needs_input`). When a `run:` stage exits with `EXIT_NEEDS_INPUT` (`3`) or JSON `{"status": "needs-input"}`, or an `agent:` stage returns `outcome: "needs-input"`:
+  - If `ALONG_PROFILE=autonomous` (`profiles.autonomous_from_env()`) OR `interactive` is `false`, `PipelineOrchestrator` bypasses `on_fail` retries and fails fast immediately (`status: "failed"`, reason `"Stage '<id>' requires interactive operator input in unattended run"`).
+  - If `interactive: true` and not autonomous, `PipelineOrchestrator` pauses without triggering `on_fail`, emits `needs_input` + `run_finished`, writes a resumable checkpoint JSON (`--checkpoint-file <path>`, or `.along/.session/<slug>/runs/<run_id>.checkpoint.json` when bound via `--issue`), and exits with code `3`.
+
+#### Shipped Pipeline Templates & Checkpoint Resume
+
+`alongkit.orchestration_profiles` ships built-in `stages:` templates (`BUILTIN_PIPELINES`, discoverable via `along orchestrate pipeline --list` and `list_pipeline_names(repo_root)`), resolved via `resolve_pipeline_config()`. Repository templates in `.along/orchestration/<name>.yaml` take precedence over built-ins:
+- **`webdev-verify`** (alias `webdev-compile-and-verify`): Variables `input` (`checklist.md`), `out` (`scenario.yaml`), `issue` (`unbound`), `headless_flags` (`""`). Executes `scaffold` (`along webdev checklist compile "{input}" --issue "{issue}" --out "{out}.skeleton.yaml"`) -> `compile_scenario` (`agent:` with `skills: [along-webdev]`, `extract: yaml`, `validate: along webdev validate "{out}" --strict`) -> `verify_browser` (`run: along webdev run "{out}" {headless_flags} --json`, `interactive: true`, `on_fail: compile_scenario`).
+- **`team-loop`**: Variables `task`, `test_cmd` (`along test`), `out_dir` (`testing/team-loop`), `review_out` (`{out_dir}/review.md`). Executes `implement` (`agent:`) -> `test` (`run: "{test_cmd}"`, `on_fail: implement`) -> `review` (`agent:`, `expect_verdict: true`, `output_file: "{review_out}"`, `on_fail: implement`).
+
+Paused runs resume cleanly from `paused_stage` (preserving `run_id` and `vars_map`, and skipping completed preceding stages with `stage_skipped` events):
+
+```bash
+along orchestrate pipeline webdev-verify --set input=checklist.md --set out=scenario.yaml --checkpoint-file run.checkpoint.json
+along orchestrate pipeline --checkpoint-file run.checkpoint.json --resume
+along orchestrate pipeline webdev-verify --from-stage verify_browser --set out=scenario.yaml
+```
 
 #### Unified `.env` Interpolation (`alongkit.envcfg`)
 
@@ -3616,7 +3633,7 @@ A pipeline file declares top-level `stages:` (validated by `alongkit.orchestrati
 
 #### Structured JSONL Progress Events & Thread Safety
 
-`PipelineOrchestrator` emits schema-1 events (`run_started`, `stage_started`, `stage_retry`, `stage_finished`, `needs_input`, `run_finished`) to `on_event` callbacks and append-only UTF-8 JSONL when `--events-file` (or `--issue <slug>`, writing `.along/.session/<slug>/runs/<run_id>.events.jsonl`) is set. `session.unrecorded_files()` permits `runs/*.events.jsonl` and `runs/*.checkpoint.json` during `along wrap`. Both `CrossRuntimeOrchestrator` and `PipelineOrchestrator` guard `signal.signal()` registration with `threading.current_thread() is threading.main_thread()`.
+`PipelineOrchestrator` emits schema-1 events (`run_started`, `stage_started`, `stage_skipped`, `stage_retry`, `stage_finished`, `needs_input`, `run_finished`) to `on_event` callbacks and append-only UTF-8 JSONL when `--events-file` (or `--issue <slug>`, writing `.along/.session/<slug>/runs/<run_id>.events.jsonl`) is set. `session.unrecorded_files()` permits `runs/*.events.jsonl` and `runs/*.checkpoint.json` during `along wrap`. Both `CrossRuntimeOrchestrator` and `PipelineOrchestrator` guard `signal.signal()` registration with `threading.current_thread() is threading.main_thread()`.
 
 ### 3.4 OpenAI-Compatible Proxy Prompt Caching & Headless Prompt Delivery
 
@@ -5880,12 +5897,13 @@ Steps in `checks[*].steps` accept concise Maestro-style YAML keys (`- click: ...
    - `assert_visible`, `assert_hidden`, and `assert_text` automatically poll up to `timeout_ms` (default `5000`).
    - `eval` evaluates JS and validates arbitrary JSON-path expectations (`$`, `$.overflow`, `$.items[0].id`), failing loudly on missing keys or mismatched values.
    - `assert_no_console_errors` and `assert_no_failed_requests` inspect harvested diagnostics filtered against configured noise patterns.
-4. **Dual-Mode Interactive Execution (`wait_for_user` / `pause`)**:
-   - In `--headed` runs (without `--simulate`), ignores `simulate_js` and injects an isolated Shadow-DOM HUD prompt banner with a **Continue** button and optional `until_js` / `until_selector` completion guard (`tests/webdev/dashboard-interactive-hud/`).
+4. **Dual-Mode Interactive Execution (`wait_for_user` / `pause`) & `EXIT_NEEDS_INPUT` (`3`)**:
+   - In `--headed` runs (without `--simulate` and outside `ALONG_PROFILE=autonomous`), ignores `simulate_js` and injects an isolated Shadow-DOM HUD prompt banner with a **Continue** button and optional `until_js` / `until_selector` completion guard (`tests/webdev/dashboard-interactive-hud/`).
    - In unattended headless runs (when `simulate_js` is provided) or `--headed --simulate` runs, executes `simulate_js`, verifies `until_js` / `until_selector`, and clicks Continue automatically.
-   - Fails fast in unattended headless runs without `simulate_js` (unless `mode: stdin` with a TTY), and raises `ValueError` when `--simulate` is passed without `simulate_js`.
+   - When `not headed` without `simulate_js` (and `mode != "stdin"`), or under `ALONG_PROFILE=autonomous` without `simulate_js`, `_execute_wait_for_user()` raises `WebdevNeedsInputError(RuntimeError)`. `runner.run_scenario()` records check status `"NEEDS_INPUT"`, emits `{"status": "needs-input", "reason": "wait_for_user", "check_id": "<id>", "step_index": N, "message": "..."}` in `along webdev run --json`, and returns exit code `EXIT_NEEDS_INPUT` (`3`), distinct from `0` (PASS), `1` (FAIL), and `2` (usage/schema error). Raises `ValueError` when `--simulate` is passed without `simulate_js`.
 
-### Turnkey Dashboard Scenarios & Checklist Pipeline (`tests/webdev/`)
+### Turnkey Dashboard Scenarios & Shipped Orchestrator Pipeline (`tests/webdev/`)
+- **Shipped Pipeline Template (`webdev-verify` / `webdev-compile-and-verify`)**: Run `along orchestrate pipeline webdev-verify --set input=<checklist.md> --set out=<scenario.yaml> [--issue <slug>]` (defined in `alongkit.orchestration_profiles.BUILTIN_PIPELINES`) to compile a checklist via `along webdev checklist compile`, synthesize strict YAML via `along-webdev`, and execute `along webdev run --json` with bounded `on_fail` rework on exit `1` and checkpointed pause (`status: "needs-input"`, exit `3`) when `interactive: true` hits `EXIT_NEEDS_INPUT` outside autonomous mode.
 - **`tests/webdev/dashboard-visual-smoke/`**: Full Markdown checklist (`checklist.md`) compiled by the universal `stages:` pipeline (`pipeline.yaml` -> `along webdev checklist compile` -> agent synthesis -> `along webdev validate --strict`) with deterministic `scenario.yaml`, `compile.ps1`, and `run.ps1`.
 - **`tests/webdev/dashboard-interactive-hud/`**: Standalone dual-mode `DEMO-1` scenario (`scenario.yaml` + `run.ps1`) supporting interactive `--headed` human HUD wait by default, `-Headless` automated `simulate_js` execution, and `-Simulate` visible simulation.
 - Scenario files support `${env:VAR:-default}` interpolation (for example `${env:ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}`) resolved via `.env`, `.along/.env`, and environment variables.
@@ -5910,9 +5928,9 @@ Steps in `checks[*].steps` accept concise Maestro-style YAML keys (`- click: ...
 
 ### Scenario Execution & Verification
 - `along webdev validate <scenario.yaml> [--strict] [--json]`: Validate scenario YAML/JSON without launching Playwright (`--strict` enforces non-empty `steps`, valid step actions, and `allow_coordinates: true` for coordinate clicks).
-- `along webdev run <scenario.yaml> [--issue SLUG] [--check ID] [--headed] [--simulate] [--keep-evidence DIR] [--file-failures]`: Run verification checks (automatically tearing down services started by that run in `finally:`).
+- `along webdev run <scenario.yaml> [--issue SLUG] [--check ID] [--headed] [--simulate] [--keep-evidence DIR] [--file-failures] [--json]`: Run verification checks (automatically tearing down services started by that run in `finally:`; exits `0` on PASS, `1` on FAIL, `2` on invalid scenario/usage, `3` on `NEEDS_INPUT`).
 - `along webdev shot --url <url> --out <path> [--viewport VP] [--theme light|dark]`: Capture quick visual proof.
-- `along webdev checklist compile <file|slug> [--out <scenario.yaml>]`: Extract checklist skeleton with validation/run YAML header comments.
+- `along webdev checklist compile <file|slug> [--issue SLUG] [--out <scenario.yaml>]`: Extract checklist skeleton with validation/run YAML header comments.
 - `along webdev schema`: Print declarative scenario JSON Schema.
 - `along webdev limits`: Display declared unverifiable surfaces and emulation substitutes.
 - `along webdev mcp`: Run stdio MCP server for agent integration.
