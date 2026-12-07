@@ -3581,7 +3581,42 @@ The execution lifecycle coordinates across isolated subprocesses:
    - On `PASS`, advances to Step N+1. On `FAIL`, increments retry counter and feeds defects back into the prompt.
 4. **Phase 5: Wrap & Closeout**: Reconciles history, synchronizes knowledge base projections, and creates release commit.
 
-### 3.3 OpenAI-Compatible Proxy Prompt Caching & Headless Prompt Delivery
+### 3.3 Universal `stages:` Pipeline Engine (`along orchestrate pipeline`)
+
+In addition to 4-role issue profiles (`scout`, `architect`, `implementer`, `reviewer`), `PipelineOrchestrator` (`scripts/alongkit/orchestrator.py`) executes arbitrary declarative `stages:` YAML/JSON workflows without requiring a `mode:` field or an active `.along/ISSUES/` session:
+
+```bash
+along orchestrate pipeline tests/pipelines/opencode-two-stage/pipeline.yaml \
+  --set out_dir=testing/opencode-smoke \
+  --effort medium \
+  --events-file testing/opencode-smoke/events.jsonl
+```
+
+#### Pipeline Schema & Stage Fields
+
+A pipeline file declares top-level `stages:` (validated by `alongkit.orchestration_profiles.validate_pipeline_dict()`):
+- **`vars` and `defaults`**: Default template variables (`{workspace}`, `{config_dir}`, `{out_dir}`, overridden via `--set KEY=VAL` using targeted `{var}` substitution that preserves JSON and JS braces) and default `runtime`, `model`, `effort`, `timeout`, `args`, and `env_passthrough`.
+- **Deterministic `run:` stages**: Execute shell commands in `working_dir` (default `repo_root`) with process-group isolation. Commands starting with `along ` automatically rewrite to `"<python>" "<scripts>/along_exec.py"` in uninstalled dev checkouts.
+- **Universal `agent:` stages**: Support `runtime`, `model`, `effort`, `args`, `env_passthrough`, `timeout`, `skills` (injects `skills/<name>/SKILL.md`), `context_files` (fails fast on missing required inputs in live runs), `prompt` or `prompt_file`, `output_file` + `extract` (`raw`, `markdown`, `yaml`, `json` with syntax validation and atomic writes), `validate` (post-stage shell check), and `expect_verdict` (`VERDICT: PASS|FAIL`).
+- **Bounded `on_fail` rework loops**: `on_fail: <stage_id>` (targeting the current or an earlier stage) + `max_retries` (default `2`) injects failure stderr, validation errors, or `VERDICT: FAIL` excerpts under `## Rework Feedback (Attempt N)` on retry.
+
+#### Unified `.env` Interpolation (`alongkit.envcfg`)
+
+`scripts/alongkit/envcfg.py` provides `${env:VAR}` and `${env:VAR:-default}` YAML interpolation across orchestration profiles, `stages:` pipelines, `.along/webdev.yaml`, and WebDev scenario YAMLs:
+- Precedence (highest to lowest): `os.environ` > closest config/scenario directory `.env` > `.along/.env` > `<repo_root>/.env`.
+- Bare `${foo}` expressions (such as JavaScript template literals) are left untouched, `services.*.raw_env` stays masked (`***KEY***`) until `serve_up()`, and child agent processes receive only allowlisted keys (`ENV_ALLOW`, `RUNTIME_ENV_ALLOW`, and explicit `env_passthrough`).
+
+#### Runner `effort`, `allow_adhoc`, `RunResult.text` & Windows Prompt Transport
+
+- **`effort` mapping**: `ClaudeCodeRunner` emits `--effort <level>`; `OpenCodeRunner` formats `-m <model>#<effort>` when no `#` is present (warning on stderr if `model` is unset); `CodexRunner`, `DeepSeekHarnessRunner`, and `BaseRunner` warn on stderr without failing. Exposed on `along run <runtime> --effort <level>`.
+- **`allow_adhoc` & `RunResult.text`**: Standalone pipeline stages pass `allow_adhoc=True` so `BaseRunner.execute_run()` keeps records in memory without writing `.along/.session/adhoc/`. All adapters populate `RunResult.text` and `record["text"]`.
+- **OpenCode Windows `--file` transport**: On Windows (`os.name == "nt"`), multiline or `>4000` char prompts are written to a temporary `.md` file passed via `--file` and unlinked unconditionally in `finally:` (leaking zero files in `dry_run` or pure `build_command()`).
+
+#### Structured JSONL Progress Events & Thread Safety
+
+`PipelineOrchestrator` emits schema-1 events (`run_started`, `stage_started`, `stage_retry`, `stage_finished`, `needs_input`, `run_finished`) to `on_event` callbacks and append-only UTF-8 JSONL when `--events-file` (or `--issue <slug>`, writing `.along/.session/<slug>/runs/<run_id>.events.jsonl`) is set. `session.unrecorded_files()` permits `runs/*.events.jsonl` and `runs/*.checkpoint.json` during `along wrap`. Both `CrossRuntimeOrchestrator` and `PipelineOrchestrator` guard `signal.signal()` registration with `threading.current_thread() is threading.main_thread()`.
+
+### 3.4 OpenAI-Compatible Proxy Prompt Caching & Headless Prompt Delivery
 
 Custom OpenAI-compatible endpoints and headless CLI wrappers introduce two common operational failure modes: silent prompt-cache misses across proxies and process hangs from stdin vs positional argument mismatches.
 
