@@ -11,6 +11,7 @@ agent: antigravity
 tags: [dashboard, ui, bug, webdev-found]
 blocked_by: []
 related: [feat--webdev-dashboard-visual-testing]
+plan_status: approved
 ---
 
 # SearchModal input and results do not re-render inside useDialog content callback

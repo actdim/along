@@ -6,13 +6,14 @@ type: feat
 status: open
 priority: high
 created: 2026-09-23
-updated: 2026-10-29
+updated: 2026-12-07
 agent: antigravity
 tags: [telegram, live-card, execution-gate, permission-hook, fail-safe, human-in-the-loop, task-dispatch, multi-room, mini-app, semi-autonomous]
 milestone: v5.0.0-agent-run-protocol-and-observability
-blocked_by: [feat--agent-run-protocol-core, feat--vps-runner-daemon]
+blocked_by: [feat--agent-run-protocol-core, feat--vps-runner-daemon, feat--unified-daemon-dashboard-service]
 related: [feat--agent-runtime-runner-antigravity, feat--agent-chat-adapters-discord-slack-mattermost-matrix, feat--autonomous-gate-profile, feat--cross-runtime-handoff-entities]
 parent: feat--autonomous-multi-runtime-mvp
+plan_status: approved
 ---
 
 # Telegram Remote Operational Gateway & Execution Gate
@@ -70,8 +71,9 @@ Autonomous agents operating in background, remote, or VPS environments require a
     ```
 - **Ambiguity Guard**:
   - If a command is received in a direct message (DM) or unmapped group without topic binding, the bot rejects execution unless explicitly qualified with a project prefix (e.g. `/run actdim/along:feat--token-refresh`) or selected via the context UI.
-- **Per-Room Access Control**:
-  - Verify initiating user against an allowlist of authorized Telegram `user_id` values mapped to roles (`admin`, `operator`, `viewer`).
+- **Per-Room & Operator Access Control**:
+  - Verify initiating immutable numeric Telegram `user_id` against the host-external `operators` allowlist (all listed operators act as repository admins; `chat_id` alone MUST NOT grant group access without matching `user_id`, aligned with `feat--unified-daemon-dashboard-service`).
+  - Dashboard web access shares this allowlist via zero-domain Bot-challenge (`/start login_<nonce>`) or optional HTTPS Telegram Login Widget.
 
 ### 4. Issue Context & Browsing Interface (Dual-Layer)
 Operators need visibility into pending issues and project status before initiating runs:

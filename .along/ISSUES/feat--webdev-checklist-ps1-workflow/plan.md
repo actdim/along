@@ -1,71 +1,73 @@
-# Execution Plan: Encapsulate MD checklist, orchestrated YAML compilation, and PowerShell WebDev workflow
+# Execution Plan: WebDev Dual-Mode HUD, Service Cleanup, Validator & Turnkey Folders
 
 Execution Mode: Role-Based
 
+Order in Roadmap: #2 (Depends on `#1: feat--universal-pipeline-orchestrator`)
+
 ## Goal
 
-Deliver a complete, two-loop WebDev scenario workflow:
-1. **Build Loop (`MD -> Orchestrator -> YAML`)**: `checklist.md` + `orchestrator.yaml` + `compile.ps1` -> `along orchestrate webdev` builds a deterministic skeleton (`checklist compile`), invokes the configured external CLI harness (`claude-code`, `codex`, `opencode`, `dsh`, or `generic`) with `/along-webdev` DSL rules, merges and validates `steps` against `webdev.schema` and `KNOWN_STEP_ACTIONS` (with bounded retries), and writes `scenario.yaml`.
-2. **Execution Loop (`YAML -> Browser`)**: `scenario.yaml` + `run.ps1` -> `along webdev run` executes deterministically with zero LLM calls and automatically tears down services that the run itself started.
+Build on `#1` (`along orchestrate pipeline` + `alongkit.envcfg`) to make `along webdev run` self-contained with selective service teardown in `finally:`, support interactive (`--headed`) + automated (`headless` or `--simulate`) dual-mode `wait_for_user` from a single `scenario.yaml`, provide `along webdev validate --strict` for deterministic pipeline gates, and move Dashboard browser scenarios out of `tests/fixtures/webdev/` into `tests/webdev/<slug>/`.
 
-## Architectural Decisions & Edge-Case Mitigations
+## Architecture & Invariants (Critical Guardrails)
 
-1. **Deterministic Skeleton + Controlled LLM Steps Merge**:
-   - `checklist.compile_checklist()` generates the authoritative `meta`, `services`, `defaults`, and `checks[*]` (`id`, `title`, `ac`, `matrix`).
-   - The LLM runtime is prompted to return YAML `checks` (fenced `yaml` block or raw YAML on stdout, avoiding child `PreToolUse` write-gate denials when no `.along/ISSUES/` issue is active).
-   - The orchestrator merges compiled `steps` (and optional `not_run`) by check `id` onto the deterministic skeleton so metadata, origins, services, and viewport/theme matrices cannot be corrupted or hallucinated.
-   - Every check without `not_run` must contain at least one step, and every step must pass `steps.resolve_step_action(step)` and `locators.validate_coordinates_allowed(step)`. Validation errors are fed back into bounded retry prompts (`max_retries`, default `2`).
-2. **Standalone Ad-Hoc Runner Support (`BaseRunner.allow_adhoc`)**:
-   - `BaseRunner` currently raises `RuntimeError` in `resolve_active_issue()` when no issue is `in-progress`, and `handoff.create_run_record()` would create `.along/.session/adhoc/` (which `closeout_status` flags as an orphan blackboard).
-   - Adding `allow_adhoc: bool = False` to `BaseRunner.__init__` allows standalone `along orchestrate webdev` runs to resolve `slug = self.issue_slug or "adhoc"` without raising and keeps run records in-memory when no `.along/.session/<slug>` exists on disk.
-3. **Self-Contained Service Teardown in `webdev/runner.py`**:
-   - Before `services.serve_up()`, `run_scenario()` records which requested services are already `running` (with live PID) or `attached`.
-   - In `finally:`, `run_scenario()` calls `services.serve_down()` strictly for services newly started by this run (`started_by_along == True` and not previously active).
+1. **Selective `finally:` Service Teardown (`scripts/alongkit/webdev/runner.py`)**:
+   - Before calling `services.serve_up(repo_root, service_names=req_services)`, snapshot `before_state = services.load_services_state(repo_root)` recording which services already had `state in ("running", "attached")` with a live PID (for `running`) or `attached == True`.
+   - Wrap the entire check-execution body of `run_scenario()` in `try...finally:`.
+   - In `finally:`, reload `after_state = services.load_services_state(repo_root)` and compute `newly_started = [name for name in req_services if after_state.get(name, {}).get("started_by_along") and not after_state.get(name, {}).get("attached") and name not in pre_running_names]`. Call `services.serve_down(repo_root, service_names=newly_started)` ONLY when `newly_started` is non-empty.
+   - Catch `(RuntimeError, OSError, ValueError, KeyError)` around `serve_up()` and still execute the `finally:` teardown if service #1 started before service #2 failed readiness.
+
+2. **Dual-Mode `wait_for_user` Truth Table & Hermetic Validation (`scripts/alongkit/webdev/steps.py`)**:
+   - Signature updates: `run_scenario(..., simulate: bool = False)`, `execute_step(..., simulate: bool = False)`, `_execute_wait_for_user(..., headed: bool, simulate: bool = False)`.
+   - Validate illegal flag combinations BEFORE the `ALONG_WEBDEV_HERMETIC == "1"` early-return so hermetic unit tests cannot mask validation bugs:
+     - `if simulate and not simulate_js:` -> raise `ValueError("Step 'wait_for_user' with --simulate requires 'simulate_js' in step definition.")`
+     - `if not headed and not simulate_js and mode != "stdin":` -> raise `RuntimeError("Step 'wait_for_user' requires --headed browser mode (or 'simulate_js' for automated tests); refusing to block an unattended headless run.")`
+   - Execution branching (when not hermetic):
+     - `run_simulated = bool(simulate_js) and (simulate or not headed)`
+     - `headed=True, simulate=False`: ignores `simulate_js`, installs Shadow-DOM HUD, and waits for real human click on Continue (evaluating `until_js` / `until_selector` until confirmed or `timeout_ms`).
+     - `headed=False, simulate=False` (with `simulate_js`): installs HUD, executes `simulate_js`, verifies `until_js`/`until_selector`, clicks Continue automatically (`simulated: True`).
+     - `headed=True, simulate=True` (with `simulate_js`): runs the same automated `simulate_js` flow visibly in the headed browser (`simulated: True`).
+
+3. **Playwright-Free Scenario Validator (`along webdev validate <scenario.yaml> [--strict] [--json]`)**:
+   - Do NOT add `"validate"` to `_requires_playwright()` in `scripts/along_webdev.py`; validation must run purely on `ruamel.yaml` + `alongkit.envcfg` without bootstrapping Playwright.
+   - `schema.validate_scenario_dict(data, strict: bool = False)`:
+     - Base mode: validates `meta` (`issue`, `title`) and `checks` (`id`, `title`, valid structure).
+     - `strict=True`: additionally requires every check without `not_run` to declare a non-empty `steps` list, calls `steps.validate_step(step)` on every step (verifying `resolve_step_action()` and required target/options), and enforces coordinate locator safety via `locators` (rejecting raw `{x, y}` coordinate targets unless `allow_coordinates: true` is explicitly set on the step).
+   - Exit codes: `0` when valid, `1` when validation errors are found, `2` on missing file / YAML parse error. With `--json`, emit `{"valid": bool, "errors": [...], "checks_count": int}` on stdout.
 
 ## Steps
 
-### Step 1: Self-Contained `webdev/runner.py` Service Teardown & `checklist.py` Header Guidance (`REQ-1`, `REQ-2`)
-1. `scripts/alongkit/webdev/runner.py`:
-   - Snapshot pre-existing active/attached services before `services.serve_up()`.
-   - Wrap check execution and reporting in `try ... finally` and call `services.serve_down(repo_root, service_names=started_by_this_run)` in `finally`.
-2. `scripts/alongkit/webdev/checklist.py`:
-   - Emit concise YAML header comments when writing `output_path` (`# Source checklist: ...`, `# Compile via orchestrator: along orchestrate webdev ...`, `# Run directly: along webdev run ...`).
-3. Add unit tests in `tests/test_webdev_scenarios.py` and `tests/test_webdev_interactive.py` verifying selective service teardown and header comments.
+### Step 1: Service Auto-Teardown, Dual-Mode `wait_for_user`, Validator & Checklist Header (`REQ-1`, `REQ-2`, `REQ-3`)
+1. Update `scripts/alongkit/webdev/runner.py` to snapshot pre-running/attached services before `serve_up()`, pass `simulate: bool = False` into `steps.execute_step()`, and tear down only run-started services in `finally:`.
+2. Update `scripts/alongkit/webdev/steps.py` (`execute_step` and `_execute_wait_for_user`) implementing pre-hermetic flag validation and `run_simulated = bool(simulate_js) and (simulate or not headed)`.
+3. Update `scripts/alongkit/webdev/schema.py`, `scripts/alongkit/webdev/checklist.py`, and `scripts/along_webdev.py`:
+   - Add `--simulate` to `along webdev run`.
+   - Add `along webdev validate <scenario> [--strict] [--json]` subcommand.
+   - Prepend concise ASCII YAML header comments in `checklist.compile_checklist()` showing `along webdev validate <file> --strict` and `along webdev run <file>`.
 
-### Step 2: Orchestrator WebDev Compiler (`orchestration_profiles.py`, `runner/base.py`, `orchestrator.py`, `commands/orchestrator.py`) (`REQ-3`, `REQ-4`, `REQ-5`)
-1. `scripts/alongkit/orchestration_profiles.py`:
-   - Support optional `webdev` block (`runtime`, `model`, `timeout`, `max_retries`, `args`, `context_files`) in `validate_profile_dict()`, `load_profile_from_file()`, and `resolve_orchestration_profile()`.
-   - Make the 4 code `roles` optional when `webdev` is present in a profile/config file; add helper `resolve_webdev_orchestration_config(repo_root, config_path=..., profile=..., overrides=...)`.
-2. `scripts/alongkit/runner/base.py`:
-   - Add `allow_adhoc: bool = False` to `BaseRunner.__init__`; when `allow_adhoc=True` and no matching active issue/session exists on disk, return `self.issue_slug or "adhoc"` in `resolve_active_issue()` and skip writing `.along/.session/<slug>/runs/` files.
-3. `scripts/alongkit/orchestrator.py`:
-   - Implement `build_webdev_compile_brief(...)`, `extract_and_merge_webdev_yaml(raw_output, skeleton)`, `validate_compiled_webdev_scenario(scenario_dict)`, and `compile_webdev_scenario(...)` (supporting `dry_run`, `runner_factory` injection for hermetic tests, bounded retries on invalid YAML / unknown step actions, atomic `scenario.yaml` write with header comments, and optional `run_after=True` delegation to `webdev.runner.run_scenario`).
-4. `scripts/alongkit/commands/orchestrator.py`:
-   - Route `along orchestrate webdev <checklist> --out <scenario.yaml> [--config <orchestrator.yaml>] [--profile <name>] [--runtime <rt>] [--model <m>] [--timeout <sec>] [--max-retries <n>] [--context <file>...] [--run] [--headed] [--keep-evidence <dir>] [--dry-run] [--json]`.
-5. Add hermetic unit tests in `tests/test_webdev_orchestrator.py` testing config validation, `--dry-run`, YAML extraction + skeleton merge, retry on hallucinated step verbs, standalone execution without `.along/.session/` pollution, and `--run` chaining.
+### Step 2: Clean `tests/fixtures/webdev/` Split & Turnkey `tests/webdev/` Folders (`REQ-4`)
+1. Remove the 4 misplaced Dashboard files from `tests/fixtures/webdev/`: `run_dashboard_browser_test.py`, `demo_dashboard_interactive.py`, `dashboard-checklist.md`, `webdev-dashboard-test.yaml` (keeping ONLY `good_service.py`, `fatal_service.py`, `crash_service.py`, `noise_service.py`).
+2. Create `tests/webdev/dashboard-visual-smoke/`:
+   - `checklist.md`: concise NL visual verification checklist for Along Dashboard.
+   - `pipeline.yaml`: universal `stages:` pipeline using `${env:ALONG_OPENCODE_MODEL:-DeepSeek-A}` (`along webdev checklist compile` -> `agent` stage with `skills: [along-webdev]` and `output_file: "{out_scenario}"`, `extract: yaml`, `validate: "along webdev validate {out_scenario} --strict"`). Default `out_scenario` in `compile.ps1 -DryRun` / tests to an isolated path unless explicitly refreshing `scenario.yaml`.
+   - `scenario.yaml`: deterministic runnable scenario targeting `${env:ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}` with `services: [dashboard]`.
+   - `compile.ps1` (`-Runtime`, `-Model`, `-Effort`, `-OutFile`, `-DryRun`, `-Run`) and `run.ps1` (`-Headed`, `-Simulate`, `-Check`, `-KeepEvidence`), ASCII-clean and resolving `python scripts/along_exec.py` relative to repo root when global `along` is not on `PATH`.
+3. Create `tests/webdev/dashboard-interactive-hud/`:
+   - `scenario.yaml`: single `DEMO-1` dual-mode scenario with `wait_for_user` + `until_js` + `simulate_js` targeting `${env:ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}`.
+   - `run.ps1`: supports `-Headless` and `-Simulate` (defaulting to `--headed` interactive human HUD wait; `-Headless` runs unattended via `simulate_js`; `-Simulate` runs `--headed --simulate`).
 
-### Step 3: Turnkey Demo Folders (`visual-smoke` & `interactive-hud`), PowerShell Scripts, Skill & Docs (`REQ-6`, `REQ-7`)
-1. Remove obsolete root fixture wrappers/duplicates (`tests/fixtures/webdev/run_dashboard_browser_test.py`, `tests/fixtures/webdev/demo_dashboard_interactive.py`, `tests/fixtures/webdev/dashboard-checklist.md`, `tests/fixtures/webdev/webdev-dashboard-test.yaml`).
-2. Create `tests/fixtures/webdev/demos/visual-smoke/`:
-   - `checklist.md`: natural-language Dashboard visual verification checklist (`C1` desktop 1440x900, `C2` mobile 375x812) plus route/selector notes for deterministic compilation.
-   - `orchestrator.yaml`: declarative compiler config (`runtime: claude-code`, `timeout: 300`, `max_retries: 2`, `context_files: [.along/webdev.yaml]`, with comments showing `codex`, `opencode`, `dsh`).
-   - `compile.ps1`: runs `along orchestrate webdev checklist.md --out scenario.yaml --config orchestrator.yaml` (supports `-Runtime`, `-Model`, `-DryRun`, `-Run`, `-Headed`; includes header comment with direct CLI command).
-   - `scenario.yaml`: ready deterministic YAML scenario with header CLI comment.
-   - `run.ps1`: runs `along webdev run scenario.yaml` (supports `-Headed`, `-Check`, `-KeepEvidence`; includes header comment with direct CLI command).
-3. Create `tests/fixtures/webdev/demos/interactive-hud/`:
-   - `checklist.md`: natural-language interactive human-in-the-loop HUD scenario (`DEMO-LIVE` and `DEMO-SIMULATED`).
-   - `orchestrator.yaml`: declarative compiler config (`runtime: claude-code`, overrides documented).
-   - `compile.ps1`: runs `along orchestrate webdev` for `interactive-hud`.
-   - `scenario.yaml`: static YAML on disk with `DEMO-LIVE` (`wait_for_user` HUD) and `DEMO-SIMULATED` (`wait_for_user` with `simulate_js`).
-   - `run.ps1`: runs `scenario.yaml` (`--check DEMO-LIVE --headed` by default; `-Simulate` switches to `--check DEMO-SIMULATED`, optional `-Headless`).
-4. Update `skills/along-webdev/SKILL.md` and `docs/topic--webdev-verification.md` to document both the interactive in-harness workflow and the `along orchestrate webdev` folder workflow (`checklist.md` + `orchestrator.yaml` + `compile.ps1` + `scenario.yaml` + `run.ps1`).
-5. Add tests in `tests/test_webdev_scenarios.py` validating both demo folders (`orchestrator.yaml` schema, `scenario.yaml` schema + hermetic `run_scenario`, and `compile.ps1 -DryRun`).
+### Step 3: Skill, Documentation References & Automated Tests (`REQ-5`)
+1. Update `skills/along-webdev/SKILL.md` and `docs/topic--webdev-verification.md` (specifically replacing the stale reference to `tests/fixtures/webdev/demo_dashboard_interactive.py` on line 74 with `tests/webdev/dashboard-interactive-hud/` and documenting `tests/webdev/dashboard-visual-smoke/`, `along webdev validate --strict`, `--simulate`, and `${env:VAR:-default}`). Run `python scripts/along_kb_sync.py`.
+2. Expand `tests/test_webdev_engine.py`, `tests/test_webdev_interactive.py`, and `tests/test_webdev_scenarios.py`:
+   - Verify `run_scenario()` tears down newly started services in `finally:` (including on step failure) while leaving pre-existing/attached services untouched.
+   - Test `_execute_wait_for_user` across all 4 combinations (`headed=True/False` x `simulate=True/False`, with and without `simulate_js`) using a mock Playwright `Page` with `ALONG_WEBDEV_HERMETIC` unset so real branching executes.
+   - Test `along webdev validate --strict [--json]` against valid scenarios, empty `steps`, unknown step actions, and unapproved `{x, y}` coordinates.
+   - Assert `tests/fixtures/webdev/` contains ONLY the 4 mock service `.py` files and validate both `tests/webdev/*/scenario.yaml` files via `validate --strict` and hermetic `run_scenario()`.
 
 ## Verification Plan
-- Targeted suite: `python .along/scripts/test.py tests/test_webdev_orchestrator.py tests/test_webdev_scenarios.py tests/test_webdev_interactive.py tests/test_webdev_engine.py tests/test_webdev_services.py tests/test_orchestrator.py tests/test_orchestration_profiles.py -q`
-- PowerShell launcher verification:
-  - `powershell -NoProfile -ExecutionPolicy Bypass -File tests/fixtures/webdev/demos/visual-smoke/compile.ps1 -DryRun`
-  - `powershell -NoProfile -ExecutionPolicy Bypass -File tests/fixtures/webdev/demos/interactive-hud/compile.ps1 -DryRun`
-  - `powershell -NoProfile -ExecutionPolicy Bypass -File tests/fixtures/webdev/demos/interactive-hud/run.ps1 -Simulate -Headless`
-- Typography & KB gates: `python scripts/sanitize_typography.py . --check -q` and `python scripts/along_kb_sync.py`
-- Full parallel suite: `python .along/scripts/test.py -q`
+- `python .along/scripts/test.py tests/test_webdev_engine.py tests/test_webdev_interactive.py tests/test_webdev_scenarios.py tests/test_webdev_services.py -q`
+- `python scripts/along_webdev.py validate tests/webdev/dashboard-visual-smoke/scenario.yaml --strict`
+- `python scripts/along_webdev.py validate tests/webdev/dashboard-interactive-hud/scenario.yaml --strict`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tests/webdev/dashboard-visual-smoke/compile.ps1 -DryRun`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tests/webdev/dashboard-interactive-hud/run.ps1 -Headless`
+- `python scripts/along_kb_sync.py --check` and `python scripts/along_exec.py sanitize`
+- `python .along/scripts/test.py -q`

@@ -1,10 +1,10 @@
 # Active Issues
 
 ## Active
-- [ ] `(feat)` [webdev-checklist-ps1-workflow](ISSUES/feat--webdev-checklist-ps1-workflow.md) - plan: needs approval
+- [ ] `(feat)` [universal-pipeline-orchestrator](ISSUES/feat--universal-pipeline-orchestrator.md) - plan approved
 
 ## Backlog
-- [ ] `(bug)` [dashboard-search-modal-input](ISSUES/bug--dashboard-search-modal-input.md)
+- [ ] `(bug)` [dashboard-search-modal-input](ISSUES/bug--dashboard-search-modal-input.md) - plan approved
 - [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
 - [ ] `(debt)` [canonical-path-gate-expansion](ISSUES/debt--canonical-path-gate-expansion.md)
 - [ ] `(debt)` [dashboard-retire-risk-spike-views](ISSUES/debt--dashboard-retire-risk-spike-views.md)
@@ -15,8 +15,8 @@
 - [ ] `(docs)` [engineering-deepdive-medium-devto](ISSUES/docs--engineering-deepdive-medium-devto.md)
 - [ ] `(docs)` [operations-and-autonomous-systems-paradigm](ISSUES/docs--operations-and-autonomous-systems-paradigm.md)
 - [ ] `(docs)` [tiered-model-workflow-guide](ISSUES/docs--tiered-model-workflow-guide.md)
-- [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md)
-- [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md)
+- [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md) - plan: needs approval
+- [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved
 - [ ] `(feat)` [agent-interactive-stdin-bridge](ISSUES/feat--agent-interactive-stdin-bridge.md)
 - [ ] `(feat)` [agent-run-protocol-and-observability](ISSUES/feat--agent-run-protocol-and-observability.md)
 - [ ] `(feat)` [along-plan-strategies](ISSUES/feat--along-plan-strategies.md)
@@ -43,9 +43,9 @@
 - [ ] `(feat)` [native-ast-blast-radius-analyzer](ISSUES/feat--native-ast-blast-radius-analyzer.md)
 - [ ] `(feat)` [openclaw-and-hermes-agent-integration](ISSUES/feat--openclaw-and-hermes-agent-integration.md)
 - [ ] `(feat)` [operational-assets-and-playbooks](ISSUES/feat--operational-assets-and-playbooks.md)
-- [ ] `(feat)` [orchestrator-webdev-pipeline](ISSUES/feat--orchestrator-webdev-pipeline.md)
+- [ ] `(feat)` [orchestrator-webdev-pipeline](ISSUES/feat--orchestrator-webdev-pipeline.md) - plan approved
 - [ ] `(feat)` [per-model-rework-metrics](ISSUES/feat--per-model-rework-metrics.md)
-- [ ] `(feat)` [pi-harness-support](ISSUES/feat--pi-harness-support.md)
+- [ ] `(feat)` [pi-harness-support](ISSUES/feat--pi-harness-support.md) - plan approved
 - [ ] `(feat)` [planning-fields-and-ordering-gates](ISSUES/feat--planning-fields-and-ordering-gates.md)
 - [ ] `(feat)` [session-commit-binding](ISSUES/feat--session-commit-binding.md)
 - [ ] `(feat)` [subagent-execution-discipline](ISSUES/feat--subagent-execution-discipline.md)
@@ -55,6 +55,8 @@
 - [ ] `(feat)` [team-worktree-concurrency-rules](ISSUES/feat--team-worktree-concurrency-rules.md)
 - [ ] `(feat)` [team-worktree-lifecycle](ISSUES/feat--team-worktree-lifecycle.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
+- [ ] `(feat)` [unified-daemon-dashboard-service](ISSUES/feat--unified-daemon-dashboard-service.md) - plan approved
+- [ ] `(feat)` [webdev-checklist-ps1-workflow](ISSUES/feat--webdev-checklist-ps1-workflow.md) - plan approved
 - [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
 - [ ] `(feat)` [zero-step-state-recovery-and-drift-detection](ISSUES/feat--zero-step-state-recovery-and-drift-detection.md)
 - [ ] `(task)` [gate-event-remeasure](ISSUES/task--gate-event-remeasure.md)
