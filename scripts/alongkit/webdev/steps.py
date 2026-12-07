@@ -148,8 +148,9 @@ def validate_step(step: Any) -> str:
         if not isinstance(url, str) or not url.strip():
             raise ValueError(f"Step '{action}' requires a non-empty URL string: {step!r}")
     elif action in ("click", "dblclick", "hover"):
-        target, _ = _extract_target_and_opts(step, action)
-        if not target:
+        target, opts = _extract_target_and_opts(step, action)
+        has_at = "at" in opts or (isinstance(target, dict) and "x" in target and "y" in target) or ("x" in step and "y" in step)
+        if not target and not has_at:
             raise ValueError(f"Step '{action}' requires a target selector or locator: {step!r}")
     elif action in ("fill", "type"):
         raw = step.get(action)
@@ -343,7 +344,13 @@ _HUD_REMOVE_JS = """
 """
 
 
-def _execute_wait_for_user(page: Any, step: Dict[str, Any], action: str, headed: bool) -> Dict[str, Any]:
+def _execute_wait_for_user(
+    page: Any,
+    step: Dict[str, Any],
+    action: str,
+    headed: bool,
+    simulate: bool = False,
+) -> Dict[str, Any]:
     """Execute interactive human-in-the-loop pause step via Shadow-DOM HUD (or stdin fallback)."""
     raw = step.get(action)
     opts = raw if isinstance(raw, dict) else step
@@ -359,15 +366,8 @@ def _execute_wait_for_user(page: Any, step: Dict[str, Any], action: str, headed:
     capture_js = opts.get("capture_js")
     mode = str(opts.get("mode") or "hud").lower()
 
-    is_hermetic = os.environ.get("ALONG_WEBDEV_HERMETIC") == "1"
-    if is_hermetic:
-        return {
-            "action": "wait_for_user",
-            "message": message,
-            "resumed": True,
-            "simulated": True,
-            "ok": True,
-        }
+    if simulate and not simulate_js:
+        raise ValueError("Step 'wait_for_user' with --simulate requires 'simulate_js' in step definition.")
 
     if not headed and not simulate_js and mode != "stdin":
         raise RuntimeError(
@@ -375,7 +375,19 @@ def _execute_wait_for_user(page: Any, step: Dict[str, Any], action: str, headed:
             "refusing to block an unattended headless run."
         )
 
-    if mode == "stdin" and not simulate_js:
+    run_simulated = bool(simulate_js) and (simulate or not headed)
+
+    is_hermetic = os.environ.get("ALONG_WEBDEV_HERMETIC") == "1"
+    if is_hermetic:
+        return {
+            "action": "wait_for_user",
+            "message": message,
+            "resumed": True,
+            "simulated": run_simulated,
+            "ok": True,
+        }
+
+    if mode == "stdin" and not run_simulated:
         if not sys.stdin or not sys.stdin.isatty():
             raise RuntimeError("Step 'wait_for_user' with mode='stdin' requires an interactive TTY.")
         print(f"\n[Along WebDev Interactive] {message}\nPress Enter to continue...", flush=True)
@@ -407,7 +419,7 @@ def _execute_wait_for_user(page: Any, step: Dict[str, Any], action: str, headed:
     try:
         page.evaluate(_HUD_INSTALL_JS, hud_cfg)
 
-        if simulate_js:
+        if run_simulated:
             page.evaluate(simulate_js)
             _sync_until_js()
             clicked = page.evaluate(
@@ -477,6 +489,7 @@ def execute_step(
     redactor: Optional[redact.Redactor] = None,
     test_credentials: Optional[Dict[str, str]] = None,
     headed: bool = False,
+    simulate: bool = False,
 ) -> Dict[str, Any]:
     """Execute a single declarative step against Playwright Page."""
     action = validate_step(step)
@@ -523,6 +536,18 @@ def execute_step(
 
     if action == "click":
         target, opts = _extract_target_and_opts(step, "click")
+        if target is None and "at" in opts:
+            at = opts["at"]
+            page.mouse.click(float(at["x"]), float(at["y"]))
+            return {"action": "click", "ok": True}
+        if isinstance(target, dict) and not any(k in target for k in LOCATOR_DICT_KEYS):
+            if "at" in target:
+                at = target["at"]
+                page.mouse.click(float(at["x"]), float(at["y"]))
+                return {"action": "click", "ok": True}
+            if "x" in target and "y" in target:
+                page.mouse.click(float(target["x"]), float(target["y"]))
+                return {"action": "click", "ok": True}
         loc = locators.resolve_playwright_locator(page, target)
         if "at" in opts:
             at = opts["at"]
@@ -922,7 +947,7 @@ def execute_step(
         return {"action": "wait_for", "mode": "timeout", "timeout_ms": sleep_ms, "ok": True}
 
     if action in ("wait_for_user", "pause"):
-        return _execute_wait_for_user(page, step, action=action, headed=headed)
+        return _execute_wait_for_user(page, step, action=action, headed=headed, simulate=simulate)
 
     if action in ("viewport", "set_viewport"):
         vp_spec = step.get("viewport") or step.get("set_viewport") or step

@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: webdev-checklist-ps1-workflow
 type: feat
-status: open
+status: done
+completed: 2026-12-08
 priority: high
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-08
 agent: antigravity
 tags: [webdev, skills, powershell, yaml, checklist]
 blocked_by: [feat--universal-pipeline-orchestrator]
@@ -36,8 +37,8 @@ After universal `stages:` pipelines and `.env` interpolation land in `feat--univ
 
 ## Acceptance Criteria
 
-- [ ] `run_scenario()` stops services it started in `finally:` while preserving pre-running services.
-- [ ] Single `scenario.yaml` with `wait_for_user.simulate_js` waits for real human input in `--headed`, auto-simulates in headless mode, and auto-simulates visibly with `--headed --simulate`.
-- [ ] `along webdev validate --strict` catches empty `steps`, invalid actions, and missing `allow_coordinates: true`.
-- [ ] `tests/fixtures/webdev/` contains only the 4 mock service scripts; `tests/webdev/dashboard-visual-smoke/` and `tests/webdev/dashboard-interactive-hud/` provide complete scenario folders and `.ps1` launchers using the universal pipeline orchestrator (`pipeline.yaml`).
-- [ ] Updated docs, targeted tests, PowerShell dry-run / headless runs, and full test suite pass.
+- [x] `run_scenario()` stops services it started in `finally:` while preserving pre-running services.
+- [x] Single `scenario.yaml` with `wait_for_user.simulate_js` waits for real human input in `--headed`, auto-simulates in headless mode, and auto-simulates visibly with `--headed --simulate`.
+- [x] `along webdev validate --strict` catches empty `steps`, invalid actions, and missing `allow_coordinates: true`.
+- [x] `tests/fixtures/webdev/` contains only the 4 mock service scripts; `tests/webdev/dashboard-visual-smoke/` and `tests/webdev/dashboard-interactive-hud/` provide complete scenario folders and `.ps1` launchers using the universal pipeline orchestrator (`pipeline.yaml`).
+- [x] Updated docs, targeted tests, PowerShell dry-run / headless runs, and full test suite pass.

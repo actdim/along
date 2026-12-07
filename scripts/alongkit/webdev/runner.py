@@ -66,8 +66,11 @@ class SimulatedLocator:
 
 
 class SimulatedMouse:
-    """Lightweight mouse mock for hermetic wheel scrolling."""
+    """Lightweight mouse mock for hermetic wheel scrolling and clicks."""
     def wheel(self, delta_x: float, delta_y: float) -> None:
+        pass
+
+    def click(self, x: float, y: float) -> None:
         pass
 
 
@@ -153,6 +156,7 @@ def run_scenario(
     headed: bool = False,
     file_failures_flag: bool = False,
     keep_evidence_dir: Optional[str] = None,
+    simulate: bool = False,
 ) -> Tuple[int, Dict[str, Any]]:
     """Execute scenario against real CfT browser or simulated runner."""
     try:
@@ -167,90 +171,188 @@ def run_scenario(
     run_id = evidence.generate_run_id()
     run_dir = evidence.get_run_artifacts_dir(repo_root, issue_key, run_id)
 
-    # Bring up declared services if requested
+    # Snapshot pre-running Along-managed services so finally: stops only services started by this run
     req_services = scenario.get("services") or []
+    pre_running_pids: Dict[str, Any] = {}
+    services_mod = None
     if req_services:
-        try:
-            from . import services
-            services.serve_up(repo_root, service_names=req_services)
-        except (RuntimeError, OSError, ValueError) as exc:
-            print(f"[Warning] Services serve_up encountered: {exc}", file=sys.stderr)
-
-    redactor = redact.Redactor()
-    harvester = capture.DiagnosticsHarvester(
-        redactor=redactor,
-        console_noise=defaults.get("noise", {}).get("console"),
-        network_noise=defaults.get("noise", {}).get("network"),
-    )
-
-    check_results: List[Dict[str, Any]] = []
-    checks = scenario.get("checks", [])
-    if check_filter:
-        checks = [c for c in checks if c.get("id") in check_filter]
-
-    # Evaluate checks
-    for chk in checks:
-        cid = chk.get("id", "")
-        title = chk.get("title", "")
-        ac = chk.get("ac", "")
-        not_run_reason = chk.get("not_run")
-        cells = expand_check_matrix(chk, defaults)
-
-        for vp, theme in cells:
-            if matrix_filter:
-                if matrix_filter.get("viewport") and matrix_filter["viewport"] != vp:
-                    continue
-                if matrix_filter.get("theme") and matrix_filter["theme"] != theme:
-                    continue
-
-            start_t = time.monotonic()
-            if not_run_reason:
-                check_results.append({
-                    "check_id": cid,
-                    "title": title,
-                    "ac": ac,
-                    "viewport": vp,
-                    "theme": theme,
-                    "status": "NOT RUN",
-                    "reason": not_run_reason,
-                    "evidence": [],
-                    "duration_ms": 0.0,
-                })
+        from . import services as services_mod
+        before_state = services_mod.load_services_state(repo_root)
+        for svc_name in req_services:
+            info = before_state.get(svc_name)
+            if not isinstance(info, dict):
                 continue
+            if info.get("state") == "running":
+                pid = info.get("pid")
+                if pid and services_mod.is_pid_alive(pid):
+                    pre_running_pids[svc_name] = pid
 
-            # Execute steps
-            step_list = chk.get("steps") or []
-            if not step_list:
-                check_results.append({
-                    "check_id": cid,
-                    "title": title,
-                    "ac": ac,
-                    "viewport": vp,
-                    "theme": theme,
-                    "status": "NOT RUN",
-                    "reason": "not-compiled",
-                    "evidence": [],
-                    "duration_ms": 0.0,
-                })
-                continue
+    try:
+        if req_services and services_mod is not None:
+            try:
+                services_mod.serve_up(repo_root, service_names=req_services)
+            except (RuntimeError, OSError, ValueError, KeyError) as exc:
+                print(f"[Warning] Services serve_up encountered: {exc}", file=sys.stderr)
 
-            status = "PASS"
-            failure_reason = ""
-            cell_evidence: List[str] = []
+        redactor = redact.Redactor()
+        harvester = capture.DiagnosticsHarvester(
+            redactor=redactor,
+            console_noise=defaults.get("noise", {}).get("console"),
+            network_noise=defaults.get("noise", {}).get("network"),
+        )
 
-            # In hermetic test mode without real browser, execute steps against SimulatedPage
-            is_hermetic = os.environ.get("ALONG_WEBDEV_HERMETIC") == "1"
-            if is_hermetic:
-                page = SimulatedPage()
+        check_results: List[Dict[str, Any]] = []
+        checks = scenario.get("checks", [])
+        if check_filter:
+            checks = [c for c in checks if c.get("id") in check_filter]
+
+        # Evaluate checks
+        for chk in checks:
+            cid = chk.get("id", "")
+            title = chk.get("title", "")
+            ac = chk.get("ac", "")
+            not_run_reason = chk.get("not_run")
+            cells = expand_check_matrix(chk, defaults)
+
+            for vp, theme in cells:
+                if matrix_filter:
+                    if matrix_filter.get("viewport") and matrix_filter["viewport"] != vp:
+                        continue
+                    if matrix_filter.get("theme") and matrix_filter["theme"] != theme:
+                        continue
+
+                start_t = time.monotonic()
+                if not_run_reason:
+                    check_results.append({
+                        "check_id": cid,
+                        "title": title,
+                        "ac": ac,
+                        "viewport": vp,
+                        "theme": theme,
+                        "status": "NOT RUN",
+                        "reason": not_run_reason,
+                        "evidence": [],
+                        "duration_ms": 0.0,
+                    })
+                    continue
+
+                # Execute steps
+                step_list = chk.get("steps") or []
+                if not step_list:
+                    check_results.append({
+                        "check_id": cid,
+                        "title": title,
+                        "ac": ac,
+                        "viewport": vp,
+                        "theme": theme,
+                        "status": "NOT RUN",
+                        "reason": "not-compiled",
+                        "evidence": [],
+                        "duration_ms": 0.0,
+                    })
+                    continue
+
+                status = "PASS"
+                failure_reason = ""
+                cell_evidence: List[str] = []
+
+                # In hermetic test mode without real browser, execute steps against SimulatedPage
+                is_hermetic = os.environ.get("ALONG_WEBDEV_HERMETIC") == "1"
+                if is_hermetic:
+                    page = SimulatedPage()
+                    try:
+                        for s_idx, step_obj in enumerate(step_list):
+                            steps.execute_step(
+                                page,
+                                step_obj,
+                                harvester=harvester,
+                                redactor=redactor,
+                                headed=headed,
+                                simulate=simulate,
+                            )
+                            if "screenshot" in step_obj or step_obj.get("action") == "screenshot":
+                                ev_name = evidence.evidence_filename(cid, vp, theme, f"step_{s_idx}")
+                                ev_path = os.path.join(run_dir, ev_name)
+                                evidence.capture_screenshot(page, ev_path)
+                                cell_evidence.append(ev_path)
+                    except (RuntimeError, AssertionError, ValueError, TypeError, KeyError, OSError, TimeoutError) as exc:
+                        status = "FAIL"
+                        failure_reason = str(exc)
+
+                    duration_ms = (time.monotonic() - start_t) * 1000
+                    check_results.append({
+                        "check_id": cid,
+                        "title": title,
+                        "ac": ac,
+                        "viewport": vp,
+                        "theme": theme,
+                        "status": status,
+                        "reason": failure_reason,
+                        "evidence": cell_evidence,
+                        "duration_ms": round(duration_ms, 1),
+                        "steps": step_list,
+                    })
+                    continue
+
+                # Real browser execution tier
                 try:
-                    for s_idx, step_obj in enumerate(step_list):
-                        steps.execute_step(page, step_obj, harvester=harvester, redactor=redactor, headed=headed)
-                        if "screenshot" in step_obj or step_obj.get("action") == "screenshot":
-                            ev_name = evidence.evidence_filename(cid, vp, theme, f"step_{s_idx}")
-                            ev_path = os.path.join(run_dir, ev_name)
-                            evidence.capture_screenshot(page, ev_path)
-                            cell_evidence.append(ev_path)
-                except (RuntimeError, AssertionError, ValueError, TypeError, KeyError, OSError, TimeoutError) as exc:
+                    with browser.launch_cft(headless=not headed, repo_root=repo_root) as bp:
+                        pw, b_inst = browser.connect_playwright(bp)
+                        try:
+                            vp_opts = session.parse_viewport_spec(vp)
+                            color_scheme = "dark" if theme == "dark" else "light"
+                            initial_contexts = list(getattr(b_inst, "contexts", []) or [])
+                            ctx_kwargs: Dict[str, Any] = {
+                                "is_mobile": vp_opts.get("is_mobile", False),
+                                "has_touch": vp_opts.get("has_touch", False),
+                                "color_scheme": color_scheme,
+                            }
+                            if vp_opts.get("no_viewport") or vp_opts.get("viewport") is None:
+                                ctx_kwargs["no_viewport"] = True
+                            else:
+                                ctx_kwargs["viewport"] = vp_opts.get("viewport")
+                                ctx_kwargs["device_scale_factor"] = vp_opts.get("device_scale_factor", 1.0)
+                            ctx = b_inst.new_context(**ctx_kwargs)
+                            page = ctx.new_page()
+                            for init_ctx in initial_contexts:
+                                if init_ctx is ctx:
+                                    continue
+                                for init_page in list(getattr(init_ctx, "pages", []) or []):
+                                    try:
+                                        init_page.close()
+                                    except (AttributeError, RuntimeError, OSError):
+                                        pass
+                            harvester.attach(page)
+                            origins = list(defaults.get("origins") or [])
+                            if not origins:
+                                for stp in step_list:
+                                    nav_url = stp.get("url") or stp.get("goto") or stp.get("navigate")
+                                    if isinstance(nav_url, str):
+                                        orig = session.get_origin(nav_url)
+                                        if orig and orig not in origins:
+                                            origins.append(orig)
+                            if origins:
+                                session.setup_origin_guard(page, origins)
+                            session.setup_storage_seeding(page, defaults.get("storage") or {})
+
+                            for s_idx, step_obj in enumerate(step_list):
+                                steps.execute_step(
+                                    page,
+                                    step_obj,
+                                    harvester=harvester,
+                                    redactor=redactor,
+                                    headed=headed,
+                                    simulate=simulate,
+                                )
+                                if "screenshot" in step_obj or step_obj.get("action") == "screenshot":
+                                    ev_name = evidence.evidence_filename(cid, vp, theme, f"step_{s_idx}")
+                                    ev_path = os.path.join(run_dir, ev_name)
+                                    evidence.capture_screenshot(page, ev_path)
+                                    cell_evidence.append(ev_path)
+                        finally:
+                            b_inst.close()
+                            pw.stop()
+                except steps.step_execution_errors() as exc:
                     status = "FAIL"
                     failure_reason = str(exc)
 
@@ -267,100 +369,52 @@ def run_scenario(
                     "duration_ms": round(duration_ms, 1),
                     "steps": step_list,
                 })
-                continue
 
-            # Real browser execution tier
-            try:
-                with browser.launch_cft(headless=not headed, repo_root=repo_root) as bp:
-                    pw, b_inst = browser.connect_playwright(bp)
-                    try:
-                        vp_opts = session.parse_viewport_spec(vp)
-                        color_scheme = "dark" if theme == "dark" else "light"
-                        initial_contexts = list(getattr(b_inst, "contexts", []) or [])
-                        ctx_kwargs: Dict[str, Any] = {
-                            "is_mobile": vp_opts.get("is_mobile", False),
-                            "has_touch": vp_opts.get("has_touch", False),
-                            "color_scheme": color_scheme,
-                        }
-                        if vp_opts.get("no_viewport") or vp_opts.get("viewport") is None:
-                            ctx_kwargs["no_viewport"] = True
-                        else:
-                            ctx_kwargs["viewport"] = vp_opts.get("viewport")
-                            ctx_kwargs["device_scale_factor"] = vp_opts.get("device_scale_factor", 1.0)
-                        ctx = b_inst.new_context(**ctx_kwargs)
-                        page = ctx.new_page()
-                        for init_ctx in initial_contexts:
-                            if init_ctx is ctx:
-                                continue
-                            for init_page in list(getattr(init_ctx, "pages", []) or []):
-                                try:
-                                    init_page.close()
-                                except (AttributeError, RuntimeError, OSError):
-                                    pass
-                        harvester.attach(page)
-                        origins = list(defaults.get("origins") or [])
-                        if not origins:
-                            for stp in step_list:
-                                nav_url = stp.get("url") or stp.get("goto") or stp.get("navigate")
-                                if isinstance(nav_url, str):
-                                    orig = session.get_origin(nav_url)
-                                    if orig and orig not in origins:
-                                        origins.append(orig)
-                        if origins:
-                            session.setup_origin_guard(page, origins)
-                        session.setup_storage_seeding(page, defaults.get("storage") or {})
+        # Build and persist report payload
+        report_data = results.build_report_payload(issue_key, run_id, check_results)
+        results_json_path = os.path.join(run_dir, "results.json")
+        with open(results_json_path, "w", encoding="utf-8") as f:
+            json.dump(report_data, f, indent=2)
 
-                        for s_idx, step_obj in enumerate(step_list):
-                            steps.execute_step(page, step_obj, harvester=harvester, redactor=redactor, headed=headed)
-                            if "screenshot" in step_obj or step_obj.get("action") == "screenshot":
-                                ev_name = evidence.evidence_filename(cid, vp, theme, f"step_{s_idx}")
-                                ev_path = os.path.join(run_dir, ev_name)
-                                evidence.capture_screenshot(page, ev_path)
-                                cell_evidence.append(ev_path)
-                    finally:
-                        b_inst.close()
-                        pw.stop()
-            except steps.step_execution_errors() as exc:
-                status = "FAIL"
-                failure_reason = str(exc)
+        results_md = results.format_results_markdown(run_id, check_results)
+        results_md_path = os.path.join(run_dir, "results.md")
+        with open(results_md_path, "w", encoding="utf-8") as f:
+            f.write(results_md)
 
-            duration_ms = (time.monotonic() - start_t) * 1000
-            check_results.append({
-                "check_id": cid,
-                "title": title,
-                "ac": ac,
-                "viewport": vp,
-                "theme": theme,
-                "status": status,
-                "reason": failure_reason,
-                "evidence": cell_evidence,
-                "duration_ms": round(duration_ms, 1),
-                "steps": step_list,
-            })
+        if issue_override:
+            results.update_issue_results(repo_root, issue_override, results_md)
 
-    # Build and persist report payload
-    report_data = results.build_report_payload(issue_key, run_id, check_results)
-    results_json_path = os.path.join(run_dir, "results.json")
-    with open(results_json_path, "w", encoding="utf-8") as f:
-        json.dump(report_data, f, indent=2)
+        failed_checks = [r for r in check_results if r.get("status") == "FAIL"]
+        if file_failures_flag and failed_checks:
+            failures.file_failures(repo_root, issue_key, failed_checks)
 
-    results_md = results.format_results_markdown(run_id, check_results)
-    results_md_path = os.path.join(run_dir, "results.md")
-    with open(results_md_path, "w", encoding="utf-8") as f:
-        f.write(results_md)
+        if keep_evidence_dir:
+            evidence.export_evidence(run_dir, keep_evidence_dir)
 
-    if issue_override:
-        results.update_issue_results(repo_root, issue_override, results_md)
-
-    failed_checks = [r for r in check_results if r.get("status") == "FAIL"]
-    if file_failures_flag and failed_checks:
-        failures.file_failures(repo_root, issue_key, failed_checks)
-
-    if keep_evidence_dir:
-        evidence.export_evidence(run_dir, keep_evidence_dir)
-
-    exit_code = 1 if failed_checks else 0
-    return exit_code, report_data
+        exit_code = 1 if failed_checks else 0
+        return exit_code, report_data
+    finally:
+        if req_services and services_mod is not None:
+            after_state = services_mod.load_services_state(repo_root)
+            newly_started: List[str] = []
+            for svc_name in req_services:
+                if svc_name in newly_started:
+                    continue
+                info = after_state.get(svc_name)
+                if not isinstance(info, dict):
+                    continue
+                if not info.get("started_by_along") or info.get("attached"):
+                    continue
+                if svc_name in pre_running_pids:
+                    after_pid = info.get("pid")
+                    if after_pid is None or after_pid == pre_running_pids[svc_name]:
+                        continue
+                newly_started.append(svc_name)
+            if newly_started:
+                try:
+                    services_mod.serve_down(repo_root, service_names=newly_started)
+                except (RuntimeError, OSError, ValueError) as exc:
+                    print(f"[Warning] Services serve_down encountered: {exc}", file=sys.stderr)
 
 
 def handle_run_cli(args: argparse.Namespace) -> int:
@@ -381,6 +435,7 @@ def handle_run_cli(args: argparse.Namespace) -> int:
         headed=args.headed,
         file_failures_flag=args.file_failures,
         keep_evidence_dir=args.keep_evidence,
+        simulate=bool(getattr(args, "simulate", False)),
     )
     if args.json:
         print(json.dumps(rep, indent=2))

@@ -3,15 +3,21 @@
 
 from __future__ import annotations
 
+import argparse
+import io
+import json
 import os
 import shutil
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts")))
 
-from alongkit import repochecks
+import along_webdev
+from alongkit import orchestration_profiles, orchestrator, repochecks
 from alongkit.webdev import evidence, failures, results, runner, schema
 
 
@@ -231,6 +237,203 @@ class TestScenarioExecutionExitCodes(unittest.TestCase):
     def test_schema_error_returns_two(self):
         code, _ = runner.run_scenario(self.temp_repo, "not a valid scenario text")
         self.assertEqual(code, 2)
+
+
+class TestScenarioValidatorAndTurnkeyFolders(unittest.TestCase):
+    """Tests for Playwright-free `along webdev validate --strict` and turnkey scenario folders."""
+
+    def setUp(self):
+        self.temp_repo = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.temp_repo, ".along"), exist_ok=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_repo, ignore_errors=True)
+
+    def _run_validate_cli(self, argv):
+        buf = io.StringIO()
+        with patch("alongkit.repo.find_repo_root", return_value=self.temp_repo), \
+             patch("alongkit.bootstrap.ensure_deps"), \
+             patch("alongkit.bootstrap.ensure_runtime") as mock_rt, \
+             redirect_stdout(buf):
+            code = along_webdev.main(argv)
+        mock_rt.assert_not_called()
+        return code, buf.getvalue()
+
+    def test_validate_does_not_require_playwright(self):
+        self.assertFalse(along_webdev._requires_playwright(argparse.Namespace(subcommand="validate")))
+        self.assertTrue(along_webdev._requires_playwright(argparse.Namespace(subcommand="run")))
+
+    def test_strict_validator_catches_empty_steps_unknown_actions_and_coords(self):
+        empty_steps_yaml = os.path.join(self.temp_repo, "empty_steps.yaml")
+        with open(empty_steps_yaml, "w", encoding="utf-8") as f:
+            f.write(
+                "meta: {issue: feat--x, title: Empty}\n"
+                "checks:\n"
+                "  - id: C1\n"
+                "    title: Missing steps\n"
+                "    steps: []\n"
+            )
+        # Base mode allows skeleton steps: []
+        c_base, out_base = self._run_validate_cli(["validate", empty_steps_yaml, "--json"])
+        self.assertEqual(c_base, 0)
+        self.assertTrue(json.loads(out_base)["valid"])
+
+        # Strict mode rejects empty steps
+        c_strict, out_strict = self._run_validate_cli(["validate", empty_steps_yaml, "--strict", "--json"])
+        self.assertEqual(c_strict, 1)
+        payload = json.loads(out_strict)
+        self.assertFalse(payload["valid"])
+        self.assertEqual(payload["checks_count"], 1)
+        self.assertTrue(any("non-empty 'steps'" in e for e in payload["errors"]))
+
+        # not_run check is allowed without steps even in strict mode
+        not_run_yaml = os.path.join(self.temp_repo, "not_run.yaml")
+        with open(not_run_yaml, "w", encoding="utf-8") as f:
+            f.write(
+                "meta: {issue: feat--x, title: NotRun}\n"
+                "checks:\n"
+                "  - id: C1\n"
+                "    title: Platform limit\n"
+                "    not_run: platform-limit:os-media-flyout\n"
+            )
+        c_nr, out_nr = self._run_validate_cli(["validate", not_run_yaml, "--strict", "--json"])
+        self.assertEqual(c_nr, 0)
+        self.assertTrue(json.loads(out_nr)["valid"])
+
+        # Unknown step action rejected in strict mode
+        bad_action_yaml = os.path.join(self.temp_repo, "bad_action.yaml")
+        with open(bad_action_yaml, "w", encoding="utf-8") as f:
+            f.write(
+                "meta: {issue: feat--x, title: BadAction}\n"
+                "checks:\n"
+                "  - id: C1\n"
+                "    title: Unknown\n"
+                "    steps:\n"
+                "      - {not_a_step: 123}\n"
+            )
+        c_bad, out_bad = self._run_validate_cli(["validate", bad_action_yaml, "--strict", "--json"])
+        self.assertEqual(c_bad, 1)
+        self.assertTrue(any("Unknown or invalid webdev step" in e for e in json.loads(out_bad)["errors"]))
+
+        # Unapproved coordinates rejected, allowed with allow_coordinates: true
+        bad_coord_yaml = os.path.join(self.temp_repo, "bad_coord.yaml")
+        with open(bad_coord_yaml, "w", encoding="utf-8") as f:
+            f.write(
+                "meta: {issue: feat--x, title: Coords}\n"
+                "checks:\n"
+                "  - id: C1\n"
+                "    title: Raw coords\n"
+                "    steps:\n"
+                "      - {click: {x: 10, y: 20}}\n"
+            )
+        c_coord, out_coord = self._run_validate_cli(["validate", bad_coord_yaml, "--strict", "--json"])
+        self.assertEqual(c_coord, 1)
+        self.assertTrue(any("allow_coordinates: true" in e for e in json.loads(out_coord)["errors"]))
+
+        good_coord_yaml = os.path.join(self.temp_repo, "good_coord.yaml")
+        with open(good_coord_yaml, "w", encoding="utf-8") as f:
+            f.write(
+                "meta: {issue: feat--x, title: CoordsAllowed}\n"
+                "checks:\n"
+                "  - id: C1\n"
+                "    title: Explicit coords\n"
+                "    steps:\n"
+                "      - {click: {x: 10, y: 20}, allow_coordinates: true}\n"
+            )
+        c_gc, _ = self._run_validate_cli(["validate", good_coord_yaml, "--strict", "--json"])
+        self.assertEqual(c_gc, 0)
+
+    def test_validate_missing_and_malformed_files_exit_two(self):
+        c_miss, out_miss = self._run_validate_cli(["validate", os.path.join(self.temp_repo, "nope.yaml"), "--json"])
+        self.assertEqual(c_miss, 2)
+        self.assertFalse(json.loads(out_miss)["valid"])
+
+        broken_yaml = os.path.join(self.temp_repo, "broken.yaml")
+        with open(broken_yaml, "w", encoding="utf-8") as f:
+            f.write("meta: [\n  unclosed\n")
+        c_parse, out_parse = self._run_validate_cli(["validate", broken_yaml, "--json"])
+        self.assertEqual(c_parse, 2)
+        self.assertFalse(json.loads(out_parse)["valid"])
+
+    def test_fixtures_webdev_contains_only_four_mock_servers(self):
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        fixtures_dir = os.path.join(repo_root, "tests", "fixtures", "webdev")
+        entries = sorted(name for name in os.listdir(fixtures_dir) if name != "__pycache__")
+        self.assertEqual(
+            entries,
+            ["crash_service.py", "fatal_service.py", "good_service.py", "noise_service.py"],
+        )
+
+    def test_turnkey_webdev_folders_validate_strictly_and_run_hermetically(self):
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        smoke_dir = os.path.join(repo_root, "tests", "webdev", "dashboard-visual-smoke")
+        hud_dir = os.path.join(repo_root, "tests", "webdev", "dashboard-interactive-hud")
+
+        for req_path in (
+            os.path.join(smoke_dir, "checklist.md"),
+            os.path.join(smoke_dir, "pipeline.yaml"),
+            os.path.join(smoke_dir, "scenario.yaml"),
+            os.path.join(smoke_dir, "compile.ps1"),
+            os.path.join(smoke_dir, "run.ps1"),
+            os.path.join(hud_dir, "scenario.yaml"),
+            os.path.join(hud_dir, "run.ps1"),
+        ):
+            self.assertTrue(os.path.isfile(req_path), f"Missing turnkey asset: {req_path}")
+
+        class DashboardSimulatedLocator(runner.SimulatedLocator):
+            def inner_text(self) -> str:
+                return "webdev WebDev & Browser Execution Substrate"
+
+        class DashboardSimulatedPage(runner.SimulatedPage):
+            def locator(self, spec, **kw):
+                return DashboardSimulatedLocator(spec)
+
+            def evaluate(self, expr: str, *args, **kw):
+                text = str(expr)
+                if "tabCount" in text:
+                    return {"overflow": False, "tabCount": 5}
+                if "hasQuery" in text:
+                    return {"hasQuery": True, "overflow": False}
+                if "overflow" in text:
+                    return {"overflow": False}
+                return super().evaluate(expr, *args, **kw)
+
+        for scen_path, expected_passed in (
+            (os.path.join(smoke_dir, "scenario.yaml"), 2),
+            (os.path.join(hud_dir, "scenario.yaml"), 1),
+        ):
+            code, out = self._run_validate_cli(["validate", scen_path, "--strict", "--json"])
+            self.assertEqual(code, 0, out)
+            self.assertTrue(json.loads(out)["valid"])
+
+            # Verify hermetic execution against DashboardSimulatedPage using temp_repo (zero writes to repo)
+            old_herm = os.environ.get("ALONG_WEBDEV_HERMETIC")
+            orig_cwd = os.getcwd()
+            os.environ["ALONG_WEBDEV_HERMETIC"] = "1"
+            os.chdir(self.temp_repo)
+            try:
+                loaded = schema.load_scenario(scen_path, repo_root=self.temp_repo, strict=True)
+                self.assertTrue(
+                    any("http://127.0.0.1:8765" in o for o in loaded["defaults"]["origins"])
+                )
+                with patch("alongkit.webdev.runner.SimulatedPage", DashboardSimulatedPage):
+                    rc, rep = runner.run_scenario(self.temp_repo, loaded)
+                self.assertEqual(rc, 0, rep)
+                self.assertEqual(rep["summary"]["passed"], expected_passed)
+            finally:
+                os.chdir(orig_cwd)
+                if old_herm is None:
+                    os.environ.pop("ALONG_WEBDEV_HERMETIC", None)
+                else:
+                    os.environ["ALONG_WEBDEV_HERMETIC"] = old_herm
+
+        # Verify pipeline.yaml loads and dry-runs cleanly
+        pipe_path = os.path.join(smoke_dir, "pipeline.yaml")
+        cfg = orchestration_profiles.load_pipeline_config(pipe_path, repo_root=repo_root)
+        self.assertEqual([s["id"] for s in cfg["stages"]], ["compile-skeleton", "synthesize-scenario"])
+        dry_res = orchestrator.run_pipeline_orchestration(pipe_path, repo_root=repo_root, dry_run=True)
+        self.assertEqual(dry_res["status"], "dry-run")
+        self.assertEqual(len(dry_res["stages"]), 2)
 
 
 if __name__ == "__main__":

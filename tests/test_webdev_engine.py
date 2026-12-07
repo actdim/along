@@ -33,6 +33,19 @@ class TestLocatorsAndCoordinates(unittest.TestCase):
         # Must not raise
         locators.validate_coordinates_allowed(step)
 
+    def test_coordinates_validation_rejects_nested_and_raw_xy(self):
+        for bad in (
+            {"click": {"selector": "#btn", "at": {"x": 10, "y": 20}}},
+            {"click": {"x": 10, "y": 20}},
+            {"action": "click", "selector": {"x": 10, "y": 20}},
+            {"action": "click", "x": 10, "y": 20},
+        ):
+            with self.assertRaises(ValueError) as ctx:
+                locators.validate_coordinates_allowed(bad)
+            self.assertIn("allow_coordinates: true", str(ctx.exception))
+            allowed = dict(bad, allow_coordinates=True)
+            locators.validate_coordinates_allowed(allowed)
+
 
 class TestRedaction(unittest.TestCase):
     """Unit tests for centralized secret and header redaction (REQ-3, REQ-7)."""
@@ -492,6 +505,115 @@ class TestExtendedStepsAndNetworkIdle(unittest.TestCase):
             self.assertTrue(pass_page.condition_met)
         finally:
             if old_herm is not None:
+                os.environ["ALONG_WEBDEV_HERMETIC"] = old_herm
+
+    def test_wait_for_user_dual_mode_truth_table_and_pre_hermetic_validation(self):
+        class DualModeHudPage:
+            def __init__(self):
+                self.simulate_calls = 0
+                self.poll_calls = 0
+                self.confirmed = False
+                self.condition_met = False
+                self.hud_removed = False
+
+            def evaluate(self, script, arg=None):
+                s = str(script)
+                if "__along_webdev_hud__" in s and "attachShadow" in s:
+                    self.condition_met = not bool(arg.get("hasUntilJs"))
+                    return True
+                if "simulate_action" in s:
+                    self.simulate_calls += 1
+                    self.condition_met = True
+                    return True
+                if "until_ok" in s:
+                    return True
+                if "window.__along_user_state__.conditionMet" in s:
+                    self.condition_met = bool(arg)
+                    return None
+                if "along-continue-btn" in s:
+                    if self.condition_met:
+                        self.confirmed = True
+                    return self.confirmed
+                if "window.__along_user_state__.confirmed" in s:
+                    self.poll_calls += 1
+                    if self.poll_calls >= 2:
+                        self.confirmed = True
+                    return self.confirmed
+                if "Boolean(document.getElementById('__along_webdev_hud__'))" in s:
+                    return True
+                if "if (el) el.remove()" in s:
+                    self.hud_removed = True
+                    return None
+                return None
+
+            def wait_for_timeout(self, ms):
+                pass
+
+        dual_step = {
+            "wait_for_user": {
+                "message": "Interact with UI",
+                "until_js": "() => 'until_ok'",
+                "simulate_js": "() => 'simulate_action'",
+                "timeout_ms": 2000,
+            }
+        }
+        plain_step = {"wait_for_user": {"message": "Interact manually", "timeout_ms": 2000}}
+
+        old_herm = os.environ.pop("ALONG_WEBDEV_HERMETIC", None)
+        try:
+            # 1. headed=True, simulate=False WITH simulate_js -> ignores simulate_js, waits for human
+            p_human = DualModeHudPage()
+            res_human = steps.execute_step(p_human, dual_step, headed=True, simulate=False)
+            self.assertTrue(res_human["ok"])
+            self.assertFalse(res_human["simulated"])
+            self.assertEqual(p_human.simulate_calls, 0)
+            self.assertGreaterEqual(p_human.poll_calls, 2)
+            self.assertTrue(p_human.hud_removed)
+
+            # 2. headed=True, simulate=True WITH simulate_js -> runs simulate_js visibly
+            p_hsim = DualModeHudPage()
+            res_hsim = steps.execute_step(p_hsim, dual_step, headed=True, simulate=True)
+            self.assertTrue(res_hsim["ok"])
+            self.assertTrue(res_hsim["simulated"])
+            self.assertEqual(p_hsim.simulate_calls, 1)
+            self.assertEqual(p_hsim.poll_calls, 0)
+            self.assertTrue(p_hsim.hud_removed)
+
+            # 3. headed=False, simulate=False WITH simulate_js -> auto-simulates
+            p_headless = DualModeHudPage()
+            res_headless = steps.execute_step(p_headless, dual_step, headed=False, simulate=False)
+            self.assertTrue(res_headless["ok"])
+            self.assertTrue(res_headless["simulated"])
+            self.assertEqual(p_headless.simulate_calls, 1)
+
+            # 4. headed=False, simulate=True WITH simulate_js -> auto-simulates
+            p_hs = DualModeHudPage()
+            res_hs = steps.execute_step(p_hs, dual_step, headed=False, simulate=True)
+            self.assertTrue(res_hs["ok"])
+            self.assertTrue(res_hs["simulated"])
+            self.assertEqual(p_hs.simulate_calls, 1)
+
+            # Without simulate_js: simulate=True fails with ValueError; headed=False fails with RuntimeError
+            for h_flag in (True, False):
+                with self.assertRaises(ValueError):
+                    steps.execute_step(DualModeHudPage(), plain_step, headed=h_flag, simulate=True)
+            with self.assertRaises(RuntimeError):
+                steps.execute_step(DualModeHudPage(), plain_step, headed=False, simulate=False)
+
+            # Pre-hermetic validation MUST still enforce illegal flag combinations when ALONG_WEBDEV_HERMETIC=1
+            os.environ["ALONG_WEBDEV_HERMETIC"] = "1"
+            with self.assertRaises(ValueError):
+                steps.execute_step(DualModeHudPage(), plain_step, headed=True, simulate=True)
+            with self.assertRaises(RuntimeError):
+                steps.execute_step(DualModeHudPage(), plain_step, headed=False, simulate=False)
+            herm_human = steps.execute_step(DualModeHudPage(), dual_step, headed=True, simulate=False)
+            self.assertFalse(herm_human["simulated"])
+            herm_sim = steps.execute_step(DualModeHudPage(), dual_step, headed=True, simulate=True)
+            self.assertTrue(herm_sim["simulated"])
+        finally:
+            if old_herm is None:
+                os.environ.pop("ALONG_WEBDEV_HERMETIC", None)
+            else:
                 os.environ["ALONG_WEBDEV_HERMETIC"] = old_herm
 
     def test_parse_viewport_spec_fluid_and_step_guard(self):

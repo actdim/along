@@ -18,14 +18,46 @@ def describe_locator(spec: LocatorSpec) -> str:
     return str(spec)
 
 
+def _contains_coordinate_target(obj: Any) -> bool:
+    """Return True if obj declares an explicit 'at' block or raw {x, y} coordinates."""
+    if not isinstance(obj, dict):
+        return False
+    if "at" in obj:
+        return True
+    if "x" in obj and "y" in obj:
+        has_semantic = any(
+            k in obj for k in ("role", "label", "text", "placeholder", "test_id", "css", "xpath")
+        )
+        if not has_semantic:
+            return True
+    return False
+
+
 def validate_coordinates_allowed(step_spec: Dict[str, Any]) -> None:
     """Enforce that coordinate clicks require allow_coordinates: true (REQ-2)."""
-    if "at" in step_spec:
-        if step_spec.get("allow_coordinates") is not True:
-            raise ValueError(
-                "Coordinate targeting ({at: {x, y}}) is rejected: coordinates are not layout-safe. "
-                "Specify allow_coordinates: true on the step to override (REQ-2)."
-            )
+    if not isinstance(step_spec, dict):
+        return
+
+    found = _contains_coordinate_target(step_spec)
+    if not found:
+        for key in ("click", "dblclick", "hover", "selector", "locator", "target"):
+            nested = step_spec.get(key)
+            if _contains_coordinate_target(nested):
+                found = True
+                break
+            if isinstance(nested, dict):
+                for sub_key in ("selector", "locator", "target"):
+                    if _contains_coordinate_target(nested.get(sub_key)):
+                        found = True
+                        break
+                if found:
+                    break
+
+    if found and step_spec.get("allow_coordinates") is not True:
+        raise ValueError(
+            "Coordinate targeting ({at: {x, y}}) is rejected: coordinates are not layout-safe. "
+            "Specify allow_coordinates: true on the step to override (REQ-2)."
+        )
 
 
 def resolve_playwright_locator(page: Any, spec: LocatorSpec) -> Any:

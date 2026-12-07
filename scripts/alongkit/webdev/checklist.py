@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
@@ -151,6 +152,23 @@ def _resolve_project_defaults(
     return origins, services_list, default_viewport, default_theme
 
 
+def _render_compiled_scenario_yaml(scenario_obj: Dict[str, Any], display_path: Optional[str] = None) -> str:
+    """Render compiled scenario skeleton YAML with concise ASCII command header comments."""
+    file_label = (display_path or "<scenario.yaml>").replace("\\", "/")
+    header = "\n".join([
+        "# Along WebDev Scenario (compiled skeleton - populate checks[*].steps before running)",
+        f"# Validate: along webdev validate {file_label} --strict",
+        f"# Run:      along webdev run {file_label}",
+        f"# Headed:   along webdev run {file_label} --headed",
+        "",
+    ])
+    yaml = ruamel.yaml.YAML()
+    yaml.default_flow_style = False
+    buf = io.StringIO()
+    yaml.dump(scenario_obj, buf)
+    return header + buf.getvalue()
+
+
 def compile_checklist(
     repo_root: str,
     target: str,
@@ -209,17 +227,15 @@ def compile_checklist(
     if output_path:
         out_abs = os.path.join(repo_root, output_path) if not os.path.isabs(output_path) else output_path
         os.makedirs(os.path.dirname(out_abs), exist_ok=True)
-        yaml = ruamel.yaml.YAML()
-        yaml.default_flow_style = False
-        with open(out_abs, "w", encoding="utf-8") as handle:
-            yaml.dump(scenario_obj, handle)
+        rendered = _render_compiled_scenario_yaml(scenario_obj, display_path=output_path)
+        with open(out_abs, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(rendered)
 
     return scenario_obj
 
 
 def handle_checklist_cli(args: Any) -> int:
     """CLI handler for 'along webdev checklist' (REQ-10)."""
-    import io
     import json
     import sys
 
@@ -233,11 +249,7 @@ def handle_checklist_cli(args: Any) -> int:
                 out_desc = args.out if args.out else "stdout"
                 print(f"Compiled checklist from '{args.target}' ({len(scenario.get('checks', []))} check(s)) -> {out_desc}")
                 if not args.out:
-                    yaml = ruamel.yaml.YAML()
-                    yaml.default_flow_style = False
-                    buf = io.StringIO()
-                    yaml.dump(scenario, buf)
-                    print(buf.getvalue())
+                    print(_render_compiled_scenario_yaml(scenario))
             return 0
         except (ValueError, OSError) as exc:
             print(f"[Error] Failed to compile checklist: {exc}", file=sys.stderr)

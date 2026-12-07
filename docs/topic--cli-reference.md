@@ -797,7 +797,8 @@ Substrate for web development services, interactive browser sessions, visual pro
   - `schema`: Print declarative scenario JSON Schema.
   - `serve`: Manage application dev services lifecycle (`up`, `status`, `logs`, `down`).
   - `session`: Interactive browser session daemon (`start`, `step`, `batch`, `save`, `status`, `stop`).
-  - `run`: Run Playwright script or declarative YAML scenario (`--issue`, `--check`, `--matrix`, `--headed`, `--file-failures`, `--keep-evidence`, `--json`).
+  - `validate`: Validate declarative scenario YAML/JSON without launching Playwright (`--strict`, `--json`).
+  - `run`: Run Playwright script or declarative YAML scenario (`--issue`, `--check`, `--matrix`, `--headed`, `--simulate`, `--file-failures`, `--keep-evidence`, `--json`).
   - `shot`: Quick visual proof screenshot of a web route (`--url`, `--out`, `--viewport`, `--theme`).
   - `checklist`: Extract Markdown checklist items into a scenario skeleton (`compile <target> [--out <file>]`).
   - `mcp`: Run stdio Model Context Protocol (MCP) server.
@@ -805,6 +806,7 @@ Substrate for web development services, interactive browser sessions, visual pro
   ```bash
   along webdev serve up
   along webdev session start --issue my-feature
+  along webdev validate scenario.yaml --strict
   along webdev run scenario.yaml --issue my-feature
   along webdev shot --url http://localhost:5173 --out proof.png
   ```

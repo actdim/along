@@ -1,0 +1,35 @@
+name: dashboard-visual-smoke
+description: Compile Along Dashboard Markdown checklist into a strictly validated WebDev scenario YAML.
+vars:
+  checklist_file: "tests/webdev/dashboard-visual-smoke/checklist.md"
+  skeleton_file: "testing/dashboard-visual-smoke/compiled-skeleton.yaml"
+  out_scenario: "testing/dashboard-visual-smoke/scenario.yaml"
+defaults:
+  runtime: opencode
+  model: "${env:ALONG_OPENCODE_MODEL:-DeepSeek-A}"
+  timeout: 300
+stages:
+  - id: compile-skeleton
+    run: "along webdev checklist compile {checklist_file} --out {skeleton_file}"
+  - id: synthesize-scenario
+    skills:
+      - along-webdev
+    context_files:
+      - "{checklist_file}"
+      - "{skeleton_file}"
+      - ".along/webdev.yaml"
+    prompt: |
+      Read the Markdown checklist in `{checklist_file}`, the compiled skeleton in `{skeleton_file}`,
+      and the service defaults in `.along/webdev.yaml`.
+      Translate every checklist item (`C1`, `C2`, ...) into a complete, deterministic Along WebDev
+      scenario YAML matching the `along-webdev` skill DSL:
+      - Preserve `meta`, `services: [dashboard]`, `defaults`, and every check's `id`, `title`, `ac`, and `matrix`.
+      - Populate non-empty `steps` for every check without using fixed sleep delays (use `wait_for` with
+        `network_idle: true`, `js`, or `selector` + `state`).
+      - Target `${env:ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}` (or `http://127.0.0.1:8765/`).
+      - Output ONLY valid YAML inside a single ```yaml fenced block.
+    output_file: "{out_scenario}"
+    extract: yaml
+    validate: "along webdev validate {out_scenario} --strict"
+    on_fail: synthesize-scenario
+    max_retries: 2

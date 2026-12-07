@@ -56,16 +56,15 @@
 - [ ] `(feat)` [team-worktree-lifecycle](ISSUES/feat--team-worktree-lifecycle.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
 - [ ] `(feat)` [unified-daemon-dashboard-service](ISSUES/feat--unified-daemon-dashboard-service.md) - plan approved
-- [ ] `(feat)` [webdev-checklist-ps1-workflow](ISSUES/feat--webdev-checklist-ps1-workflow.md) - plan approved
 - [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
 - [ ] `(feat)` [zero-step-state-recovery-and-drift-detection](ISSUES/feat--zero-step-state-recovery-and-drift-detection.md)
 - [ ] `(task)` [gate-event-remeasure](ISSUES/task--gate-event-remeasure.md)
 - [ ] `(task)` [reconcile-dashboard-ui-core-conventions](ISSUES/task--reconcile-dashboard-ui-core-conventions.md)
 
 ## Done (recent)
+- [x] `(feat)` [webdev-checklist-ps1-workflow](ISSUES/done/feat--webdev-checklist-ps1-workflow.md)
 - [x] `(feat)` [universal-pipeline-orchestrator](ISSUES/done/feat--universal-pipeline-orchestrator.md)
 - [x] `(feat)` [webdev-dashboard-visual-testing](ISSUES/done/feat--webdev-dashboard-visual-testing.md)
 - [~] `(feat)` [runtime-integration-tests-local-llm](ISSUES/done/feat--runtime-integration-tests-local-llm.md)
 - [~] `(feat)` [local-llm-substrate-env-config](ISSUES/done/feat--local-llm-substrate-env-config.md)
-- [~] `(feat)` [local-llm-runtime-harness](ISSUES/done/feat--local-llm-runtime-harness.md)
-<!-- 387 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 388 older completed issue(s) archived in .along/ISSUES/done/ -->

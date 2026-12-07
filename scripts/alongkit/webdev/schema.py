@@ -3,13 +3,16 @@
 
 from __future__ import annotations
 
+import argparse
 import copy
 import json
 import os
+import sys
 from typing import Any, Dict, List, Optional, Tuple, Union
 import ruamel.yaml
 
 from .. import envcfg, repo
+from . import locators, steps
 
 SCENARIO_JSON_SCHEMA: Dict[str, Any] = {
     "$schema": "http://json-schema.org/draft-07/schema#",
@@ -94,8 +97,8 @@ def get_scenario_schema_json(indent: int = 2) -> str:
     return json.dumps(SCENARIO_JSON_SCHEMA, indent=indent)
 
 
-def validate_scenario_dict(data: Any) -> Tuple[bool, List[str]]:
-    """Validate scenario data structure against requirements."""
+def validate_scenario_dict(data: Any, strict: bool = False) -> Tuple[bool, List[str]]:
+    """Validate scenario data structure against requirements (base or strict step/locator checks)."""
     errors: List[str] = []
     if not isinstance(data, dict):
         return False, ["Scenario root must be a dictionary / object."]
@@ -117,6 +120,32 @@ def validate_scenario_dict(data: Any) -> Tuple[bool, List[str]]:
             if not chk.get("title"):
                 errors.append(f"Check at index {idx} missing mandatory 'title'.")
 
+            chk_label = chk.get("id") or f"index {idx}"
+            raw_steps = chk.get("steps")
+            if raw_steps is not None and not isinstance(raw_steps, list):
+                errors.append(f"Check '{chk_label}' field 'steps' must be a list.")
+                continue
+
+            if strict:
+                if not chk.get("not_run"):
+                    if not isinstance(raw_steps, list) or len(raw_steps) == 0:
+                        errors.append(
+                            f"Check '{chk_label}' must declare a non-empty 'steps' list in strict mode."
+                        )
+                        continue
+                for s_idx, step_obj in enumerate(raw_steps or []):
+                    if not isinstance(step_obj, dict):
+                        errors.append(f"Check '{chk_label}' step {s_idx + 1} must be a dictionary.")
+                        continue
+                    try:
+                        locators.validate_coordinates_allowed(step_obj)
+                    except ValueError as exc:
+                        errors.append(f"Check '{chk_label}' step {s_idx + 1}: {exc}")
+                    try:
+                        steps.validate_step(step_obj)
+                    except ValueError as exc:
+                        errors.append(f"Check '{chk_label}' step {s_idx + 1}: {exc}")
+
     return len(errors) == 0, errors
 
 
@@ -124,6 +153,7 @@ def load_scenario(
     path_or_content: Union[str, Dict[str, Any]],
     repo_root: Optional[str] = None,
     env_dir: Optional[str] = None,
+    strict: bool = False,
 ) -> Dict[str, Any]:
     """Load scenario from file path, content string, or dict (supporting YAML and JSON).
 
@@ -156,8 +186,61 @@ def load_scenario(
         env_map = envcfg.load_env_vars(repo_root=effective_root, extra_dirs=extra_dirs)
         data = envcfg.interpolate_data(data, env_map)
 
-    ok, errors = validate_scenario_dict(data)
+    ok, errors = validate_scenario_dict(data, strict=strict)
     if not ok:
         raise ValueError(f"Scenario validation failed: {'; '.join(errors)}")
 
     return data
+
+
+def handle_validate_cli(args: argparse.Namespace) -> int:
+    """CLI handler for 'along webdev validate <scenario> [--strict] [--json]' (Playwright-free)."""
+    repo_root = repo.find_repo_root()
+    raw_target = str(getattr(args, "scenario", "") or "").strip()
+    strict_mode = bool(getattr(args, "strict", False))
+    json_mode = bool(getattr(args, "json", False))
+
+    resolved_path = raw_target
+    if not os.path.isfile(resolved_path) and not os.path.isabs(resolved_path):
+        cand = os.path.join(repo_root, resolved_path)
+        if os.path.isfile(cand):
+            resolved_path = cand
+
+    def _emit_error_or_result(valid: bool, errors: List[str], checks_count: int, exit_code: int) -> int:
+        if json_mode:
+            print(json.dumps({"valid": valid, "errors": errors, "checks_count": checks_count}, indent=2))
+        elif valid:
+            mode_label = "strict" if strict_mode else "base"
+            print(f"-> Scenario valid ({mode_label}): {raw_target} ({checks_count} check(s))")
+        else:
+            if exit_code == 2:
+                print(f"[Error] {errors[0]}", file=sys.stderr)
+            else:
+                print(f"[Error] Scenario validation failed ({len(errors)} error(s)):", file=sys.stderr)
+                for err in errors:
+                    print(f"  - {err}", file=sys.stderr)
+        return exit_code
+
+    if not raw_target or not os.path.isfile(resolved_path):
+        return _emit_error_or_result(False, [f"Scenario file not found: {raw_target}"], 0, 2)
+
+    try:
+        with open(resolved_path, "r", encoding="utf-8") as handle:
+            raw_text = handle.read()
+    except OSError as exc:
+        return _emit_error_or_result(False, [f"Failed to read scenario file '{raw_target}': {exc}"], 0, 2)
+
+    yaml = ruamel.yaml.YAML(typ="safe")
+    try:
+        data = yaml.load(raw_text)
+    except (ruamel.yaml.YAMLError, AttributeError, KeyError, TypeError, ValueError) as exc:
+        return _emit_error_or_result(False, [f"Failed to parse scenario YAML/JSON: {exc}"], 0, 2)
+
+    if isinstance(data, dict):
+        env_dir = os.path.dirname(os.path.abspath(resolved_path))
+        env_map = envcfg.load_env_vars(repo_root=repo_root, extra_dirs=(env_dir,))
+        data = envcfg.interpolate_data(data, env_map)
+
+    ok, errors = validate_scenario_dict(data, strict=strict_mode)
+    checks_count = len(data.get("checks") or []) if isinstance(data, dict) and isinstance(data.get("checks"), list) else 0
+    return _emit_error_or_result(ok, errors, checks_count, 0 if ok else 1)

@@ -57,6 +57,11 @@ class TestChecklistCompiler(unittest.TestCase):
         scenario_data = checklist.compile_checklist(self.temp_repo, chk_file, output_path=out_scenario)
 
         self.assertTrue(os.path.isfile(out_scenario))
+        with open(out_scenario, "r", encoding="utf-8") as fh:
+            out_text = fh.read()
+        self.assertIn("# Validate: along webdev validate ", out_text)
+        self.assertIn("--strict", out_text)
+        self.assertIn("# Run:      along webdev run ", out_text)
         self.assertEqual(len(scenario_data["checks"]), 3)
         self.assertEqual(scenario_data["checks"][0]["steps"], [])
 
@@ -326,6 +331,148 @@ class TestInteractiveSessionDaemon(unittest.TestCase):
         finally:
             if old_herm is not None:
                 os.environ["ALONG_WEBDEV_HERMETIC"] = old_herm
+
+    def test_run_scenario_selectively_tears_down_newly_started_services(self):
+        from unittest.mock import patch
+
+        scenario_base = {
+            "meta": {"issue": "feat--svc-teardown", "title": "Service Teardown"},
+            "services": ["pre_svc", "attached_svc", "new_svc"],
+            "checks": [
+                {
+                    "id": "C1",
+                    "title": "Passing eval",
+                    "steps": [{"eval": "1 + 1"}],
+                }
+            ],
+        }
+
+        state_store = {
+            "pre_svc": {"state": "running", "pid": 1001, "started_by_along": True, "attached": False},
+            "attached_svc": {"state": "attached", "pid": None, "started_by_along": False, "attached": True},
+        }
+        down_calls = []
+
+        def fake_load_state(_root):
+            return dict(state_store)
+
+        def fake_is_alive(pid):
+            return pid in (1001, 2002)
+
+        def fake_serve_up(_root, service_names=None):
+            state_store["new_svc"] = {
+                "state": "running",
+                "pid": 2002,
+                "started_by_along": True,
+                "attached": False,
+            }
+            return {"ok": True, "services": state_store}
+
+        def fake_serve_down(_root, service_names=None):
+            down_calls.append(list(service_names or []))
+            return {n: "stopped" for n in (service_names or [])}
+
+        with patch("alongkit.webdev.services.load_services_state", side_effect=fake_load_state), \
+             patch("alongkit.webdev.services.is_pid_alive", side_effect=fake_is_alive), \
+             patch("alongkit.webdev.services.serve_up", side_effect=fake_serve_up), \
+             patch("alongkit.webdev.services.serve_down", side_effect=fake_serve_down):
+            code, _ = runner.run_scenario(self.temp_repo, scenario_base, simulate=True)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(down_calls, [["new_svc"]])
+
+    def test_run_scenario_tears_down_on_step_failure_and_partial_serve_up_failure(self):
+        from unittest.mock import patch
+
+        # 1. Step failure (coordinate violation) still stops newly started service
+        failing_scenario = {
+            "meta": {"issue": "feat--svc-teardown-fail", "title": "Fail Teardown"},
+            "services": ["svc_a"],
+            "checks": [
+                {
+                    "id": "C1",
+                    "title": "Failing step",
+                    "steps": [{"action": "click", "selector": "#btn", "at": {"x": 5, "y": 5}}],
+                }
+            ],
+        }
+        state_a = {}
+        down_a = []
+
+        def fake_up_a(_root, service_names=None):
+            state_a["svc_a"] = {"state": "running", "pid": 3003, "started_by_along": True, "attached": False}
+
+        def fake_down_a(_root, service_names=None):
+            down_a.append(list(service_names or []))
+
+        with patch("alongkit.webdev.services.load_services_state", side_effect=lambda _r: dict(state_a)), \
+             patch("alongkit.webdev.services.is_pid_alive", return_value=True), \
+             patch("alongkit.webdev.services.serve_up", side_effect=fake_up_a), \
+             patch("alongkit.webdev.services.serve_down", side_effect=fake_down_a):
+            code, rep = runner.run_scenario(self.temp_repo, failing_scenario)
+
+        self.assertEqual(code, 1)
+        self.assertEqual(rep["summary"]["failed"], 1)
+        self.assertEqual(down_a, [["svc_a"]])
+
+        # 2. Partial serve_up failure (svc1 started, svc2 raised RuntimeError) still tears down svc1
+        partial_scenario = {
+            "meta": {"issue": "feat--svc-partial", "title": "Partial Serve Up"},
+            "services": ["svc1", "svc2"],
+            "checks": [{"id": "C1", "title": "Pass", "steps": [{"eval": "1 + 1"}]}],
+        }
+        state_b = {}
+        down_b = []
+
+        def fake_up_partial(_root, service_names=None):
+            state_b["svc1"] = {"state": "running", "pid": 4004, "started_by_along": True, "attached": False}
+            raise RuntimeError("svc2 failed readiness probe")
+
+        def fake_down_b(_root, service_names=None):
+            down_b.append(list(service_names or []))
+
+        with patch("alongkit.webdev.services.load_services_state", side_effect=lambda _r: dict(state_b)), \
+             patch("alongkit.webdev.services.is_pid_alive", return_value=True), \
+             patch("alongkit.webdev.services.serve_up", side_effect=fake_up_partial), \
+             patch("alongkit.webdev.services.serve_down", side_effect=fake_down_b):
+            runner.run_scenario(self.temp_repo, partial_scenario)
+
+        self.assertEqual(down_b, [["svc1"]])
+
+    def test_run_scenario_forwards_simulate_flag_to_execute_step(self):
+        from unittest.mock import patch
+
+        scenario = {
+            "meta": {"issue": "feat--sim-forward", "title": "Simulate Flag Forwarding"},
+            "checks": [
+                {
+                    "id": "C1",
+                    "title": "Wait user simulated",
+                    "steps": [
+                        {
+                            "wait_for_user": {
+                                "message": "Filter items",
+                                "simulate_js": "() => true",
+                            }
+                        }
+                    ],
+                }
+            ],
+        }
+        seen_kwargs = []
+        orig_execute = runner.steps.execute_step
+
+        def spy_execute(page, step_obj, **kwargs):
+            seen_kwargs.append(kwargs)
+            return orig_execute(page, step_obj, **kwargs)
+
+        with patch.object(runner.steps, "execute_step", side_effect=spy_execute):
+            code, _ = runner.run_scenario(self.temp_repo, scenario, headed=True, simulate=True)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(len(seen_kwargs), 1)
+        self.assertTrue(seen_kwargs[0]["headed"])
+        self.assertTrue(seen_kwargs[0]["simulate"])
 
 
 

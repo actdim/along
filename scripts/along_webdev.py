@@ -8,6 +8,7 @@ Usage:
   along webdev serve up|status|logs|down [options]
   along webdev session start|step|batch|save|stop|status [options]
   along webdev run <scenario> [options]
+  along webdev validate <scenario> [--strict] [--json]
   along webdev shot --url <url> --out <path> [options]
   along webdev checklist compile <file|issue-key> [options]
 """
@@ -181,10 +182,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_run.add_argument("--check", action="append", default=[], help="Run only specified check IDs")
     p_run.add_argument("--matrix", action="append", default=[], help="Filter matrix (key=val)")
     p_run.add_argument("--headed", action="store_true", help="Run browser in visible (headed) mode")
+    p_run.add_argument("--simulate", action="store_true", help="Auto-execute wait_for_user simulate_js even when --headed")
     p_run.add_argument("--file-failures", action="store_true", help="Auto-file bug issues for failed checks")
     p_run.add_argument("--keep-evidence", default=None, help="Export evidence screenshots to tracked directory")
     p_run.add_argument("--publish", default=None, help="Publish report destination (sharepoint|s3|local)")
     p_run.add_argument("--json", action="store_true", help="Emit JSON result summary")
+
+    # validate (Playwright-free)
+    p_val = subparsers.add_parser("validate", help="Validate declarative scenario YAML/JSON without launching Playwright")
+    p_val.add_argument("scenario", help="Path to scenario file (.yaml/.json)")
+    p_val.add_argument("--strict", action="store_true", help="Require non-empty steps, valid step actions, and coordinate safety")
+    p_val.add_argument("--json", action="store_true", help="Emit machine-readable JSON validation report")
 
     # shot
     p_shot = subparsers.add_parser("shot", help="Quick visual proof screenshot of a web route")
@@ -237,6 +245,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.subcommand == "run":
         from alongkit.webdev import runner
         return runner.handle_run_cli(args)
+
+    if args.subcommand == "validate":
+        from alongkit.webdev import schema
+        return schema.handle_validate_cli(args)
 
     if args.subcommand == "shot":
         from alongkit.webdev import runner

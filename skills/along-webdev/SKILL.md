@@ -18,11 +18,12 @@ Provider-agnostic browser execution substrate for web development verification, 
    - Start persistent session: `along webdev session start --issue <slug>`
    - Inspect DOM / navigate interactively via `along webdev session step`
    - Export recorded transcript: `along webdev session save --as <scenario.yaml>`
-3. **Scaffold from Markdown Checklists (optional)**:
-   - Run `along webdev checklist compile <file|issue>` to generate check skeletons (`id`, `title`, `ac`, viewport/theme matrix), then populate `steps` semantically.
+3. **Scaffold & Compile from Markdown Checklists (optional)**:
+   - Run `along webdev checklist compile <file|issue> --out <scenario.yaml>` to generate check skeletons (`id`, `title`, `ac`, viewport/theme matrix), populate `steps` semantically, or automate compilation via `along orchestrate pipeline pipeline.yaml`.
+   - Validate deterministically without launching Playwright: `along webdev validate <scenario.yaml> --strict [--json]`.
 4. **Execute Deterministically (Zero LLM Tokens on Re-runs)**:
-   - Headless CI/regression: `along webdev run <scenario.yaml> [--issue <slug>] [--keep-evidence <dir>]`
-   - Visible / interactive browser: `along webdev run <scenario.yaml> --headed`
+   - Headless CI/regression: `along webdev run <scenario.yaml> [--issue <slug>] [--keep-evidence <dir>]` (services started by the run are stopped automatically in `finally:`, while pre-running/attached services stay intact; supports `${env:VAR:-default}` interpolation).
+   - Visible / interactive browser: `along webdev run <scenario.yaml> --headed [--simulate]`
 
 ---
 
@@ -88,15 +89,18 @@ String or structured semantic locator:
 - assert_no_failed_requests: true
 ```
 
-### 5. Interactive Human-in-the-Loop Execution (`wait_for_user` / `pause`)
-Pauses a `--headed` run, renders an isolated Shadow-DOM HUD prompt banner in the browser with a **Continue** button, optionally enforces a `until_js` / `until_selector` condition before continuing, and resumes the scenario after user action:
+### 5. Dual-Mode Interactive Execution (`wait_for_user` / `pause`)
+Supports human confirmation and unattended automated regression from a single `scenario.yaml`:
+- `--headed` (without `--simulate`): ignores `simulate_js`, renders an isolated Shadow-DOM HUD prompt banner with a **Continue** button, enforces `until_js` / `until_selector`, and waits for a real human click.
+- Headless (`along webdev run <scenario.yaml>`) or `--headed --simulate`: executes `simulate_js`, verifies `until_js` / `until_selector`, and clicks Continue automatically.
+- Headless without `simulate_js` (when `mode != "stdin"`): fails fast instead of hanging CI.
 ```yaml
 - wait_for_user:
     message: "Type a filter query in 'Filter issues...' and click Continue"
     until_js: "() => (document.querySelector('input[placeholder=\"Filter issues...\"]')?.value || '').trim().length > 0"
+    simulate_js: "() => { /* optional automated interaction for headless or --simulate */ }"
     timeout_ms: 120000
 ```
-*(In headless unattended runs without `simulate_js`, `wait_for_user` fails fast instead of hanging CI.)*
 
 ---
 
@@ -114,8 +118,13 @@ along webdev session step --step '{"goto": "http://127.0.0.1:8765/"}'
 along webdev session save --as scenario.yaml
 along webdev session stop
 
-# Run scenario (headless or headed interactive)
-along webdev run scenario.yaml [--headed] [--keep-evidence testing/run1] [--file-failures]
+# Validate and run scenario (headless, headed interactive, or simulated)
+along webdev validate scenario.yaml --strict [--json]
+along webdev run scenario.yaml [--headed] [--simulate] [--keep-evidence testing/run1] [--file-failures]
+
+# Universal pipeline compilation + turnkey Dashboard scenarios
+along orchestrate pipeline tests/webdev/dashboard-visual-smoke/pipeline.yaml [--dry-run]
+# See also: tests/webdev/dashboard-visual-smoke/ and tests/webdev/dashboard-interactive-hud/
 
 # Quick route screenshot
 along webdev shot --url http://127.0.0.1:8765/ --out proof.png

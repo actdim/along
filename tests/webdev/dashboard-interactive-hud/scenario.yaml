@@ -1,0 +1,50 @@
+meta:
+  issue: feat--webdev-dashboard-visual-testing
+  title: Interactive Dashboard Human-in-the-Loop HUD Demo
+
+services:
+  - dashboard
+
+defaults:
+  origins:
+    - "${env:ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}"
+    - http://localhost:8765
+  viewport: fluid
+  theme: light
+
+checks:
+  - id: DEMO-1
+    title: Navigate to Issues tab, hand off to user via HUD, then verify filtered UI
+    steps:
+      - goto: "${env:ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}/"
+      - wait_for:
+          network_idle: true
+          idle_ms: 300
+          timeout_ms: 10000
+      - wait_for:
+          js: "() => document.querySelectorAll('[role=tab]').length >= 5"
+          timeout_ms: 8000
+      - click:
+          role: tab
+          name: Issues & Kanban
+      - wait_for:
+          selector:
+            placeholder: Filter issues...
+          state: visible
+          timeout_ms: 5000
+      - click:
+          placeholder: Filter issues...
+      - wait_for_user:
+          message: "Type any filter query into 'Filter issues...' (for example 'gate' or 'webdev'), then click Continue Verification to resume automated verification."
+          button_label: "Continue Verification"
+          until_js: "() => { const el = document.querySelector('input[placeholder=\"Filter issues...\"]'); return Boolean(el && el.value.trim().length > 0); }"
+          capture_js: "() => { const el = document.querySelector('input[placeholder=\"Filter issues...\"]'); return { query: el ? el.value : '', mainPreview: (document.querySelector('main')?.innerText || '').slice(0, 160) }; }"
+          simulate_js: "() => { const input = document.querySelector('input[placeholder=\"Filter issues...\"]'); if (input) { const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set; setter.call(input, 'webdev'); input.dispatchEvent(new Event('input', { bubbles: true })); } }"
+          timeout_ms: 180000
+      - eval:
+          expr: "() => ({ hasQuery: Boolean(document.querySelector('input[placeholder=\"Filter issues...\"]')?.value.trim()), overflow: document.documentElement.scrollWidth > window.innerWidth })"
+          expect:
+            $.hasQuery: true
+            $.overflow: false
+      - assert_no_console_errors: true
+      - screenshot: testing/dashboard-interactive-hud/after-user-input.png
