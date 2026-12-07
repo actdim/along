@@ -24,5 +24,7 @@ INTEGRATION_MODULES: frozenset[str] = frozenset({
     "test_worktree",
 })
 
-INTEGRATION_TESTS: frozenset[str] = frozenset()
+INTEGRATION_TESTS: frozenset[str] = frozenset({
+    "test_pipeline_orchestrator.TestLiveOpenCodePipeline.test_live_opencode_two_stage_pipeline",
+})
 

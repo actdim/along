@@ -50,6 +50,7 @@ class CodexRunner(BaseRunner):
 
     def build_command(self, prompt: Optional[str] = None) -> List[str]:
         """Construct command line arguments for Codex headless execution."""
+        self._warn_unsupported_effort()
         binary = self.resolve_binary()
         cmd = [
             binary,

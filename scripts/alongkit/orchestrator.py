@@ -27,13 +27,16 @@ import copy
 import json
 import os
 import re
+import shutil
 import signal
+import subprocess
 import sys
+import threading
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 import uuid
 
-from . import entities, frontmatter, handoff, proc, repo, session, textio
+from . import entities, envcfg, frontmatter, handoff, orchestration_profiles, proc, repo, session, textio
 from .runner import BaseRunner, RunResult, get_runner
 
 SUPPORTED_ROLES: Tuple[str, ...] = ("scout", "architect", "implementer", "reviewer")
@@ -785,8 +788,9 @@ class CrossRuntimeOrchestrator:
                 "reason": f"Issue '{self.slug}' is currently claimed by another process in state.json.",
             }
 
-        old_sigint = signal.getsignal(signal.SIGINT)
-        old_sigterm = signal.getsignal(signal.SIGTERM) if hasattr(signal, "SIGTERM") else None
+        can_handle_signals = threading.current_thread() is threading.main_thread()
+        old_sigint = None
+        old_sigterm = None
 
         def _cleanup_handler(signum, frame):
             # Only this run's own claim: one taken over by another run stays. REQ-6
@@ -797,9 +801,12 @@ class CrossRuntimeOrchestrator:
                 old_sigterm(signum, frame)
             sys.exit(130)
 
-        signal.signal(signal.SIGINT, _cleanup_handler)
-        if hasattr(signal, "SIGTERM"):
-            signal.signal(signal.SIGTERM, _cleanup_handler)
+        if can_handle_signals:
+            old_sigint = signal.getsignal(signal.SIGINT)
+            old_sigterm = signal.getsignal(signal.SIGTERM) if hasattr(signal, "SIGTERM") else None
+            signal.signal(signal.SIGINT, _cleanup_handler)
+            if hasattr(signal, "SIGTERM"):
+                signal.signal(signal.SIGTERM, _cleanup_handler)
 
         try:
             if self.tracer:
@@ -831,9 +838,775 @@ class CrossRuntimeOrchestrator:
                 except (ValueError, OSError, RuntimeError):
                     pass
             handoff.release_claim(self.repo_root, self.slug, run_id=self.run_id)
-            signal.signal(signal.SIGINT, old_sigint)
-            if hasattr(signal, "SIGTERM") and old_sigterm:
-                signal.signal(signal.SIGTERM, old_sigterm)
+            if can_handle_signals:
+                if old_sigint is not None:
+                    signal.signal(signal.SIGINT, old_sigint)
+                if hasattr(signal, "SIGTERM") and old_sigterm is not None:
+                    signal.signal(signal.SIGTERM, old_sigterm)
+
+
+_VERDICT_RE = re.compile(r"VERDICT:\s*(PASS|FAIL)\b", re.IGNORECASE)
+_FENCED_BLOCK_RE = re.compile(r"```([A-Za-z0-9_-]*)[ \t]*\r?\n(.*?)\r?\n```", re.DOTALL)
+
+
+class PipelineOrchestrator:
+    """Universal declarative stages: pipeline engine with bounded rework loops and JSONL progress."""
+
+    def __init__(
+        self,
+        pipeline: Union[str, Dict[str, Any]],
+        repo_root: Optional[str] = None,
+        overrides: Optional[Dict[str, Any]] = None,
+        set_vars: Optional[Mapping[str, str]] = None,
+        issue_slug: Optional[str] = None,
+        dry_run: bool = False,
+        events_file: Optional[str] = None,
+        on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
+        runner_factory: Optional[Callable[..., BaseRunner]] = None,
+        timeout: Optional[int] = None,
+    ) -> None:
+        self.repo_root = repo.canonical_path(repo_root) if repo_root else (repo.find_repo_root() or os.getcwd())
+        merged_overrides = dict(overrides) if overrides else {}
+        if timeout is not None and "timeout" not in merged_overrides:
+            merged_overrides["timeout"] = int(timeout)
+
+        self.config = orchestration_profiles.load_pipeline_config(
+            pipeline,
+            repo_root=self.repo_root,
+            overrides=merged_overrides or None,
+            set_vars=set_vars,
+        )
+        self.pipeline_name = str(self.config.get("name") or "pipeline")
+        self.config_dir = str(self.config.get("_config_dir") or self.repo_root)
+        self.vars_map: Dict[str, str] = dict(self.config.get("_vars") or {})
+        self.issue_slug = str(issue_slug).strip() if issue_slug else None
+        self.dry_run = bool(dry_run)
+        self.run_id = f"pipe-{uuid.uuid4().hex[:12]}"
+        self.on_event = on_event
+        self.runner_factory = runner_factory
+        self.events: List[Dict[str, Any]] = []
+        self.execution_log: List[Dict[str, Any]] = []
+        self._active_process: Optional[subprocess.Popen] = None
+        self._env_map = envcfg.load_env_vars(repo_root=self.repo_root, extra_dirs=(self.config_dir,))
+
+        if events_file:
+            self.events_file: Optional[str] = os.path.abspath(events_file)
+            self._explicit_events_file = True
+        elif self.issue_slug and not self.dry_run:
+            self.events_file = os.path.join(
+                handoff.get_runs_dir(self.repo_root, self.issue_slug),
+                f"{self.run_id}.events.jsonl",
+            )
+            self._explicit_events_file = False
+        else:
+            self.events_file = None
+            self._explicit_events_file = False
+
+    def _emit_event(
+        self,
+        event: str,
+        *,
+        stage_id: Optional[str] = None,
+        attempt: Optional[int] = None,
+        status: str = "",
+        runtime: Optional[str] = None,
+        model: Optional[str] = None,
+        effort: Optional[str] = None,
+        duration_ms: float = 0.0,
+        detail: str = "",
+    ) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {
+            "schema": 1,
+            "ts": session._utc_now_iso(),
+            "run_id": self.run_id,
+            "pipeline": self.pipeline_name,
+            "event": event,
+            "stage_id": stage_id,
+            "attempt": attempt,
+            "status": status,
+            "runtime": runtime,
+            "model": model,
+            "effort": effort,
+            "duration_ms": round(float(duration_ms), 1),
+            "detail": str(detail or ""),
+        }
+        self.events.append(payload)
+        if self.on_event:
+            self.on_event(dict(payload))
+        if self.events_file and (not self.dry_run or self._explicit_events_file):
+            parent = os.path.dirname(self.events_file)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(self.events_file, "a", encoding="utf-8", newline="\n") as handle:
+                handle.write(json.dumps(payload, ensure_ascii=True) + "\n")
+        return payload
+
+    def _resolve_working_dir(self, stage: Dict[str, Any]) -> str:
+        raw_wd = (
+            stage.get("working_dir")
+            or self.config.get("working_dir")
+            or (self.config.get("defaults") or {}).get("working_dir")
+        )
+        if not raw_wd:
+            return self.repo_root
+        raw_str = str(raw_wd)
+        if os.path.isabs(raw_str):
+            return os.path.abspath(raw_str)
+        repo_cand = os.path.abspath(os.path.join(self.repo_root, raw_str))
+        cfg_cand = os.path.abspath(os.path.join(self.config_dir, raw_str))
+        if os.path.isdir(repo_cand):
+            return repo_cand
+        if os.path.isdir(cfg_cand):
+            return cfg_cand
+        return repo_cand
+
+    def _rewrite_along_command(self, cmd_str: str) -> str:
+        match = re.match(r"^(\s*)along(?=$|\s)(.*)$", cmd_str, re.DOTALL)
+        if not match:
+            return cmd_str
+        if shutil.which("along") is None or repo.is_dev_repo(self.repo_root):
+            along_exec = repo.resolve_tool_script("along_exec.py", self.repo_root)
+            if along_exec:
+                return f'{match.group(1)}"{sys.executable}" "{along_exec}"{match.group(2)}'
+        return cmd_str
+
+    def _run_shell_command(
+        self,
+        cmd: Union[str, List[str]],
+        cwd: str,
+        timeout: int,
+    ) -> Tuple[int, str, str, bool]:
+        if isinstance(cmd, list):
+            exec_cmd: Union[str, List[str]] = list(cmd)
+            if exec_cmd and exec_cmd[0] == "along":
+                if shutil.which("along") is None or repo.is_dev_repo(self.repo_root):
+                    along_exec = repo.resolve_tool_script("along_exec.py", self.repo_root)
+                    if along_exec:
+                        exec_cmd = [sys.executable, along_exec, *exec_cmd[1:]]
+            use_shell = False
+        else:
+            exec_cmd = self._rewrite_along_command(str(cmd))
+            if os.name == "nt":
+                comspec = os.environ.get("ComSpec") or os.environ.get("COMSPEC")
+                if not comspec:
+                    system_root = os.environ.get("SystemRoot", "")
+                    comspec = (
+                        os.path.join(system_root, "System32", "cmd.exe")
+                        if system_root
+                        else (shutil.which("cmd.exe") or "cmd.exe")
+                    )
+                # /d skips AutoRun; /s unconditionally strips only our outer quotes so
+                # cmd.exe preserves inner quotes regardless of quoting/operator mix.
+                exec_cmd = f'"{comspec}" /d /s /c "{exec_cmd}"'
+                use_shell = False
+            else:
+                use_shell = True
+
+        kwargs = proc.spawn_group_kwargs()
+        try:
+            proc_obj = subprocess.Popen(
+                exec_cmd,
+                cwd=cwd,
+                env=proc.child_env(),
+                shell=use_shell,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                **kwargs,
+            )
+        except (OSError, ValueError) as exc:
+            return 127, "", str(exc), False
+
+        self._active_process = proc_obj
+        try:
+            stdout, stderr = proc_obj.communicate(timeout=timeout)
+            return int(proc_obj.returncode or 0), stdout or "", stderr or "", False
+        except subprocess.TimeoutExpired:
+            proc.kill_process_tree(proc_obj, grace=5.0)
+            try:
+                stdout, stderr = proc_obj.communicate(timeout=10)
+            except (subprocess.TimeoutExpired, OSError):
+                stdout, stderr = "", ""
+            return 124, stdout or "", stderr or f"Command timed out after {timeout}s", True
+        finally:
+            self._active_process = None
+
+    def _resolve_skill_path(self, skill_name: str) -> str:
+        clean = str(skill_name).strip()
+        candidates = [
+            os.path.join(self.repo_root, "skills", clean, "SKILL.md"),
+            os.path.join(self.config_dir, "skills", clean, "SKILL.md"),
+            os.path.join(repo.global_along_dir(), "skills", clean, "SKILL.md"),
+        ]
+        for tpl in repo.SKILL_TOOL_DIRS:
+            candidates.append(os.path.join(os.path.expanduser(tpl.format(skill=clean)), "SKILL.md"))
+        for cand in candidates:
+            if os.path.isfile(cand):
+                return cand
+        raise FileNotFoundError(f"Skill '{clean}' SKILL.md not found in repository or global skills")
+
+    def _resolve_existing_file(
+        self,
+        path_spec: str,
+        search_roots: Tuple[str, ...],
+    ) -> Optional[str]:
+        raw = str(path_spec).strip()
+        if not raw:
+            return None
+        if os.path.isabs(raw):
+            abs_p = os.path.abspath(raw)
+            return abs_p if os.path.isfile(abs_p) else None
+        for root in search_roots:
+            cand = os.path.abspath(os.path.join(root, raw))
+            if os.path.isfile(cand):
+                return cand
+        return None
+
+    def _build_agent_brief(
+        self,
+        stage: Dict[str, Any],
+        working_dir: str,
+        feedback: Optional[str],
+        attempt: int,
+    ) -> Tuple[str, List[str]]:
+        sections: List[str] = []
+        missing_dry: List[str] = []
+
+        prompt_file = stage.get("prompt_file")
+        if prompt_file:
+            p_path = self._resolve_existing_file(
+                str(prompt_file),
+                (self.config_dir, self.repo_root, working_dir),
+            )
+            if not p_path:
+                raise FileNotFoundError(f"Stage '{stage['id']}' prompt_file not found: '{prompt_file}'")
+            raw_prompt = textio.read_text(p_path, strict=False)
+            raw_prompt = envcfg.resolve_env_string(raw_prompt, self._env_map)
+            raw_prompt = orchestration_profiles.substitute_vars(raw_prompt, self.vars_map)
+        else:
+            raw_prompt = str(stage.get("prompt") or "")
+
+        sections.append(raw_prompt.strip())
+
+        skills = stage.get("skills") or []
+        if skills:
+            sections.append("\n## Skills")
+            for sk in skills:
+                sk_path = self._resolve_skill_path(str(sk))
+                sk_text = textio.read_text(sk_path, strict=False).strip()
+                sections.append(f"\n### Skill: {sk}\n{sk_text}")
+
+        ctx_files = stage.get("context_files") or []
+        if ctx_files:
+            sections.append("\n## Context Files")
+            for ctx_spec in ctx_files:
+                resolved = self._resolve_existing_file(
+                    str(ctx_spec),
+                    (working_dir, self.repo_root, self.config_dir),
+                )
+                if not resolved:
+                    if self.dry_run:
+                        missing_dry.append(str(ctx_spec))
+                        sections.append(
+                            f"\n### Context: {ctx_spec}\n[dry-run: context file '{ctx_spec}' will be loaded at runtime]"
+                        )
+                        continue
+                    raise FileNotFoundError(
+                        f"Stage '{stage['id']}' required context_file not found: '{ctx_spec}'"
+                    )
+                ctx_text = textio.read_text(resolved, strict=False)
+                sections.append(f"\n### Context: {ctx_spec}\n{ctx_text}")
+
+        if feedback:
+            sections.append(f"\n## Rework Feedback (Attempt {attempt})\n{feedback.strip()}")
+
+        return "\n".join(sections).strip() + "\n", missing_dry
+
+    def _extract_payload(self, text: str, mode: str) -> str:
+        clean_mode = (mode or "raw").strip().lower()
+        if clean_mode == "raw":
+            return text
+
+        blocks = list(_FENCED_BLOCK_RE.finditer(text or ""))
+        if clean_mode == "markdown":
+            whole_fence = re.match(
+                r"^\s*```(?:markdown|md)?[ \t]*\r?\n(.*?)\r?\n```\s*$",
+                text or "",
+                re.DOTALL | re.IGNORECASE,
+            )
+            if whole_fence:
+                return whole_fence.group(1).rstrip() + "\n"
+            for m in blocks:
+                if m.group(1).lower() in ("markdown", "md"):
+                    return m.group(2).rstrip() + "\n"
+            return (text or "").strip() + ("\n" if (text or "").strip() else "")
+
+        if clean_mode == "json":
+            candidate = ""
+            for m in blocks:
+                if m.group(1).lower() == "json":
+                    candidate = m.group(2).strip()
+                    break
+            if not candidate and blocks:
+                candidate = blocks[0].group(2).strip()
+            if not candidate:
+                candidate = (text or "").strip()
+            try:
+                json.loads(candidate)
+            except (json.JSONDecodeError, ValueError) as exc:
+                raise ValueError(f"Output extract='json' failed JSON validation: {exc}") from exc
+            return candidate + "\n"
+
+        if clean_mode == "yaml":
+            from . import bootstrap
+            ruamel_yaml = bootstrap.require("ruamel.yaml")
+            yaml = ruamel_yaml.YAML(typ="safe")
+            candidate = ""
+            for m in blocks:
+                if m.group(1).lower() in ("yaml", "yml"):
+                    candidate = m.group(2).strip()
+                    break
+            if not candidate and blocks:
+                candidate = blocks[0].group(2).strip()
+            if not candidate:
+                candidate = (text or "").strip()
+            if not candidate:
+                raise ValueError("Output extract='yaml' received empty output")
+            try:
+                parsed = yaml.load(candidate)
+            except (ruamel_yaml.YAMLError, ValueError, TypeError, AttributeError) as exc:
+                raise ValueError(f"Output extract='yaml' failed YAML validation: {exc}") from exc
+            if parsed is None:
+                raise ValueError("Output extract='yaml' parsed to null/empty YAML")
+            return candidate + "\n"
+
+        raise ValueError(f"Unsupported extract mode '{mode}'")
+
+    def _resolve_output_path(self, output_spec: str, working_dir: str) -> str:
+        raw = str(output_spec).strip()
+        if os.path.isabs(raw):
+            return os.path.abspath(raw)
+        return os.path.abspath(os.path.join(working_dir, raw))
+
+    def _check_verdict(self, text_output: str, output_file_path: Optional[str]) -> Tuple[bool, str]:
+        matches = list(_VERDICT_RE.finditer(text_output or ""))
+        source_text = text_output or ""
+        if not matches and output_file_path and os.path.isfile(output_file_path):
+            file_text = textio.read_text(output_file_path, strict=False)
+            matches = list(_VERDICT_RE.finditer(file_text))
+            source_text = file_text
+        if not matches:
+            return False, "Missing required VERDICT: PASS|FAIL in stage output"
+        verdict = matches[-1].group(1).upper()
+        if verdict == "PASS":
+            return True, ""
+        excerpt = source_text[max(0, matches[-1].start() - 120): matches[-1].end() + 240].strip()
+        return False, f"Stage returned VERDICT: FAIL ({excerpt})"
+
+    def _instantiate_stage_runner(
+        self,
+        stage: Dict[str, Any],
+        working_dir: str,
+    ) -> BaseRunner:
+        runtime = str(stage.get("runtime") or "claude-code").strip().lower()
+        model = stage.get("model")
+        effort = stage.get("effort")
+        extra_args = list(stage.get("args") or [])
+        stage_timeout = int(stage.get("timeout") or orchestration_profiles.DEFAULT_TIMEOUT)
+        env_passthrough = list(stage.get("env_passthrough") or [])
+        env_overrides: Dict[str, str] = {
+            k: self._env_map[k]
+            for k in env_passthrough
+            if k in self._env_map
+        }
+        runner_root = self.repo_root if (self.issue_slug or working_dir == self.repo_root) else working_dir
+
+        runner_kwargs: Dict[str, Any] = {
+            "repo_root": runner_root,
+            "issue_slug": self.issue_slug,
+            "model": model,
+            "effort": effort,
+            "timeout": stage_timeout,
+            "extra_args": extra_args,
+            "env_overrides": env_overrides or None,
+            "dry_run": self.dry_run,
+            "role": str(stage.get("role") or stage["id"]),
+            "env_passthrough": env_passthrough,
+            "allow_adhoc": (self.issue_slug is None),
+        }
+        if stage.get("base_url"):
+            runner_kwargs["base_url"] = str(stage["base_url"])
+
+        if not self.runner_factory and runtime in ("antigravity", "agy"):
+            from .runner.antigravity import AntigravityRunner
+            return AntigravityRunner(**runner_kwargs)
+
+        factory = self.runner_factory or get_runner
+        return factory(runtime=runtime, **runner_kwargs)
+
+    def run(self) -> Dict[str, Any]:
+        """Execute all configured pipeline stages sequentially with bounded on_fail loops."""
+        run_start = time.monotonic()
+        stages = list(self.config.get("stages") or [])
+        id_to_index = {str(st["id"]): idx for idx, st in enumerate(stages)}
+        attempt_counts: Dict[str, int] = {}
+        retry_counts: Dict[str, int] = {}
+        pending_feedback: Dict[str, str] = {}
+        stage_results: List[Dict[str, Any]] = []
+
+        can_handle_signals = threading.current_thread() is threading.main_thread()
+        old_sigint = None
+        old_sigterm = None
+
+        def _cleanup_handler(signum, frame):
+            if self._active_process is not None:
+                proc.kill_process_tree(self._active_process, grace=2.0)
+            if signum == signal.SIGINT and callable(old_sigint):
+                old_sigint(signum, frame)
+            elif old_sigterm and signum == signal.SIGTERM and callable(old_sigterm):
+                old_sigterm(signum, frame)
+            sys.exit(130)
+
+        if can_handle_signals:
+            old_sigint = signal.getsignal(signal.SIGINT)
+            old_sigterm = signal.getsignal(signal.SIGTERM) if hasattr(signal, "SIGTERM") else None
+            signal.signal(signal.SIGINT, _cleanup_handler)
+            if hasattr(signal, "SIGTERM"):
+                signal.signal(signal.SIGTERM, _cleanup_handler)
+
+        self._emit_event(
+            "run_started",
+            status="dry-run" if self.dry_run else "running",
+            detail=f"Starting pipeline '{self.pipeline_name}' ({len(stages)} stage(s))",
+        )
+
+        try:
+            idx = 0
+            while idx < len(stages):
+                stage = stages[idx]
+                stage_id = str(stage["id"])
+                kind = str(stage["kind"])
+                attempt = attempt_counts.get(stage_id, 0) + 1
+                attempt_counts[stage_id] = attempt
+                working_dir = self._resolve_working_dir(stage)
+                stage_timeout = int(stage.get("timeout") or orchestration_profiles.DEFAULT_TIMEOUT)
+                rt_name = "shell" if kind == "run" else str(stage.get("runtime") or "claude-code")
+                model_name = stage.get("model") if kind == "agent" else None
+                effort_name = stage.get("effort") if kind == "agent" else None
+
+                self._emit_event(
+                    "stage_started",
+                    stage_id=stage_id,
+                    attempt=attempt,
+                    status="dry-run" if self.dry_run else "running",
+                    runtime=rt_name,
+                    model=model_name,
+                    effort=effort_name,
+                    detail=f"Stage {idx + 1}/{len(stages)} ({kind})",
+                )
+
+                stage_t0 = time.monotonic()
+                feedback = pending_feedback.pop(stage_id, None)
+                stage_failed = False
+                stage_timed_out = False
+                needs_input = False
+                failure_reason = ""
+                stage_entry: Dict[str, Any] = {
+                    "id": stage_id,
+                    "kind": kind,
+                    "attempt": attempt,
+                    "runtime": rt_name,
+                    "model": model_name,
+                    "effort": effort_name,
+                }
+
+                if kind == "run":
+                    raw_cmd = stage["run"]
+                    if self.dry_run:
+                        preview_cmd = (
+                            self._rewrite_along_command(raw_cmd)
+                            if isinstance(raw_cmd, str)
+                            else list(raw_cmd)
+                        )
+                        stage_entry["status"] = "dry-run"
+                        stage_entry["command"] = preview_cmd
+                        stage_entry["working_dir"] = working_dir
+                    else:
+                        rc, out_txt, err_txt, timed_out = self._run_shell_command(raw_cmd, working_dir, stage_timeout)
+                        stage_entry["exit_code"] = rc
+                        stage_entry["stdout"] = out_txt
+                        stage_entry["stderr"] = err_txt
+                        if timed_out:
+                            stage_failed = True
+                            stage_timed_out = True
+                            failure_reason = err_txt or f"Command timed out after {stage_timeout}s"
+                        elif rc != 0:
+                            stage_failed = True
+                            failure_reason = (err_txt or out_txt or f"Command exited with code {rc}").strip()
+                else:
+                    try:
+                        brief, missing_dry = self._build_agent_brief(stage, working_dir, feedback, attempt)
+                    except (FileNotFoundError, OSError, ValueError) as exc:
+                        stage_failed = True
+                        failure_reason = str(exc)
+                        brief = ""
+                        missing_dry = []
+
+                    if not stage_failed:
+                        runner = self._instantiate_stage_runner(stage, working_dir)
+                        record = runner.execute_run(
+                            brief=brief,
+                            role=str(stage.get("role") or stage_id),
+                            model=model_name,
+                            effort=effort_name,
+                            timeout=stage_timeout,
+                            step=idx + 1,
+                            dry_run=self.dry_run,
+                        )
+                        self.execution_log.append({"stage_id": stage_id, "attempt": attempt, "record": record})
+                        outcome = str(record.get("outcome") or "")
+                        text_output = (
+                            str(getattr(runner.last_result, "text", "") or "")
+                            if runner.last_result is not None
+                            else ""
+                        ) or str(record.get("text") or "")
+                        if not text_output and runner.last_result is not None and not self.dry_run:
+                            text_output = str(runner.last_result.stdout or "")
+
+                        if self.dry_run:
+                            stage_entry["status"] = "dry-run"
+                            stage_entry["command"] = record.get("command")
+                            stage_entry["brief_bytes"] = len(brief.encode("utf-8"))
+                            if missing_dry:
+                                stage_entry["missing_context_files"] = missing_dry
+                        elif outcome == "needs-input":
+                            needs_input = True
+                            failure_reason = "Stage requested operator input (needs-input)"
+                        elif outcome == "timeout":
+                            stage_failed = True
+                            stage_timed_out = True
+                            failure_reason = f"Agent stage '{stage_id}' timed out after {stage_timeout}s"
+                        elif outcome != "done":
+                            err_detail = (
+                                str(runner.last_result.stderr or "").strip()
+                                if runner.last_result is not None
+                                else ""
+                            )
+                            stage_failed = True
+                            failure_reason = (
+                                err_detail
+                                or text_output.strip()
+                                or f"Agent stage '{stage_id}' failed (exit code {record.get('exit_code')})"
+                            )
+                        else:
+                            output_spec = stage.get("output_file")
+                            written_out_path: Optional[str] = None
+                            if output_spec:
+                                written_out_path = self._resolve_output_path(str(output_spec), working_dir)
+                                extract_mode = str(stage.get("extract") or "raw").strip().lower()
+                                try:
+                                    if not text_output.strip() and os.path.isfile(written_out_path) and extract_mode == "raw":
+                                        pass
+                                    else:
+                                        payload = self._extract_payload(text_output, extract_mode)
+                                        textio.write_text(written_out_path, payload, newline="\n")
+                                except (ValueError, OSError) as exc:
+                                    stage_failed = True
+                                    failure_reason = str(exc)
+
+                            if not stage_failed and stage.get("expect_verdict"):
+                                ok_verdict, verdict_msg = self._check_verdict(text_output, written_out_path)
+                                if not ok_verdict:
+                                    stage_failed = True
+                                    failure_reason = verdict_msg
+
+                            stage_entry["output_file"] = written_out_path
+                            stage_entry["text"] = text_output
+
+                # Post-stage deterministic validate command (runs on both run: and agent: stages)
+                if not self.dry_run and not stage_failed and not needs_input and stage.get("validate"):
+                    val_cmd = str(stage["validate"])
+                    v_rc, v_out, v_err, v_to = self._run_shell_command(val_cmd, working_dir, stage_timeout)
+                    stage_entry["validate_exit_code"] = v_rc
+                    if v_to:
+                        stage_failed = True
+                        stage_timed_out = True
+                        failure_reason = v_err or f"Validation timed out after {stage_timeout}s"
+                    elif v_rc != 0:
+                        stage_failed = True
+                        failure_reason = (
+                            f"Validation command failed (exit {v_rc}): "
+                            f"{(v_err or v_out or '').strip()}"
+                        ).strip()
+
+                stage_dur_ms = (time.monotonic() - stage_t0) * 1000.0
+                stage_entry["duration_ms"] = round(stage_dur_ms, 1)
+
+                if needs_input:
+                    stage_entry["status"] = "needs-input"
+                    stage_entry["detail"] = failure_reason
+                    stage_results.append(stage_entry)
+                    self._emit_event(
+                        "needs_input",
+                        stage_id=stage_id,
+                        attempt=attempt,
+                        status="needs-input",
+                        runtime=rt_name,
+                        model=model_name,
+                        effort=effort_name,
+                        duration_ms=stage_dur_ms,
+                        detail=failure_reason,
+                    )
+                    total_dur_ms = (time.monotonic() - run_start) * 1000.0
+                    self._emit_event(
+                        "run_finished",
+                        status="needs-input",
+                        duration_ms=total_dur_ms,
+                        detail=failure_reason,
+                    )
+                    return {
+                        "status": "needs-input",
+                        "run_id": self.run_id,
+                        "pipeline": self.pipeline_name,
+                        "stage_id": stage_id,
+                        "reason": failure_reason,
+                        "stages": stage_results,
+                        "events": list(self.events),
+                    }
+
+                if stage_failed:
+                    stage_entry["status"] = "timeout" if stage_timed_out else "failed"
+                    stage_entry["error"] = failure_reason
+                    stage_results.append(stage_entry)
+                    self._emit_event(
+                        "stage_finished",
+                        stage_id=stage_id,
+                        attempt=attempt,
+                        status=stage_entry["status"],
+                        runtime=rt_name,
+                        model=model_name,
+                        effort=effort_name,
+                        duration_ms=stage_dur_ms,
+                        detail=failure_reason,
+                    )
+
+                    on_fail_target = stage.get("on_fail")
+                    if on_fail_target:
+                        retries_used = retry_counts.get(stage_id, 0) + 1
+                        retry_counts[stage_id] = retries_used
+                        raw_limit = stage.get("max_retries")
+                        retry_limit = (
+                            int(raw_limit)
+                            if raw_limit is not None
+                            else orchestration_profiles.DEFAULT_STAGE_MAX_RETRIES
+                        )
+                        if retries_used <= retry_limit:
+                            target_id = str(on_fail_target).strip()
+                            pending_feedback[target_id] = (
+                                f"Failure in stage '{stage_id}' (attempt {attempt}): {failure_reason}"
+                            )
+                            self._emit_event(
+                                "stage_retry",
+                                stage_id=stage_id,
+                                attempt=attempt,
+                                status="retry",
+                                runtime=rt_name,
+                                model=model_name,
+                                effort=effort_name,
+                                detail=f"Routing to '{target_id}' (retry {retries_used}/{retry_limit}): {failure_reason}",
+                            )
+                            idx = id_to_index[target_id]
+                            continue
+
+                        failure_reason = (
+                            f"Stage '{stage_id}' exceeded max_retries ({retry_limit}): {failure_reason}"
+                        )
+
+                    final_status = "timeout" if stage_timed_out and not stage.get("on_fail") else "failed"
+                    total_dur_ms = (time.monotonic() - run_start) * 1000.0
+                    self._emit_event(
+                        "run_finished",
+                        status=final_status,
+                        duration_ms=total_dur_ms,
+                        detail=failure_reason,
+                    )
+                    return {
+                        "status": final_status,
+                        "run_id": self.run_id,
+                        "pipeline": self.pipeline_name,
+                        "failed_stage": stage_id,
+                        "reason": failure_reason,
+                        "stages": stage_results,
+                        "events": list(self.events),
+                    }
+
+                stage_entry["status"] = "dry-run" if self.dry_run else "passed"
+                stage_results.append(stage_entry)
+                self._emit_event(
+                    "stage_finished",
+                    stage_id=stage_id,
+                    attempt=attempt,
+                    status=stage_entry["status"],
+                    runtime=rt_name,
+                    model=model_name,
+                    effort=effort_name,
+                    duration_ms=stage_dur_ms,
+                    detail="dry-run" if self.dry_run else "passed",
+                )
+                idx += 1
+
+            final_status = "dry-run" if self.dry_run else "completed"
+            total_dur_ms = (time.monotonic() - run_start) * 1000.0
+            self._emit_event(
+                "run_finished",
+                status=final_status,
+                duration_ms=total_dur_ms,
+                detail=f"Pipeline '{self.pipeline_name}' finished with status '{final_status}'",
+            )
+            return {
+                "status": final_status,
+                "run_id": self.run_id,
+                "pipeline": self.pipeline_name,
+                "stages": stage_results,
+                "events": list(self.events),
+            }
+        finally:
+            if can_handle_signals:
+                if old_sigint is not None:
+                    signal.signal(signal.SIGINT, old_sigint)
+                if hasattr(signal, "SIGTERM") and old_sigterm is not None:
+                    signal.signal(signal.SIGTERM, old_sigterm)
+
+
+def run_pipeline_orchestration(
+    pipeline: Union[str, Dict[str, Any]],
+    repo_root: Optional[str] = None,
+    overrides: Optional[Dict[str, Any]] = None,
+    set_vars: Optional[Mapping[str, str]] = None,
+    issue_slug: Optional[str] = None,
+    dry_run: bool = False,
+    events_file: Optional[str] = None,
+    on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
+    runner_factory: Optional[Callable[..., BaseRunner]] = None,
+    timeout: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Convenience helper to validate and execute a declarative stages: pipeline."""
+    orch = PipelineOrchestrator(
+        pipeline=pipeline,
+        repo_root=repo_root,
+        overrides=overrides,
+        set_vars=set_vars,
+        issue_slug=issue_slug,
+        dry_run=dry_run,
+        events_file=events_file,
+        on_event=on_event,
+        runner_factory=runner_factory,
+        timeout=timeout,
+    )
+    return orch.run()
 
 
 def run_orchestration(
@@ -870,9 +1643,11 @@ __all__ = [
     "DEFAULT_MAX_RETRIES",
     "DEFAULT_ROLES",
     "DEFAULT_TIMEOUT",
+    "PipelineOrchestrator",
     "SUPPORTED_ROLES",
     "extract_steps_from_plan",
     "load_role_config",
     "resolve_orchestrator_issue",
     "run_orchestration",
+    "run_pipeline_orchestration",
 ]

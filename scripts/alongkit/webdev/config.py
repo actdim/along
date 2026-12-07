@@ -5,50 +5,33 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from .. import repo
+from .. import envcfg, repo
 
 CONFIG_FILENAME = "webdev.yaml"
 ALONG_CONFIG_FILENAME = "along.yaml"
 
-ENV_REF_RE = re.compile(r"^\$\{env:([A-Za-z0-9_]+)\}$")
+ENV_REF_RE = re.compile(r"^\$\{env:([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}$")
 
 
 def load_env_file(repo_root: str) -> Dict[str, str]:
-    """Parse local .env file in repo root if present."""
-    env_file = os.path.join(repo_root, ".env")
-    result: Dict[str, str] = {}
-    if not os.path.isfile(env_file):
-        return result
-    try:
-        with open(env_file, "r", encoding="utf-8") as handle:
-            for line in handle:
-                stripped = line.strip()
-                if not stripped or stripped.startswith("#"):
-                    continue
-                if "=" in stripped:
-                    key, val = stripped.split("=", 1)
-                    key = key.strip()
-                    val = val.strip().strip("'\"")
-                    result[key] = val
-    except OSError:
-        pass
-    return result
+    """Parse local .env files in repo root and .along/.env if present."""
+    return envcfg.load_dotenv_vars(repo_root)
 
 
-def resolve_env_val(val: Any, env_dict: Dict[str, str]) -> Tuple[Any, bool]:
-    """Resolve ${env:KEY} string value against env_dict or os.environ.
+def resolve_env_val(val: Any, env_dict: Mapping[str, str]) -> Tuple[Any, bool]:
+    """Resolve ${env:KEY} and ${env:KEY:-default} values against env_dict and os.environ.
 
     Returns (resolved_value, is_secret).
     """
     if not isinstance(val, str):
         return val, False
-    match = ENV_REF_RE.match(val.strip())
-    if match:
-        key = match.group(1)
-        resolved = env_dict.get(key) or os.environ.get(key, "")
-        return resolved, True
+    if envcfg.has_env_ref(val):
+        merged = dict(env_dict)
+        for k, v in os.environ.items():
+            merged[k] = v
+        return envcfg.resolve_env_string(val, merged), True
     return val, False
 
 
@@ -58,14 +41,12 @@ def mask_secret(key: str) -> str:
 
 
 def mask_env_dict(env_spec: Dict[str, Any]) -> Dict[str, str]:
-    """Return dictionary with ${env:KEY} values replaced by ***KEY***."""
+    """Return dictionary with ${env:KEY} or ${env:KEY:-default} values replaced by ***KEY***."""
     masked: Dict[str, str] = {}
     for k, v in env_spec.items():
-        if isinstance(v, str):
-            match = ENV_REF_RE.match(v.strip())
-            if match:
-                masked[k] = mask_secret(match.group(1))
-                continue
+        if isinstance(v, str) and envcfg.has_env_ref(v):
+            masked[k] = envcfg.ENV_VAR_RE.sub(lambda m: mask_secret(m.group(1)), v.strip())
+            continue
         masked[k] = str(v)
     return masked
 
@@ -113,10 +94,27 @@ class WebdevConfig:
         self.origins: List[str] = list(defaults.get("origins") or [])
 
 
-def parse_webdev_config(data: Dict[str, Any], repo_root: str) -> WebdevConfig:
-    """Validate and construct WebdevConfig from parsed YAML dictionary."""
+def parse_webdev_config(
+    data: Dict[str, Any],
+    repo_root: str,
+    env_dir: Optional[str] = None,
+) -> WebdevConfig:
+    """Validate and construct WebdevConfig from parsed YAML dictionary.
+
+    Interpolates ${env:VAR:-default} in defaults and service command/cwd/probe while
+    preserving services.*.env (ServiceConfig.raw_env) uninterpolated so secret
+    masking remains active until services.serve_up().
+    """
+    extra_dirs = (env_dir,) if env_dir else ()
+    env_map = envcfg.load_env_vars(repo_root=repo_root, extra_dirs=extra_dirs)
+    resolved_data = envcfg.interpolate_data(
+        data,
+        env_map,
+        preserve_paths=(("services", "*", "env"),),
+    )
+
     services_dict: Dict[str, ServiceConfig] = {}
-    raw_services = data.get("services") or {}
+    raw_services = resolved_data.get("services") or {}
 
     for name, s_data in raw_services.items():
         if not isinstance(s_data, dict):
@@ -124,7 +122,7 @@ def parse_webdev_config(data: Dict[str, Any], repo_root: str) -> WebdevConfig:
         kind = str(s_data.get("kind") or "default").lower()
         cmd = s_data.get("command")
         cwd = s_data.get("cwd")
-        env_map = s_data.get("env") or {}
+        env_map_raw = s_data.get("env") or {}
         probe = s_data.get("probe") or {}
         noise = list(s_data.get("noise") or [])
         fatal = list(s_data.get("fatal") or [])
@@ -134,14 +132,14 @@ def parse_webdev_config(data: Dict[str, Any], repo_root: str) -> WebdevConfig:
         if kind == "static" and static_port is not None:
             try:
                 static_port = int(static_port)
-            except ValueError:
+            except (ValueError, TypeError):
                 static_port = None
 
         svc = ServiceConfig(
             name=name,
             command=cmd,
             cwd=cwd,
-            env=env_map,
+            env=env_map_raw,
             probe=probe,
             noise=noise,
             fatal=fatal,
@@ -151,8 +149,8 @@ def parse_webdev_config(data: Dict[str, Any], repo_root: str) -> WebdevConfig:
         )
         services_dict[name] = svc
 
-    defaults = data.get("defaults") or {}
-    return WebdevConfig(services=services_dict, defaults=defaults, raw=data)
+    defaults = resolved_data.get("defaults") or {}
+    return WebdevConfig(services=services_dict, defaults=defaults, raw=resolved_data)
 
 
 def load_config(repo_root: Optional[str] = None) -> WebdevConfig:

@@ -167,7 +167,7 @@ Entity Management Commands:
   lint           Commit-time checks on demand (alias of 'gates check')
   rules          Rule packs management (attach, status, diff, restore)
   brief          Generate deterministic role-based brief (along brief <slug> --role <role>)
-  orchestrate    Execute cross-runtime multi-agent loop (along orchestrate <slug> [options])
+  orchestrate    Execute cross-runtime multi-agent loop or stages pipeline (along orchestrate [<slug>|pipeline <cfg>])
   team           Along team multi-agent orchestration (along team orchestrate <slug> [options])
   daemon         VPS runner host daemon and Telegram ingress dispatcher
   env            Isolated Docker environment management (up, down, status, logs, shell, update)
@@ -351,10 +351,12 @@ def main():
         "daemon": handle_daemon_command,
     }
 
-    if cmd in native_routers and _wants_help(extra_args):
+    is_pipeline_cmd = (cmd == "orchestrate" and bool(extra_args) and extra_args[0].lower() == "pipeline")
+    if cmd in native_routers and _wants_help(extra_args) and not is_pipeline_cmd:
         _print_router_help(cmd, native_routers[cmd], repo_root, extra_args)
 
-    _require_installation(cmd, repo_root)
+    if not is_pipeline_cmd:
+        _require_installation(cmd, repo_root)
 
     # 1. Native Entity & System Management Subcommands
     if cmd in native_routers:

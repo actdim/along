@@ -156,7 +156,7 @@ def run_scenario(
 ) -> Tuple[int, Dict[str, Any]]:
     """Execute scenario against real CfT browser or simulated runner."""
     try:
-        scenario = schema.load_scenario(scenario_spec)
+        scenario = schema.load_scenario(scenario_spec, repo_root=repo_root)
     except (ValueError, OSError) as exc:
         print(f"[Error] Invalid scenario: {exc}", file=sys.stderr)
         return 2, {"error": str(exc)}

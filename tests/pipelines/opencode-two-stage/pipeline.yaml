@@ -1,0 +1,32 @@
+name: opencode-two-stage
+description: Non-WebDev two-stage OpenCode integration pipeline validating .env model resolution and stage-to-stage context chaining.
+vars:
+  out_dir: "testing/opencode-smoke"
+defaults:
+  runtime: opencode
+  model: "${env:ALONG_OPENCODE_MODEL:-DeepSeek-A}"
+  timeout: 180
+stages:
+  - id: summarize
+    prompt: |
+      Read `scripts/alongkit/version.py` and summarize in 3 short bullet points:
+      1. The `CURRENT_VERSION` constant name.
+      2. The `CURRENT_PROTOCOL_VERSION` constant name.
+      3. The purpose of the module.
+      Respond directly with the markdown bullet list and include the exact marker `STAGE1_OK`.
+    output_file: "{out_dir}/stage1-summary.md"
+    extract: markdown
+  - id: verify
+    context_files:
+      - "{out_dir}/stage1-summary.md"
+    prompt: |
+      Review the Stage 1 summary provided in Context Files above.
+      Confirm it summarizes `scripts/alongkit/version.py` and includes `STAGE1_OK`.
+      Output a brief markdown verification note containing `STAGE2_OK`,
+      and end with a standalone line `VERDICT: PASS` (or `VERDICT: FAIL` if missing).
+    output_file: "{out_dir}/stage2-verified.md"
+    extract: markdown
+    expect_verdict: true
+    on_fail: summarize
+    max_retries: 1
+    validate: 'python -c "import os, sys; d = sys.argv[1]; sys.exit(0 if all(os.path.isfile(os.path.join(d, f)) and os.path.getsize(os.path.join(d, f)) > 0 for f in sys.argv[2:]) else 1)" "{out_dir}" stage1-summary.md stage2-verified.md'

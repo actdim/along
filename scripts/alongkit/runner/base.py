@@ -19,7 +19,7 @@ import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 import uuid
 
-from .. import entities, handoff, proc, repo, session
+from .. import entities, envcfg, handoff, proc, repo, session
 
 
 def merge_args(base: List[str], extra: List[str], value_flags: Optional[Set[str]] = None) -> List[str]:
@@ -65,6 +65,7 @@ class RunResult:
         usage: Optional[Dict[str, Any]] = None,
         handoff_note: Optional[str] = None,
         record: Optional[Dict[str, Any]] = None,
+        text: str = "",
     ) -> None:
         self.run_id = run_id
         self.outcome = outcome
@@ -76,6 +77,7 @@ class RunResult:
         self.usage = usage
         self.handoff_note = handoff_note
         self.record = record or {}
+        self.text = text
 
     def to_dict(self) -> Dict[str, Any]:
         """Serialize run result to a standard dictionary."""
@@ -90,6 +92,7 @@ class RunResult:
             "usage": self.usage,
             "handoff_note": self.handoff_note,
             "record": self.record,
+            "text": self.text,
         }
 
 
@@ -128,6 +131,8 @@ class BaseRunner:
         env_overrides: Optional[Dict[str, str]] = None,
         role: Optional[str] = None,
         env_passthrough: Optional[List[str]] = None,
+        allow_adhoc: bool = False,
+        effort: Optional[str] = None,
     ) -> None:
         self.repo_root = os.path.abspath(repo_root) if repo_root else (repo.find_repo_root() or os.getcwd())
         self.issue_slug = issue_slug
@@ -140,6 +145,8 @@ class BaseRunner:
         self.env_overrides = dict(env_overrides) if env_overrides is not None else {}
         self.role = role
         self.env_passthrough = list(env_passthrough) if env_passthrough is not None else []
+        self.allow_adhoc = bool(allow_adhoc)
+        self.effort = effort
         self.last_result: Optional[RunResult] = None
 
     @classmethod
@@ -174,11 +181,14 @@ class BaseRunner:
             session_dir = session.get_session_dir(self.repo_root, self.issue_slug)
             if os.path.isdir(session_dir):
                 return self.issue_slug
-            if not self.dry_run:
+            if not self.dry_run and not self.allow_adhoc:
                 raise RuntimeError(
                     f"Cannot run {self.runtime_label}: issue '{self.issue_slug}' not found in .along/ISSUES/."
                 )
             return self.issue_slug
+
+        if self.allow_adhoc:
+            return "adhoc"
 
         active_slug = session.get_active_session_slug(self.repo_root)
         if active_slug:
@@ -201,8 +211,17 @@ class BaseRunner:
             )
         return "adhoc"
 
+    def _warn_unsupported_effort(self) -> None:
+        """Emit a warning when effort is configured on a runtime without a unified flag."""
+        if self.effort:
+            sys.stderr.write(
+                f"[Along Runner] Runtime '{self.runtime}' has no unified effort flag; "
+                f"ignoring effort='{self.effort}' (pass runtime-specific flags via args)\n"
+            )
+
     def build_command(self, prompt: Optional[str] = None) -> List[str]:
         """Construct the subprocess argument list for a headless run."""
+        self._warn_unsupported_effort()
         binary = self.resolve_binary()
         cmd = [binary]
         if self.model:
@@ -222,8 +241,9 @@ class BaseRunner:
         all_allowed_keys = {k.upper() for k in (self.ENV_ALLOW | self.RUNTIME_ENV_ALLOW | set(self.env_passthrough))}
         all_allowed_prefixes = tuple(p.upper() for p in (self.ENV_ALLOW_PREFIXES + self.RUNTIME_ENV_ALLOW_PREFIXES))
 
+        env_source = envcfg.load_env_vars(self.repo_root)
         env: Dict[str, str] = {}
-        for k, v in os.environ.items():
+        for k, v in env_source.items():
             ukey = k.upper()
             if ukey in all_allowed_keys or any(ukey.startswith(pfx) for pfx in all_allowed_prefixes):
                 env[k] = v
@@ -292,188 +312,257 @@ class BaseRunner:
         run_id: Optional[str] = None,
         handoff_note: Optional[str] = None,
         dry_run: Optional[bool] = None,
+        effort: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Launch headless runtime process, monitor execution, and record handoff run result."""
+        has_explicit_issue = bool(self.issue_slug)
         slug = self.resolve_active_issue()
+        persist_run = not (self.allow_adhoc and not has_explicit_issue)
         effective_run_id = str(run_id) if run_id is not None else self.run_id
         self.run_id = effective_run_id
         effective_model = model if model is not None else self.model
+        effective_effort = effort if effort is not None else self.effort
         effective_timeout = timeout if timeout is not None else self.timeout
         is_dry_run = self.dry_run if dry_run is None else bool(dry_run)
-        self.role = role
+        start_iso = session._utc_now_iso()
 
-        # 1. Initialize in-progress run record
-        record = handoff.create_run_record(
-            repo_root=self.repo_root,
-            slug=slug,
-            run_id=effective_run_id,
-            role=role,
-            runtime=self.runtime,
-            model=effective_model,
-            step=step,
-        )
-
-        cmd = self.build_command(brief)
-        env = self.build_env()
-
-        # 2. Handle dry-run preview
-        if is_dry_run:
-            dry_payload = {
-                "dry_run": True,
-                "command": cmd,
-                "role": role,
+        def _make_memory_record(
+            outcome: str,
+            exit_code: Optional[int],
+            changed_files: List[str],
+            usage: Optional[Dict[str, Any]],
+            note: Optional[str],
+            text_val: str = "",
+        ) -> Dict[str, Any]:
+            return {
+                "run_id": effective_run_id,
+                "role": str(role).lower().strip(),
                 "runtime": self.runtime,
-                "model": effective_model,
-                "timeout": effective_timeout,
-                "stdin_bytes": len(brief.encode("utf-8")) if self.brief_via_stdin else 0,
-                "env": env,
-                "env_overrides": self.env_overrides or {},
+                "model": effective_model.strip() if effective_model else None,
+                "step": step,
+                "start": start_iso,
+                "end": session._utc_now_iso(),
+                "exit_code": exit_code,
+                "outcome": outcome,
+                "changed_files": list(changed_files),
+                "usage": usage,
+                "handoff_note": note,
+                "text": text_val,
             }
-            stdout = json.dumps(dry_payload, indent=2)
-            stderr = ""
-            record = handoff.finish_run_record(
-                repo_root=self.repo_root,
-                slug=slug,
-                run_id=effective_run_id,
-                outcome="done",
-                exit_code=0,
-                changed_files=[],
-                usage=None,
-                handoff_note=handoff_note,
-            )
-            if isinstance(record, dict):
-                record.update(dry_payload)
+
+        prev_model = self.model
+        prev_effort = self.effort
+        prev_role = self.role
+        self.model = effective_model
+        self.effort = effective_effort
+        self.role = role
+        try:
+            # 1. Initialize in-progress run record (skipped in disk-free adhoc mode)
+            if persist_run:
+                record = handoff.create_run_record(
+                    repo_root=self.repo_root,
+                    slug=slug,
+                    run_id=effective_run_id,
+                    role=role,
+                    runtime=self.runtime,
+                    model=effective_model,
+                    step=step,
+                    start=start_iso,
+                )
+
+            cmd = self.build_command(brief)
+            env = self.build_env()
+
+            # 2. Handle dry-run preview
+            if is_dry_run:
+                dry_payload = {
+                    "dry_run": True,
+                    "command": cmd,
+                    "role": role,
+                    "runtime": self.runtime,
+                    "model": effective_model,
+                    "effort": effective_effort,
+                    "timeout": effective_timeout,
+                    "stdin_bytes": len(brief.encode("utf-8")) if self.brief_via_stdin else 0,
+                    "env": env,
+                    "env_overrides": self.env_overrides or {},
+                }
+                stdout = json.dumps(dry_payload, indent=2)
+                stderr = ""
+                if persist_run:
+                    record = handoff.finish_run_record(
+                        repo_root=self.repo_root,
+                        slug=slug,
+                        run_id=effective_run_id,
+                        outcome="done",
+                        exit_code=0,
+                        changed_files=[],
+                        usage=None,
+                        handoff_note=handoff_note,
+                    )
+                    if isinstance(record, dict):
+                        record.update(dry_payload)
+                        record["text"] = ""
+                else:
+                    record = _make_memory_record("done", 0, [], None, handoff_note, text_val="")
+                    record.update(dry_payload)
+                self.last_result = RunResult(
+                    run_id=effective_run_id,
+                    outcome="done",
+                    exit_code=0,
+                    stdout=stdout,
+                    stderr=stderr,
+                    duration_seconds=0.0,
+                    changed_files=[],
+                    usage=None,
+                    handoff_note=handoff_note,
+                    record=record,
+                    text="",
+                )
+                return record
+
+            # 3. Snapshot working tree prior to process launch
+            before_git = self._snapshot_git_status()
+            start_time = time.monotonic()
+
+            # 4. Spawn child process
+            kwargs = proc.spawn_group_kwargs()
+            stdin_mode = subprocess.PIPE if self.brief_via_stdin else subprocess.DEVNULL
+            try:
+                proc_obj = subprocess.Popen(
+                    cmd,
+                    cwd=self.repo_root,
+                    env=env,
+                    stdin=stdin_mode,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    **kwargs,
+                )
+            except (FileNotFoundError, OSError) as exc:
+                duration = time.monotonic() - start_time
+                if persist_run:
+                    record = handoff.finish_run_record(
+                        repo_root=self.repo_root,
+                        slug=slug,
+                        run_id=effective_run_id,
+                        outcome="fail",
+                        exit_code=127,
+                        changed_files=[],
+                        usage=None,
+                        handoff_note=None,
+                    )
+                    if isinstance(record, dict):
+                        record["text"] = ""
+                else:
+                    record = _make_memory_record("fail", 127, [], None, None, text_val="")
+                self.last_result = RunResult(
+                    run_id=effective_run_id,
+                    outcome="fail",
+                    exit_code=127,
+                    stdout="",
+                    stderr=str(exc),
+                    duration_seconds=duration,
+                    changed_files=[],
+                    usage=None,
+                    handoff_note=None,
+                    record=record,
+                    text="",
+                )
+                return record
+
+            # 5. Supervise process completion with timeout
+            timed_out = False
+            try:
+                input_text = brief if self.brief_via_stdin else None
+                stdout, stderr = proc_obj.communicate(input=input_text, timeout=effective_timeout)
+                exit_code = proc_obj.returncode
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                proc.kill_process_tree(proc_obj, grace=5.0)
+                try:
+                    stdout, stderr = proc_obj.communicate(timeout=10)
+                except (subprocess.TimeoutExpired, OSError):
+                    try:
+                        if proc_obj.stdout:
+                            proc_obj.stdout.close()
+                        if proc_obj.stderr:
+                            proc_obj.stderr.close()
+                    except OSError:
+                        pass
+                    stdout, stderr = "", ""
+                exit_code = 124
+
+            duration = time.monotonic() - start_time
+
+            # 6. Parse output and determine outcome
+            if timed_out:
+                outcome = "timeout"
+                parsed: Dict[str, Any] = {"usage": None, "changed_files": [], "handoff_note": None, "text": ""}
+            else:
+                parsed = self.parse_output(stdout, stderr, exit_code)
+                candidate_outcome = parsed.get("outcome")
+                if candidate_outcome in handoff.RUN_OUTCOMES:
+                    outcome = candidate_outcome
+                else:
+                    outcome = "done" if exit_code == 0 else "fail"
+
+            text_val = str(parsed.get("text") or "")
+
+            # 7. Collect changed files
+            after_git = self._snapshot_git_status()
+            git_files = self._diff_git_status(before_git, after_git)
+            parsed_files = list(parsed.get("changed_files") or [])
+            all_changed = sorted(set(git_files + parsed_files))
+
+            # 8. Check for handoff note
+            effective_note = handoff_note or parsed.get("handoff_note")
+            if persist_run and not effective_note:
+                note_path = handoff.get_handoff_path(self.repo_root, slug)
+                if os.path.isfile(note_path):
+                    effective_note = "handoff.md"
+
+            # 9. Finalize run record
+            if persist_run:
+                record = handoff.finish_run_record(
+                    repo_root=self.repo_root,
+                    slug=slug,
+                    run_id=effective_run_id,
+                    outcome=outcome,
+                    exit_code=exit_code,
+                    changed_files=all_changed,
+                    usage=parsed.get("usage"),
+                    handoff_note=effective_note,
+                )
+                if isinstance(record, dict):
+                    record["text"] = text_val
+            else:
+                record = _make_memory_record(
+                    outcome=outcome,
+                    exit_code=exit_code,
+                    changed_files=all_changed,
+                    usage=parsed.get("usage"),
+                    note=effective_note,
+                    text_val=text_val,
+                )
+
             self.last_result = RunResult(
                 run_id=effective_run_id,
-                outcome="done",
-                exit_code=0,
+                outcome=outcome,
+                exit_code=exit_code,
                 stdout=stdout,
                 stderr=stderr,
-                duration_seconds=0.0,
-                changed_files=[],
-                usage=None,
-                handoff_note=handoff_note,
-                record=record,
-            )
-            return record
-
-        # 3. Snapshot working tree prior to process launch
-        before_git = self._snapshot_git_status()
-        start_time = time.monotonic()
-
-        # 4. Spawn child process
-        kwargs = proc.spawn_group_kwargs()
-        stdin_mode = subprocess.PIPE if self.brief_via_stdin else subprocess.DEVNULL
-        try:
-            proc_obj = subprocess.Popen(
-                cmd,
-                cwd=self.repo_root,
-                env=env,
-                stdin=stdin_mode,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                **kwargs,
-            )
-        except (FileNotFoundError, OSError) as exc:
-            duration = time.monotonic() - start_time
-            record = handoff.finish_run_record(
-                repo_root=self.repo_root,
-                slug=slug,
-                run_id=effective_run_id,
-                outcome="fail",
-                exit_code=127,
-                changed_files=[],
-                usage=None,
-                handoff_note=None,
-            )
-            self.last_result = RunResult(
-                run_id=effective_run_id,
-                outcome="fail",
-                exit_code=127,
-                stdout="",
-                stderr=str(exc),
                 duration_seconds=duration,
-                changed_files=[],
-                usage=None,
-                handoff_note=None,
+                changed_files=all_changed,
+                usage=parsed.get("usage"),
+                handoff_note=effective_note,
                 record=record,
+                text=text_val,
             )
             return record
-
-        # 5. Supervise process completion with timeout
-        timed_out = False
-        try:
-            input_text = brief if self.brief_via_stdin else None
-            stdout, stderr = proc_obj.communicate(input=input_text, timeout=effective_timeout)
-            exit_code = proc_obj.returncode
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            proc.kill_process_tree(proc_obj, grace=5.0)
-            try:
-                stdout, stderr = proc_obj.communicate(timeout=10)
-            except (subprocess.TimeoutExpired, OSError):
-                try:
-                    if proc_obj.stdout:
-                        proc_obj.stdout.close()
-                    if proc_obj.stderr:
-                        proc_obj.stderr.close()
-                except OSError:
-                    pass
-                stdout, stderr = "", ""
-            exit_code = 124
-
-        duration = time.monotonic() - start_time
-
-        # 6. Parse output and determine outcome
-        if timed_out:
-            outcome = "timeout"
-            parsed: Dict[str, Any] = {"usage": None, "changed_files": [], "handoff_note": None}
-        else:
-            parsed = self.parse_output(stdout, stderr, exit_code)
-            candidate_outcome = parsed.get("outcome")
-            if candidate_outcome in handoff.RUN_OUTCOMES:
-                outcome = candidate_outcome
-            else:
-                outcome = "done" if exit_code == 0 else "fail"
-
-        # 7. Collect changed files
-        after_git = self._snapshot_git_status()
-        git_files = self._diff_git_status(before_git, after_git)
-        parsed_files = list(parsed.get("changed_files") or [])
-        all_changed = sorted(set(git_files + parsed_files))
-
-        # 8. Check for handoff note
-        effective_note = handoff_note or parsed.get("handoff_note")
-        if not effective_note:
-            note_path = handoff.get_handoff_path(self.repo_root, slug)
-            if os.path.isfile(note_path):
-                effective_note = "handoff.md"
-
-        # 9. Finalize run record
-        record = handoff.finish_run_record(
-            repo_root=self.repo_root,
-            slug=slug,
-            run_id=effective_run_id,
-            outcome=outcome,
-            exit_code=exit_code,
-            changed_files=all_changed,
-            usage=parsed.get("usage"),
-            handoff_note=effective_note,
-        )
-
-        self.last_result = RunResult(
-            run_id=effective_run_id,
-            outcome=outcome,
-            exit_code=exit_code,
-            stdout=stdout,
-            stderr=stderr,
-            duration_seconds=duration,
-            changed_files=all_changed,
-            usage=parsed.get("usage"),
-            handoff_note=effective_note,
-            record=record,
-        )
-        return record
+        finally:
+            self.model = prev_model
+            self.effort = prev_effort
+            self.role = prev_role

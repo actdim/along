@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 from typing import Any, Dict, List, Optional, Tuple, Union
 import ruamel.yaml
+
+from .. import envcfg, repo
 
 SCENARIO_JSON_SCHEMA: Dict[str, Any] = {
     "$schema": "http://json-schema.org/draft-07/schema#",
@@ -117,24 +120,41 @@ def validate_scenario_dict(data: Any) -> Tuple[bool, List[str]]:
     return len(errors) == 0, errors
 
 
-def load_scenario(path_or_content: Union[str, Dict[str, Any]]) -> Dict[str, Any]:
-    """Load scenario from file path, content string, or dict (supporting YAML and JSON)."""
+def load_scenario(
+    path_or_content: Union[str, Dict[str, Any]],
+    repo_root: Optional[str] = None,
+    env_dir: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Load scenario from file path, content string, or dict (supporting YAML and JSON).
+
+    Resolves ${env:VAR} and ${env:VAR:-default} expressions using os.environ,
+    scenario directory .env, <repo_root>/.along/.env, and <repo_root>/.env before
+    schema validation while leaving JS ${...} template literals untouched.
+    """
+    effective_env_dir = env_dir
     if isinstance(path_or_content, dict):
-        ok, errors = validate_scenario_dict(path_or_content)
-        if not ok:
-            raise ValueError(f"Scenario validation failed: {'; '.join(errors)}")
-        return path_or_content
+        data = copy.deepcopy(path_or_content)
+    else:
+        raw_text = path_or_content
+        if isinstance(path_or_content, str) and os.path.isfile(path_or_content):
+            if not effective_env_dir:
+                effective_env_dir = os.path.dirname(os.path.abspath(path_or_content))
+            with open(path_or_content, "r", encoding="utf-8") as handle:
+                raw_text = handle.read()
 
-    raw_text = path_or_content
-    if isinstance(path_or_content, str) and os.path.isfile(path_or_content):
-        with open(path_or_content, "r", encoding="utf-8") as handle:
-            raw_text = handle.read()
+        yaml = ruamel.yaml.YAML(typ="safe")
+        try:
+            data = yaml.load(raw_text)
+        except (ruamel.yaml.YAMLError, AttributeError, KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"Failed to parse scenario YAML/JSON: {exc}")
 
-    yaml = ruamel.yaml.YAML(typ="safe")
-    try:
-        data = yaml.load(raw_text)
-    except (ruamel.yaml.YAMLError, AttributeError, KeyError, TypeError, ValueError) as exc:
-        raise ValueError(f"Failed to parse scenario YAML/JSON: {exc}")
+    if isinstance(data, dict):
+        effective_root = repo_root
+        if not effective_root and effective_env_dir:
+            effective_root = repo.find_repo_root(effective_env_dir)
+        extra_dirs = (effective_env_dir,) if effective_env_dir else ()
+        env_map = envcfg.load_env_vars(repo_root=effective_root, extra_dirs=extra_dirs)
+        data = envcfg.interpolate_data(data, env_map)
 
     ok, errors = validate_scenario_dict(data)
     if not ok:

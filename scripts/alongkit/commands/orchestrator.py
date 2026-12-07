@@ -16,16 +16,107 @@ if __name__ == "__main__":
 import argparse
 import json
 import sys
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
-from .. import orchestrator, repo, session
+from .. import orchestration_profiles, orchestrator, repo, session
+
+
+def _handle_orchestrate_pipeline_command(repo_root: str, args: List[str]) -> int:
+    """CLI handler for `along orchestrate pipeline <config_or_template> [options]`."""
+    parser = argparse.ArgumentParser(
+        prog="along orchestrate pipeline",
+        description="Execute a declarative YAML/JSON stages: pipeline across CLI runtimes and shell stages.",
+    )
+    parser.add_argument("config", help="Path to pipeline YAML/JSON file or named template in .along/orchestration/")
+    parser.add_argument("--runtime", type=str, default=None, choices=orchestration_profiles.VALID_RUNTIMES, help="Override agent runtime")
+    parser.add_argument("--model", type=str, default=None, help="Override agent model identifier")
+    parser.add_argument("--effort", type=str, default=None, help="Override reasoning effort level")
+    parser.add_argument("--timeout", type=int, default=None, help="Override per-stage timeout in seconds")
+    parser.add_argument("--set", dest="set_vars", action="append", default=[], metavar="KEY=VAL", help="Set template variable")
+    parser.add_argument("--events-file", type=str, default=None, help="Append structured JSONL progress events to path")
+    parser.add_argument("--issue", "-i", type=str, default=None, help="Optional issue slug to bind pipeline run records")
+    parser.add_argument("--dry-run", action="store_true", help="Preview resolved stages, commands, and briefs without running")
+    parser.add_argument("--json", action="store_true", help="Output execution result as JSON")
+
+    if not args or args[0] in ("-h", "--help", "help"):
+        parser.print_help()
+        return 0
+
+    parsed = parser.parse_args(args)
+    set_vars: Dict[str, str] = {}
+    for item in parsed.set_vars:
+        if "=" not in item:
+            print(f"[Error] Invalid --set argument '{item}'. Expected KEY=VAL.", file=sys.stderr)
+            return 2
+        k, v = item.split("=", 1)
+        clean_k = k.strip()
+        if not clean_k:
+            print(f"[Error] Empty variable name in --set '{item}'.", file=sys.stderr)
+            return 2
+        set_vars[clean_k] = v
+
+    overrides: Dict[str, Any] = {}
+    if parsed.runtime:
+        overrides["runtime"] = parsed.runtime
+    if parsed.model:
+        overrides["model"] = parsed.model
+    if parsed.effort:
+        overrides["effort"] = parsed.effort
+    if parsed.timeout is not None:
+        overrides["timeout"] = parsed.timeout
+
+    try:
+        result = orchestrator.run_pipeline_orchestration(
+            pipeline=parsed.config,
+            repo_root=repo_root,
+            overrides=overrides or None,
+            set_vars=set_vars or None,
+            issue_slug=parsed.issue,
+            dry_run=parsed.dry_run,
+            events_file=parsed.events_file,
+            timeout=parsed.timeout,
+        )
+    except (FileNotFoundError, ValueError, OSError) as exc:
+        print(f"[Error] {exc}", file=sys.stderr)
+        return 1
+
+    if parsed.json:
+        print(json.dumps(result, indent=2))
+    else:
+        status = result.get("status", "unknown")
+        name = result.get("pipeline", "pipeline")
+        if status == "completed":
+            print(f"-> [Pipeline] '{name}' completed successfully ({len(result.get('stages', []))} stage record(s)).")
+        elif status == "dry-run":
+            print(f"-> [Pipeline] Dry run for '{name}' ({len(result.get('stages', []))} stage(s)):")
+            for stg in result.get("stages", []):
+                info = f"{stg.get('kind')}"
+                if stg.get("kind") == "agent":
+                    info += f" ({stg.get('runtime')}, model={stg.get('model')}, effort={stg.get('effort')}, brief={stg.get('brief_bytes')} bytes)"
+                else:
+                    info += f" (cmd={stg.get('command')})"
+                print(f"   - {stg.get('id')}: {info}")
+        elif status == "needs-input":
+            print(f"-> [Pipeline] '{name}' paused: {result.get('reason')}")
+        else:
+            print(f"-> [Pipeline] '{name}' {status}: {result.get('reason', 'stage failed')}", file=sys.stderr)
+
+    return 0 if result.get("status") in ("completed", "dry-run", "needs-input") else 1
 
 
 def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:
-    """CLI handler for `along orchestrate <slug> [options]`."""
+    """CLI handler for `along orchestrate <slug> [options]` and `along orchestrate pipeline ...`."""
+    if args and args[0].lower() == "pipeline":
+        return _handle_orchestrate_pipeline_command(repo_root, args[1:])
+
     parser = argparse.ArgumentParser(
         prog="along orchestrate",
         description="Cross-runtime multi-agent supervisor orchestrator for tiered model workflows.",
+        epilog=(
+            "Subcommands:\n"
+            "  along orchestrate pipeline <config_or_template.yaml> [options]  Execute declarative stages YAML pipeline"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("slug", nargs="?", help="Target issue slug (defaults to active session or in-progress issue)")
     parser.add_argument("--dry-run", action="store_true", help="Preview prompt payloads and simulated runs")

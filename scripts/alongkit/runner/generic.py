@@ -35,6 +35,10 @@ class GenericCliRunner(BaseRunner):
         extra_args: Optional[List[str]] = None,
         env_overrides: Optional[Dict[str, str]] = None,
         command_template: Optional[List[str]] = None,
+        role: Optional[str] = None,
+        env_passthrough: Optional[List[str]] = None,
+        allow_adhoc: bool = False,
+        effort: Optional[str] = None,
     ) -> None:
         super().__init__(
             repo_root=repo_root,
@@ -46,6 +50,10 @@ class GenericCliRunner(BaseRunner):
             dry_run=dry_run,
             extra_args=extra_args,
             env_overrides=env_overrides,
+            role=role,
+            env_passthrough=env_passthrough,
+            allow_adhoc=allow_adhoc,
+            effort=effort,
         )
         self.command_template = list(command_template) if command_template is not None else None
         self.stdout_lines: List[str] = []
@@ -53,6 +61,7 @@ class GenericCliRunner(BaseRunner):
 
     def build_command(self, prompt: Optional[str] = None) -> List[str]:
         """Construct command line arguments from custom template or generic binary invocation."""
+        self._warn_unsupported_effort()
         if self.command_template:
             cmd: List[str] = []
             has_placeholder = False

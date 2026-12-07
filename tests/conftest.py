@@ -56,7 +56,17 @@ def pytest_collection_modifyitems(config, items):
 
         selected.append(item)
 
-        if file_stem in INTEGRATION_MODULES or mod_name in INTEGRATION_MODULES or item.nodeid in INTEGRATION_TESTS:
+        dotted_nodeid = item.nodeid.replace("\\", "/")
+        if dotted_nodeid.startswith("tests/"):
+            dotted_nodeid = dotted_nodeid[len("tests/"):]
+        dotted_nodeid = dotted_nodeid.replace(".py::", ".").replace("::", ".")
+
+        if (
+            file_stem in INTEGRATION_MODULES
+            or mod_name in INTEGRATION_MODULES
+            or item.nodeid in INTEGRATION_TESTS
+            or dotted_nodeid in INTEGRATION_TESTS
+        ):
             item.add_marker(pytest.mark.integration)
 
     if deselected:

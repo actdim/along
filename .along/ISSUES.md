@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(feat)` [universal-pipeline-orchestrator](ISSUES/feat--universal-pipeline-orchestrator.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(bug)` [dashboard-search-modal-input](ISSUES/bug--dashboard-search-modal-input.md) - plan approved
@@ -63,9 +63,9 @@
 - [ ] `(task)` [reconcile-dashboard-ui-core-conventions](ISSUES/task--reconcile-dashboard-ui-core-conventions.md)
 
 ## Done (recent)
+- [x] `(feat)` [universal-pipeline-orchestrator](ISSUES/done/feat--universal-pipeline-orchestrator.md)
 - [x] `(feat)` [webdev-dashboard-visual-testing](ISSUES/done/feat--webdev-dashboard-visual-testing.md)
 - [~] `(feat)` [runtime-integration-tests-local-llm](ISSUES/done/feat--runtime-integration-tests-local-llm.md)
 - [~] `(feat)` [local-llm-substrate-env-config](ISSUES/done/feat--local-llm-substrate-env-config.md)
 - [~] `(feat)` [local-llm-runtime-harness](ISSUES/done/feat--local-llm-runtime-harness.md)
-- [x] `(bug)` [webdev-hud-csp-and-viewport](ISSUES/done/bug--webdev-hud-csp-and-viewport.md)
-<!-- 386 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 387 older completed issue(s) archived in .along/ISSUES/done/ -->

@@ -44,6 +44,10 @@ class AntigravityRunner(BaseRunner):
         model: Optional[str] = None,
         timeout: Optional[int] = None,
         env_overrides: Optional[Dict[str, str]] = None,
+        role: Optional[str] = None,
+        env_passthrough: Optional[List[str]] = None,
+        allow_adhoc: bool = False,
+        effort: Optional[str] = None,
     ) -> None:
         super().__init__(
             repo_root=repo_root,
@@ -55,6 +59,10 @@ class AntigravityRunner(BaseRunner):
             dry_run=dry_run,
             extra_args=extra_args,
             env_overrides=env_overrides,
+            role=role,
+            env_passthrough=env_passthrough,
+            allow_adhoc=allow_adhoc,
+            effort=effort,
         )
         self.otel_endpoint = otel_endpoint
 

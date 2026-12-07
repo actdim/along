@@ -66,6 +66,8 @@ class DeepSeekHarnessRunner(BaseRunner):
         env_passthrough: Optional[List[str]] = None,
         brief_via_stdin: bool = True,
         timeout_seconds: Optional[Union[int, float]] = None,
+        allow_adhoc: bool = False,
+        effort: Optional[str] = None,
     ) -> None:
         raw_timeout = timeout if timeout is not None else timeout_seconds
         if raw_timeout is None:
@@ -84,6 +86,8 @@ class DeepSeekHarnessRunner(BaseRunner):
             env_overrides=env_overrides,
             role=role,
             env_passthrough=env_passthrough,
+            allow_adhoc=allow_adhoc,
+            effort=effort,
         )
         self.brief_via_stdin = bool(brief_via_stdin)
         self.timeout_seconds = raw_timeout
@@ -143,6 +147,7 @@ class DeepSeekHarnessRunner(BaseRunner):
 
     def build_command(self, prompt: Optional[str] = None) -> List[str]:
         """Construct command line arguments for DSH headless execution."""
+        self._warn_unsupported_effort()
         binary = self.resolve_binary()
         cmd = [
             binary,
@@ -184,6 +189,7 @@ class DeepSeekHarnessRunner(BaseRunner):
         handoff_note: Optional[str] = None,
         dry_run: Optional[bool] = None,
         timeout_seconds: Optional[Union[int, float]] = None,
+        effort: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Launch headless DSH process with a mandatory timeout safety net."""
         eff_timeout = timeout if timeout is not None else (
@@ -202,6 +208,7 @@ class DeepSeekHarnessRunner(BaseRunner):
             run_id=run_id,
             handoff_note=handoff_note,
             dry_run=dry_run,
+            effort=effort,
         )
 
     def parse_output(self, stdout: str, stderr: str, exit_code: int) -> Dict[str, Any]:

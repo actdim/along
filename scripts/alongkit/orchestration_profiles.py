@@ -20,7 +20,9 @@ import copy
 import json
 import os
 import re
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+
+from . import envcfg, repo
 
 MODE_DIRECT: str = "direct"
 MODE_TEAM_NATIVE: str = "team-native"
@@ -45,6 +47,9 @@ VALID_RUNTIMES: Tuple[str, ...] = (
 
 PROFILES_DIR_NAME: str = "orchestration"
 DEFAULT_TIMEOUT: int = 1800
+VALID_EXTRACTS: Tuple[str, ...] = ("raw", "markdown", "yaml", "json")
+DEFAULT_STAGE_MAX_RETRIES: int = 2
+_VAR_REF_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 BUILTIN_PROFILES: Dict[str, Dict[str, Any]] = {
     "direct": {
@@ -156,36 +161,401 @@ def validate_profile_dict(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
     return len(errors) == 0, errors
 
 
-def load_profile_from_file(file_path: str) -> Dict[str, Any]:
-    """Parse a profile from a YAML or JSON file."""
-    if not os.path.isfile(file_path):
-        raise FileNotFoundError(f"Profile file not found: {file_path}")
+def is_pipeline_dict(data: Any) -> bool:
+    """Return True if data represents a declarative stages pipeline configuration."""
+    return isinstance(data, dict) and "stages" in data
 
+
+def substitute_vars(obj: Any, vars_map: Mapping[str, str]) -> Any:
+    """Replace {var} placeholders matching keys in vars_map while leaving all other braces intact.
+
+    Never uses Python str.format(), so JSON literals, shell braces, and JS snippets survive.
+    """
+    if not vars_map:
+        return copy.deepcopy(obj)
+
+    def _sub_str(text: str) -> str:
+        if "{" not in text:
+            return text
+        return _VAR_REF_RE.sub(
+            lambda m: str(vars_map[m.group(1)]) if m.group(1) in vars_map else m.group(0),
+            text,
+        )
+
+    def _walk(node: Any) -> Any:
+        if isinstance(node, str):
+            return _sub_str(node)
+        if isinstance(node, dict):
+            return {k: _walk(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [_walk(item) for item in node]
+        if isinstance(node, tuple):
+            return tuple(_walk(item) for item in node)
+        return node
+
+    return _walk(obj)
+
+
+def _normalize_stage_dict(raw_stage: Dict[str, Any], idx: int, defaults: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize a stage entry (run: or agent:) into a flat canonical stage dictionary."""
+    stage = copy.deepcopy(raw_stage)
+    agent_block = stage.pop("agent", None)
+    if isinstance(agent_block, dict):
+        merged = copy.deepcopy(agent_block)
+        for k, v in stage.items():
+            merged[k] = v
+        stage = merged
+
+    stage_id = str(stage.get("id") or f"stage-{idx + 1}").strip()
+    stage["id"] = stage_id
+
+    if "run" in stage or str(stage.get("type") or "").strip().lower() == "run":
+        stage["kind"] = "run"
+        if "run" not in stage and "command" in stage:
+            stage["run"] = stage["command"]
+        if stage.get("timeout") is None and defaults.get("timeout") is not None:
+            stage["timeout"] = defaults.get("timeout")
+        if stage.get("working_dir") is None and defaults.get("working_dir") is not None:
+            stage["working_dir"] = defaults.get("working_dir")
+        return stage
+
+    stage["kind"] = "agent"
+    if not stage.get("runtime"):
+        stage["runtime"] = defaults.get("runtime") or "claude-code"
+    else:
+        stage["runtime"] = str(stage["runtime"]).strip().lower()
+
+    if stage.get("model") is None and defaults.get("model") is not None:
+        stage["model"] = defaults.get("model")
+    if stage.get("effort") is None and defaults.get("effort") is not None:
+        stage["effort"] = defaults.get("effort")
+    if stage.get("timeout") is None and defaults.get("timeout") is not None:
+        stage["timeout"] = defaults.get("timeout")
+    if stage.get("working_dir") is None and defaults.get("working_dir") is not None:
+        stage["working_dir"] = defaults.get("working_dir")
+
+    default_args = list(defaults.get("args") or []) if isinstance(defaults.get("args"), list) else []
+    stage_args = list(stage.get("args") or []) if isinstance(stage.get("args"), list) else []
+    stage["args"] = default_args + stage_args
+
+    default_env = list(defaults.get("env_passthrough") or []) if isinstance(defaults.get("env_passthrough"), list) else []
+    stage_env = list(stage.get("env_passthrough") or []) if isinstance(stage.get("env_passthrough"), list) else []
+    combined_env: List[str] = []
+    for item in default_env + stage_env:
+        s_item = str(item)
+        if s_item not in combined_env:
+            combined_env.append(s_item)
+    stage["env_passthrough"] = combined_env
+    return stage
+
+
+def validate_pipeline_dict(data: Any) -> Tuple[bool, List[str]]:
+    """Validate a declarative stages: pipeline configuration dictionary."""
+    errors: List[str] = []
+    if not isinstance(data, dict):
+        return False, ["Pipeline must be a dictionary/mapping object"]
+
+    if "name" in data and (not isinstance(data["name"], str) or not data["name"].strip()):
+        errors.append("Pipeline 'name' must be a non-empty string when provided")
+
+    defaults = data.get("defaults")
+    if defaults is not None:
+        if not isinstance(defaults, dict):
+            errors.append("Pipeline 'defaults' must be a dictionary")
+            defaults = {}
+        else:
+            def_rt = defaults.get("runtime")
+            if def_rt is not None and str(def_rt).strip().lower() not in VALID_RUNTIMES:
+                errors.append(
+                    f"Pipeline defaults specifies invalid runtime '{def_rt}'. "
+                    f"Expected one of: {list(VALID_RUNTIMES)}"
+                )
+            def_to = defaults.get("timeout")
+            if def_to is not None:
+                if isinstance(def_to, bool) or not isinstance(def_to, (int, float)) or float(def_to) <= 0:
+                    errors.append("Pipeline defaults.timeout must be a positive number")
+            for list_field in ("args", "env_passthrough"):
+                val = defaults.get(list_field)
+                if val is not None and not isinstance(val, list):
+                    errors.append(f"Pipeline defaults.{list_field} must be a list")
+    else:
+        defaults = {}
+
+    stages = data.get("stages")
+    if not isinstance(stages, list) or len(stages) == 0:
+        errors.append("Pipeline must declare a non-empty list under 'stages'")
+        return False, errors
+
+    seen_ids: Set[str] = set()
+    for idx, raw_stage in enumerate(stages):
+        if not isinstance(raw_stage, dict):
+            errors.append(f"Stage at index {idx} must be a dictionary")
+            continue
+
+        raw_id = raw_stage.get("id")
+        if raw_id is not None and (not isinstance(raw_id, str) or not raw_id.strip()):
+            errors.append(f"Stage at index {idx} has invalid empty 'id'")
+            stage_id = f"stage-{idx + 1}"
+        else:
+            stage_id = str(raw_id).strip() if raw_id is not None else f"stage-{idx + 1}"
+
+        if stage_id in seen_ids:
+            errors.append(f"Duplicate stage id '{stage_id}' at index {idx}")
+        seen_ids.add(stage_id)
+
+        agent_sub = raw_stage.get("agent")
+        if agent_sub is not None and not isinstance(agent_sub, dict):
+            errors.append(f"Stage '{stage_id}' field 'agent' must be a mapping")
+            continue
+
+        stage_type = str(raw_stage.get("type") or "").strip().lower()
+        has_run = "run" in raw_stage or stage_type == "run"
+        has_agent_keys = bool(
+            agent_sub is not None
+            or stage_type == "agent"
+            or "prompt" in raw_stage
+            or "prompt_file" in raw_stage
+        )
+        if has_run and has_agent_keys:
+            errors.append(f"Stage '{stage_id}' cannot specify both 'run' and agent stage fields")
+            continue
+
+        if has_run:
+            run_cmd = raw_stage.get("run") if "run" in raw_stage else raw_stage.get("command")
+            if isinstance(run_cmd, str):
+                if not run_cmd.strip():
+                    errors.append(f"Stage '{stage_id}' has empty 'run' command")
+            elif isinstance(run_cmd, list):
+                if not run_cmd or not all(isinstance(t, str) and t.strip() for t in run_cmd):
+                    errors.append(f"Stage '{stage_id}' 'run' list must contain non-empty strings")
+            else:
+                errors.append(f"Stage '{stage_id}' missing valid 'run' command string or list")
+        else:
+            merged_agent: Dict[str, Any] = {}
+            if isinstance(agent_sub, dict):
+                merged_agent.update(agent_sub)
+            merged_agent.update(raw_stage)
+
+            rt = merged_agent.get("runtime") or defaults.get("runtime") or "claude-code"
+            rt_norm = str(rt).strip().lower()
+            if rt_norm not in VALID_RUNTIMES:
+                errors.append(
+                    f"Stage '{stage_id}' specifies invalid runtime '{rt}'. Expected one of: {list(VALID_RUNTIMES)}"
+                )
+
+            prompt_val = merged_agent.get("prompt")
+            prompt_file = merged_agent.get("prompt_file")
+            if not (isinstance(prompt_val, str) and prompt_val.strip()) and not (
+                isinstance(prompt_file, str) and prompt_file.strip()
+            ):
+                errors.append(f"Agent stage '{stage_id}' must declare 'prompt' or 'prompt_file'")
+
+            extract_val = merged_agent.get("extract")
+            if extract_val is not None:
+                if not isinstance(extract_val, str) or extract_val.strip().lower() not in VALID_EXTRACTS:
+                    errors.append(
+                        f"Stage '{stage_id}' has invalid extract='{extract_val}'. "
+                        f"Expected one of: {list(VALID_EXTRACTS)}"
+                    )
+
+            for list_field in ("skills", "context_files", "args", "env_passthrough"):
+                val = merged_agent.get(list_field)
+                if val is not None and (not isinstance(val, list) or not all(isinstance(x, str) for x in val)):
+                    errors.append(f"Stage '{stage_id}' field '{list_field}' must be a list of strings")
+
+            if "expect_verdict" in merged_agent and not isinstance(merged_agent["expect_verdict"], bool):
+                errors.append(f"Stage '{stage_id}' field 'expect_verdict' must be a boolean")
+
+        validate_cmd = raw_stage.get("validate")
+        if validate_cmd is not None:
+            if not isinstance(validate_cmd, str) or not validate_cmd.strip():
+                errors.append(f"Stage '{stage_id}' field 'validate' must be a non-empty command string")
+
+        timeout_val = raw_stage.get("timeout")
+        if timeout_val is not None:
+            if isinstance(timeout_val, bool) or not isinstance(timeout_val, (int, float)) or float(timeout_val) <= 0:
+                errors.append(f"Stage '{stage_id}' field 'timeout' must be a positive number")
+
+        on_fail = raw_stage.get("on_fail")
+        if on_fail is not None:
+            if not isinstance(on_fail, str) or not on_fail.strip():
+                errors.append(f"Stage '{stage_id}' field 'on_fail' must be a non-empty stage id")
+            elif on_fail.strip() not in seen_ids:
+                errors.append(
+                    f"Stage '{stage_id}' on_fail target '{on_fail}' must reference the current stage "
+                    "or an earlier stage id"
+                )
+
+        max_retries = raw_stage.get("max_retries")
+        if max_retries is not None:
+            if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
+                errors.append(f"Stage '{stage_id}' field 'max_retries' must be a non-negative integer")
+
+    return len(errors) == 0, errors
+
+
+def _parse_yaml_or_json(file_path: str) -> Any:
+    """Parse a YAML or JSON configuration file."""
     with open(file_path, "r", encoding="utf-8") as f:
         raw = f.read()
 
-    data: Optional[Dict[str, Any]] = None
     if file_path.endswith((".yaml", ".yml")):
+        from . import bootstrap
+        ruamel_yaml = bootstrap.require("ruamel.yaml")
+        yaml = ruamel_yaml.YAML(typ="safe")
         try:
-            from . import bootstrap
-            ruamel = bootstrap.require("ruamel.yaml")
-            yaml = ruamel.YAML(typ="safe")
-            data = yaml.load(raw)
-        except Exception:
-            # Fallback if json formatted
+            return yaml.load(raw)
+        except (ruamel_yaml.YAMLError, OSError, ValueError, TypeError, AttributeError) as yaml_exc:
             try:
-                data = json.loads(raw)
-            except Exception as e:
-                raise ValueError(f"Failed to parse YAML profile '{file_path}': {e}")
+                return json.loads(raw)
+            except (json.JSONDecodeError, ValueError) as json_exc:
+                raise ValueError(f"Failed to parse YAML profile '{file_path}': {yaml_exc}") from json_exc
+    return json.loads(raw)
+
+
+def resolve_pipeline_path(config_or_template: str, repo_root: Optional[str] = None) -> str:
+    """Resolve a pipeline file path or named template under .along/orchestration/."""
+    raw = str(config_or_template or "").strip()
+    if not raw:
+        raise FileNotFoundError("Pipeline path or template name is empty")
+
+    if os.path.isfile(raw):
+        return repo.canonical_path(raw)
+
+    if repo_root:
+        rel_candidate = os.path.join(repo_root, raw)
+        if os.path.isfile(rel_candidate):
+            return repo.canonical_path(rel_candidate)
+
+        pdir = get_profiles_dir(repo_root)
+        for ext in ("", ".yaml", ".yml", ".json"):
+            tpl_candidate = os.path.join(pdir, f"{raw}{ext}")
+            if os.path.isfile(tpl_candidate):
+                return repo.canonical_path(tpl_candidate)
+
+    raise FileNotFoundError(f"Pipeline configuration not found: '{config_or_template}'")
+
+
+def load_pipeline_config(
+    source: Any,
+    repo_root: Optional[str] = None,
+    overrides: Optional[Dict[str, Any]] = None,
+    set_vars: Optional[Mapping[str, str]] = None,
+) -> Dict[str, Any]:
+    """Load, .env-interpolate, {var}-substitute, and validate a stages: pipeline config."""
+    config_path: Optional[str] = None
+    if isinstance(source, dict):
+        data = copy.deepcopy(source)
+    elif isinstance(source, str):
+        config_path = resolve_pipeline_path(source, repo_root=repo_root)
+        data = _parse_yaml_or_json(config_path)
     else:
-        data = json.loads(raw)
+        raise ValueError(f"Unsupported pipeline source type: {type(source).__name__}")
 
     if not isinstance(data, dict):
+        raise ValueError("Pipeline configuration must be a YAML/JSON mapping")
+
+    config_dir = (
+        os.path.dirname(config_path)
+        if config_path
+        else (repo.canonical_path(repo_root) if repo_root else os.getcwd())
+    )
+    effective_root = repo.canonical_path(repo_root) if repo_root else repo.find_repo_root(config_dir)
+
+    env_map = envcfg.load_env_vars(repo_root=effective_root, extra_dirs=(config_dir,))
+    data = envcfg.interpolate_data(data, env_map)
+
+    vars_map: Dict[str, str] = {
+        "workspace": effective_root,
+        "config_dir": config_dir,
+    }
+    raw_var_specs: Dict[str, str] = {}
+    raw_vars = data.get("vars")
+    if isinstance(raw_vars, dict):
+        for k, v in raw_vars.items():
+            if v is not None:
+                raw_var_specs[str(k)] = str(v)
+    if set_vars:
+        for k, v in set_vars.items():
+            raw_var_specs[str(k)] = envcfg.resolve_env_string(str(v), env_map)
+    for k, v in raw_var_specs.items():
+        vars_map[k] = v
+    for _ in range(5):
+        changed = False
+        for k, v in raw_var_specs.items():
+            resolved_v = substitute_vars(v, vars_map)
+            if resolved_v != vars_map.get(k):
+                vars_map[k] = resolved_v
+                changed = True
+        if not changed:
+            break
+
+    data = substitute_vars(data, vars_map)
+
+    if config_path and not data.get("name"):
+        data["name"] = os.path.splitext(os.path.basename(config_path))[0]
+    elif not data.get("name"):
+        data["name"] = "pipeline"
+
+    valid, errors = validate_pipeline_dict(data)
+    if not valid:
+        label = config_path or data.get("name", "inline")
+        raise ValueError(f"Invalid pipeline in '{label}': {'; '.join(errors)}")
+
+    defaults = copy.deepcopy(data.get("defaults") or {})
+    if overrides:
+        if overrides.get("runtime"):
+            defaults["runtime"] = str(overrides["runtime"]).strip().lower()
+        if overrides.get("model"):
+            defaults["model"] = str(overrides["model"]).strip()
+        if overrides.get("effort"):
+            defaults["effort"] = str(overrides["effort"]).strip()
+        if overrides.get("timeout") is not None:
+            defaults["timeout"] = int(overrides["timeout"])
+
+    normalized_stages: List[Dict[str, Any]] = []
+    for idx, raw_stage in enumerate(data["stages"]):
+        stage = _normalize_stage_dict(raw_stage, idx, defaults)
+        if overrides:
+            if stage["kind"] == "agent":
+                if overrides.get("runtime"):
+                    stage["runtime"] = str(overrides["runtime"]).strip().lower()
+                if overrides.get("model"):
+                    stage["model"] = str(overrides["model"]).strip()
+                if overrides.get("effort"):
+                    stage["effort"] = str(overrides["effort"]).strip()
+            if overrides.get("timeout") is not None:
+                stage["timeout"] = int(overrides["timeout"])
+        normalized_stages.append(stage)
+
+    data["defaults"] = defaults
+    data["stages"] = normalized_stages
+    data["_config_dir"] = config_dir
+    data["_config_path"] = config_path
+    data["_vars"] = vars_map
+    return data
+
+
+def load_profile_from_file(file_path: str, repo_root: Optional[str] = None) -> Dict[str, Any]:
+    """Parse a profile or pipeline from a YAML or JSON file with .env interpolation."""
+    if not os.path.isfile(file_path):
+        raise FileNotFoundError(f"Profile file not found: {file_path}")
+
+    data = _parse_yaml_or_json(file_path)
+    if not isinstance(data, dict):
         raise ValueError(f"Profile content in '{file_path}' must be a YAML/JSON mapping")
+
+    file_dir = os.path.dirname(os.path.abspath(file_path))
+    effective_root = repo_root or repo.find_repo_root(file_dir)
+    env_map = envcfg.load_env_vars(repo_root=effective_root, extra_dirs=(file_dir,))
+    data = envcfg.interpolate_data(data, env_map)
 
     base_name = os.path.splitext(os.path.basename(file_path))[0]
     if "name" not in data:
         data["name"] = base_name
+
+    if is_pipeline_dict(data):
+        return load_pipeline_config(file_path, repo_root=effective_root)
 
     valid, errors = validate_profile_dict(data)
     if not valid:
@@ -229,6 +599,8 @@ def resolve_orchestration_profile(
                 else:
                     data = json.loads(content)
                 if isinstance(data, dict):
+                    env_map = envcfg.load_env_vars(repo_root=repo_root, extra_dirs=(os.path.dirname(cpath),))
+                    data = envcfg.interpolate_data(data, env_map)
                     orch = data.get("orchestration") or data.get("orchestrator")
                     if isinstance(orch, str) and orch.strip():
                         clean_name = orch.strip()
@@ -266,7 +638,7 @@ def resolve_orchestration_profile(
             for ext in (".yaml", ".yml", ".json"):
                 candidate = os.path.join(pdir, f"{clean_name}{ext}")
                 if os.path.isfile(candidate):
-                    profile_data = load_profile_from_file(candidate)
+                    profile_data = load_profile_from_file(candidate, repo_root=repo_root)
                     break
 
         # Search in built-ins

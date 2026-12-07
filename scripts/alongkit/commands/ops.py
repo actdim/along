@@ -17,7 +17,7 @@ import os
 import shlex
 import shutil
 import sys
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from .. import proc, repo
 from alongkit.exceptions import CommandError, ValidationError
@@ -210,7 +210,7 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
         print("")
         print("Agent Runtime Runner:")
         print("  along run antigravity [--dry-run] [-i|--issue <slug>] [--run-id <id>] [--endpoint <url>] [--binary <path>]")
-        print(f"  along run [{adapter_choices}] [--dry-run] [-i|--issue <slug>] [--model <model>] [--timeout <sec>]")
+        print(f"  along run [{adapter_choices}] [--dry-run] [-i|--issue <slug>] [--model <model>] [--effort <level>] [--timeout <sec>]")
         print("  Supervise agent process, enforce workspace containment, and capture telemetry/handoff records.")
         print("")
         print("Lifecycle Command Proxy:")
@@ -285,9 +285,11 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
         supports_base_url = bool(getattr(runner_cls, "supports_base_url", False))
         sub_args = args[1:]
         dry_run = False
+        allow_adhoc = False
         issue_slug = None
         run_id = None
         model = None
+        effort = None
         timeout = None
         binary = None
         brief = "Execute assigned issue tasks."
@@ -301,6 +303,9 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
             if arg in ("--dry-run", "-n"):
                 dry_run = True
                 i += 1
+            elif arg == "--adhoc":
+                allow_adhoc = True
+                i += 1
             elif arg in ("--issue", "-i") and i + 1 < len(sub_args):
                 issue_slug = sub_args[i + 1]
                 i += 2
@@ -310,6 +315,12 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
             elif arg in ("--model", "-m") and i + 1 < len(sub_args):
                 model = sub_args[i + 1]
                 i += 2
+            elif arg == "--effort" and i + 1 < len(sub_args):
+                effort = sub_args[i + 1]
+                i += 2
+            elif arg.startswith("--effort="):
+                effort = arg.split("=", 1)[1]
+                i += 1
             elif arg in ("--timeout",) and i + 1 < len(sub_args):
                 try:
                     timeout = int(sub_args[i + 1])
@@ -333,9 +344,11 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
                 print(f"Usage: along run {target_subcmd} [options] [-- <extra-args...>]")
                 print("Options:")
                 print("  --dry-run, -n          Preview configured environment and parameters without spawning")
+                print("  --adhoc                Allow running without an active issue (no session disk writes)")
                 print("  -i, --issue <slug>     Bind run to specific active issue (defaults to in-progress issue)")
                 print("  --run-id <id>          Explicit run ID for handoff run record")
                 print("  -m, --model <name>     Model identifier override")
+                print("  --effort <level>       Reasoning effort level (low, medium, high, max)")
                 print("  --timeout <seconds>    Process timeout in seconds")
                 print("  -b, --binary <path>    Explicit path to CLI binary")
                 print("  -p, --brief <text>     Brief or prompt text for headless execution")
@@ -355,9 +368,11 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
             "issue_slug": issue_slug,
             "run_id": run_id,
             "model": model,
+            "effort": effort,
             "timeout": timeout,
             "binary_path": binary,
             "dry_run": dry_run,
+            "allow_adhoc": allow_adhoc,
             "extra_args": pass_args,
         }
         if base_url:
@@ -368,7 +383,13 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
 
         try:
             adapter = get_runner(target_subcmd, **runner_kwargs)
-            record = adapter.execute_run(brief=brief, role=role, model=model, timeout=timeout)
+            record = adapter.execute_run(
+                brief=brief,
+                role=role,
+                model=model,
+                timeout=timeout,
+                effort=effort,
+            )
         except RuntimeError as exc:
             sys.stderr.write(f"[Along Runner Error] {exc}\n")
             return 1

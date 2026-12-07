@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
-from .. import proc, repo
+from .. import envcfg, proc, repo
 from ..proc import is_pid_alive
 from . import config
 
@@ -215,7 +215,7 @@ def serve_up(
     webdev_cfg = cfg or config.load_config(root)
     state = load_services_state(root)
     log_dir = get_services_log_dir(root)
-    env_file = config.load_env_file(root)
+    env_file = envcfg.load_env_vars(root)
 
     targets = service_names or list(webdev_cfg.services.keys())
     if not targets:

@@ -59,6 +59,10 @@ class ClaudeCodeRunner(BaseRunner):
         ]
         if self.model:
             cmd.extend(["--model", self.model])
+        if self.effort:
+            has_effort = any(tok == "--effort" or tok.startswith("--effort=") for tok in self.extra_args)
+            if not has_effort:
+                cmd.extend(["--effort", str(self.effort)])
         role = self.role or "implementer"
         r_args = self.role_args(role)
         cmd = merge_args(cmd, r_args, self.VALUE_FLAGS)

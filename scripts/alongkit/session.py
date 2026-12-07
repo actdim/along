@@ -1951,7 +1951,11 @@ def unrecorded_files(repo_root: str, slug: str) -> List[str]:
                 parts = rel_path.split("/")
                 if parts[0] == "reviews" and len(parts) == 2 and parts[1].endswith(".md"):
                     continue
-                if parts[0] == "runs" and len(parts) == 2 and parts[1].endswith(".json"):
+                if parts[0] == "runs" and len(parts) == 2 and (
+                    parts[1].endswith(".json")
+                    or parts[1].endswith(".events.jsonl")
+                    or parts[1].endswith(".checkpoint.json")
+                ):
                     continue
                 if parts[0] == "questions" and len(parts) == 2 and parts[1].endswith(".md"):
                     continue

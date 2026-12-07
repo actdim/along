@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: universal-pipeline-orchestrator
 type: feat
-status: in-progress
+status: done
+completed: 2026-12-07
 priority: high
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-07
 agent: antigravity
 tags: [orchestrator, pipeline, opencode, env, runner, integration]
 blocked_by: []
@@ -34,9 +35,9 @@ Currently, Along's external CLI orchestration (`along orchestrate`) and YAML con
 
 ## Acceptance Criteria
 
-- [ ] `alongkit.envcfg` resolves `.env` (`${env:VAR}` and `${env:VAR:-default}`) consistently across orchestration YAML configs, `.along/webdev.yaml`, and `webdev` scenario YAMLs while preserving service secret masking and ignoring JS `${...}` template literals.
-- [ ] `along orchestrate pipeline <config.yaml>` executes unified `stages:` pipelines (supporting `run:`, `agent:` with `skills`, `context_files`, `output_file`/`extract`, `validate`, `expect_verdict`, and bounded `on_fail` loops) without requiring `mode:` or an active `.along/ISSUES/` session.
-- [ ] `BaseRunner` supports `allow_adhoc`, `effort` translation, and `RunResult.text`; `OpenCodeRunner` passes multiline Windows prompts safely via `--file`.
-- [ ] `PipelineOrchestrator` emits structured stage progress events (`on_event` + `--events-file` JSONL) and `orchestrator.py` handles `signal.signal()` safely outside the main thread.
-- [ ] Non-WebDev two-stage OpenCode pipeline fixture (`tests/pipelines/opencode-two-stage/pipeline.yaml`) reads `ALONG_OPENCODE_MODEL` from `.env`, passes Stage 1 output into Stage 2, and is covered by hermetic unit tests plus an opt-in live `ALONG_LIVE_LLM_TESTS=1` test in `tests/test_pipeline_orchestrator.py`.
-- [ ] Automated tests (`test_pipeline_orchestrator.py`, `test_orchestrator.py`, `test_orchestration_profiles.py`, `test_webdev_services.py`, full suite) pass cleanly.
+- [x] `alongkit.envcfg` resolves `.env` (`${env:VAR}` and `${env:VAR:-default}`) consistently across orchestration YAML configs, `.along/webdev.yaml`, and `webdev` scenario YAMLs while preserving service secret masking and ignoring JS `${...}` template literals.
+- [x] `along orchestrate pipeline <config.yaml>` executes unified `stages:` pipelines (supporting `run:`, `agent:` with `skills`, `context_files`, `output_file`/`extract`, `validate`, `expect_verdict`, and bounded `on_fail` loops) without requiring `mode:` or an active `.along/ISSUES/` session.
+- [x] `BaseRunner` supports `allow_adhoc`, `effort` translation, and `RunResult.text`; `OpenCodeRunner` passes multiline Windows prompts safely via `--file`.
+- [x] `PipelineOrchestrator` emits structured stage progress events (`on_event` + `--events-file` JSONL) and `orchestrator.py` handles `signal.signal()` safely outside the main thread.
+- [x] Non-WebDev two-stage OpenCode pipeline fixture (`tests/pipelines/opencode-two-stage/pipeline.yaml`) reads `ALONG_OPENCODE_MODEL` from `.env`, passes Stage 1 output into Stage 2, and is covered by hermetic unit tests plus an opt-in live `ALONG_LIVE_LLM_TESTS=1` test in `tests/test_pipeline_orchestrator.py`.
+- [x] Automated tests (`test_pipeline_orchestrator.py`, `test_orchestrator.py`, `test_orchestration_profiles.py`, `test_webdev_services.py`, full suite) pass cleanly.
