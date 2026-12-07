@@ -2217,7 +2217,8 @@ Substrate for web development services, interactive browser sessions, visual pro
   - `schema`: Print declarative scenario JSON Schema.
   - `serve`: Manage application dev services lifecycle (`up`, `status`, `logs`, `down`).
   - `session`: Interactive browser session daemon (`start`, `step`, `batch`, `save`, `status`, `stop`).
-  - `run`: Run Playwright script or declarative YAML scenario (`--issue`, `--check`, `--matrix`, `--headed`, `--file-failures`, `--keep-evidence`, `--json`).
+  - `validate`: Validate declarative scenario YAML/JSON without launching Playwright (`--strict`, `--json`).
+  - `run`: Run Playwright script or declarative YAML scenario (`--issue`, `--check`, `--matrix`, `--headed`, `--simulate`, `--file-failures`, `--keep-evidence`, `--json`).
   - `shot`: Quick visual proof screenshot of a web route (`--url`, `--out`, `--viewport`, `--theme`).
   - `checklist`: Extract Markdown checklist items into a scenario skeleton (`compile <target> [--out <file>]`).
   - `mcp`: Run stdio Model Context Protocol (MCP) server.
@@ -2225,6 +2226,7 @@ Substrate for web development services, interactive browser sessions, visual pro
   ```bash
   along webdev serve up
   along webdev session start --issue my-feature
+  along webdev validate scenario.yaml --strict
   along webdev run scenario.yaml --issue my-feature
   along webdev shot --url http://localhost:5173 --out proof.png
   ```
@@ -5833,7 +5835,8 @@ The engine is organized into modular layers:
 - **Engine, Waiting & Probes (`session.py`, `locators.py`, `steps.py`, `capture.py`, `probes.js`)**: Executes semantic actions (`click`, `fill`, `press`, `scroll`), Playwright DOM/JS/load-state/SSE-safe `network_idle` waits, auto-retrying web-first assertions, Shadow-DOM interactive `wait_for_user` handoffs, and in-page geometry probes (`above`, `covered_by`, `overflow_x`).
 - **Interactive Session Daemon (`daemon.py`)**: Runs a persistent browser behind a local token-authenticated HTTP service on `127.0.0.1`, recording exploratory steps into reusable scenario transcripts.
 - **Checklist Skeleton Extractor (`checklist.py`)**: Extracts Markdown verification checklists from files or issue descriptions into declarative scenario skeletons (`id`, `title`, `ac`, viewport/theme matrix) for the harness agent to populate.
-- **Scenario Runner & Failure Filing (`runner.py`, `evidence.py`, `results.py`, `failures.py`)**: Expands checks across viewport and theme matrices, writes deterministic evidence to self-ignoring `.along/artifacts/webdev/`, updates issue verification tables, and auto-files reproducible bug tickets on failures.
+- **Scenario Runner & Failure Filing (`runner.py`, `evidence.py`, `results.py`, `failures.py`)**: Expands checks across viewport and theme matrices, resolves `${env:VAR:-default}` expressions via `envcfg`, tears down only run-started services in `finally:` while preserving pre-running/attached services, writes deterministic evidence to self-ignoring `.along/artifacts/webdev/`, updates issue verification tables, and auto-files reproducible bug tickets on failures.
+- **Playwright-Free Scenario Validator (`schema.py`)**: Validates scenario YAML/JSON structure, non-empty `steps` lists, known step actions, and coordinate safety (`allow_coordinates: true`) via `along webdev validate --strict` without bootstrapping Playwright.
 - **Model Context Protocol (MCP) Server (`mcp_server.py`)**: Exposes stdio MCP tools mapping 1:1 to CLI verbs.
 
 ---
@@ -5877,9 +5880,15 @@ Steps in `checks[*].steps` accept concise Maestro-style YAML keys (`- click: ...
    - `assert_visible`, `assert_hidden`, and `assert_text` automatically poll up to `timeout_ms` (default `5000`).
    - `eval` evaluates JS and validates arbitrary JSON-path expectations (`$`, `$.overflow`, `$.items[0].id`), failing loudly on missing keys or mismatched values.
    - `assert_no_console_errors` and `assert_no_failed_requests` inspect harvested diagnostics filtered against configured noise patterns.
-4. **Interactive Human-in-the-Loop Mode (`wait_for_user` / `pause`)**:
-   - In `--headed` runs, injects an isolated Shadow-DOM HUD prompt banner with a **Continue** button and optional `until_js` / `until_selector` completion guard (`tests/fixtures/webdev/demo_dashboard_interactive.py`).
-   - Fails fast in unattended headless runs unless `simulate_js` is provided for automated verification.
+4. **Dual-Mode Interactive Execution (`wait_for_user` / `pause`)**:
+   - In `--headed` runs (without `--simulate`), ignores `simulate_js` and injects an isolated Shadow-DOM HUD prompt banner with a **Continue** button and optional `until_js` / `until_selector` completion guard (`tests/webdev/dashboard-interactive-hud/`).
+   - In unattended headless runs (when `simulate_js` is provided) or `--headed --simulate` runs, executes `simulate_js`, verifies `until_js` / `until_selector`, and clicks Continue automatically.
+   - Fails fast in unattended headless runs without `simulate_js` (unless `mode: stdin` with a TTY), and raises `ValueError` when `--simulate` is passed without `simulate_js`.
+
+### Turnkey Dashboard Scenarios & Checklist Pipeline (`tests/webdev/`)
+- **`tests/webdev/dashboard-visual-smoke/`**: Full Markdown checklist (`checklist.md`) compiled by the universal `stages:` pipeline (`pipeline.yaml` -> `along webdev checklist compile` -> agent synthesis -> `along webdev validate --strict`) with deterministic `scenario.yaml`, `compile.ps1`, and `run.ps1`.
+- **`tests/webdev/dashboard-interactive-hud/`**: Standalone dual-mode `DEMO-1` scenario (`scenario.yaml` + `run.ps1`) supporting interactive `--headed` human HUD wait by default, `-Headless` automated `simulate_js` execution, and `-Simulate` visible simulation.
+- Scenario files support `${env:VAR:-default}` interpolation (for example `${env:ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}`) resolved via `.env`, `.along/.env`, and environment variables.
 
 ---
 
@@ -5900,9 +5909,10 @@ Steps in `checks[*].steps` accept concise Maestro-style YAML keys (`- click: ...
 - `along webdev session stop`: Terminate browser and daemon.
 
 ### Scenario Execution & Verification
-- `along webdev run <scenario.yaml> [--issue SLUG] [--check ID] [--headed] [--keep-evidence DIR] [--file-failures]`: Run verification checks.
+- `along webdev validate <scenario.yaml> [--strict] [--json]`: Validate scenario YAML/JSON without launching Playwright (`--strict` enforces non-empty `steps`, valid step actions, and `allow_coordinates: true` for coordinate clicks).
+- `along webdev run <scenario.yaml> [--issue SLUG] [--check ID] [--headed] [--simulate] [--keep-evidence DIR] [--file-failures]`: Run verification checks (automatically tearing down services started by that run in `finally:`).
 - `along webdev shot --url <url> --out <path> [--viewport VP] [--theme light|dark]`: Capture quick visual proof.
-- `along webdev checklist compile <file|slug> [--out <scenario.yaml>]`: Extract checklist skeleton.
+- `along webdev checklist compile <file|slug> [--out <scenario.yaml>]`: Extract checklist skeleton with validation/run YAML header comments.
 - `along webdev schema`: Print declarative scenario JSON Schema.
 - `along webdev limits`: Display declared unverifiable surfaces and emulation substitutes.
 - `along webdev mcp`: Run stdio MCP server for agent integration.
