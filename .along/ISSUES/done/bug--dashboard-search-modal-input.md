@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: dashboard-search-modal-input
 type: bug
-status: open
+status: done
+completed: 2026-12-08
 priority: medium
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-08
 agent: antigravity
 tags: [dashboard, ui, bug, webdev-found]
 blocked_by: []
@@ -26,5 +27,5 @@ Root cause: `SearchModal` passes `content: () => (...)` directly into `useDialog
 - REQ-1: `SearchModal` MUST wrap or bind its dialog body as a reactive Dynstruct child component so changes to `m.query`, `m.activeTypeFilter`, `m.loading`, and `m.results` re-render immediately inside the open dialog, and rebuild `dashboard/ui/dist`.
 
 ## Acceptance Criteria
-- [ ] Typing a search query in `SearchModal` updates the input value and renders matching KB/Issue/ADR results in real browser verification.
-- [ ] Dashboard UI bundle (`pnpm run build`) and automated tests pass.
+- [x] Typing a search query in `SearchModal` updates the input value and renders matching KB/Issue/ADR results in real browser verification.
+- [x] Dashboard UI bundle (`pnpm run build`) and automated tests pass.

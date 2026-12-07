@@ -4,7 +4,6 @@
 <!-- No active issues -->
 
 ## Backlog
-- [ ] `(bug)` [dashboard-search-modal-input](ISSUES/bug--dashboard-search-modal-input.md) - plan approved
 - [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
 - [ ] `(debt)` [canonical-path-gate-expansion](ISSUES/debt--canonical-path-gate-expansion.md)
 - [ ] `(debt)` [dashboard-retire-risk-spike-views](ISSUES/debt--dashboard-retire-risk-spike-views.md)
@@ -63,7 +62,7 @@
 ## Done (recent)
 - [x] `(feat)` [webdev-checklist-ps1-workflow](ISSUES/done/feat--webdev-checklist-ps1-workflow.md)
 - [x] `(feat)` [orchestrator-webdev-pipeline](ISSUES/done/feat--orchestrator-webdev-pipeline.md)
+- [x] `(bug)` [dashboard-search-modal-input](ISSUES/done/bug--dashboard-search-modal-input.md)
 - [x] `(feat)` [universal-pipeline-orchestrator](ISSUES/done/feat--universal-pipeline-orchestrator.md)
 - [x] `(feat)` [webdev-dashboard-visual-testing](ISSUES/done/feat--webdev-dashboard-visual-testing.md)
-- [~] `(feat)` [runtime-integration-tests-local-llm](ISSUES/done/feat--runtime-integration-tests-local-llm.md)
-<!-- 389 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 390 older completed issue(s) archived in .along/ISSUES/done/ -->

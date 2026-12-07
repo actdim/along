@@ -476,5 +476,56 @@ class TestArchiveScopeAndRanking(unittest.TestCase):
         self.assertEqual(results[0]["status"], "done")
 
 
+class TestDashboardCollectorCaching(unittest.TestCase):
+    """Thread-safe freshness caching in dashboard EntityCollector and kb_api."""
+
+    @hermetic.requires_dashboard_deps
+    def test_ensure_fresh_caches_and_serializes_concurrent_kb_search(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from pathlib import Path
+        from unittest import mock
+        from dashboard.api.kb_api import get_kb_engine, search_kb
+        from dashboard.core.collector import EntityCollector
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            along_dir = Path(tmp_dir) / ".along"
+            docs_dir = Path(tmp_dir) / "docs"
+            issues_dir = along_dir / "ISSUES"
+            docs_dir.mkdir(parents=True, exist_ok=True)
+            issues_dir.mkdir(parents=True, exist_ok=True)
+
+            (docs_dir / "topic--protocol.md").write_text(
+                "---\nprotocol: along\nslug: topic--protocol\ntitle: Protocol Guide\ntype: topic\n---\n# Protocol\n",
+                encoding="utf-8",
+            )
+
+            collector = EntityCollector(along_dir)
+            with mock.patch.object(collector, "collect_all", wraps=collector.collect_all) as spy_collect:
+                # 8 concurrent search_kb calls must perform at most 1 scan via ensure_fresh
+                def _run_search(query: str):
+                    eng = get_kb_engine(collector)
+                    return search_kb(q=query, tag=None, type=None, engine=eng)
+
+                with ThreadPoolExecutor(max_workers=8) as pool:
+                    responses = list(pool.map(_run_search, ["p", "pr", "pro", "prot", "proto", "protoc", "protoco", "protocol"]))
+
+                self.assertEqual(spy_collect.call_count, 1)
+                self.assertEqual(responses[-1].total, 1)
+                self.assertEqual(responses[-1].results[0].id, "kb--topic--protocol")
+
+                # Adding a new file is hidden inside TTL window, visible on max_age_seconds=0 or collect_all()
+                (issues_dir / "bug--protocol-new.md").write_text(
+                    "---\nprotocol: along\nslug: protocol-new\ntype: bug\ntitle: Protocol New\nstatus: open\n---\n# Body\n",
+                    encoding="utf-8",
+                )
+                collector.ensure_fresh(max_age_seconds=60.0)
+                self.assertEqual(spy_collect.call_count, 1)
+                self.assertEqual(len(collector.issues), 0)
+
+                collector.collect_all()
+                self.assertEqual(spy_collect.call_count, 2)
+                self.assertEqual(len(collector.issues), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

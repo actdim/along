@@ -3,6 +3,8 @@
 import os
 import sys
 import re
+import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Any
@@ -77,28 +79,47 @@ class EntityCollector:
         self.issues_board_text: str = ""
         self.skipped_entities: List[Tuple[str, str]] = []
         self.metrics: DashboardMetricsSchema = DashboardMetricsSchema()
+        self._lock = threading.RLock()
+        self._last_collected_at: Optional[float] = None
 
     def collect_all(self) -> "EntityCollector":
-        """Execute full scan and metric aggregation."""
-        self.issues.clear()
-        self.milestones.clear()
-        self.risks.clear()
-        self.spikes.clear()
-        self.sessions.clear()
-        self.kb_articles.clear()
-        self.decisions.clear()
-        self.skipped_entities.clear()
+        """Execute full scan and metric aggregation thread-safely via atomic swap."""
+        with self._lock:
+            staging = EntityCollector(self.agents_dir)
+            staging._collect_issues()
+            staging._collect_milestones()
+            staging._collect_risks()
+            staging._collect_spikes()
+            staging._collect_sessions()
+            staging._collect_decisions()
+            staging._collect_kb_articles()
+            staging._collect_context_and_board()
+            staging._calculate_metrics()
 
-        self._collect_issues()
-        self._collect_milestones()
-        self._collect_risks()
-        self._collect_spikes()
-        self._collect_sessions()
-        self._collect_decisions()
-        self._collect_kb_articles()
-        self._collect_context_and_board()
-        self._calculate_metrics()
-        return self
+            self.issues = staging.issues
+            self.milestones = staging.milestones
+            self.risks = staging.risks
+            self.spikes = staging.spikes
+            self.sessions = staging.sessions
+            self.kb_articles = staging.kb_articles
+            self.decisions = staging.decisions
+            self.context_text = staging.context_text
+            self.issues_board_text = staging.issues_board_text
+            self.skipped_entities = staging.skipped_entities
+            self.metrics = staging.metrics
+            self._last_collected_at = time.monotonic()
+            return self
+
+    def ensure_fresh(self, max_age_seconds: float = 5.0) -> "EntityCollector":
+        """Return cached entities when collected recently; otherwise refresh under lock."""
+        if max_age_seconds > 0 and self._last_collected_at is not None:
+            if (time.monotonic() - self._last_collected_at) < max_age_seconds:
+                return self
+        with self._lock:
+            if max_age_seconds > 0 and self._last_collected_at is not None:
+                if (time.monotonic() - self._last_collected_at) < max_age_seconds:
+                    return self
+            return self.collect_all()
 
     def _collect_issues(self):
         issues_dir = self.agents_dir / "ISSUES"

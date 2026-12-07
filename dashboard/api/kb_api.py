@@ -15,7 +15,7 @@ def get_collector() -> EntityCollector:
 
 
 def get_kb_engine(collector: EntityCollector = Depends(get_collector)) -> KBEngine:
-    collector.collect_all()
+    collector.ensure_fresh()
     return KBEngine(collector)
 
 

@@ -95,6 +95,22 @@ checks:
             role: dialog
           state: visible
           timeout_ms: 5000
+      - wait_for:
+          selector:
+            placeholder: Search across Knowledge Base, Issues, ADR decisions...
+          state: visible
+          timeout_ms: 5000
+      - type:
+          locator:
+            placeholder: Search across Knowledge Base, Issues, ADR decisions...
+          value: protocol
+          delay: 10
+      - wait_for:
+          js: "() => { const d = document.querySelector('[role=dialog]'); const i = d?.querySelector('input'); return Boolean(i && i.value === 'protocol' && d.querySelectorAll('h4').length > 0 && !d.textContent?.includes('Type to start searching')); }"
+          timeout_ms: 5000
+      - eval:
+          expr: "() => { const d = document.querySelector('[role=dialog]'); const i = d?.querySelector('input'); return Boolean(i && i.value === 'protocol' && d.querySelectorAll('h4').length > 0 && !d.textContent?.includes('Type to start searching')); }"
+          expect: true
       - screenshot: testing/dashboard-visual-smoke/05-search-modal.png
       - press: Escape
       - assert_hidden:

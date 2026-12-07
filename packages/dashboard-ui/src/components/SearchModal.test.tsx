@@ -8,7 +8,7 @@ import type { Component, ComponentParams } from '@actdim/dynstruct/componentMode
 import { ComponentContextProvider } from '@actdim/dynstruct/componentModel/react/componentContext';
 import { useSearchModal, type SearchModalStruct } from './SearchModal';
 import type { DashboardAppMsgStruct } from '../bus';
-import type { FullDashboardData, SearchResultItem } from '../types';
+import type { FullDashboardData, SearchResponse, SearchResultItem } from '../types';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -154,6 +154,18 @@ describe('SearchModal component', () => {
       },
     });
   });
+
+  const waitForCondition = async (predicate: () => boolean, timeoutMs = 2000): Promise<void> => {
+    const start = Date.now();
+    while (!predicate()) {
+      if (Date.now() - start > timeoutMs) {
+        throw new Error('Timed out waiting for SearchModal async state');
+      }
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 5);
+      });
+    }
+  };
 
   afterEach(() => {
     act(() => {
@@ -370,5 +382,275 @@ describe('SearchModal component', () => {
       type: 'issue',
     });
     expect(m.isOpen).toBe(false);
+  });
+
+  it('renders reactive input, filter pills, and search results inside open Dialog DOM', async () => {
+    const dialogData: FullDashboardData = {
+      ...mockData,
+      issues: [
+        ...mockData.issues,
+        {
+          id: 'bug--protocol-sync',
+          slug: 'protocol-sync',
+          protocol: 'along',
+          type: 'bug',
+          status: 'open',
+          priority: 'medium',
+          title: 'Protocol Sync Bug',
+          body: 'Fix protocol synchronization mismatch',
+          file_path: '.along/ISSUES/bug--protocol-sync.md',
+          tags: ['protocol'],
+          created: '2026-10-05',
+          updated: '2026-10-05',
+          completed: undefined,
+          agent: 'antigravity',
+          milestone: undefined,
+          blocked_by: [],
+          related: [],
+          parent: undefined,
+          superseded_by: undefined,
+          duplicate_of: undefined,
+        },
+      ],
+      kb_articles: [
+        ...mockData.kb_articles,
+        {
+          id: 'topic--along-protocol',
+          slug: 'topic--along-protocol',
+          title: 'Along Protocol Reference',
+          type: 'topic',
+          created: '2026-10-05',
+          updated: '2026-10-05',
+          tags: ['protocol'],
+          file_path: 'docs/topic--along-protocol.md',
+          body: 'Protocol specification and gate invariants',
+          headings: ['Protocol'],
+          outgoing_links: [],
+          incoming_links: [],
+        },
+      ],
+    };
+
+    const setNativeInputValue = (input: HTMLInputElement, value: string): void => {
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      descriptor?.set?.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    const findFilterButton = (dialog: Element, label: string): HTMLButtonElement => {
+      const buttons = Array.from(dialog.querySelectorAll('button'));
+      const match = buttons.find((btn) => btn.textContent?.trim().toLowerCase() === label);
+      if (!(match instanceof HTMLButtonElement)) {
+        throw new Error(`Filter button '${label}' not found`);
+      }
+      return match;
+    };
+
+    act(() => {
+      root.render(
+        <ComponentContextProvider value={{ msgBus: testBus }}>
+          <Harness
+            params={{
+              data: dialogData,
+            }}
+          />
+        </ComponentContextProvider>
+      );
+    });
+
+    if (!capturedComponent) {
+      throw new Error('Component was not captured');
+    }
+    const m = capturedComponent.model;
+
+    act(() => {
+      m.open();
+    });
+
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    if (!dialog) {
+      throw new Error('Dialog was not rendered');
+    }
+
+    const inputEl = dialog.querySelector(
+      'input[placeholder="Search across Knowledge Base, Issues, ADR decisions..."]'
+    );
+    expect(inputEl).toBeInstanceOf(HTMLInputElement);
+    if (!(inputEl instanceof HTMLInputElement)) {
+      throw new Error('Search input not found inside dialog');
+    }
+
+    expect(inputEl.value).toBe('');
+    expect(dialog.textContent).toContain(
+      'Type to start searching knowledge base topics, issues, decisions, and sessions.'
+    );
+
+    // Type 'protocol' into the search input
+    await act(async () => {
+      setNativeInputValue(inputEl, 'protocol');
+      await waitForCondition(() => !m.loading && m.results.length > 0);
+    });
+
+    expect(inputEl.value).toBe('protocol');
+    expect(m.query).toBe('protocol');
+    expect(dialog.textContent).not.toContain(
+      'Type to start searching knowledge base topics, issues, decisions, and sessions.'
+    );
+    expect(dialog.textContent).toContain('Along Protocol Reference');
+    expect(dialog.textContent).toContain('Protocol Sync Bug');
+
+    // Filter by 'kb' pill
+    await act(async () => {
+      findFilterButton(dialog, 'kb').click();
+      await waitForCondition(() => !m.loading && m.results.every((r) => r.type === 'kb'));
+    });
+    expect(m.activeTypeFilter).toBe('kb');
+    expect(dialog.textContent).toContain('Along Protocol Reference');
+    expect(dialog.textContent).not.toContain('Protocol Sync Bug');
+
+    // Filter by 'issue' pill
+    await act(async () => {
+      findFilterButton(dialog, 'issue').click();
+      await waitForCondition(() => !m.loading && m.results.every((r) => r.type === 'issue'));
+    });
+    expect(m.activeTypeFilter).toBe('issue');
+    expect(dialog.textContent).toContain('Protocol Sync Bug');
+    expect(dialog.textContent).not.toContain('Along Protocol Reference');
+
+    // Filter back to 'all' pill
+    await act(async () => {
+      findFilterButton(dialog, 'all').click();
+      await waitForCondition(() => !m.loading && m.results.length >= 2);
+    });
+    expect(m.activeTypeFilter).toBe('all');
+    expect(dialog.textContent).toContain('Along Protocol Reference');
+    expect(dialog.textContent).toContain('Protocol Sync Bug');
+
+    // Clear input and verify results clear and placeholder returns
+    await act(async () => {
+      setNativeInputValue(inputEl, '');
+      await waitForCondition(() => !m.loading && m.results.length === 0);
+    });
+    expect(inputEl.value).toBe('');
+    expect(m.results).toEqual([]);
+    expect(dialog.textContent).not.toContain('Along Protocol Reference');
+    expect(dialog.textContent).not.toContain('Protocol Sync Bug');
+    expect(dialog.textContent).toContain(
+      'Type to start searching knowledge base topics, issues, decisions, and sessions.'
+    );
+  });
+
+  it('guards against out-of-order SEARCHKB responses and cleared state', async () => {
+    type DeferredSearch = {
+      query: string;
+      resolve: (value: SearchResponse) => void;
+    };
+
+    const pending: DeferredSearch[] = [];
+    const raceBus = createMsgBus<DashboardAppMsgStruct>();
+    raceBus.provide({
+      channel: 'API.DASHBOARD.SEARCHKB',
+      callback: (msg) => {
+        const query = Array.isArray(msg.payload) ? String(msg.payload[0] ?? '') : '';
+        return new Promise<SearchResponse>((resolve) => {
+          pending.push({ query, resolve });
+        });
+      },
+    });
+
+    act(() => {
+      root.render(
+        <ComponentContextProvider value={{ msgBus: raceBus }}>
+          <Harness
+            params={{
+              data: mockData,
+            }}
+          />
+        </ComponentContextProvider>
+      );
+    });
+
+    if (!capturedComponent) {
+      throw new Error('Component was not captured');
+    }
+    const m = capturedComponent.model;
+
+    act(() => {
+      m.open();
+    });
+
+    let req1!: Promise<void>;
+    let req2!: Promise<void>;
+    await act(async () => {
+      req1 = m.performSearch('proto');
+      req2 = m.performSearch('protocol');
+      await waitForCondition(() => pending.length === 2);
+    });
+
+    expect(pending.map((p) => p.query)).toEqual(['proto', 'protocol']);
+    expect(m.loading).toBe(true);
+
+    const newerResult: SearchResultItem = {
+      id: 'topic--along-protocol',
+      type: 'kb',
+      title: 'Along Protocol Reference',
+      file_path: 'docs/topic--along-protocol.md',
+      score: 1.0,
+      snippet: 'Protocol reference',
+      tags: ['protocol'],
+    };
+    const staleResult: SearchResultItem = {
+      id: 'stale--proto',
+      type: 'kb',
+      title: 'Stale Proto Result',
+      file_path: 'docs/stale.md',
+      score: 0.5,
+      snippet: 'Stale response',
+      tags: [],
+    };
+
+    // Newer request resolves first
+    await act(async () => {
+      pending[1].resolve({ query: 'protocol', total: 1, results: [newerResult] });
+      await req2;
+    });
+
+    expect(m.results).toEqual([newerResult]);
+    expect(m.loading).toBe(false);
+
+    // Older request resolves second and must not overwrite newer results
+    await act(async () => {
+      pending[0].resolve({ query: 'proto', total: 1, results: [staleResult] });
+      await req1;
+    });
+
+    expect(m.query).toBe('protocol');
+    expect(m.results).toEqual([newerResult]);
+    expect(m.loading).toBe(false);
+
+    // Cleared query must not be overwritten by an in-flight request
+    let req3!: Promise<void>;
+    await act(async () => {
+      req3 = m.performSearch('cleared-late');
+      await waitForCondition(() => pending.length === 3);
+    });
+    expect(m.loading).toBe(true);
+
+    await act(async () => {
+      await m.performSearch('');
+    });
+    expect(m.query).toBe('');
+    expect(m.results).toEqual([]);
+    expect(m.loading).toBe(false);
+
+    await act(async () => {
+      pending[2].resolve({ query: 'cleared-late', total: 1, results: [staleResult] });
+      await req3;
+    });
+
+    expect(m.query).toBe('');
+    expect(m.results).toEqual([]);
+    expect(m.loading).toBe(false);
   });
 });

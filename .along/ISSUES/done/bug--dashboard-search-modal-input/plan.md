@@ -40,3 +40,12 @@ Fix frozen controlled input (`input[placeholder*="Search across Knowledge Base"]
 - `python scripts/along_webdev.py validate tests/webdev/dashboard-visual-smoke/scenario.yaml --strict`
 - `python scripts/along_webdev.py run tests/webdev/dashboard-visual-smoke/scenario.yaml`
 - `python .along/scripts/test.py -q`
+
+## Revision 2 (2026-12-07T23:49:40Z, along plan revise)
+
+Reason: Real browser verification of SearchModal typing exposed uncached, unlocked collector.collect_all() in /api/kb/search hanging across 8 concurrent keystroke requests
+
+### Step 2 Addendum: Thread-Safe `EntityCollector` Freshness Cache for Per-Keystroke `/api/kb/search` (`REQ-1`)
+- In `dashboard/core/collector.py`, serialize `EntityCollector.collect_all()` with `threading.RLock`, perform atomic attribute swap from a staging collector so concurrent readers never observe cleared lists, and expose `ensure_fresh(max_age_seconds: float = 5.0)`.
+- In `dashboard/api/kb_api.py`, switch `get_kb_engine` from uncached `collector.collect_all()` to `collector.ensure_fresh()` so typing a multi-character query into `SearchModal` does not spawn concurrent full-repo YAML scans across 450+ markdown files.
+- Add unit tests in `tests/test_kb_search.py` covering `EntityCollector.ensure_fresh()` caching, forced `collect_all()` refresh, and concurrent `/api/kb/search` safety.
