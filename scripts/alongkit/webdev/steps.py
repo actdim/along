@@ -11,7 +11,29 @@ import tempfile
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from .. import profiles
 from . import locators, probes, redact, session
+
+EXIT_NEEDS_INPUT: int = 3
+
+
+class WebdevNeedsInputError(RuntimeError):
+    """Raised when wait_for_user cannot proceed without interactive operator input."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        reason: str = "wait_for_user",
+        check_id: Optional[str] = None,
+        step_index: Optional[int] = None,
+        user_message: Optional[str] = None,
+    ) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.check_id = check_id
+        self.step_index = step_index
+        self.user_message = user_message if user_message is not None else message
 
 KNOWN_STEP_ACTIONS = frozenset({
     "goto",
@@ -370,9 +392,19 @@ def _execute_wait_for_user(
         raise ValueError("Step 'wait_for_user' with --simulate requires 'simulate_js' in step definition.")
 
     if not headed and not simulate_js and mode != "stdin":
-        raise RuntimeError(
+        raise WebdevNeedsInputError(
             "Step 'wait_for_user' requires --headed browser mode (or 'simulate_js' for automated tests); "
-            "refusing to block an unattended headless run."
+            "refusing to block an unattended headless run.",
+            reason="wait_for_user",
+            user_message=message,
+        )
+
+    if profiles.autonomous_from_env() and not simulate_js:
+        raise WebdevNeedsInputError(
+            "Step 'wait_for_user' requires interactive operator input and cannot block under "
+            "ALONG_PROFILE=autonomous without 'simulate_js'.",
+            reason="wait_for_user",
+            user_message=message,
         )
 
     run_simulated = bool(simulate_js) and (simulate or not headed)
@@ -389,7 +421,11 @@ def _execute_wait_for_user(
 
     if mode == "stdin" and not run_simulated:
         if not sys.stdin or not sys.stdin.isatty():
-            raise RuntimeError("Step 'wait_for_user' with mode='stdin' requires an interactive TTY.")
+            raise WebdevNeedsInputError(
+                "Step 'wait_for_user' with mode='stdin' requires an interactive TTY.",
+                reason="wait_for_user",
+                user_message=message,
+            )
         print(f"\n[Along WebDev Interactive] {message}\nPress Enter to continue...", flush=True)
         sys.stdin.readline()
         captured = page.evaluate(capture_js) if capture_js and hasattr(page, "evaluate") else None

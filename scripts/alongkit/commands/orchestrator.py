@@ -27,7 +27,12 @@ def _handle_orchestrate_pipeline_command(repo_root: str, args: List[str]) -> int
         prog="along orchestrate pipeline",
         description="Execute a declarative YAML/JSON stages: pipeline across CLI runtimes and shell stages.",
     )
-    parser.add_argument("config", help="Path to pipeline YAML/JSON file or named template in .along/orchestration/")
+    parser.add_argument(
+        "config",
+        nargs="?",
+        help="Path to pipeline YAML/JSON file, .along/orchestration/<name> template, or built-in template (webdev-verify, team-loop)",
+    )
+    parser.add_argument("--list", action="store_true", help="List built-in and repository pipeline templates")
     parser.add_argument("--runtime", type=str, default=None, choices=orchestration_profiles.VALID_RUNTIMES, help="Override agent runtime")
     parser.add_argument("--model", type=str, default=None, help="Override agent model identifier")
     parser.add_argument("--effort", type=str, default=None, help="Override reasoning effort level")
@@ -35,6 +40,9 @@ def _handle_orchestrate_pipeline_command(repo_root: str, args: List[str]) -> int
     parser.add_argument("--set", dest="set_vars", action="append", default=[], metavar="KEY=VAL", help="Set template variable")
     parser.add_argument("--events-file", type=str, default=None, help="Append structured JSONL progress events to path")
     parser.add_argument("--issue", "-i", type=str, default=None, help="Optional issue slug to bind pipeline run records")
+    parser.add_argument("--from-stage", type=str, default=None, help="Resume pipeline execution starting at <stage_id>")
+    parser.add_argument("--checkpoint-file", type=str, default=None, help="Path to write/read resumable needs-input checkpoint JSON")
+    parser.add_argument("--resume", action="store_true", help="Resume a paused pipeline run from --checkpoint-file")
     parser.add_argument("--dry-run", action="store_true", help="Preview resolved stages, commands, and briefs without running")
     parser.add_argument("--json", action="store_true", help="Output execution result as JSON")
 
@@ -43,6 +51,19 @@ def _handle_orchestrate_pipeline_command(repo_root: str, args: List[str]) -> int
         return 0
 
     parsed = parser.parse_args(args)
+    if parsed.list:
+        names = orchestration_profiles.list_pipeline_names(repo_root)
+        if parsed.json:
+            print(json.dumps({"pipelines": names}, indent=2))
+        else:
+            for pname in names:
+                print(pname)
+        return 0
+    if not parsed.config and not (parsed.resume and (parsed.checkpoint_file or parsed.issue)):
+        parser.print_usage(file=sys.stderr)
+        print("[Error] Missing pipeline config path or template name.", file=sys.stderr)
+        return 2
+
     set_vars: Dict[str, str] = {}
     for item in parsed.set_vars:
         if "=" not in item:
@@ -75,6 +96,9 @@ def _handle_orchestrate_pipeline_command(repo_root: str, args: List[str]) -> int
             dry_run=parsed.dry_run,
             events_file=parsed.events_file,
             timeout=parsed.timeout,
+            checkpoint_file=parsed.checkpoint_file,
+            from_stage=parsed.from_stage,
+            resume=parsed.resume,
         )
     except (FileNotFoundError, ValueError, OSError) as exc:
         print(f"[Error] {exc}", file=sys.stderr)
@@ -98,10 +122,17 @@ def _handle_orchestrate_pipeline_command(repo_root: str, args: List[str]) -> int
                 print(f"   - {stg.get('id')}: {info}")
         elif status == "needs-input":
             print(f"-> [Pipeline] '{name}' paused: {result.get('reason')}")
+            if result.get("checkpoint_file"):
+                print(f"   Checkpoint: {result.get('checkpoint_file')}")
         else:
             print(f"-> [Pipeline] '{name}' {status}: {result.get('reason', 'stage failed')}", file=sys.stderr)
 
-    return 0 if result.get("status") in ("completed", "dry-run", "needs-input") else 1
+    status = result.get("status")
+    if status in ("completed", "dry-run"):
+        return 0
+    if status == "needs-input":
+        return orchestrator.EXIT_NEEDS_INPUT
+    return 1
 
 
 def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:

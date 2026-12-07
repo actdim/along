@@ -51,6 +51,103 @@ VALID_EXTRACTS: Tuple[str, ...] = ("raw", "markdown", "yaml", "json")
 DEFAULT_STAGE_MAX_RETRIES: int = 2
 _VAR_REF_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
+PIPELINE_ALIASES: Dict[str, str] = {
+    "webdev-compile-and-verify": "webdev-verify",
+}
+
+BUILTIN_PIPELINES: Dict[str, Dict[str, Any]] = {
+    "webdev-verify": {
+        "name": "webdev-verify",
+        "description": "Compile a Markdown checklist into a strict WebDev scenario and execute browser verification.",
+        "vars": {
+            "input": "checklist.md",
+            "out": "scenario.yaml",
+            "issue": "unbound",
+            "headless_flags": "",
+        },
+        "defaults": {
+            "runtime": "${env:ALONG_PIPELINE_RUNTIME:-claude-code}",
+            "timeout": 600,
+        },
+        "stages": [
+            {
+                "id": "scaffold",
+                "run": 'along webdev checklist compile "{input}" --issue "{issue}" --out "{out}.skeleton.yaml"',
+            },
+            {
+                "id": "compile_scenario",
+                "skills": ["along-webdev"],
+                "context_files": ["{input}", "{out}.skeleton.yaml"],
+                "prompt": (
+                    "Read the verification checklist in `{input}` and the compiled scenario skeleton in "
+                    "`{out}.skeleton.yaml`. Populate deterministic `steps` for every check according to the "
+                    "`along-webdev` skill DSL (avoid fixed sleeps; use `wait_for`, auto-retrying assertions, "
+                    "and `allow_coordinates: true` only when coordinate clicks are unavoidable). Output ONLY "
+                    "valid scenario YAML inside a single ```yaml fenced block."
+                ),
+                "output_file": "{out}",
+                "extract": "yaml",
+                "validate": 'along webdev validate "{out}" --strict',
+                "on_fail": "compile_scenario",
+                "max_retries": 2,
+            },
+            {
+                "id": "verify_browser",
+                "run": 'along webdev run "{out}" {headless_flags} --json',
+                "on_fail": "compile_scenario",
+                "max_retries": 2,
+                "interactive": True,
+            },
+        ],
+    },
+    "team-loop": {
+        "name": "team-loop",
+        "description": "Sequential implement -> test -> review rework pipeline for repository tasks.",
+        "vars": {
+            "task": "Complete the assigned repository task.",
+            "test_cmd": "along test",
+            "out_dir": "testing/team-loop",
+            "review_out": "{out_dir}/review.md",
+        },
+        "defaults": {
+            "runtime": "${env:ALONG_PIPELINE_RUNTIME:-claude-code}",
+            "timeout": 900,
+        },
+        "stages": [
+            {
+                "id": "implement",
+                "role": "implementer",
+                "prompt": (
+                    "Implement the following task in the repository workspace:\n\n"
+                    "{task}\n\n"
+                    "Keep changes focused, preserve existing interfaces, and summarize modified files."
+                ),
+            },
+            {
+                "id": "test",
+                "run": "{test_cmd}",
+                "on_fail": "implement",
+                "max_retries": 2,
+            },
+            {
+                "id": "review",
+                "role": "reviewer",
+                "prompt": (
+                    "Review the implementation and test results for:\n\n"
+                    "{task}\n\n"
+                    "Verify correctness, edge cases, and test coverage. End your review with "
+                    "`VERDICT: PASS` or `VERDICT: FAIL`."
+                ),
+                "output_file": "{review_out}",
+                "extract": "markdown",
+                "expect_verdict": True,
+                "on_fail": "implement",
+                "max_retries": 2,
+            },
+        ],
+    },
+}
+
 BUILTIN_PROFILES: Dict[str, Dict[str, Any]] = {
     "direct": {
         "name": "direct",
@@ -110,6 +207,30 @@ def list_profile_names(repo_root: Optional[str] = None) -> List[str]:
                     base = os.path.splitext(entry)[0]
                     if base:
                         names.add(base)
+    return sorted(names)
+
+
+def list_pipeline_names(repo_root: Optional[str] = None) -> List[str]:
+    """List available pipeline template names (built-ins, aliases, and .along/orchestration/ pipelines)."""
+    names: Set[str] = set(BUILTIN_PIPELINES.keys()) | set(PIPELINE_ALIASES.keys())
+    if repo_root and os.path.isdir(repo_root):
+        pdir = get_profiles_dir(repo_root)
+        if os.path.isdir(pdir):
+            for entry in os.listdir(pdir):
+                if not entry.endswith((".yaml", ".yml", ".json")):
+                    continue
+                base = os.path.splitext(entry)[0]
+                if not base:
+                    continue
+                full_path = os.path.join(pdir, entry)
+                if not os.path.isfile(full_path):
+                    continue
+                try:
+                    parsed = _parse_yaml_or_json(full_path)
+                except (OSError, ValueError):
+                    continue
+                if is_pipeline_dict(parsed):
+                    names.add(base)
     return sorted(names)
 
 
@@ -209,6 +330,16 @@ def _normalize_stage_dict(raw_stage: Dict[str, Any], idx: int, defaults: Dict[st
     stage_id = str(stage.get("id") or f"stage-{idx + 1}").strip()
     stage["id"] = stage_id
 
+    raw_interactive = stage.get("interactive")
+    if raw_interactive is None:
+        raw_interactive = stage.get("allow_needs_input")
+    if raw_interactive is None:
+        raw_interactive = defaults.get("interactive")
+    if raw_interactive is None:
+        raw_interactive = defaults.get("allow_needs_input")
+    stage["interactive"] = bool(raw_interactive) if raw_interactive is not None else False
+    stage.pop("allow_needs_input", None)
+
     if "run" in stage or str(stage.get("type") or "").strip().lower() == "run":
         stage["kind"] = "run"
         if "run" not in stage and "command" in stage:
@@ -278,6 +409,10 @@ def validate_pipeline_dict(data: Any) -> Tuple[bool, List[str]]:
                 val = defaults.get(list_field)
                 if val is not None and not isinstance(val, list):
                     errors.append(f"Pipeline defaults.{list_field} must be a list")
+            for bool_field in ("interactive", "allow_needs_input"):
+                bval = defaults.get(bool_field)
+                if bval is not None and not isinstance(bval, bool):
+                    errors.append(f"Pipeline defaults.{bool_field} must be a boolean")
     else:
         defaults = {}
 
@@ -391,6 +526,13 @@ def validate_pipeline_dict(data: Any) -> Tuple[bool, List[str]]:
             if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
                 errors.append(f"Stage '{stage_id}' field 'max_retries' must be a non-negative integer")
 
+        for bool_field in ("interactive", "allow_needs_input"):
+            bval = raw_stage.get(bool_field)
+            if bval is None and isinstance(agent_sub, dict):
+                bval = agent_sub.get(bool_field)
+            if bval is not None and not isinstance(bval, bool):
+                errors.append(f"Stage '{stage_id}' field '{bool_field}' must be a boolean")
+
     return len(errors) == 0, errors
 
 
@@ -428,29 +570,59 @@ def resolve_pipeline_path(config_or_template: str, repo_root: Optional[str] = No
             return repo.canonical_path(rel_candidate)
 
         pdir = get_profiles_dir(repo_root)
-        for ext in ("", ".yaml", ".yml", ".json"):
-            tpl_candidate = os.path.join(pdir, f"{raw}{ext}")
-            if os.path.isfile(tpl_candidate):
-                return repo.canonical_path(tpl_candidate)
+        candidates = [raw]
+        canonical = PIPELINE_ALIASES.get(raw)
+        if canonical and canonical not in candidates:
+            candidates.append(canonical)
+        for cand_name in candidates:
+            for ext in ("", ".yaml", ".yml", ".json"):
+                tpl_candidate = os.path.join(pdir, f"{cand_name}{ext}")
+                if os.path.isfile(tpl_candidate):
+                    return repo.canonical_path(tpl_candidate)
 
     raise FileNotFoundError(f"Pipeline configuration not found: '{config_or_template}'")
 
 
-def load_pipeline_config(
+def _resolve_pipeline_source(
+    source: Any,
+    repo_root: Optional[str] = None,
+) -> Tuple[Dict[str, Any], Optional[str], Optional[str]]:
+    """Resolve a pipeline source (dict, filesystem path, repo template, or built-in template)."""
+    if isinstance(source, dict):
+        return copy.deepcopy(source), None, None
+
+    if not isinstance(source, str):
+        raise ValueError(f"Unsupported pipeline source type: {type(source).__name__}")
+
+    raw = str(source or "").strip()
+    if not raw:
+        raise FileNotFoundError("Pipeline path or template name is empty")
+
+    try:
+        config_path = resolve_pipeline_path(raw, repo_root=repo_root)
+        parsed = _parse_yaml_or_json(config_path)
+        return parsed, config_path, None
+    except FileNotFoundError:
+        canonical = PIPELINE_ALIASES.get(raw, raw)
+        if canonical in BUILTIN_PIPELINES:
+            return copy.deepcopy(BUILTIN_PIPELINES[canonical]), None, canonical
+        raise
+
+
+def resolve_pipeline_config(
     source: Any,
     repo_root: Optional[str] = None,
     overrides: Optional[Dict[str, Any]] = None,
     set_vars: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, Any]:
-    """Load, .env-interpolate, {var}-substitute, and validate a stages: pipeline config."""
-    config_path: Optional[str] = None
-    if isinstance(source, dict):
-        data = copy.deepcopy(source)
-    elif isinstance(source, str):
-        config_path = resolve_pipeline_path(source, repo_root=repo_root)
-        data = _parse_yaml_or_json(config_path)
-    else:
-        raise ValueError(f"Unsupported pipeline source type: {type(source).__name__}")
+    """Resolve, .env-interpolate, {var}-substitute, and validate a stages: pipeline config.
+
+    Resolution order for string names:
+    1. Direct or repo-relative filesystem path
+    2. Repo override under .along/orchestration/<name>.{yaml,yml,json} (including canonical aliases)
+    3. Built-in template in BUILTIN_PIPELINES (including PIPELINE_ALIASES)
+    """
+    data, config_path, builtin_name = _resolve_pipeline_source(source, repo_root=repo_root)
 
     if not isinstance(data, dict):
         raise ValueError("Pipeline configuration must be a YAML/JSON mapping")
@@ -494,6 +666,8 @@ def load_pipeline_config(
 
     if config_path and not data.get("name"):
         data["name"] = os.path.splitext(os.path.basename(config_path))[0]
+    elif builtin_name and not data.get("name"):
+        data["name"] = builtin_name
     elif not data.get("name"):
         data["name"] = "pipeline"
 
@@ -533,7 +707,29 @@ def load_pipeline_config(
     data["_config_dir"] = config_dir
     data["_config_path"] = config_path
     data["_vars"] = vars_map
+    if builtin_name:
+        data["_template"] = builtin_name
+        data["_source"] = "builtin"
+    elif config_path:
+        data["_source"] = "file"
+    else:
+        data["_source"] = "inline"
     return data
+
+
+def load_pipeline_config(
+    source: Any,
+    repo_root: Optional[str] = None,
+    overrides: Optional[Dict[str, Any]] = None,
+    set_vars: Optional[Mapping[str, str]] = None,
+) -> Dict[str, Any]:
+    """Load, .env-interpolate, {var}-substitute, and validate a stages: pipeline config."""
+    return resolve_pipeline_config(
+        source=source,
+        repo_root=repo_root,
+        overrides=overrides,
+        set_vars=set_vars,
+    )
 
 
 def load_profile_from_file(file_path: str, repo_root: Optional[str] = None) -> Dict[str, Any]:

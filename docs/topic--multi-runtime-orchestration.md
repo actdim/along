@@ -4,13 +4,15 @@ slug: multi-runtime-orchestration
 title: Multi-Runtime Orchestration, Named Profiles & OpenObserve Observability
 type: architecture
 created: 2026-11-14
-updated: 2026-12-07
+updated: 2026-12-08
 tags: [orchestration, profiles, pipeline, opencode, antigravity, claude, codex, deepseek, envcfg, caching, openobserve, telemetry, worktree]
 sources:
   - path: scripts/alongkit/orchestrator.py
   - path: scripts/alongkit/orchestration_profiles.py
   - path: scripts/alongkit/envcfg.py
   - path: scripts/alongkit/commands/orchestrator.py
+  - path: scripts/alongkit/webdev/steps.py
+  - path: scripts/alongkit/webdev/runner.py
   - path: scripts/alongkit/runner/base.py
   - path: scripts/alongkit/runner/claude.py
   - path: scripts/alongkit/runner/codex.py
@@ -164,10 +166,27 @@ along orchestrate pipeline tests/pipelines/opencode-two-stage/pipeline.yaml \
 #### Pipeline Schema & Stage Fields
 
 A pipeline file declares top-level `stages:` (validated by `alongkit.orchestration_profiles.validate_pipeline_dict()`):
-- **`vars` and `defaults`**: Default template variables (`{workspace}`, `{config_dir}`, `{out_dir}`, overridden via `--set KEY=VAL` using targeted `{var}` substitution that preserves JSON and JS braces) and default `runtime`, `model`, `effort`, `timeout`, `args`, and `env_passthrough`.
+- **`vars` and `defaults`**: Default template variables (`{workspace}`, `{config_dir}`, `{out_dir}`, overridden via `--set KEY=VAL` using targeted `{var}` substitution that preserves JSON and JS braces) and default `runtime`, `model`, `effort`, `timeout`, `args`, `env_passthrough`, and `interactive` (boolean, default `false`).
 - **Deterministic `run:` stages**: Execute shell commands in `working_dir` (default `repo_root`) with process-group isolation. Commands starting with `along ` automatically rewrite to `"<python>" "<scripts>/along_exec.py"` in uninstalled dev checkouts.
 - **Universal `agent:` stages**: Support `runtime`, `model`, `effort`, `args`, `env_passthrough`, `timeout`, `skills` (injects `skills/<name>/SKILL.md`), `context_files` (fails fast on missing required inputs in live runs), `prompt` or `prompt_file`, `output_file` + `extract` (`raw`, `markdown`, `yaml`, `json` with syntax validation and atomic writes), `validate` (post-stage shell check), and `expect_verdict` (`VERDICT: PASS|FAIL`).
 - **Bounded `on_fail` rework loops**: `on_fail: <stage_id>` (targeting the current or an earlier stage) + `max_retries` (default `2`) injects failure stderr, validation errors, or `VERDICT: FAIL` excerpts under `## Rework Feedback (Attempt N)` on retry.
+- **Interactive Pause (`interactive: true`) vs Fail-Fast Autonomous Guard**: Stages default to `interactive: false` (alias `allow_needs_input`). When a `run:` stage exits with `EXIT_NEEDS_INPUT` (`3`) or JSON `{"status": "needs-input"}`, or an `agent:` stage returns `outcome: "needs-input"`:
+  - If `ALONG_PROFILE=autonomous` (`profiles.autonomous_from_env()`) OR `interactive` is `false`, `PipelineOrchestrator` bypasses `on_fail` retries and fails fast immediately (`status: "failed"`, reason `"Stage '<id>' requires interactive operator input in unattended run"`).
+  - If `interactive: true` and not autonomous, `PipelineOrchestrator` pauses without triggering `on_fail`, emits `needs_input` + `run_finished`, writes a resumable checkpoint JSON (`--checkpoint-file <path>`, or `.along/.session/<slug>/runs/<run_id>.checkpoint.json` when bound via `--issue`), and exits with code `3`.
+
+#### Shipped Pipeline Templates & Checkpoint Resume
+
+`alongkit.orchestration_profiles` ships built-in `stages:` templates (`BUILTIN_PIPELINES`, discoverable via `along orchestrate pipeline --list` and `list_pipeline_names(repo_root)`), resolved via `resolve_pipeline_config()`. Repository templates in `.along/orchestration/<name>.yaml` take precedence over built-ins:
+- **`webdev-verify`** (alias `webdev-compile-and-verify`): Variables `input` (`checklist.md`), `out` (`scenario.yaml`), `issue` (`unbound`), `headless_flags` (`""`). Executes `scaffold` (`along webdev checklist compile "{input}" --issue "{issue}" --out "{out}.skeleton.yaml"`) -> `compile_scenario` (`agent:` with `skills: [along-webdev]`, `extract: yaml`, `validate: along webdev validate "{out}" --strict`) -> `verify_browser` (`run: along webdev run "{out}" {headless_flags} --json`, `interactive: true`, `on_fail: compile_scenario`).
+- **`team-loop`**: Variables `task`, `test_cmd` (`along test`), `out_dir` (`testing/team-loop`), `review_out` (`{out_dir}/review.md`). Executes `implement` (`agent:`) -> `test` (`run: "{test_cmd}"`, `on_fail: implement`) -> `review` (`agent:`, `expect_verdict: true`, `output_file: "{review_out}"`, `on_fail: implement`).
+
+Paused runs resume cleanly from `paused_stage` (preserving `run_id` and `vars_map`, and skipping completed preceding stages with `stage_skipped` events):
+
+```bash
+along orchestrate pipeline webdev-verify --set input=checklist.md --set out=scenario.yaml --checkpoint-file run.checkpoint.json
+along orchestrate pipeline --checkpoint-file run.checkpoint.json --resume
+along orchestrate pipeline webdev-verify --from-stage verify_browser --set out=scenario.yaml
+```
 
 #### Unified `.env` Interpolation (`alongkit.envcfg`)
 
@@ -183,7 +202,7 @@ A pipeline file declares top-level `stages:` (validated by `alongkit.orchestrati
 
 #### Structured JSONL Progress Events & Thread Safety
 
-`PipelineOrchestrator` emits schema-1 events (`run_started`, `stage_started`, `stage_retry`, `stage_finished`, `needs_input`, `run_finished`) to `on_event` callbacks and append-only UTF-8 JSONL when `--events-file` (or `--issue <slug>`, writing `.along/.session/<slug>/runs/<run_id>.events.jsonl`) is set. `session.unrecorded_files()` permits `runs/*.events.jsonl` and `runs/*.checkpoint.json` during `along wrap`. Both `CrossRuntimeOrchestrator` and `PipelineOrchestrator` guard `signal.signal()` registration with `threading.current_thread() is threading.main_thread()`.
+`PipelineOrchestrator` emits schema-1 events (`run_started`, `stage_started`, `stage_skipped`, `stage_retry`, `stage_finished`, `needs_input`, `run_finished`) to `on_event` callbacks and append-only UTF-8 JSONL when `--events-file` (or `--issue <slug>`, writing `.along/.session/<slug>/runs/<run_id>.events.jsonl`) is set. `session.unrecorded_files()` permits `runs/*.events.jsonl` and `runs/*.checkpoint.json` during `along wrap`. Both `CrossRuntimeOrchestrator` and `PipelineOrchestrator` guard `signal.signal()` registration with `threading.current_thread() is threading.main_thread()`.
 
 ### 3.4 OpenAI-Compatible Proxy Prompt Caching & Headless Prompt Delivery
 

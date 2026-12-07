@@ -55,8 +55,10 @@ def build_report_payload(
     passed = sum(1 for r in results if r.get("status") == "PASS")
     failed = sum(1 for r in results if r.get("status") == "FAIL")
     not_run = sum(1 for r in results if r.get("status") == "NOT RUN")
+    needs_input_items = [r for r in results if r.get("status") == "NEEDS_INPUT"]
+    needs_input = len(needs_input_items)
 
-    return {
+    payload: Dict[str, Any] = {
         "run_id": run_id,
         "issue": issue_key,
         "timestamp": time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime()),
@@ -64,10 +66,24 @@ def build_report_payload(
             "passed": passed,
             "failed": failed,
             "not_run": not_run,
+            "needs_input": needs_input,
             "total": len(results),
         },
         "results": results,
     }
+    if failed > 0:
+        payload["status"] = "failed"
+    elif needs_input > 0:
+        first_ni = needs_input_items[0]
+        ni_meta = first_ni.get("needs_input") if isinstance(first_ni.get("needs_input"), dict) else {}
+        payload["status"] = "needs-input"
+        payload["reason"] = ni_meta.get("reason") or "wait_for_user"
+        payload["check_id"] = ni_meta.get("check_id") or first_ni.get("check_id")
+        payload["step_index"] = ni_meta.get("step_index")
+        payload["message"] = ni_meta.get("message") or first_ni.get("reason") or ""
+    else:
+        payload["status"] = "passed"
+    return payload
 
 
 def update_issue_results(

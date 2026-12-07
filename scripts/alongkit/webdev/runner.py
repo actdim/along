@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .. import repo
 from . import browser, capture, config, evidence, failures, locators, redact, results, schema, session, steps
+from .steps import EXIT_NEEDS_INPUT, WebdevNeedsInputError
 
 
 class SimulatedLocator:
@@ -207,7 +208,10 @@ def run_scenario(
             checks = [c for c in checks if c.get("id") in check_filter]
 
         # Evaluate checks
+        halt_needs_input = False
         for chk in checks:
+            if halt_needs_input:
+                break
             cid = chk.get("id", "")
             title = chk.get("title", "")
             ac = chk.get("ac", "")
@@ -215,6 +219,8 @@ def run_scenario(
             cells = expand_check_matrix(chk, defaults)
 
             for vp, theme in cells:
+                if halt_needs_input:
+                    break
                 if matrix_filter:
                     if matrix_filter.get("viewport") and matrix_filter["viewport"] != vp:
                         continue
@@ -255,13 +261,16 @@ def run_scenario(
                 status = "PASS"
                 failure_reason = ""
                 cell_evidence: List[str] = []
+                needs_input_meta: Optional[Dict[str, Any]] = None
 
                 # In hermetic test mode without real browser, execute steps against SimulatedPage
                 is_hermetic = os.environ.get("ALONG_WEBDEV_HERMETIC") == "1"
                 if is_hermetic:
                     page = SimulatedPage()
+                    cur_step_idx = 0
                     try:
                         for s_idx, step_obj in enumerate(step_list):
+                            cur_step_idx = s_idx
                             steps.execute_step(
                                 page,
                                 step_obj,
@@ -275,12 +284,22 @@ def run_scenario(
                                 ev_path = os.path.join(run_dir, ev_name)
                                 evidence.capture_screenshot(page, ev_path)
                                 cell_evidence.append(ev_path)
+                    except WebdevNeedsInputError as exc:
+                        status = "NEEDS_INPUT"
+                        failure_reason = exc.user_message or str(exc)
+                        needs_input_meta = {
+                            "reason": exc.reason or "wait_for_user",
+                            "check_id": exc.check_id or cid,
+                            "step_index": exc.step_index if exc.step_index is not None else cur_step_idx,
+                            "message": exc.user_message or str(exc),
+                        }
+                        halt_needs_input = True
                     except (RuntimeError, AssertionError, ValueError, TypeError, KeyError, OSError, TimeoutError) as exc:
                         status = "FAIL"
                         failure_reason = str(exc)
 
                     duration_ms = (time.monotonic() - start_t) * 1000
-                    check_results.append({
+                    entry: Dict[str, Any] = {
                         "check_id": cid,
                         "title": title,
                         "ac": ac,
@@ -291,10 +310,14 @@ def run_scenario(
                         "evidence": cell_evidence,
                         "duration_ms": round(duration_ms, 1),
                         "steps": step_list,
-                    })
+                    }
+                    if needs_input_meta is not None:
+                        entry["needs_input"] = needs_input_meta
+                    check_results.append(entry)
                     continue
 
                 # Real browser execution tier
+                cur_step_idx = 0
                 try:
                     with browser.launch_cft(headless=not headed, repo_root=repo_root) as bp:
                         pw, b_inst = browser.connect_playwright(bp)
@@ -336,6 +359,7 @@ def run_scenario(
                             session.setup_storage_seeding(page, defaults.get("storage") or {})
 
                             for s_idx, step_obj in enumerate(step_list):
+                                cur_step_idx = s_idx
                                 steps.execute_step(
                                     page,
                                     step_obj,
@@ -352,12 +376,22 @@ def run_scenario(
                         finally:
                             b_inst.close()
                             pw.stop()
+                except WebdevNeedsInputError as exc:
+                    status = "NEEDS_INPUT"
+                    failure_reason = exc.user_message or str(exc)
+                    needs_input_meta = {
+                        "reason": exc.reason or "wait_for_user",
+                        "check_id": exc.check_id or cid,
+                        "step_index": exc.step_index if exc.step_index is not None else cur_step_idx,
+                        "message": exc.user_message or str(exc),
+                    }
+                    halt_needs_input = True
                 except steps.step_execution_errors() as exc:
                     status = "FAIL"
                     failure_reason = str(exc)
 
                 duration_ms = (time.monotonic() - start_t) * 1000
-                check_results.append({
+                entry = {
                     "check_id": cid,
                     "title": title,
                     "ac": ac,
@@ -368,7 +402,10 @@ def run_scenario(
                     "evidence": cell_evidence,
                     "duration_ms": round(duration_ms, 1),
                     "steps": step_list,
-                })
+                }
+                if needs_input_meta is not None:
+                    entry["needs_input"] = needs_input_meta
+                check_results.append(entry)
 
         # Build and persist report payload
         report_data = results.build_report_payload(issue_key, run_id, check_results)
@@ -385,13 +422,19 @@ def run_scenario(
             results.update_issue_results(repo_root, issue_override, results_md)
 
         failed_checks = [r for r in check_results if r.get("status") == "FAIL"]
+        needs_input_checks = [r for r in check_results if r.get("status") == "NEEDS_INPUT"]
         if file_failures_flag and failed_checks:
             failures.file_failures(repo_root, issue_key, failed_checks)
 
         if keep_evidence_dir:
             evidence.export_evidence(run_dir, keep_evidence_dir)
 
-        exit_code = 1 if failed_checks else 0
+        if failed_checks:
+            exit_code = 1
+        elif needs_input_checks:
+            exit_code = EXIT_NEEDS_INPUT
+        else:
+            exit_code = 0
         return exit_code, report_data
     finally:
         if req_services and services_mod is not None:
@@ -439,6 +482,13 @@ def handle_run_cli(args: argparse.Namespace) -> int:
     )
     if args.json:
         print(json.dumps(rep, indent=2))
+    elif code == EXIT_NEEDS_INPUT:
+        summary = rep.get("summary", {})
+        print(
+            f"-> Scenario paused (needs-input): {rep.get('check_id') or 'check'} - "
+            f"{rep.get('message') or rep.get('reason') or 'wait_for_user'} "
+            f"({summary.get('passed', 0)} PASS, {summary.get('needs_input', 0)} NEEDS_INPUT)"
+        )
     else:
         summary = rep.get("summary", {})
         print(

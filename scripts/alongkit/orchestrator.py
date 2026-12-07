@@ -36,8 +36,11 @@ import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 import uuid
 
-from . import entities, envcfg, frontmatter, handoff, orchestration_profiles, proc, repo, session, textio
+from . import entities, envcfg, frontmatter, handoff, orchestration_profiles, proc, profiles, repo, session, textio
 from .runner import BaseRunner, RunResult, get_runner
+from .webdev import steps as webdev_steps
+
+EXIT_NEEDS_INPUT: int = webdev_steps.EXIT_NEEDS_INPUT
 
 SUPPORTED_ROLES: Tuple[str, ...] = ("scout", "architect", "implementer", "reviewer")
 ORCHESTRATOR_RUNTIMES: Tuple[str, ...] = (
@@ -854,7 +857,7 @@ class PipelineOrchestrator:
 
     def __init__(
         self,
-        pipeline: Union[str, Dict[str, Any]],
+        pipeline: Optional[Union[str, Dict[str, Any]]],
         repo_root: Optional[str] = None,
         overrides: Optional[Dict[str, Any]] = None,
         set_vars: Optional[Mapping[str, str]] = None,
@@ -864,30 +867,99 @@ class PipelineOrchestrator:
         on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
         runner_factory: Optional[Callable[..., BaseRunner]] = None,
         timeout: Optional[int] = None,
+        checkpoint_file: Optional[str] = None,
+        from_stage: Optional[str] = None,
+        resume: bool = False,
     ) -> None:
         self.repo_root = repo.canonical_path(repo_root) if repo_root else (repo.find_repo_root() or os.getcwd())
         merged_overrides = dict(overrides) if overrides else {}
         if timeout is not None and "timeout" not in merged_overrides:
             merged_overrides["timeout"] = int(timeout)
 
-        self.config = orchestration_profiles.load_pipeline_config(
+        self.issue_slug = str(issue_slug).strip() if issue_slug else None
+        self.dry_run = bool(dry_run)
+        self.from_stage = str(from_stage).strip() if from_stage else None
+        self.resume = bool(resume)
+        self._checkpoint_data: Optional[Dict[str, Any]] = None
+
+        resolved_cp_path: Optional[str] = os.path.abspath(checkpoint_file) if checkpoint_file else None
+        if self.resume:
+            if not resolved_cp_path and self.issue_slug:
+                runs_dir = handoff.get_runs_dir(self.repo_root, self.issue_slug)
+                if os.path.isdir(runs_dir):
+                    cp_files = sorted(
+                        (
+                            os.path.join(runs_dir, f)
+                            for f in os.listdir(runs_dir)
+                            if f.endswith(".checkpoint.json")
+                        ),
+                        key=lambda p: os.path.getmtime(p),
+                        reverse=True,
+                    )
+                    if cp_files:
+                        resolved_cp_path = cp_files[0]
+            if not resolved_cp_path or not os.path.isfile(resolved_cp_path):
+                raise FileNotFoundError(
+                    f"Pipeline checkpoint file not found for --resume: '{checkpoint_file or ''}'"
+                )
+            raw_cp = textio.read_text(resolved_cp_path, strict=True)
+            loaded_cp = json.loads(raw_cp)
+            if not isinstance(loaded_cp, dict):
+                raise ValueError(f"Invalid pipeline checkpoint JSON in '{resolved_cp_path}'")
+            self._checkpoint_data = loaded_cp
+
+        if pipeline is None and self._checkpoint_data:
+            pipeline = self._checkpoint_data.get("pipeline_source") or self._checkpoint_data.get("pipeline")
+        if pipeline is None:
+            raise ValueError("Pipeline configuration path, template name, or dictionary is required")
+
+        self._pipeline_source_spec: Optional[str] = pipeline if isinstance(pipeline, str) else None
+
+        effective_set_vars: Dict[str, str] = {}
+        if self._checkpoint_data and isinstance(self._checkpoint_data.get("vars"), dict):
+            for k, v in self._checkpoint_data["vars"].items():
+                sk = str(k)
+                if sk in ("workspace", "config_dir") or v is None:
+                    continue
+                effective_set_vars[sk] = str(v)
+        if set_vars:
+            for k, v in set_vars.items():
+                effective_set_vars[str(k)] = str(v)
+
+        self.config = orchestration_profiles.resolve_pipeline_config(
             pipeline,
             repo_root=self.repo_root,
             overrides=merged_overrides or None,
-            set_vars=set_vars,
+            set_vars=effective_set_vars or None,
         )
         self.pipeline_name = str(self.config.get("name") or "pipeline")
         self.config_dir = str(self.config.get("_config_dir") or self.repo_root)
         self.vars_map: Dict[str, str] = dict(self.config.get("_vars") or {})
-        self.issue_slug = str(issue_slug).strip() if issue_slug else None
-        self.dry_run = bool(dry_run)
-        self.run_id = f"pipe-{uuid.uuid4().hex[:12]}"
+
+        if not self.issue_slug and self._checkpoint_data and self._checkpoint_data.get("issue_slug"):
+            self.issue_slug = str(self._checkpoint_data["issue_slug"]).strip() or None
+
+        self.run_id = (
+            str(self._checkpoint_data["run_id"])
+            if self._checkpoint_data and self._checkpoint_data.get("run_id")
+            else f"pipe-{uuid.uuid4().hex[:12]}"
+        )
         self.on_event = on_event
         self.runner_factory = runner_factory
         self.events: List[Dict[str, Any]] = []
         self.execution_log: List[Dict[str, Any]] = []
         self._active_process: Optional[subprocess.Popen] = None
         self._env_map = envcfg.load_env_vars(repo_root=self.repo_root, extra_dirs=(self.config_dir,))
+
+        if resolved_cp_path:
+            self.checkpoint_file: Optional[str] = resolved_cp_path
+        elif self.issue_slug and not self.dry_run:
+            self.checkpoint_file = os.path.join(
+                handoff.get_runs_dir(self.repo_root, self.issue_slug),
+                f"{self.run_id}.checkpoint.json",
+            )
+        else:
+            self.checkpoint_file = None
 
         if events_file:
             self.events_file: Optional[str] = os.path.abspath(events_file)
@@ -897,6 +969,9 @@ class PipelineOrchestrator:
                 handoff.get_runs_dir(self.repo_root, self.issue_slug),
                 f"{self.run_id}.events.jsonl",
             )
+            self._explicit_events_file = False
+        elif self._checkpoint_data and self._checkpoint_data.get("events_file") and not self.dry_run:
+            self.events_file = os.path.abspath(str(self._checkpoint_data["events_file"]))
             self._explicit_events_file = False
         else:
             self.events_file = None
@@ -1247,6 +1322,77 @@ class PipelineOrchestrator:
         factory = self.runner_factory or get_runner
         return factory(runtime=runtime, **runner_kwargs)
 
+    def _detect_run_needs_input(self, rc: int, out_txt: str, err_txt: str) -> Tuple[bool, str]:
+        """Detect structured needs-input exit code 3 or JSON status='needs-input' from a run stage."""
+        parsed: Optional[Dict[str, Any]] = None
+        stripped = (out_txt or "").strip()
+        if stripped.startswith("{"):
+            try:
+                candidate = json.loads(stripped)
+                if isinstance(candidate, dict):
+                    parsed = candidate
+            except (json.JSONDecodeError, ValueError):
+                parsed = None
+
+        if parsed and str(parsed.get("status") or "").strip().lower() == "needs-input":
+            msg = str(
+                parsed.get("message")
+                or parsed.get("reason")
+                or err_txt
+                or f"Command requested operator input (exit code {rc})"
+            ).strip()
+            return True, msg
+
+        if rc == EXIT_NEEDS_INPUT:
+            msg = (err_txt or out_txt or f"Command exited with code {EXIT_NEEDS_INPUT} (needs-input)").strip()
+            return True, msg
+
+        return False, ""
+
+    def _write_checkpoint(
+        self,
+        *,
+        paused_stage: str,
+        paused_stage_index: int,
+        reason: str,
+        stage_results: List[Dict[str, Any]],
+        attempt_counts: Dict[str, int],
+        retry_counts: Dict[str, int],
+        pending_feedback: Dict[str, str],
+    ) -> Optional[str]:
+        """Write a resumable checkpoint JSON when a checkpoint target is configured."""
+        if not self.checkpoint_file:
+            return None
+        completed: List[str] = []
+        for s_rec in stage_results:
+            sid = str(s_rec.get("id") or "")
+            if s_rec.get("status") == "passed" and sid and sid not in completed:
+                completed.append(sid)
+        payload = {
+            "schema": 1,
+            "ts": session._utc_now_iso(),
+            "run_id": self.run_id,
+            "pipeline": self.pipeline_name,
+            "pipeline_source": self._pipeline_source_spec,
+            "issue_slug": self.issue_slug,
+            "status": "needs-input",
+            "paused_stage": paused_stage,
+            "paused_stage_index": paused_stage_index,
+            "reason": reason,
+            "completed_stages": completed,
+            "stages": stage_results,
+            "vars": dict(self.vars_map),
+            "attempt_counts": dict(attempt_counts),
+            "retry_counts": dict(retry_counts),
+            "pending_feedback": dict(pending_feedback),
+            "events_file": self.events_file,
+        }
+        parent = os.path.dirname(self.checkpoint_file)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        textio.write_text(self.checkpoint_file, json.dumps(payload, indent=2) + "\n", newline="\n")
+        return self.checkpoint_file
+
     def run(self) -> Dict[str, Any]:
         """Execute all configured pipeline stages sequentially with bounded on_fail loops."""
         run_start = time.monotonic()
@@ -1256,6 +1402,22 @@ class PipelineOrchestrator:
         retry_counts: Dict[str, int] = {}
         pending_feedback: Dict[str, str] = {}
         stage_results: List[Dict[str, Any]] = []
+
+        effective_from = self.from_stage
+        if not effective_from and self._checkpoint_data:
+            raw_paused = self._checkpoint_data.get("paused_stage")
+            if raw_paused:
+                effective_from = str(raw_paused).strip()
+
+        start_idx = 0
+        skipped_stages: List[str] = []
+        if effective_from:
+            if effective_from not in id_to_index:
+                raise ValueError(
+                    f"Unknown stage '{effective_from}' for pipeline '{self.pipeline_name}' "
+                    f"(available: {', '.join(id_to_index.keys())})"
+                )
+            start_idx = id_to_index[effective_from]
 
         can_handle_signals = threading.current_thread() is threading.main_thread()
         old_sigint = None
@@ -1280,11 +1442,25 @@ class PipelineOrchestrator:
         self._emit_event(
             "run_started",
             status="dry-run" if self.dry_run else "running",
-            detail=f"Starting pipeline '{self.pipeline_name}' ({len(stages)} stage(s))",
+            detail=(
+                f"Resuming pipeline '{self.pipeline_name}' from stage '{effective_from}'"
+                if effective_from
+                else f"Starting pipeline '{self.pipeline_name}' ({len(stages)} stage(s))"
+            ),
         )
 
         try:
-            idx = 0
+            for skipped in stages[:start_idx]:
+                skipped_id = str(skipped["id"])
+                skipped_stages.append(skipped_id)
+                self._emit_event(
+                    "stage_skipped",
+                    stage_id=skipped_id,
+                    status="skipped",
+                    detail=f"Skipped completed/preceding stage before '{effective_from}'",
+                )
+
+            idx = start_idx
             while idx < len(stages):
                 stage = stages[idx]
                 stage_id = str(stage["id"])
@@ -1313,6 +1489,7 @@ class PipelineOrchestrator:
                 stage_failed = False
                 stage_timed_out = False
                 needs_input = False
+                bypass_on_fail = False
                 failure_reason = ""
                 stage_entry: Dict[str, Any] = {
                     "id": stage_id,
@@ -1343,9 +1520,22 @@ class PipelineOrchestrator:
                             stage_failed = True
                             stage_timed_out = True
                             failure_reason = err_txt or f"Command timed out after {stage_timeout}s"
-                        elif rc != 0:
-                            stage_failed = True
-                            failure_reason = (err_txt or out_txt or f"Command exited with code {rc}").strip()
+                        else:
+                            is_ni, ni_msg = self._detect_run_needs_input(rc, out_txt, err_txt)
+                            if is_ni:
+                                if profiles.autonomous_from_env() or not bool(stage.get("interactive", False)):
+                                    stage_failed = True
+                                    bypass_on_fail = True
+                                    stage_entry["detail"] = ni_msg
+                                    failure_reason = (
+                                        f"Stage '{stage_id}' requires interactive operator input in unattended run"
+                                    )
+                                else:
+                                    needs_input = True
+                                    failure_reason = ni_msg
+                            elif rc != 0:
+                                stage_failed = True
+                                failure_reason = (err_txt or out_txt or f"Command exited with code {rc}").strip()
                 else:
                     try:
                         brief, missing_dry = self._build_agent_brief(stage, working_dir, feedback, attempt)
@@ -1383,8 +1573,17 @@ class PipelineOrchestrator:
                             if missing_dry:
                                 stage_entry["missing_context_files"] = missing_dry
                         elif outcome == "needs-input":
-                            needs_input = True
-                            failure_reason = "Stage requested operator input (needs-input)"
+                            ni_msg = text_output.strip() or "Stage requested operator input (needs-input)"
+                            if profiles.autonomous_from_env() or not bool(stage.get("interactive", False)):
+                                stage_failed = True
+                                bypass_on_fail = True
+                                stage_entry["detail"] = ni_msg
+                                failure_reason = (
+                                    f"Stage '{stage_id}' requires interactive operator input in unattended run"
+                                )
+                            else:
+                                needs_input = True
+                                failure_reason = ni_msg
                         elif outcome == "timeout":
                             stage_failed = True
                             stage_timed_out = True
@@ -1449,6 +1648,15 @@ class PipelineOrchestrator:
                     stage_entry["status"] = "needs-input"
                     stage_entry["detail"] = failure_reason
                     stage_results.append(stage_entry)
+                    cp_path = self._write_checkpoint(
+                        paused_stage=stage_id,
+                        paused_stage_index=idx,
+                        reason=failure_reason,
+                        stage_results=stage_results,
+                        attempt_counts=attempt_counts,
+                        retry_counts=retry_counts,
+                        pending_feedback=pending_feedback,
+                    )
                     self._emit_event(
                         "needs_input",
                         stage_id=stage_id,
@@ -1467,15 +1675,22 @@ class PipelineOrchestrator:
                         duration_ms=total_dur_ms,
                         detail=failure_reason,
                     )
-                    return {
+                    paused_res: Dict[str, Any] = {
                         "status": "needs-input",
                         "run_id": self.run_id,
                         "pipeline": self.pipeline_name,
                         "stage_id": stage_id,
+                        "paused_stage": stage_id,
+                        "paused_stage_index": idx,
+                        "checkpoint_file": cp_path,
                         "reason": failure_reason,
                         "stages": stage_results,
                         "events": list(self.events),
                     }
+                    if effective_from:
+                        paused_res["resumed_from"] = effective_from
+                        paused_res["skipped_stages"] = skipped_stages
+                    return paused_res
 
                 if stage_failed:
                     stage_entry["status"] = "timeout" if stage_timed_out else "failed"
@@ -1493,7 +1708,7 @@ class PipelineOrchestrator:
                         detail=failure_reason,
                     )
 
-                    on_fail_target = stage.get("on_fail")
+                    on_fail_target = None if bypass_on_fail else stage.get("on_fail")
                     if on_fail_target:
                         retries_used = retry_counts.get(stage_id, 0) + 1
                         retry_counts[stage_id] = retries_used
@@ -1525,7 +1740,7 @@ class PipelineOrchestrator:
                             f"Stage '{stage_id}' exceeded max_retries ({retry_limit}): {failure_reason}"
                         )
 
-                    final_status = "timeout" if stage_timed_out and not stage.get("on_fail") else "failed"
+                    final_status = "timeout" if stage_timed_out and not on_fail_target else "failed"
                     total_dur_ms = (time.monotonic() - run_start) * 1000.0
                     self._emit_event(
                         "run_finished",
@@ -1533,7 +1748,7 @@ class PipelineOrchestrator:
                         duration_ms=total_dur_ms,
                         detail=failure_reason,
                     )
-                    return {
+                    failed_res: Dict[str, Any] = {
                         "status": final_status,
                         "run_id": self.run_id,
                         "pipeline": self.pipeline_name,
@@ -1542,6 +1757,10 @@ class PipelineOrchestrator:
                         "stages": stage_results,
                         "events": list(self.events),
                     }
+                    if effective_from:
+                        failed_res["resumed_from"] = effective_from
+                        failed_res["skipped_stages"] = skipped_stages
+                    return failed_res
 
                 stage_entry["status"] = "dry-run" if self.dry_run else "passed"
                 stage_results.append(stage_entry)
@@ -1566,13 +1785,17 @@ class PipelineOrchestrator:
                 duration_ms=total_dur_ms,
                 detail=f"Pipeline '{self.pipeline_name}' finished with status '{final_status}'",
             )
-            return {
+            completed_res: Dict[str, Any] = {
                 "status": final_status,
                 "run_id": self.run_id,
                 "pipeline": self.pipeline_name,
                 "stages": stage_results,
                 "events": list(self.events),
             }
+            if effective_from:
+                completed_res["resumed_from"] = effective_from
+                completed_res["skipped_stages"] = skipped_stages
+            return completed_res
         finally:
             if can_handle_signals:
                 if old_sigint is not None:
@@ -1582,7 +1805,7 @@ class PipelineOrchestrator:
 
 
 def run_pipeline_orchestration(
-    pipeline: Union[str, Dict[str, Any]],
+    pipeline: Optional[Union[str, Dict[str, Any]]],
     repo_root: Optional[str] = None,
     overrides: Optional[Dict[str, Any]] = None,
     set_vars: Optional[Mapping[str, str]] = None,
@@ -1592,6 +1815,9 @@ def run_pipeline_orchestration(
     on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
     runner_factory: Optional[Callable[..., BaseRunner]] = None,
     timeout: Optional[int] = None,
+    checkpoint_file: Optional[str] = None,
+    from_stage: Optional[str] = None,
+    resume: bool = False,
 ) -> Dict[str, Any]:
     """Convenience helper to validate and execute a declarative stages: pipeline."""
     orch = PipelineOrchestrator(
@@ -1605,6 +1831,9 @@ def run_pipeline_orchestration(
         on_event=on_event,
         runner_factory=runner_factory,
         timeout=timeout,
+        checkpoint_file=checkpoint_file,
+        from_stage=from_stage,
+        resume=resume,
     )
     return orch.run()
 
@@ -1643,6 +1872,7 @@ __all__ = [
     "DEFAULT_MAX_RETRIES",
     "DEFAULT_ROLES",
     "DEFAULT_TIMEOUT",
+    "EXIT_NEEDS_INPUT",
     "PipelineOrchestrator",
     "SUPPORTED_ROLES",
     "extract_steps_from_plan",

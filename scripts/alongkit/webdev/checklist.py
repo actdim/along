@@ -173,6 +173,7 @@ def compile_checklist(
     repo_root: str,
     target: str,
     output_path: Optional[str] = None,
+    issue_override: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Compile Markdown checklist (file or issue slug) into scenario (REQ-10)."""
     issue_slug = target
@@ -185,6 +186,9 @@ def compile_checklist(
         issue_slug = os.path.splitext(os.path.basename(target))[0]
     else:
         issue_slug, items = extract_checklist_from_issue(repo_root, target)
+
+    if issue_override and str(issue_override).strip():
+        issue_slug = str(issue_override).strip()
 
     origins, services_list, default_viewport, default_theme = _resolve_project_defaults(repo_root, items)
 
@@ -242,7 +246,12 @@ def handle_checklist_cli(args: Any) -> int:
     repo_root = repo.find_repo_root()
     if args.action == "compile":
         try:
-            scenario = compile_checklist(repo_root, args.target, output_path=args.out)
+            scenario = compile_checklist(
+                repo_root,
+                args.target,
+                output_path=args.out,
+                issue_override=getattr(args, "issue", None),
+            )
             if getattr(args, "json", False):
                 print(json.dumps(scenario, indent=2))
             else:

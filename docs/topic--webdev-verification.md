@@ -6,8 +6,8 @@ title: WebDev & Browser Execution Substrate
 type: reference
 curated: true
 created: 2026-11-21
-updated: 2026-12-07
-tags: [webdev, browser, playwright, cft, verification, testing, runner, interactive]
+updated: 2026-12-08
+tags: [webdev, browser, playwright, cft, verification, testing, runner, interactive, orchestrator]
 ---
 
 # WebDev & Browser Execution Substrate
@@ -71,12 +71,13 @@ Steps in `checks[*].steps` accept concise Maestro-style YAML keys (`- click: ...
    - `assert_visible`, `assert_hidden`, and `assert_text` automatically poll up to `timeout_ms` (default `5000`).
    - `eval` evaluates JS and validates arbitrary JSON-path expectations (`$`, `$.overflow`, `$.items[0].id`), failing loudly on missing keys or mismatched values.
    - `assert_no_console_errors` and `assert_no_failed_requests` inspect harvested diagnostics filtered against configured noise patterns.
-4. **Dual-Mode Interactive Execution (`wait_for_user` / `pause`)**:
-   - In `--headed` runs (without `--simulate`), ignores `simulate_js` and injects an isolated Shadow-DOM HUD prompt banner with a **Continue** button and optional `until_js` / `until_selector` completion guard (`tests/webdev/dashboard-interactive-hud/`).
+4. **Dual-Mode Interactive Execution (`wait_for_user` / `pause`) & `EXIT_NEEDS_INPUT` (`3`)**:
+   - In `--headed` runs (without `--simulate` and outside `ALONG_PROFILE=autonomous`), ignores `simulate_js` and injects an isolated Shadow-DOM HUD prompt banner with a **Continue** button and optional `until_js` / `until_selector` completion guard (`tests/webdev/dashboard-interactive-hud/`).
    - In unattended headless runs (when `simulate_js` is provided) or `--headed --simulate` runs, executes `simulate_js`, verifies `until_js` / `until_selector`, and clicks Continue automatically.
-   - Fails fast in unattended headless runs without `simulate_js` (unless `mode: stdin` with a TTY), and raises `ValueError` when `--simulate` is passed without `simulate_js`.
+   - When `not headed` without `simulate_js` (and `mode != "stdin"`), or under `ALONG_PROFILE=autonomous` without `simulate_js`, `_execute_wait_for_user()` raises `WebdevNeedsInputError(RuntimeError)`. `runner.run_scenario()` records check status `"NEEDS_INPUT"`, emits `{"status": "needs-input", "reason": "wait_for_user", "check_id": "<id>", "step_index": N, "message": "..."}` in `along webdev run --json`, and returns exit code `EXIT_NEEDS_INPUT` (`3`), distinct from `0` (PASS), `1` (FAIL), and `2` (usage/schema error). Raises `ValueError` when `--simulate` is passed without `simulate_js`.
 
-### Turnkey Dashboard Scenarios & Checklist Pipeline (`tests/webdev/`)
+### Turnkey Dashboard Scenarios & Shipped Orchestrator Pipeline (`tests/webdev/`)
+- **Shipped Pipeline Template (`webdev-verify` / `webdev-compile-and-verify`)**: Run `along orchestrate pipeline webdev-verify --set input=<checklist.md> --set out=<scenario.yaml> [--issue <slug>]` (defined in `alongkit.orchestration_profiles.BUILTIN_PIPELINES`) to compile a checklist via `along webdev checklist compile`, synthesize strict YAML via `along-webdev`, and execute `along webdev run --json` with bounded `on_fail` rework on exit `1` and checkpointed pause (`status: "needs-input"`, exit `3`) when `interactive: true` hits `EXIT_NEEDS_INPUT` outside autonomous mode.
 - **`tests/webdev/dashboard-visual-smoke/`**: Full Markdown checklist (`checklist.md`) compiled by the universal `stages:` pipeline (`pipeline.yaml` -> `along webdev checklist compile` -> agent synthesis -> `along webdev validate --strict`) with deterministic `scenario.yaml`, `compile.ps1`, and `run.ps1`.
 - **`tests/webdev/dashboard-interactive-hud/`**: Standalone dual-mode `DEMO-1` scenario (`scenario.yaml` + `run.ps1`) supporting interactive `--headed` human HUD wait by default, `-Headless` automated `simulate_js` execution, and `-Simulate` visible simulation.
 - Scenario files support `${env:VAR:-default}` interpolation (for example `${env:ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}`) resolved via `.env`, `.along/.env`, and environment variables.
@@ -101,9 +102,9 @@ Steps in `checks[*].steps` accept concise Maestro-style YAML keys (`- click: ...
 
 ### Scenario Execution & Verification
 - `along webdev validate <scenario.yaml> [--strict] [--json]`: Validate scenario YAML/JSON without launching Playwright (`--strict` enforces non-empty `steps`, valid step actions, and `allow_coordinates: true` for coordinate clicks).
-- `along webdev run <scenario.yaml> [--issue SLUG] [--check ID] [--headed] [--simulate] [--keep-evidence DIR] [--file-failures]`: Run verification checks (automatically tearing down services started by that run in `finally:`).
+- `along webdev run <scenario.yaml> [--issue SLUG] [--check ID] [--headed] [--simulate] [--keep-evidence DIR] [--file-failures] [--json]`: Run verification checks (automatically tearing down services started by that run in `finally:`; exits `0` on PASS, `1` on FAIL, `2` on invalid scenario/usage, `3` on `NEEDS_INPUT`).
 - `along webdev shot --url <url> --out <path> [--viewport VP] [--theme light|dark]`: Capture quick visual proof.
-- `along webdev checklist compile <file|slug> [--out <scenario.yaml>]`: Extract checklist skeleton with validation/run YAML header comments.
+- `along webdev checklist compile <file|slug> [--issue SLUG] [--out <scenario.yaml>]`: Extract checklist skeleton with validation/run YAML header comments.
 - `along webdev schema`: Print declarative scenario JSON Schema.
 - `along webdev limits`: Display declared unverifiable surfaces and emulation substitutes.
 - `along webdev mcp`: Run stdio MCP server for agent integration.

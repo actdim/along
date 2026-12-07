@@ -43,7 +43,6 @@
 - [ ] `(feat)` [native-ast-blast-radius-analyzer](ISSUES/feat--native-ast-blast-radius-analyzer.md)
 - [ ] `(feat)` [openclaw-and-hermes-agent-integration](ISSUES/feat--openclaw-and-hermes-agent-integration.md)
 - [ ] `(feat)` [operational-assets-and-playbooks](ISSUES/feat--operational-assets-and-playbooks.md)
-- [ ] `(feat)` [orchestrator-webdev-pipeline](ISSUES/feat--orchestrator-webdev-pipeline.md) - plan approved
 - [ ] `(feat)` [per-model-rework-metrics](ISSUES/feat--per-model-rework-metrics.md)
 - [ ] `(feat)` [pi-harness-support](ISSUES/feat--pi-harness-support.md) - plan approved
 - [ ] `(feat)` [planning-fields-and-ordering-gates](ISSUES/feat--planning-fields-and-ordering-gates.md)
@@ -63,8 +62,8 @@
 
 ## Done (recent)
 - [x] `(feat)` [webdev-checklist-ps1-workflow](ISSUES/done/feat--webdev-checklist-ps1-workflow.md)
+- [x] `(feat)` [orchestrator-webdev-pipeline](ISSUES/done/feat--orchestrator-webdev-pipeline.md)
 - [x] `(feat)` [universal-pipeline-orchestrator](ISSUES/done/feat--universal-pipeline-orchestrator.md)
 - [x] `(feat)` [webdev-dashboard-visual-testing](ISSUES/done/feat--webdev-dashboard-visual-testing.md)
 - [~] `(feat)` [runtime-integration-tests-local-llm](ISSUES/done/feat--runtime-integration-tests-local-llm.md)
-- [~] `(feat)` [local-llm-substrate-env-config](ISSUES/done/feat--local-llm-substrate-env-config.md)
-<!-- 388 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 389 older completed issue(s) archived in .along/ISSUES/done/ -->

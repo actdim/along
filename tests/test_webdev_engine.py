@@ -635,6 +635,60 @@ class TestExtendedStepsAndNetworkIdle(unittest.TestCase):
         self.assertIsNone(res["viewport"])
         self.assertFalse(page.called)
 
+    def test_wait_for_user_raises_webdev_needs_input_error_and_runner_exits_3(self):
+        import json
+        import shutil
+        import tempfile
+        from unittest import mock
+        from alongkit.webdev import runner
+
+        self.assertEqual(steps.EXIT_NEEDS_INPUT, 3)
+        self.assertTrue(issubclass(steps.WebdevNeedsInputError, RuntimeError))
+
+        tmp_repo = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(tmp_repo, ".along"), exist_ok=True)
+            scenario = {
+                "meta": {"issue": "feat--ni-test", "title": "Needs Input Scenario"},
+                "checks": [
+                    {
+                        "id": "C1",
+                        "title": "Interactive prompt",
+                        "steps": [{"wait_for_user": {"message": "Approve MFA prompt"}}],
+                    },
+                    {
+                        "id": "C2",
+                        "title": "Subsequent check",
+                        "steps": [{"eval": "1 + 1"}],
+                    },
+                ],
+            }
+            with mock.patch.dict(os.environ, {"ALONG_WEBDEV_HERMETIC": "1"}, clear=False):
+                code, rep = runner.run_scenario(tmp_repo, scenario, headed=False)
+            self.assertEqual(code, 3)
+            self.assertEqual(rep["status"], "needs-input")
+            self.assertEqual(rep["reason"], "wait_for_user")
+            self.assertEqual(rep["check_id"], "C1")
+            self.assertEqual(rep["step_index"], 0)
+            self.assertEqual(rep["message"], "Approve MFA prompt")
+            self.assertEqual(rep["summary"]["needs_input"], 1)
+            self.assertEqual(rep["results"][0]["status"], "NEEDS_INPUT")
+            self.assertEqual(len(rep["results"]), 1)
+
+            # Autonomous profile also blocks headed wait_for_user without simulate_js
+            with mock.patch.dict(
+                os.environ,
+                {"ALONG_WEBDEV_HERMETIC": "1", "ALONG_PROFILE": "autonomous"},
+                clear=False,
+            ):
+                auto_code, auto_rep = runner.run_scenario(tmp_repo, scenario, headed=True)
+            self.assertEqual(auto_code, 3)
+            self.assertEqual(auto_rep["status"], "needs-input")
+            # JSON serializable
+            self.assertEqual(json.loads(json.dumps(auto_rep))["status"], "needs-input")
+        finally:
+            shutil.rmtree(tmp_repo, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

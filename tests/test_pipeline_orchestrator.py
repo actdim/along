@@ -862,12 +862,12 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
             self.assertIn(f"Inspect {expected_target} carefully.", seen_briefs[0])
             self.assertTrue(os.path.isfile(os.path.join(out_dir, "nested", "result.md")))
 
-        # needs-input halts pipeline cleanly and emits needs_input + run_finished
+        # needs-input pauses cleanly when interactive: true, and fails fast when interactive: false or autonomous
         needs_res = orchestrator.run_pipeline_orchestration(
             pipeline={
                 "name": "needs-input-pipe",
                 "stages": [
-                    {"id": "ask", "runtime": "claude", "prompt": "Need decision"},
+                    {"id": "ask", "runtime": "claude", "prompt": "Need decision", "interactive": True},
                     {"id": "after", "run": "echo unreachable"},
                 ],
             },
@@ -878,10 +878,109 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
             ),
         )
         self.assertEqual(needs_res["status"], "needs-input")
+        self.assertEqual(needs_res["paused_stage"], "ask")
+        self.assertEqual(needs_res["paused_stage_index"], 0)
         ev_names = [e["event"] for e in needs_res["events"]]
         self.assertIn("needs_input", ev_names)
         self.assertEqual(ev_names[-1], "run_finished")
         self.assertEqual(len(needs_res["stages"]), 1)
+
+        # Default interactive: false fails fast without triggering on_fail
+        fail_fast_res = orchestrator.run_pipeline_orchestration(
+            pipeline={
+                "name": "needs-input-fail-fast",
+                "stages": [
+                    {"id": "ask", "runtime": "claude", "prompt": "Need decision", "on_fail": "ask", "max_retries": 2},
+                ],
+            },
+            repo_root=self.repo,
+            runner_factory=lambda runtime, **kw: ScriptedPipelineRunner(
+                lambda **kw2: {"outcome": "needs-input", "text": "clarify?"},
+                **kw,
+            ),
+        )
+        self.assertEqual(fail_fast_res["status"], "failed")
+        self.assertIn("requires interactive operator input in unattended run", fail_fast_res["reason"])
+        self.assertEqual(len(fail_fast_res["stages"]), 1)
+
+        # allow_needs_input: true alias works identically to interactive: true
+        alias_cfg = orchestration_profiles.load_pipeline_config(
+            {
+                "name": "alias-ni",
+                "stages": [{"id": "ask", "run": f'"{sys.executable}" -c "import sys; sys.exit(3)"', "allow_needs_input": True}],
+            },
+            repo_root=self.repo,
+        )
+        self.assertTrue(alias_cfg["stages"][0]["interactive"])
+
+    def test_checkpoint_pause_and_resume_from_stage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cp_path = os.path.join(tmp_dir, "run.checkpoint.json")
+            marker_path = os.path.join(tmp_dir, "stage1.count")
+            s1_cmd = (
+                f'"{sys.executable}" -c "p=r\'{marker_path}\'; '
+                'n=int(open(p).read())+1 if __import__(\'os\').path.exists(p) else 1; '
+                'open(p,\'w\').write(str(n))"'
+            )
+            spec = {
+                "name": "cp-resume-pipe",
+                "vars": {"target_msg": "saved-var"},
+                "stages": [
+                    {"id": "step_one", "run": s1_cmd},
+                    {"id": "step_two", "runtime": "claude", "prompt": "Check {target_msg}", "interactive": True},
+                    {"id": "step_three", "run": f'"{sys.executable}" -c "print(\'resumed-ok\')"'},
+                ],
+            }
+
+            buf = io.StringIO()
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as tf:
+                import ruamel.yaml
+                yaml_io = ruamel.yaml.YAML()
+                yaml_io.dump(spec, tf)
+                pipe_file = tf.name
+
+            try:
+                # 1. Run until step_two pauses with needs-input (CLI exit 3)
+                with mock.patch("alongkit.orchestrator.get_runner", side_effect=lambda runtime, **kw: ScriptedPipelineRunner(
+                    lambda **kw2: {"outcome": "needs-input", "text": "waiting for user"}, **kw
+                )):
+                    with redirect_stdout(buf):
+                        rc = handle_orchestrate_command(
+                            self.repo,
+                            ["pipeline", pipe_file, "--checkpoint-file", cp_path, "--set", "target_msg=custom-val", "--json"],
+                        )
+                self.assertEqual(rc, 3)
+                paused = json.loads(buf.getvalue())
+                self.assertEqual(paused["status"], "needs-input")
+                self.assertEqual(paused["paused_stage"], "step_two")
+                self.assertEqual(paused["paused_stage_index"], 1)
+                self.assertEqual(paused["checkpoint_file"], os.path.abspath(cp_path))
+                self.assertTrue(os.path.isfile(cp_path))
+                self.assertEqual(textio.read_text(marker_path).strip(), "1")
+
+                # 2. Resume via --checkpoint-file --resume (without repeating --set)
+                seen_prompts: list[str] = []
+                buf_res = io.StringIO()
+                with mock.patch("alongkit.orchestrator.get_runner", side_effect=lambda runtime, **kw: ScriptedPipelineRunner(
+                    lambda brief, **kw2: (seen_prompts.append(brief), {"outcome": "done", "text": "ok"})[1], **kw
+                )):
+                    with redirect_stdout(buf_res):
+                        rc_res = handle_orchestrate_command(
+                            self.repo,
+                            ["pipeline", "--checkpoint-file", cp_path, "--resume", "--json"],
+                        )
+                self.assertEqual(rc_res, 0)
+                resumed = json.loads(buf_res.getvalue())
+                self.assertEqual(resumed["status"], "completed")
+                self.assertEqual(resumed["run_id"], paused["run_id"])
+                self.assertEqual(resumed["resumed_from"], "step_two")
+                self.assertEqual(resumed["skipped_stages"], ["step_one"])
+                self.assertEqual([s["id"] for s in resumed["stages"]], ["step_two", "step_three"])
+                self.assertEqual(textio.read_text(marker_path).strip(), "1", "Completed stage must not re-run on resume")
+                self.assertIn("Check custom-val", seen_prompts[0])
+            finally:
+                if os.path.isfile(pipe_file):
+                    os.unlink(pipe_file)
 
 
 class TestLiveOpenCodePipeline(unittest.TestCase):

@@ -30,6 +30,7 @@ bootstrap.ensure_deps()
 
 from alongkit import repo
 from alongkit.webdev import browser, cft
+from alongkit.webdev.steps import EXIT_NEEDS_INPUT, WebdevNeedsInputError
 
 WEBDEV_RUNTIME_DEPS = ("ruamel.yaml>=0.18", "playwright>=1.40.0")
 WEBDEV_RUNTIME_MODULES = ("ruamel.yaml", "playwright")
@@ -206,6 +207,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_check = subparsers.add_parser("checklist", help="Markdown checklist skeleton extractor")
     p_check.add_argument("action", choices=["compile"], help="Checklist action")
     p_check.add_argument("target", help="Markdown checklist file path or issue key")
+    p_check.add_argument("--issue", default=None, help="Issue key to record in scenario meta.issue")
     p_check.add_argument("--out", default=None, help="Output scenario YAML path")
     p_check.add_argument("--json", action="store_true", help="Emit JSON output")
 
@@ -244,7 +246,20 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.subcommand == "run":
         from alongkit.webdev import runner
-        return runner.handle_run_cli(args)
+        try:
+            return runner.handle_run_cli(args)
+        except WebdevNeedsInputError as exc:
+            if getattr(args, "json", False):
+                print(json.dumps({
+                    "status": "needs-input",
+                    "reason": exc.reason,
+                    "check_id": exc.check_id,
+                    "step_index": exc.step_index,
+                    "message": exc.user_message,
+                }, indent=2))
+            else:
+                print(f"[Needs Input] {exc.user_message or exc}", file=sys.stderr)
+            return EXIT_NEEDS_INPUT
 
     if args.subcommand == "validate":
         from alongkit.webdev import schema

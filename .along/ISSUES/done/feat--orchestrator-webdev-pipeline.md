@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: orchestrator-webdev-pipeline
 type: feat
-status: open
+status: done
+completed: 2026-12-08
 priority: medium
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-08
 agent: antigravity
 tags: [orchestrator, webdev, pipelines, runtimes, live-mode]
 blocked_by: [feat--universal-pipeline-orchestrator, feat--webdev-checklist-ps1-workflow]
@@ -30,6 +31,6 @@ Once the universal `stages:` pipeline engine (`feat--universal-pipeline-orchestr
 
 ## Acceptance Criteria
 
-- [ ] Named pipeline templates resolve cleanly from built-in/repo `.along/orchestration/` catalog with `--set` parameter substitution.
-- [ ] Pipeline stages coordinate `wait_for_user` interactive pauses (`needs-input`) vs fail-fast autonomous mode.
-- [ ] Hermetic tests and documentation pass cleanly.
+- [x] Named pipeline templates resolve cleanly from built-in/repo `.along/orchestration/` catalog with `--set` parameter substitution.
+- [x] Pipeline stages coordinate `wait_for_user` interactive pauses (`needs-input`) vs fail-fast autonomous mode.
+- [x] Hermetic tests and documentation pass cleanly.
