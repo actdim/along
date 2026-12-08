@@ -162,6 +162,8 @@ def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:
     parser.add_argument("--skip-scout", action="store_true", help="Skip scout research phase")
     parser.add_argument("--skip-architect", action="store_true", help="Skip architect living plan phase")
     parser.add_argument("--force", action="store_true", help="Force claim acquisition or execution restart")
+    parser.add_argument("--events-file", type=str, default=None, help="Append structured JSONL progress events to path")
+    parser.add_argument("--resume", action="store_true", help="Resume a paused needs-input issue orchestration from saved blackboard state")
     parser.add_argument("--json", action="store_true", help="Output execution results as JSON")
 
     if args and args[0] in ("-h", "--help", "help"):
@@ -205,6 +207,8 @@ def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:
         skip_scout=parsed.skip_scout,
         skip_architect=parsed.skip_architect,
         profile=parsed.profile,
+        events_file=parsed.events_file,
+        resume=parsed.resume,
     )
 
     if parsed.json:
@@ -235,8 +239,10 @@ def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:
             print(f"-> [Orchestrator] Finished with status '{status}'.")
 
     status = result.get("status")
-    if status in ("completed", "needs-input", "dry-run"):
+    if status in ("completed", "dry-run"):
         return 0
+    if status == "needs-input":
+        return orchestrator.EXIT_NEEDS_INPUT
     return 1
 
 

@@ -1156,6 +1156,12 @@ flowchart TD
 
 ---
 
+## 11. Unified Daemon & Authenticated Dashboard Service (`along serve`)
+
+`dashboard/app.py` (`create_app(..., service_mode=False, supervisor=None, auth_provider=None)`) preserves local standalone read-only inspection (`along dash --web`) while enabling fail-closed operator authentication, strict loopback/configured `public_url` CORS, CSRF-protected run dispatch/control (`/api/runs*`), and live SSE stage tailing (`/api/runs/{run_id}/events`) when started via `along serve` or `along daemon --web`. FastAPI and Uvicorn remain lazy-imported behind `scripts/alongkit/commands/daemon.py` so headless `along daemon start` requires zero `[dash]` extras. See [VPS Service Mode, Operator Auth & Remote Dashboard Access](./topic--vps-service-and-access.md).
+
+---
+
 ## Document: docs/topic--autonomous-environment.md (Autonomous Environment Architecture & Docker Isolation)
 
 # Autonomous Environment Architecture & Docker Isolation
@@ -1383,40 +1389,28 @@ along env update myproj
 ```
 When docker pull or compose up fails, `along env update` reports the error and exits with non-zero exit code 1.
 
-### Runner daemon (`along daemon`)
+### Runner daemon (`along daemon` and `along serve`)
 
-`along daemon start` (background) or `--foreground` (systemd: `docker/along-runner.service`) polls the
-Telegram Bot API and runs `/task <slug>` through the orchestrator. Runtime files live in
-`.along/.daemon/` (git-ignored):
+`along daemon start` (background headless) or `--foreground` (systemd), as well as the unified authenticated dashboard service `along serve` / `along daemon --web`, poll the Telegram Bot API and dispatch worker subprocesses through the orchestrator (`CrossRuntimeOrchestrator`). For full host configuration, fail-closed auth, and remote Windows/Linux VPS deployment guides, see [VPS Service Mode, Operator Auth & Remote Dashboard Access](./topic--vps-service-and-access.md).
 
-- `daemon.pid`: PID on line 1 and the process start-time token on line 2, created exclusively. `status`
-  and `stop` act only on the process that wrote it; a live PID with another or no token (PID reuse, or a
-  file from an older version) is reported as `stale-pid` and never signalled.
-- `daemon.json`: status, current task and `telegram_offset`, saved before each update runs, so a restart
-  never runs an accepted command again.
-- `daemon.log`: rotated to `daemon.log.1` above 5 MB.
+Runtime files live in git-ignored `.along/.daemon/`:
 
-#### Telegram Configuration & Precedence
+- `daemon.pid`: PID on line 1 and the process start-time token on line 2, created exclusively. `status` and `stop` act only on the process that wrote it; live PIDs whose identity token mismatches (`PID` reuse or legacy file) report `stale-pid` and are never signalled.
+- `daemon.json`: Supervisor summary status (`concurrency`, active run list/count) and `telegram_offset` saved before each update runs so restarts never replay accepted commands.
+- `runs/<run_id>.json`, `runs/<run_id>.events.jsonl`, `runs/<run_id>.checkpoint.json`: Disk-backed isolated subprocess worker state and resumable NDJSON stage telemetry.
+- `daemon.log`: Rotated to `daemon.log.1` above 5 MB.
 
-Telegram settings are resolved uniformly via `alongkit.telegram` across daemon and feedback tools. Configuration merges through strict precedence (lower to higher priority, higher overwrites):
-1. **Global Configuration**: `~/.along/config.json` (`transports.telegram` or `daemon` section).
-2. **Local Repository Configuration**: `.along/config.json` (`transports.telegram` or `daemon` section).
-3. **Environment Variables**:
-   - Bot Token: `ALONG_TELEGRAM_BOT_TOKEN` or `TELEGRAM_BOT_TOKEN`.
-   - Primary Chat ID: `ALONG_TELEGRAM_CHAT_ID` or `TELEGRAM_CHAT_ID`.
-   - Allowed Chats: `ALONG_TELEGRAM_ALLOWED_CHATS` or `TELEGRAM_ALLOWED_CHATS` (comma-separated chat IDs).
+#### Two-Layer Configuration & Operator Authorization
 
-Tasks run on a worker thread: `/status` answers during a run, a second `/task` gets "Runner busy", and on
-SIGTERM the daemon stops polling and waits up to 20 s for the task. Commands older than
-`max_command_age` (default 600 s; `daemon.max_command_age` in `.along/config.json` or
-`ALONG_DAEMON_MAX_COMMAND_AGE`) are ignored with a reply. Transient poll errors back off
-exponentially with jitter up to 300 s, resetting on success. HTTP 429 honors `retry_after`. HTTP 409
-Conflict is retried within `conflict_window` (default 60 s; `daemon.conflict_window` in `.along/config.json`
-or `ALONG_DAEMON_CONFLICT_WINDOW`); if it outlasts the window, the daemon notifies allowed chats and exits
-with code 78. A rejected bot token (HTTP 401/404) exits with code 78 immediately. The systemd unit's
-`RestartPreventExitStatus=78` prevents automatic restart on permanent configuration or conflict errors.
-With `--worktree`, a clean worktree is removed but its `along/<slug>` branch is kept and named in the
-reply; a worktree with uncommitted changes is kept whole.
+Security settings and secrets are loaded exclusively from host-external config (`~/.along/service.yaml`, `~/.along/.env`, `--config`) while non-secret operational defaults (`runtime`, `model`, `concurrency`, `worktree`, `poll_interval`, etc.) come from `.along/config.yaml` via `envcfg`:
+- Security keys (`operators`, `cookie_secret`, `bot_token`, `allowed_chats`, `public_url`, `host`, `port`) placed in repo-tracked `.along/config.*` are ignored with a warning.
+- Telegram ingress (`/task`, `/pipeline`, `/stop`, `/resume`, `/start login_<nonce>`, `/login <nonce>`) strictly authorizes immutable numeric `user_id` entries configured under `operators`; a group `chat_id` alone never grants operator privileges.
+
+#### Execution, Concurrency & Telegram Live Cards
+
+Each run executes in an isolated process group spawned via `proc.spawn_group_kwargs()` and killed via `proc.kill_process_tree()`. When `concurrency > 1`, `--worktree` isolation is forced automatically with exclusive per-issue locks (rejecting duplicate active issue runs) and unique ephemeral worktrees (`run-<run_id>`) for ad-hoc pipelines. On clean completion, clean worktrees are removed while branches are kept; dirty or paused (`needs-input`) worktrees remain intact for inspection or `/resume` / Dashboard continuation.
+
+Telegram notifications post and update secret-redacted (`alongkit.telemetry.redactor.Redactor`) Live Status Cards in-place via `editMessageText`, deduplicated by message hash, throttled to `>= 1.5s`, and honoring `HTTP 429 retry_after`. Polling transient errors back off exponentially with jitter up to 300 s; persistent HTTP `409 Conflict` outlasting `conflict_window` or HTTP `401/404` exits with code 78 (`RestartPreventExitStatus=78`).
 
 Architect self-approval: Multi-agent orchestration requires human operator plan approval by default. When running headless in an autonomous environment without human operators, setting `ALONG_ARCHITECT_SELF_APPROVAL=1` enables the architect phase to self-approve the living plan and transition directly to the implementer phase. If unset or `0`, the orchestrator marks `plan_status: needs-approval`, updates session state to `needs-input`, and halts for external review.
 
@@ -2211,6 +2205,35 @@ Compile compact, role-specific handoff context for an issue (`scripts/alongkit/c
   along brief my-feature --role implementer
   along brief my-feature --role reviewer
   ```
+
+### `along serve` & `along daemon`
+Unified host execution supervisor, Telegram Bot ingress dispatcher, and authenticated FastAPI web dashboard service (`scripts/alongkit/commands/daemon.py`). Headless `along daemon start` remains 100% FastAPI-free (`actdim-along` core); `along serve` and `along daemon --web` lazy-import the optional `[dash]` stack.
+
+- **Subcommands (`along daemon`)**:
+  - `--web`: Launch unified foreground daemon supervisor + authenticated FastAPI web dashboard (equivalent to `along serve`).
+  - `start [--foreground] [--concurrency <N>] [--worktree] [--dry-run] [--poll-interval <sec>] [--config <path>]`: Start headless background/foreground runner daemon.
+  - `stop`: Gracefully terminate running daemon process verified by PID + identity token.
+  - `status [--json]`: Display daemon state, uptime, concurrency, and active task.
+  - `logs [-f] [--tail <N>]`: View or follow `.along/.daemon/daemon.log`.
+- **Web Service Options (`along serve` / `along daemon --web`)**:
+  - `--host <ip>`: Web bind host (default: `127.0.0.1`; non-localhost binds fail unless TLS proxy or `--allow-insecure-bind` is set).
+  - `--port <port>`: Web server port (default: `8787`).
+  - `--config <path>`: Explicit host-external service configuration file (`service.yaml` / `.json`).
+  - `--concurrency <N>`: Maximum concurrent child worker subprocesses (values `> 1` automatically force `--worktree`).
+  - `--worktree`: Execute runs in isolated git worktrees.
+  - `--poll-interval <sec>`: Telegram polling interval in seconds.
+  - `--dry-run`: Simulate orchestration runs without modifying files.
+  - `--allow-insecure-bind`: Explicitly permit non-localhost binding over plain HTTP.
+  - `--no-browser`: Do not automatically open a local browser window.
+- **Usage**:
+  ```bash
+  along serve
+  along serve --host 127.0.0.1 --port 8787 --concurrency 2 --no-browser
+  along daemon --web --port 8787 --no-browser
+  along daemon start --worktree
+  along daemon status --json
+  ```
+See [VPS Service Mode, Operator Auth & Remote Dashboard Access](./topic--vps-service-and-access.md) for deployment topologies.
 
 ### `along webdev`
 Substrate for web development services, interactive browser sessions, visual proof capture, and Playwright verification (`scripts/along_webdev.py`).
@@ -5840,6 +5863,181 @@ Along provides dedicated diagnostic commands to inspect repository health and is
 - [Setup & Developer Workflow](./topic--setup-and-workflow.md) - Installation and runner configuration
 - [Along CLI Command Reference](./topic--cli-reference.md) - Complete CLI command reference
 - [Runtime Lifecycle Hooks & Mechanical Gates](./topic--runtime-hooks-and-gates.md) - Gate enforcement and safety rules
+
+---
+
+## Document: docs/topic--vps-service-and-access.md (VPS Service Mode, Operator Auth & Remote Dashboard Access)
+
+# VPS Service Mode, Operator Auth & Remote Dashboard Access
+
+Architecture, two-layer security boundary, and Windows/Linux deployment runbook for the unified Along Daemon & Dashboard Service (`along serve` / `along daemon --web`).
+
+---
+
+## 1. Unified Process Model & Packaging Boundary
+
+Running Along on a persistent host combines two execution modes over a single disk-backed supervision store under `.along/.daemon/`:
+
+- **Headless Mode (`along daemon start`)**: Polls Telegram (`getUpdates`), manages isolated child worker subprocesses, and stays 100% pure stdlib + `ruamel.yaml` with zero FastAPI/Uvicorn imports (`[dash]` extra is optional).
+- **Unified Web Service (`along serve` / `along daemon --web`)**: Runs the same `RunnerDaemon` supervisor loop alongside an authenticated FastAPI/Uvicorn SPA + REST + SSE server in one process (`scripts/along_exec.py` -> `alongkit.commands.daemon`, lazy-importing `dashboard.app` and `uvicorn`).
+- **Standalone Local Viewer (`along dash --web`)**: Starts `create_app(..., service_mode=False)` for localhost read-only browsing of repository metrics, KB, and entities; mutating supervisor endpoints return HTTP `503`.
+
+All run state is persisted outside git history in `.along/.daemon/`:
+- `runs/<run_id>.json`: Authoritative queued, running, needs-input, and terminal run record (`pid`, identity token, worktree branch, stage list).
+- `runs/<run_id>.events.jsonl`: Structured NDJSON orchestrator telemetry tailed live by Telegram Live Status Cards and `GET /api/runs/{run_id}/events` SSE streams.
+- `runs/<run_id>.checkpoint.json`: Resumable pipeline stage checkpoint.
+- `auth_challenges.json`: Single-use 300-second Bot-challenge nonces.
+
+---
+
+## 2. Two-Layer Configuration & Trust Boundary
+
+Security policy and secrets MUST NEVER reside in git-tracked repository files. Along strictly splits configuration into two isolated layers (`scripts/alongkit/service_config.py`):
+
+1. **Layer 1 - Repository Operational Defaults (`.along/config.yaml` / `.along/config.json`)**:
+   - Permitted keys: `runtime`, `model`, `effort`, `concurrency`, `worktree`, `poll_interval`, `max_command_age`, `conflict_window`, `profile` (plus `${env:...}` interpolation via `alongkit.envcfg`).
+   - Hard defense: security keys (`operators`, `cookie_secret`, `session_secret`, `bot_token`, `allowed_chats`, `allowed_users`, `chat_id`, `chat_ids`, `telegram_id`, `public_url`, `trusted_proxy`, `allow_insecure_bind`, `host`, `port`) found in repo-tracked files are **always ignored** and logged as warnings.
+
+2. **Layer 2 - Host-External Service Policy (`~/.along/service.yaml`, `~/.along/.env`, or `--config <path>`)**:
+   - Template reference: copy `.along/service.example.yaml` to `~/.along/service.yaml` (Linux/macOS) or `%USERPROFILE%\.along\service.yaml` (Windows) and apply restrictive permissions (`chmod 0600`).
+   - Defines `operators` allowlist (strict immutable numeric `telegram_id` entries; Telegram group `chat_id` alone NEVER grants command access), `bot_token`, `bot_username`, `cookie_secret`, `host` (default `127.0.0.1`), `port` (default `8787`), `public_url`, `trusted_proxy`, and per-repo concurrency/runtime overrides (`repos:`).
+
+```yaml
+# ~/.along/service.yaml (host-external, chmod 0600)
+host: "127.0.0.1"
+port: 8787
+bot_token: "${env:ALONG_TELEGRAM_BOT_TOKEN}"
+bot_username: "my_along_bot"
+cookie_secret: "${env:ALONG_COOKIE_SECRET}"
+concurrency: 2
+worktree: true
+
+operators:
+  - name: "Primary Operator"
+    telegram_id: 123456789
+```
+
+---
+
+## 3. Fail-Closed Authentication, CSRF & CORS Policy
+
+When `service_mode=True` (`along serve` / `along daemon --web`):
+
+- **Default Loopback Safety Guard**: `along serve` refuses non-localhost binds (`0.0.0.0` or LAN IP) unless either HTTPS reverse-proxy mode is declared (`trusted_proxy: true` and `public_url: https://...`) or `--allow-insecure-bind` (`allow_insecure_bind: true`) is passed explicitly.
+- **Fail-Closed `/api/*` Auth**: Every route under `/api/*` (except `/api/auth/*`) returns HTTP `401` unless the caller holds a valid HMAC-SHA256 signed `HttpOnly; SameSite=Lax` cookie (`along_session`) bound to an immutable numeric user ID currently in `operators`. When zero operators are configured, all authenticated routes remain locked (`401`).
+- **Cookie `Secure` Flag Discipline**: `Secure` is attached **strictly** when the connection arrived over HTTPS (`request.url.scheme == "https"`) or when `trusted_proxy: true` and `X-Forwarded-Proto: https` are present. Over `127.0.0.1` SSH tunnels or plain HTTP loopback, `Secure` stays unset so browsers store cookies reliably without spoofing risk.
+- **CSRF + Origin Enforcement**: All mutating requests (`POST /api/runs`, `/stop`, `/resume`, `/logout`) validate `Origin`/`Referer` against loopback origins or exact `public_url`, and require the session-bound `X-CSRF-Token` header (`403` otherwise).
+- **Single-Poller Architecture**: `dashboard/api/auth_api.py` never calls Telegram `getUpdates`. `RunnerDaemon` owns the sole Telegram poller, approving single-use nonces on `/start login_<nonce>` or `/login <nonce>`.
+
+---
+
+## 4. Concurrency, Worktree Isolation & Telegram Live Cards
+
+- Setting `concurrency > 1` (e.g., `--concurrency 2` or `concurrency: 2` in `service.yaml`) automatically enforces `--worktree` isolation so concurrent child workers never mutate the shared main checkout simultaneously.
+- Issue runs acquire exclusive per-issue/branch locks (rejecting duplicate concurrent runs on the same issue with HTTP `409 Conflict` / Telegram notice); ad-hoc pipelines execute in unique ephemeral worktrees (`run-<run_id>`) cleaned up on completion when the tree is clean.
+- On restart, `RunnerDaemon` verifies stored `(pid, process_identity(pid))` records cleanly and marks dead orphaned runs `interrupted` without signaling recycled OS PIDs.
+- Telegram notifications emit secret-redacted Live Status Cards (`Redactor` + bot token masking) updated in place via `editMessageText`, deduplicated by hash, rate-limited to `>= 1.5s` (honoring HTTP `429 retry_after`), and flushed immediately on `needs-input` or terminal completion.
+
+---
+
+## 5. Remote Access Topologies (Windows & Linux VPS)
+
+### Option A: SSH Tunnel over Loopback (Zero Public Exposure - Recommended Default)
+
+Keep `host: 127.0.0.1` and `port: 8787` on the server. Forward port `8787` locally:
+
+```bash
+# Linux / macOS / Windows PowerShell (OpenSSH)
+ssh -N -L 8787:127.0.0.1:8787 ops@your-vps.example.com
+```
+
+Open `http://127.0.0.1:8787` in your local browser and click **Sign In via Telegram Bot Challenge** (`Open in Telegram` or `/login <nonce>`). No public DNS domain, TLS certificate, or firewall port opening is required.
+
+### Option B: Tailscale Serve (Encrypted Private HTTPS Mesh)
+
+Expose loopback `127.0.0.1:8787` over private HTTPS via Tailscale:
+
+```bash
+tailscale serve --bg http://127.0.0.1:8787
+```
+
+Set `trusted_proxy: true` and `public_url: "https://<node>.<tailnet>.ts.net"` in host `service.yaml` to activate HTTPS cookie `Secure` flags and optional Telegram Login Widget support.
+
+### Option C: Public Reverse Proxy (Caddy / Nginx + Optional Telegram Login Widget)
+
+Keep Along bound to `127.0.0.1:8787` behind TLS termination forwarding SSE unbuffered and setting `X-Forwarded-Proto`:
+
+```caddyfile
+along.example.com {
+    reverse_proxy 127.0.0.1:8787 {
+        flush_interval -1
+    }
+}
+```
+
+In `~/.along/service.yaml`:
+
+```yaml
+host: "127.0.0.1"
+port: 8787
+trusted_proxy: true
+public_url: "https://along.example.com"
+```
+
+Register `along.example.com` with `@BotFather` (`/setdomain`) if you want one-click HTTPS **Telegram Login Widget** verification alongside Bot-challenge login.
+
+---
+
+## 6. Host Service Deployment Recipes
+
+### Linux (`systemd` Unit)
+
+Ensure permissions on `~/.along/service.yaml` and `~/.along/.env` are `0600`. Install a user or system unit:
+
+```ini
+[Unit]
+Description=Along Unified Daemon and Dashboard Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/srv/projects/myrepo
+EnvironmentFile=/home/along/.along/.env
+ExecStart=/home/along/.local/bin/uv run --project /srv/projects/myrepo along serve --host 127.0.0.1 --port 8787 --no-browser
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=multi-user.target
+```
+
+### Windows Host / Windows Server VPS
+
+On Windows, store host configuration in `%USERPROFILE%\.along\service.yaml` and secrets in `%USERPROFILE%\.along\.env` (or pass `--config C:\srv\along\service.yaml`).
+
+Launch the unified supervisor in PowerShell:
+
+```powershell
+# Interactive host runner + local authenticated dashboard
+uv run along serve --host 127.0.0.1 --port 8787 --concurrency 2 --no-browser
+```
+
+To run persistently across reboots on Windows Server via Task Scheduler:
+
+```powershell
+$action = New-ScheduledTaskAction -Execute "powershell.exe" `
+  -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"cd D:\srv\myrepo; uv run along serve --no-browser`""
+$trigger = New-ScheduledTaskTrigger -AtStartup
+Register-ScheduledTask -TaskName "AlongUnifiedService" -Action $action -Trigger $trigger -RunLevel Highest
+```
+
+Connect remotely from any client workstation using Windows OpenSSH:
+
+```powershell
+ssh -N -L 8787:127.0.0.1:8787 ops@windows-vps.example.com
+```
 
 ---
 

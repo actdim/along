@@ -7,8 +7,8 @@ import {
 } from '@actdim/dynstruct/componentModel/contracts';
 import { useComponent, toReact } from '@actdim/dynstruct/componentModel/react/hooks';
 import { bind, bindProp } from '@actdim/dynstruct/componentModel/core';
-import { useTabs, type TabsStruct } from '@actdim/dynstruct-mui/Tabs';
-import { FullDashboardData } from './types';
+import { useTabs, type TabItem, type TabsStruct } from '@actdim/dynstruct-mui/Tabs';
+import type { AuthStatusResponse, FullDashboardData, RunSummarySchema } from './types';
 import { DashboardAppMsgStruct, DashboardMsgChannels } from './bus';
 import { DashboardApiService } from './services/apiService';
 import { useHeader, type HeaderStruct } from './components/Header';
@@ -19,6 +19,17 @@ import { useKBView, type KBViewStruct } from './components/KBExplorerView';
 import { useSessionsView, type SessionsViewStruct } from './components/SessionsDecisionsView';
 import { useEntityDrawer, type EntityDrawerStruct } from './components/EntityDrawer';
 import { useSearchModal, type SearchModalStruct } from './components/SearchModal';
+import { useActiveRunsPanel, type ActiveRunsPanelStruct } from './components/ActiveRunsPanel';
+import { useLoginDialog, type LoginDialogStruct } from './components/LoginDialog';
+import { useRunLauncherModal, type RunLauncherModalStruct } from './components/RunLauncherModal';
+
+const BASE_TABS: TabItem[] = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'issues', label: 'Issues & Kanban' },
+  { value: 'graph', label: 'DAG Graph' },
+  { value: 'kb', label: 'Knowledge Base' },
+  { value: 'sessions', label: 'Sessions & ADR' },
+];
 
 export type DashboardAppStruct = ComponentStruct<
   DashboardAppMsgStruct,
@@ -31,6 +42,12 @@ export type DashboardAppStruct = ComponentStruct<
       selectedEntityId: string | null;
       searchModalOpen: boolean;
       sseConnected: boolean;
+      authStatus: AuthStatusResponse | null;
+      loginDialogOpen: boolean;
+      launchModalOpen: boolean;
+      runs: RunSummarySchema[];
+      runsLoading: boolean;
+      pipelines: string[];
     };
     msgScope: {
       subscribe: DashboardMsgChannels<
@@ -41,11 +58,27 @@ export type DashboardAppStruct = ComponentStruct<
         | 'APP.SSE.STATUS'
         | 'APP.SEARCH.OPEN'
         | 'APP.SEARCH.CLOSE'
+        | 'APP.AUTH.REQUIRED'
+        | 'APP.AUTH.OPEN'
+        | 'APP.AUTH.LOGOUT'
+        | 'APP.RUNS.REFRESH'
+        | 'APP.RUN.LAUNCH.OPEN'
       >;
-      publish: DashboardMsgChannels<'API.DASHBOARD.GETFULLDATA'>;
+      publish: DashboardMsgChannels<
+        | 'API.DASHBOARD.GETFULLDATA'
+        | 'API.DASHBOARD.GETAUTHSTATUS'
+        | 'API.DASHBOARD.LOGOUTAUTH'
+        | 'API.DASHBOARD.LISTSUPERVISORRUNS'
+        | 'API.DASHBOARD.LISTPIPELINETEMPLATES'
+      >;
     };
     actions: {
+      initialize: () => Promise<void>;
       loadData: () => Promise<void>;
+      loadRuns: () => Promise<void>;
+      loadPipelines: () => Promise<void>;
+      handleAuthenticated: (status: AuthStatusResponse) => Promise<void>;
+      logout: () => Promise<void>;
       selectEntity: (id: string) => void;
       closeEntity: () => void;
       switchTab: (tab: string) => void;
@@ -60,8 +93,11 @@ export type DashboardAppStruct = ComponentStruct<
       graphView: GraphViewStruct;
       kbView: KBViewStruct;
       sessionsView: SessionsViewStruct;
+      activeRunsPanel: ActiveRunsPanelStruct;
       entityDrawer: EntityDrawerStruct;
       searchModal: SearchModalStruct;
+      loginDialog: LoginDialogStruct;
+      runLauncherModal: RunLauncherModalStruct;
     };
   }
 >;
@@ -78,8 +114,10 @@ export const useDashboardApp = (
       m.openSearch();
     } else if (
       e.key === '/' &&
-      (e.target as HTMLElement).tagName !== 'INPUT' &&
-      (e.target as HTMLElement).tagName !== 'TEXTAREA'
+      e.target instanceof HTMLElement &&
+      e.target.tagName !== 'INPUT' &&
+      e.target.tagName !== 'TEXTAREA' &&
+      e.target.tagName !== 'SELECT'
     ) {
       e.preventDefault();
       m.openSearch();
@@ -96,8 +134,44 @@ export const useDashboardApp = (
       selectedEntityId: null,
       searchModalOpen: false,
       sseConnected: false,
+      authStatus: null,
+      loginDialogOpen: false,
+      launchModalOpen: false,
+      runs: [],
+      runsLoading: false,
+      pipelines: [],
     },
     actions: {
+      initialize: async () => {
+        let authInfo: AuthStatusResponse | null = null;
+        try {
+          const authResp = await c.msgBus.request({
+            channel: 'API.DASHBOARD.GETAUTHSTATUS',
+            group: 'in',
+            options: { timeout: 5000, abortSignal: new AbortController().signal },
+          });
+          authInfo = authResp.payload || null;
+        } catch {
+          // Offline test bus or standalone fallback without auth endpoint
+          authInfo = null;
+        }
+
+        if (authInfo !== null) {
+          m.authStatus = authInfo;
+          DashboardApiService.setCsrfToken?.(authInfo.csrf_token ?? null);
+          if (authInfo.service_mode && !authInfo.authenticated) {
+            m.loading = false;
+            m.loginDialogOpen = true;
+            return;
+          }
+        }
+
+        DashboardApiService.connectEvents?.();
+        await m.loadData();
+        if (authInfo?.service_mode && authInfo.authenticated) {
+          await Promise.all([m.loadRuns(), m.loadPipelines()]);
+        }
+      },
       loadData: async () => {
         m.loading = true;
         try {
@@ -118,6 +192,71 @@ export const useDashboardApp = (
         } finally {
           m.loading = false;
         }
+      },
+      loadRuns: async () => {
+        m.runsLoading = true;
+        try {
+          const resp = await c.msgBus.request({
+            channel: 'API.DASHBOARD.LISTSUPERVISORRUNS',
+            group: 'in',
+            payload: [undefined, 100],
+            options: { timeout: 10000, abortSignal: new AbortController().signal },
+          });
+          m.runs = resp.payload || [];
+        } catch (err: unknown) {
+          console.error('Failed to load supervisor runs:', err);
+        } finally {
+          m.runsLoading = false;
+        }
+      },
+      loadPipelines: async () => {
+        try {
+          const resp = await c.msgBus.request({
+            channel: 'API.DASHBOARD.LISTPIPELINETEMPLATES',
+            group: 'in',
+            options: { timeout: 10000, abortSignal: new AbortController().signal },
+          });
+          m.pipelines = resp.payload?.pipelines || [];
+        } catch (err: unknown) {
+          console.error('Failed to load pipelines:', err);
+        }
+      },
+      handleAuthenticated: async (status: AuthStatusResponse) => {
+        m.authStatus = status;
+        DashboardApiService.setCsrfToken?.(status.csrf_token ?? null);
+        m.loginDialogOpen = false;
+        DashboardApiService.connectEvents?.();
+        await m.loadData();
+        if (status.service_mode && status.authenticated) {
+          await Promise.all([m.loadRuns(), m.loadPipelines()]);
+        }
+      },
+      logout: async () => {
+        try {
+          await c.msgBus.request({
+            channel: 'API.DASHBOARD.LOGOUTAUTH',
+            group: 'in',
+            options: { timeout: 10000, abortSignal: new AbortController().signal },
+          });
+        } catch {
+          // Proceed clearing local state even on network failure
+        }
+        DashboardApiService.stopEvents?.();
+        DashboardApiService.setCsrfToken?.(null);
+        m.data = null;
+        m.runs = [];
+        m.pipelines = [];
+        if (m.authStatus) {
+          m.authStatus = {
+            ...m.authStatus,
+            authenticated: false,
+            user_id: undefined,
+            operator_name: undefined,
+            provider: undefined,
+            csrf_token: undefined,
+          };
+        }
+        m.loginDialogOpen = true;
       },
       selectEntity: (id: string) => {
         m.selectedEntityId = id;
@@ -193,18 +332,61 @@ export const useDashboardApp = (
             },
           },
         },
+        'APP.AUTH.REQUIRED': {
+          in: {
+            callback: () => {
+              DashboardApiService.stopEvents?.();
+              DashboardApiService.setCsrfToken?.(null);
+              if (m.authStatus) {
+                m.authStatus = {
+                  ...m.authStatus,
+                  authenticated: false,
+                  csrf_token: undefined,
+                };
+              }
+              m.loginDialogOpen = true;
+            },
+          },
+        },
+        'APP.AUTH.OPEN': {
+          in: {
+            callback: () => {
+              m.loginDialogOpen = true;
+            },
+          },
+        },
+        'APP.AUTH.LOGOUT': {
+          in: {
+            callback: () => {
+              void m.logout();
+            },
+          },
+        },
+        'APP.RUNS.REFRESH': {
+          in: {
+            callback: () => {
+              if (m.authStatus?.service_mode && m.authStatus.authenticated) {
+                void m.loadRuns();
+              }
+            },
+          },
+        },
+        'APP.RUN.LAUNCH.OPEN': {
+          in: {
+            callback: () => {
+              if (m.authStatus?.service_mode) {
+                m.launchModalOpen = true;
+              }
+            },
+          },
+        },
       },
     },
     events: {
       onReady: async () => {
-        // 1. Start API service provider on the bus
-        DashboardApiService.start();
-
-        // 2. Global keyboard shortcut (Ctrl+K or /)
+        DashboardApiService.start({ deferSse: true });
         window.addEventListener('keydown', handleKeyDown);
-
-        // 3. Initial data load via c.msgBus
-        await m.loadData();
+        await m.initialize();
       },
       onDestroy: () => {
         window.removeEventListener('keydown', handleKeyDown);
@@ -217,6 +399,9 @@ export const useDashboardApp = (
         scanTimestamp: bind(() => m.data?.metrics.scan_timestamp || ''),
         sseConnected: bind(() => m.sseConnected),
         protocolVersion: bind(() => m.data?.metrics.protocol_version || '3.9.4'),
+        serviceMode: bind(() => Boolean(m.authStatus?.service_mode)),
+        authenticated: bind(() => Boolean(m.authStatus?.authenticated)),
+        operatorName: bind(() => m.authStatus?.operator_name || ''),
       }),
       tabs: useTabs({
         value: bind(() => m.activeTab),
@@ -224,13 +409,11 @@ export const useDashboardApp = (
           m.switchTab(v);
         },
         variant: 'scrollable',
-        tabs: [
-          { value: 'overview', label: 'Overview' },
-          { value: 'issues', label: 'Issues & Kanban' },
-          { value: 'graph', label: 'DAG Graph' },
-          { value: 'kb', label: 'Knowledge Base' },
-          { value: 'sessions', label: 'Sessions & ADR' },
-        ],
+        tabs: bind(() =>
+          m.authStatus?.service_mode
+            ? [...BASE_TABS, { value: 'runs', label: 'Runs' }]
+            : BASE_TABS,
+        ),
         sx: {
           minHeight: '44px',
           '& .MuiTab-root': {
@@ -270,6 +453,16 @@ export const useDashboardApp = (
         sessions: bind(() => m.data?.sessions || []),
         decisions: bind(() => m.data?.decisions || []),
       }),
+      activeRunsPanel: useActiveRunsPanel({
+        runs: bindProp(() => m, 'runs'),
+        loading: bindProp(() => m, 'runsLoading'),
+        onOpenLaunchModal: () => {
+          m.launchModalOpen = true;
+        },
+        onRunsChanged: async () => {
+          await m.loadRuns();
+        },
+      }),
       entityDrawer: useEntityDrawer({
         data: bind(() => m.data),
         selectedEntityId: bindProp(() => m, 'selectedEntityId'),
@@ -283,18 +476,41 @@ export const useDashboardApp = (
         ),
         data: bind(() => m.data),
       }),
+      loginDialog: useLoginDialog({
+        isOpen: bindProp(() => m, 'loginDialogOpen'),
+        authStatus: bindProp(() => m, 'authStatus'),
+        onAuthenticated: (status: AuthStatusResponse) => {
+          void m.handleAuthenticated(status);
+        },
+        onClose: () => {
+          m.loginDialogOpen = false;
+        },
+      }),
+      runLauncherModal: useRunLauncherModal({
+        isOpen: bindProp(() => m, 'launchModalOpen'),
+        issues: bind(() => m.data?.issues || []),
+        pipelines: bindProp(() => m, 'pipelines'),
+        onLaunched: (run: RunSummarySchema) => {
+          m.runs = [run, ...m.runs.filter((r) => r.run_id !== run.run_id)];
+          m.activeTab = 'runs';
+          void m.loadRuns();
+        },
+        onClose: () => {
+          m.launchModalOpen = false;
+        },
+      }),
     },
     view: () => {
-      if (m.loading && !m.data) {
+      if (m.loading && !m.data && !m.loginDialogOpen) {
         return (
           <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-slate-400 space-y-4">
             <span className="iconify lucide--loader-2 w-8 h-8 text-sky-400 animate-spin" />
-            <p className="text-sm font-mono">Loading Along Dashboard & KB Engine via MsgMesh...</p>
+            <p className="text-sm font-mono">Loading Along Dashboard &amp; KB Engine via MsgMesh...</p>
           </div>
         );
       }
 
-      if (m.error && !m.data) {
+      if (m.error && !m.data && !m.loginDialogOpen) {
         return (
           <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-slate-300 p-6">
             <div className="bg-slate-900 border border-rose-800/80 rounded-2xl p-6 max-w-md w-full text-center space-y-4 shadow-xl">
@@ -304,7 +520,7 @@ export const useDashboardApp = (
               <button
                 type="button"
                 onClick={() => {
-                  m.loadData();
+                  void m.loadData();
                 }}
                 className="px-4 py-2 bg-sky-600 hover:bg-sky-500 rounded-xl text-xs font-semibold text-white transition cursor-pointer"
               >
@@ -329,20 +545,42 @@ export const useDashboardApp = (
 
           {/* Main View Area */}
           <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-6">
-            {m.data && (
+            {m.data ? (
               <>
                 {m.activeTab === 'overview' && <c.children.OverviewView />}
                 {m.activeTab === 'issues' && <c.children.IssuesView />}
                 {m.activeTab === 'graph' && <c.children.GraphView />}
                 {m.activeTab === 'kb' && <c.children.KbView />}
                 {m.activeTab === 'sessions' && <c.children.SessionsView />}
+                {m.activeTab === 'runs' && <c.children.ActiveRunsPanel />}
               </>
+            ) : (
+              m.authStatus?.service_mode && !m.authStatus.authenticated && (
+                <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
+                  <span className="iconify lucide--lock w-10 h-10 text-amber-400" />
+                  <h2 className="text-lg font-bold text-slate-100">Dashboard Session Locked</h2>
+                  <p className="text-sm text-slate-400 max-w-md">
+                    Authenticate with an allowlisted Telegram operator to access runs, repository entities, and live SSE logs.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      m.loginDialogOpen = true;
+                    }}
+                    className="px-4 py-2 bg-sky-600 hover:bg-sky-500 rounded-xl text-xs font-semibold text-white cursor-pointer"
+                  >
+                    Open Operator Sign In
+                  </button>
+                </div>
+              )
             )}
           </main>
 
           {/* Drawers and Modals */}
           <c.children.EntityDrawer />
           <c.children.SearchModal />
+          <c.children.LoginDialog />
+          <c.children.RunLauncherModal />
         </div>
       );
     },

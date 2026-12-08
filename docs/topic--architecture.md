@@ -4,13 +4,13 @@ slug: architecture
 title: System Architecture & Flow
 type: architecture
 created: 2026-08-30
-updated: 2026-11-25
+updated: 2026-12-08
 tags: [architecture, boundaries, multi-agent, blackboard, concurrency, ast, flow, cursor]
 sources:
   - path: README.md
     hash: "2a5039b10952911eb481d7f47c477ead4cc655009fe3148b3df908235ea378e4"
   - path: dashboard/app.py
-    hash: "c8accdcf0ec9842bbbfea5b4c48aa7bc84f896bf7fe61f52b8e8caa70acff211"
+    hash: "3cf2c6b387646edf1f2260a3defb6f44acc4c60be4df48362ce68c376ac24a2b"
   - path: skills/along-dash/SKILL.md
     hash: "bc4e3facc23c5db30bff64974643c48d380e9e1bc77c8101cd1f21090fb9a3c0"
 ---
@@ -520,3 +520,9 @@ flowchart TD
 3. **Safe Execution without Shell Injection**: All lifecycle commands avoid `shell=True`. Arguments are pre-split or passed as discrete argv lists, preserving spaces and special characters.
 4. **Nearest-Boundary Monorepo Localization**: In modular codebases and Git submodules, the dispatcher locates the nearest `.along/scripts/` hook before falling back to workspace root.
 5. **Non-Destructive Auto-Synthesis**: When hooks are absent, Along analyzes project manifests (`package.json`, `Cargo.toml`, `*.csproj`, `pyproject.toml`, `go.mod`), injects quiet flags (`-q`, `-v q`; never `--silent` for `npm test`, since the test gate counts executed tests from the runner summary), and synthesizes an executable `.along/scripts/<action>.py` hook marked with `# Status: verified`.
+
+---
+
+## 11. Unified Daemon & Authenticated Dashboard Service (`along serve`)
+
+`dashboard/app.py` (`create_app(..., service_mode=False, supervisor=None, auth_provider=None)`) preserves local standalone read-only inspection (`along dash --web`) while enabling fail-closed operator authentication, strict loopback/configured `public_url` CORS, CSRF-protected run dispatch/control (`/api/runs*`), and live SSE stage tailing (`/api/runs/{run_id}/events`) when started via `along serve` or `along daemon --web`. FastAPI and Uvicorn remain lazy-imported behind `scripts/alongkit/commands/daemon.py` so headless `along daemon start` requires zero `[dash]` extras. See [VPS Service Mode, Operator Auth & Remote Dashboard Access](./topic--vps-service-and-access.md).

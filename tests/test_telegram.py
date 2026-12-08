@@ -3,8 +3,10 @@
 tests/test_telegram.py - Unit tests for alongkit.telegram unified Telegram helper.
 """
 
+import io
 import json
 import os
+import shutil
 import tempfile
 import unittest
 import urllib.error
@@ -12,7 +14,7 @@ from unittest.mock import MagicMock, patch
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-from alongkit import diagnostics, telegram
+from alongkit import daemon, diagnostics, service_config, telegram
 
 
 class TestTelegramResolution(unittest.TestCase):
@@ -138,3 +140,183 @@ class TestTelegramDispatch(unittest.TestCase):
                     violations.append(f"{path}: contains 'sendMessage'")
 
         self.assertEqual(violations, [], f"Found unauthorized Telegram API references: {violations}")
+
+
+class _MockHttpResp:
+    def __init__(self, payload: dict, status: int = 200) -> None:
+        self._raw = json.dumps(payload).encode("utf-8")
+        self.status = status
+
+    def read(self) -> bytes:
+        return self._raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
+class TestTelegramLiveCardsAndBotChallenge(unittest.TestCase):
+    """Test message_id return, editMessageText resilience, throttling, redaction, and Bot-challenge."""
+
+    def test_send_message_returns_message_id_and_edit_handles_not_modified_and_429(self):
+        client = telegram.TelegramClient("123:BOT_SECRET_ABC")
+
+        with patch("urllib.request.urlopen", return_value=_MockHttpResp({"ok": True, "result": {"message_id": 777}})):
+            mid = client.send_message(100, "hello card")
+        self.assertEqual(mid, 777)
+        self.assertEqual(client.last_message_id, 777)
+
+        # HTTP 400 "message is not modified" treated as benign success
+        err_not_mod = urllib.error.HTTPError(
+            url="https://api.telegram.org/bot123:BOT_SECRET_ABC/editMessageText",
+            code=400,
+            msg="Bad Request",
+            hdrs={},
+            fp=io.BytesIO(b'{"ok":false,"description":"Bad Request: message is not modified"}'),
+        )
+        with patch("urllib.request.urlopen", side_effect=err_not_mod):
+            ok, detail = client.edit_message_text(100, 777, "hello card")
+        self.assertTrue(ok)
+        self.assertIn("unchanged", detail.lower())
+
+        # HTTP 429 raises TelegramRateLimitError with retry_after and redacted token
+        err_429 = urllib.error.HTTPError(
+            url="https://api.telegram.org/bot123:BOT_SECRET_ABC/editMessageText",
+            code=429,
+            msg="Too Many Requests",
+            hdrs={},
+            fp=io.BytesIO(b'{"ok":false,"parameters":{"retry_after":4}}'),
+        )
+        with patch("urllib.request.urlopen", side_effect=err_429):
+            with self.assertRaises(telegram.TelegramRateLimitError) as ctx:
+                client.edit_message_text(100, 777, "updated")
+        self.assertEqual(ctx.exception.retry_after, 4)
+        self.assertNotIn("BOT_SECRET_ABC", str(ctx.exception))
+
+    def test_live_card_throttling_dedup_redaction_and_forced_flush(self):
+        clock = {"now": 10.0}
+        sent = []
+        edited = []
+
+        class _FakeClient(telegram.TelegramClient):
+            def __init__(self):
+                super().__init__("tok-secret-999")
+
+            def send_message(self, chat_id, text, reply_markup=None):
+                sent.append((chat_id, text))
+                return 555
+
+            def edit_message_text(self, chat_id, message_id, text, reply_markup=None):
+                edited.append((chat_id, message_id, text))
+                return True, "ok"
+
+        gw = telegram.TelegramChatGateway(
+            _FakeClient(),
+            min_edit_interval=1.5,
+            time_fn=lambda: clock["now"],
+        )
+        rec = {
+            "run_id": "run-card-1",
+            "kind": "pipeline",
+            "target": "team-loop",
+            "status": "running",
+            "chat_id": "100",
+            "current_stage": "implement",
+            "stages": [{"id": "implement", "status": "running", "runtime": "opencode"}],
+        }
+
+        # 1. Initial send creates single card with message_id=555
+        mid = gw.send_or_update_run_card(rec, force=True)
+        self.assertEqual(mid, 555)
+        self.assertEqual(rec["telegram_message_id"], 555)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(len(edited), 0)
+
+        # 2. Rapid intermediate update within < 1.5s is throttled
+        clock["now"] = 10.4
+        rec["stages"][0]["attempt"] = 2
+        gw.send_or_update_run_card(rec, force=False)
+        self.assertEqual(len(edited), 0)
+
+        # 3. After >= 1.5s, intermediate update edits in-place and redacts secrets
+        fake_api_key = "sk-ant-" + "api03-secretvalue123456789012345"
+        clock["now"] = 12.1
+        rec["stages"][0]["status"] = "retry"
+        gw.send_or_update_run_card(
+            rec,
+            events=[{"event": "stage_retry", "detail": f"leak {fake_api_key} and tok-secret-999"}],
+            force=False,
+        )
+        self.assertEqual(len(edited), 1)
+        self.assertNotIn("secretvalue123456789012345", edited[0][2])
+        self.assertNotIn("tok-secret-999", edited[0][2])
+
+        # 4. Identical payload hash skips redundant editMessageText call
+        clock["now"] = 15.0
+        gw.send_or_update_run_card(
+            rec,
+            events=[{"event": "stage_retry", "detail": f"leak {fake_api_key} and tok-secret-999"}],
+            force=False,
+        )
+        self.assertEqual(len(edited), 1)
+
+        # 5. Terminal/needs_input force=True bypasses min_edit_interval immediately
+        clock["now"] = 15.2
+        rec["status"] = "needs-input"
+        rec["reason"] = "Need operator confirmation"
+        gw.send_or_update_run_card(rec, force=True)
+        self.assertEqual(len(edited), 2)
+        self.assertIn("NEEDS-INPUT", edited[1][2])
+        self.assertIn("/resume run-card-1", edited[1][2])
+
+    def test_daemon_process_update_handles_bot_challenge_commands(self):
+        tmp = tempfile.mkdtemp(prefix="along-test-bot-challenge-")
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        os.makedirs(os.path.join(tmp, ".along", "ISSUES"), exist_ok=True)
+        iso_home = os.path.join(tmp, "home")
+        os.makedirs(iso_home, exist_ok=True)
+
+        sent_msgs = []
+
+        class _ChallengeClient(telegram.TelegramClient):
+            def __init__(self):
+                super().__init__("bot-token")
+
+            def send_message(self, chat_id, text, reply_markup=None):
+                sent_msgs.append((chat_id, text))
+                return 900 + len(sent_msgs)
+
+        with patch.dict(os.environ, {"HOME": iso_home, "USERPROFILE": iso_home, "ALONG_HOME": os.path.join(iso_home, ".along")}):
+            d = daemon.RunnerDaemon(
+                repo_root=tmp,
+                operators=[service_config.OperatorEntry(name="Alice", telegram_id="777001")],
+                telegram_client=_ChallengeClient(),
+                log_to_stdout=False,
+            )
+
+            # Deep-link /start login_<nonce>
+            ch1 = d.auth_provider.create_challenge()
+            d.process_update({
+                "update_id": 10,
+                "message": {"chat": {"id": 777001}, "from": {"id": 777001}, "text": ch1.bot_deep_link_command},
+            })
+            self.assertTrue(any("Dashboard login approved" in m[1] for m in sent_msgs))
+            state1, sess1, tok1 = d.auth_provider.consume_challenge(ch1.challenge_id)
+            self.assertEqual(state1, "approved")
+            self.assertIsNotNone(sess1)
+            self.assertEqual(sess1.user_id, "777001")
+            self.assertIsNotNone(tok1)
+
+            # Manual /login <nonce>
+            sent_msgs.clear()
+            ch2 = d.auth_provider.create_challenge()
+            d.process_update({
+                "update_id": 11,
+                "message": {"chat": {"id": 777001}, "from": {"id": 777001}, "text": ch2.manual_command},
+            })
+            self.assertTrue(any("Dashboard login approved" in m[1] for m in sent_msgs))
+            state2, sess2, _ = d.auth_provider.consume_challenge(ch2.challenge_id)
+            self.assertEqual(state2, "approved")
+            self.assertEqual(sess2.user_id, "777001")

@@ -15,15 +15,19 @@ if __name__ == "__main__":
     )
 
 from dataclasses import dataclass, field
+import hashlib
 import json
 import os
 import sys
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+import threading
+import time
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 import urllib.error
 import urllib.parse
 import urllib.request
 
 from . import repo
+from .telemetry.redactor import Redactor
 
 API_BASE: str = "https://api.telegram.org"
 MAX_MESSAGE_CHARS: int = 4000
@@ -171,30 +175,42 @@ def resolve_settings(
     return settings_from_sections(sections, environ=environ)
 
 
-def send_message(
+def _parse_retry_after(raw_body: str) -> Optional[float]:
+    """Extract `parameters.retry_after` from a Telegram HTTP 429 JSON body."""
+    try:
+        data = json.loads(raw_body)
+        ra = data.get("parameters", {}).get("retry_after")
+        if ra is not None:
+            val = float(ra)
+            return int(val) if val.is_integer() else val
+    except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError):
+        pass
+    return None
+
+
+def send_message_ex(
     bot_token: str,
     chat_id: Union[int, str],
     text: str,
     *,
+    reply_markup: Optional[Mapping[str, Any]] = None,
     base_url: str = API_BASE,
     timeout: float = 10.0,
-) -> Tuple[bool, str]:
-    """Send a plain text message to the specified Telegram chat.
-
-    Returns (success: bool, detail: str). On failure detail describes the error
-    without exposing the bot token.
-    """
+) -> Tuple[bool, str, Optional[int]]:
+    """Send a Telegram message and return `(success, detail, message_id)`."""
     token = bot_token.strip()
     cid = str(chat_id).strip()
     if not token or not cid:
-        return False, "Telegram credentials missing."
+        return False, "Telegram credentials missing.", None
 
     msg = text[:MAX_MESSAGE_CHARS]
     url = f"{base_url.rstrip('/')}/bot{token}/sendMessage"
-    payload = {
+    payload: Dict[str, Any] = {
         "chat_id": cid,
         "text": msg,
     }
+    if reply_markup is not None:
+        payload["reply_markup"] = dict(reply_markup)
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -210,10 +226,117 @@ def send_message(
                 raw = resp.read()
                 parsed = json.loads(raw.decode("utf-8")) if raw else {}
                 if isinstance(parsed, dict) and parsed.get("ok"):
-                    return True, "Successfully dispatched message."
+                    result = parsed.get("result")
+                    msg_id: Optional[int] = None
+                    if isinstance(result, dict) and isinstance(result.get("message_id"), int):
+                        msg_id = int(result["message_id"])
+                    return True, "Successfully dispatched message.", msg_id
+                return False, "Telegram API returned ok: false", None
+            return False, f"Telegram API returned status {resp.status}.", None
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            raw_body = ""
+            try:
+                raw_body = exc.read().decode("utf-8", errors="replace")
+            except (OSError, AttributeError):
+                pass
+            retry_after = _parse_retry_after(raw_body)
+            ra_str = f", retry_after={retry_after}" if retry_after is not None else ""
+            raise TelegramRateLimitError(
+                f"sendMessage rate limited (HTTP 429{ra_str})",
+                retry_after=retry_after,
+            ) from None
+        return False, f"HTTP {exc.code}", None
+    except urllib.error.URLError as exc:
+        return False, f"Network error: {exc.reason}", None
+    except (OSError, ValueError, TypeError, TimeoutError) as exc:
+        return False, f"Network error: {exc}", None
+
+
+def send_message(
+    bot_token: str,
+    chat_id: Union[int, str],
+    text: str,
+    *,
+    base_url: str = API_BASE,
+    timeout: float = 10.0,
+) -> Tuple[bool, str]:
+    """Send a plain text message to the specified Telegram chat.
+
+    Returns (success: bool, detail: str). On failure detail describes the error
+    without exposing the bot token.
+    """
+    try:
+        ok, detail, _ = send_message_ex(bot_token, chat_id, text, base_url=base_url, timeout=timeout)
+        return ok, detail
+    except TelegramRateLimitError as exc:
+        return False, str(exc)
+
+
+def edit_message_text(
+    bot_token: str,
+    chat_id: Union[int, str],
+    message_id: Union[int, str],
+    text: str,
+    *,
+    reply_markup: Optional[Mapping[str, Any]] = None,
+    base_url: str = API_BASE,
+    timeout: float = 10.0,
+) -> Tuple[bool, str]:
+    """Edit an existing Telegram message in place via `editMessageText`.
+
+    Treats Telegram `400 Bad Request: message is not modified` as a benign success.
+    Raises `TelegramAuthError` on 401/404 and `TelegramRateLimitError` on 429.
+    """
+    token = bot_token.strip()
+    cid = str(chat_id).strip()
+    if not token or not cid or message_id is None:
+        return False, "Telegram credentials or message_id missing."
+
+    msg = text[:MAX_MESSAGE_CHARS]
+    url = f"{base_url.rstrip('/')}/bot{token}/editMessageText"
+    payload: Dict[str, Any] = {
+        "chat_id": cid,
+        "message_id": int(message_id),
+        "text": msg,
+    }
+    if reply_markup is not None:
+        payload["reply_markup"] = dict(reply_markup)
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "Along/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status == 200:
+                raw = resp.read()
+                parsed = json.loads(raw.decode("utf-8")) if raw else {}
+                if isinstance(parsed, dict) and parsed.get("ok"):
+                    return True, "Successfully edited message."
                 return False, "Telegram API returned ok: false"
             return False, f"Telegram API returned status {resp.status}."
     except urllib.error.HTTPError as exc:
+        raw_body = ""
+        try:
+            raw_body = exc.read().decode("utf-8", errors="replace")
+        except (OSError, AttributeError):
+            pass
+        if exc.code in (401, 404):
+            raise TelegramAuthError(f"editMessageText rejected bot token (HTTP {exc.code})") from None
+        if exc.code == 400 and "message is not modified" in raw_body.lower():
+            return True, "Message unchanged."
+        if exc.code == 429:
+            retry_after = _parse_retry_after(raw_body)
+            ra_str = f", retry_after={retry_after}" if retry_after is not None else ""
+            raise TelegramRateLimitError(
+                f"editMessageText rate limited (HTTP 429{ra_str})",
+                retry_after=retry_after,
+            ) from None
         return False, f"HTTP {exc.code}"
     except urllib.error.URLError as exc:
         return False, f"Network error: {exc.reason}"
@@ -228,6 +351,7 @@ class TelegramClient:
         self.bot_token = bot_token.strip()
         self.raw_base_url = base_url.rstrip("/")
         self.base_url = f"{self.raw_base_url}/bot{self.bot_token}"
+        self.last_message_id: Optional[int] = None
 
     def get_updates(
         self,
@@ -286,7 +410,308 @@ class TelegramClient:
             raise RuntimeError(f"getUpdates network error: {exc}") from exc
         return []
 
-    def send_message(self, chat_id: Union[int, str], text: str) -> bool:
-        """Send a plain text message to the specified Telegram chat."""
-        ok, _ = send_message(self.bot_token, chat_id, text, base_url=self.raw_base_url, timeout=10.0)
-        return ok
+    def send_message(
+        self,
+        chat_id: Union[int, str],
+        text: str,
+        reply_markup: Optional[Mapping[str, Any]] = None,
+    ) -> Union[int, bool]:
+        """Send a message to Telegram; return integer `message_id` when available, else True/False."""
+        try:
+            ok, _detail, msg_id = send_message_ex(
+                self.bot_token,
+                chat_id,
+                text,
+                reply_markup=reply_markup,
+                base_url=self.raw_base_url,
+                timeout=10.0,
+            )
+        except TelegramRateLimitError:
+            return False
+        if ok:
+            self.last_message_id = msg_id
+            return msg_id if msg_id is not None else True
+        return False
+
+    def edit_message_text(
+        self,
+        chat_id: Union[int, str],
+        message_id: Union[int, str],
+        text: str,
+        reply_markup: Optional[Mapping[str, Any]] = None,
+    ) -> Tuple[bool, str]:
+        """Edit an existing Telegram message in place."""
+        return edit_message_text(
+            self.bot_token,
+            chat_id,
+            message_id,
+            text,
+            reply_markup=reply_markup,
+            base_url=self.raw_base_url,
+            timeout=10.0,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Operational Chat Gateway & Live Status Cards
+# ---------------------------------------------------------------------------
+
+DEFAULT_CARD_MIN_EDIT_INTERVAL: float = 1.5
+
+_STAGE_BADGES: Dict[str, str] = {
+    "pending": "[..]",
+    "running": "[>>]",
+    "retry": "[RETRY]",
+    "passed": "[OK]",
+    "completed": "[OK]",
+    "skipped": "[SKIP]",
+    "needs-input": "[WAIT]",
+    "failed": "[FAIL]",
+    "timeout": "[TIME]",
+    "dry-run": "[DRY]",
+}
+
+
+class OperationalChatGateway:
+    """Abstract chat gateway contract for live run cards and operator notifications."""
+
+    def send_or_update_run_card(
+        self,
+        run_record: Dict[str, Any],
+        events: Optional[Sequence[Mapping[str, Any]]] = None,
+        *,
+        force: bool = False,
+        reply_markup: Optional[Mapping[str, Any]] = None,
+    ) -> Optional[Union[int, str]]:
+        """Render and send or update a single Live Status Card for `run_record`."""
+        raise NotImplementedError
+
+    def notify_text(
+        self,
+        chat_id: Union[int, str],
+        text: str,
+        *,
+        reply_markup: Optional[Mapping[str, Any]] = None,
+    ) -> Optional[Union[int, str, bool]]:
+        """Send a redacted plain text notification."""
+        raise NotImplementedError
+
+
+@dataclass
+class _CardCacheEntry:
+    message_id: Optional[int] = None
+    last_hash: str = ""
+    last_sent_mono: float = 0.0
+    rate_limited_until: float = 0.0
+    non_editable: bool = False
+
+
+class TelegramChatGateway(OperationalChatGateway):
+    """Telegram Live Status Card renderer with throttling, hash dedup, 429 backoff, and secret redaction."""
+
+    def __init__(
+        self,
+        client: TelegramClient,
+        *,
+        redactor: Optional[Redactor] = None,
+        min_edit_interval: float = DEFAULT_CARD_MIN_EDIT_INTERVAL,
+        time_fn: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.client = client
+        self.redactor = redactor or Redactor()
+        self.min_edit_interval = max(0.0, float(min_edit_interval))
+        self.time_fn = time_fn
+        self._lock = threading.RLock()
+        self._cards: Dict[Tuple[str, str], _CardCacheEntry] = {}
+
+    def sanitize(self, text: str) -> str:
+        """Redact secrets and bot token from outbound chat text."""
+        cleaned = self.redactor.sanitize_text(text or "")
+        tok = getattr(self.client, "bot_token", "") or ""
+        if tok and tok in cleaned:
+            cleaned = cleaned.replace(tok, "[REDACTED_TOKEN]")
+        return cleaned[:MAX_MESSAGE_CHARS]
+
+    def render_run_card(
+        self,
+        run_record: Mapping[str, Any],
+        events: Optional[Sequence[Mapping[str, Any]]] = None,
+    ) -> str:
+        """Render a concise ASCII-clean Live Status Card from run record and stage events."""
+        run_id = str(run_record.get("run_id") or "")
+        target = str(run_record.get("target") or run_record.get("slug") or run_id)
+        kind = str(run_record.get("kind") or "issue")
+        status = str(run_record.get("status") or "queued")
+        cur_stage = run_record.get("current_stage")
+        overrides = run_record.get("overrides") if isinstance(run_record.get("overrides"), Mapping) else {}
+        stages = list(run_record.get("stages") or [])
+
+        lines: List[str] = [
+            f"[Along Run] {target} ({kind})",
+            f"Run: {run_id} | Status: {status.upper()}",
+        ]
+        meta_parts: List[str] = []
+        if overrides.get("runtime"):
+            meta_parts.append(f"runtime={overrides['runtime']}")
+        if overrides.get("model"):
+            meta_parts.append(f"model={overrides['model']}")
+        if overrides.get("effort"):
+            meta_parts.append(f"effort={overrides['effort']}")
+        if run_record.get("worktree_branch"):
+            meta_parts.append(f"branch={run_record['worktree_branch']}")
+        if meta_parts:
+            lines.append("Config: " + ", ".join(meta_parts))
+        if cur_stage:
+            lines.append(f"Active Stage: {cur_stage}")
+
+        if stages:
+            lines.append("")
+            lines.append("Stages:")
+            for stg in stages:
+                if not isinstance(stg, Mapping):
+                    continue
+                sid = str(stg.get("id") or "stage")
+                st_val = str(stg.get("status") or "pending")
+                badge = _STAGE_BADGES.get(st_val, f"[{st_val.upper()}]")
+                extras: List[str] = []
+                att = stg.get("attempt")
+                if isinstance(att, int) and att > 1:
+                    extras.append(f"attempt {att}")
+                if stg.get("runtime"):
+                    rt_info = str(stg["runtime"])
+                    if stg.get("model"):
+                        rt_info += f"/{stg['model']}"
+                    extras.append(rt_info)
+                dur = stg.get("duration_ms")
+                if isinstance(dur, (int, float)) and dur > 0:
+                    extras.append(f"{dur / 1000.0:.1f}s")
+                suffix = f" ({', '.join(extras)})" if extras else ""
+                lines.append(f"  {badge} {sid}{suffix}")
+
+        if events:
+            last_ev = events[-1]
+            detail = str(last_ev.get("detail") or "").strip()
+            if detail and status == "running":
+                lines.append("")
+                lines.append(f"Latest: {detail}")
+
+        reason = str(run_record.get("reason") or "").strip()
+        if reason:
+            lines.append("")
+            lines.append(f"Note: {reason}")
+
+        if status == "needs-input":
+            lines.append(f"Resume: /resume {run_id}")
+
+        return self.sanitize("\n".join(lines))
+
+    def notify_text(
+        self,
+        chat_id: Union[int, str],
+        text: str,
+        *,
+        reply_markup: Optional[Mapping[str, Any]] = None,
+    ) -> Optional[Union[int, str, bool]]:
+        """Send redacted notification text through the Telegram client."""
+        safe_text = self.sanitize(text)
+        if reply_markup is not None:
+            return self.client.send_message(chat_id, safe_text, reply_markup=reply_markup)
+        return self.client.send_message(chat_id, safe_text)
+
+    def send_or_update_run_card(
+        self,
+        run_record: Dict[str, Any],
+        events: Optional[Sequence[Mapping[str, Any]]] = None,
+        *,
+        force: bool = False,
+        reply_markup: Optional[Mapping[str, Any]] = None,
+    ) -> Optional[int]:
+        """Create or update in-place the single Live Status Card for `run_record`."""
+        chat_id = run_record.get("chat_id")
+        run_id = str(run_record.get("run_id") or "")
+        if not chat_id or not run_id:
+            return None
+
+        text = self.render_run_card(run_record, events=events)
+        markup_json = json.dumps(reply_markup, sort_keys=True) if reply_markup is not None else ""
+        payload_hash = hashlib.sha256((text + "\n" + markup_json).encode("utf-8")).hexdigest()
+        key = (run_id, str(chat_id))
+        now = self.time_fn()
+
+        with self._lock:
+            entry = self._cards.get(key)
+            if entry is None:
+                existing_mid = run_record.get("telegram_message_id")
+                entry = _CardCacheEntry(
+                    message_id=int(existing_mid) if isinstance(existing_mid, int) and not isinstance(existing_mid, bool) else None,
+                )
+                self._cards[key] = entry
+
+            if payload_hash == entry.last_hash and entry.last_hash != "":
+                return entry.message_id
+
+            if not force:
+                if now < entry.rate_limited_until:
+                    return entry.message_id
+                if entry.last_sent_mono > 0 and (now - entry.last_sent_mono) < self.min_edit_interval:
+                    return entry.message_id
+
+            # Initial card send (or non-editable mock fallback)
+            if entry.message_id is None:
+                if entry.non_editable and not force:
+                    return None
+                try:
+                    if reply_markup is not None:
+                        res = self.client.send_message(chat_id, text, reply_markup=reply_markup)
+                    else:
+                        res = self.client.send_message(chat_id, text)
+                except (urllib.error.URLError, OSError, ValueError, RuntimeError, TimeoutError):
+                    return None
+                if isinstance(res, int) and not isinstance(res, bool):
+                    entry.message_id = res
+                    run_record["telegram_message_id"] = res
+                elif res:
+                    entry.non_editable = True
+                if res:
+                    entry.last_hash = payload_hash
+                    entry.last_sent_mono = now
+                return entry.message_id
+
+            # In-place update via editMessageText
+            try:
+                ok, _detail = self.client.edit_message_text(
+                    chat_id,
+                    entry.message_id,
+                    text,
+                    reply_markup=reply_markup,
+                )
+                if ok:
+                    entry.last_hash = payload_hash
+                    entry.last_sent_mono = now
+            except TelegramRateLimitError as exc:
+                delay = float(exc.retry_after) if exc.retry_after is not None else 5.0
+                entry.rate_limited_until = now + max(1.0, delay)
+            except (urllib.error.URLError, OSError, ValueError, RuntimeError, TimeoutError):
+                return entry.message_id
+            return entry.message_id
+
+
+__all__ = [
+    "API_BASE",
+    "CHAT_ENV_VARS",
+    "DEFAULT_CARD_MIN_EDIT_INTERVAL",
+    "MAX_MESSAGE_CHARS",
+    "OperationalChatGateway",
+    "TOKEN_ENV_VARS",
+    "TelegramAuthError",
+    "TelegramChatGateway",
+    "TelegramClient",
+    "TelegramConflictError",
+    "TelegramRateLimitError",
+    "TelegramSettings",
+    "edit_message_text",
+    "resolve_settings",
+    "send_message",
+    "send_message_ex",
+    "settings_from_sections",
+]

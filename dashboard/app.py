@@ -7,8 +7,9 @@ import argparse
 import subprocess
 import time
 import webbrowser
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 try:
     from fastapi import FastAPI
@@ -33,6 +34,7 @@ for _cand in [_parent / "scripts", _parent]:
     if (_cand / "alongkit").is_dir() and str(_cand) not in sys.path:
         sys.path.insert(0, str(_cand))
 
+from alongkit import auth
 from alongkit.version import CURRENT_VERSION
 
 from .core.collector import EntityCollector, find_agents_dir
@@ -42,8 +44,16 @@ from .api.entities_api import get_collector as entities_get_collector
 from .api.kb_api import get_collector as kb_get_collector
 from .api.metrics_api import get_collector as metrics_get_collector
 
+_LOCALHOST_ORIGIN_REGEX = r"^https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$"
 
-def create_app(agents_dir: Path) -> FastAPI:
+
+def create_app(
+    agents_dir: Path,
+    *,
+    service_mode: bool = False,
+    supervisor: Optional[Any] = None,
+    auth_provider: Optional[auth.OperatorAuthProvider] = None,
+) -> FastAPI:
     """Create and configure the FastAPI application."""
     if not HAS_FASTAPI:
         raise RuntimeError("FastAPI is required to run web server. Run via uv: uv run scripts/along_dash.py --web")
@@ -51,32 +61,55 @@ def create_app(agents_dir: Path) -> FastAPI:
     collector = EntityCollector(agents_dir)
     watcher = RepoWatcher(agents_dir.parent)
 
+    effective_auth = auth_provider
+    if effective_auth is None and supervisor is not None:
+        effective_auth = getattr(supervisor, "auth_provider", None)
+    if service_mode and effective_auth is None:
+        # Fail-closed default when service_mode=True without explicit auth_provider
+        effective_auth = auth.OperatorAuthProvider(operators=[])
+
+    allow_origins = []
+    if effective_auth is not None and effective_auth.public_url:
+        norm_pub = auth.normalize_origin(effective_auth.public_url)
+        if norm_pub:
+            allow_origins.append(norm_pub)
+
     def custom_generate_unique_id(route):
         parts = route.name.split('_')
         return parts[0] + ''.join(word.capitalize() for word in parts[1:])
 
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        collector.collect_all()
+        yield
+
     app = FastAPI(
         title="Along Dashboard & Knowledge Base API",
         version=CURRENT_VERSION,
-        description="Type-safe OpenAPI REST & SSE service for Along Protocol entities, dependency DAGs, and Knowledge Base search.",
+        description="Type-safe OpenAPI REST & SSE service for Along Protocol entities, dependency DAGs, Knowledge Base search, and unified run supervision.",
         docs_url="/docs",
         redoc_url="/redoc",
         openapi_url="/openapi.json",
         generate_unique_id_function=custom_generate_unique_id,
+        lifespan=lifespan,
     )
 
-    # Enable CORS for local dev servers (e.g. Vite on 5173)
+    # Strict origin CORS: localhost/127.0.0.1 + optional configured public_url only (no wildcard '*')
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=allow_origins,
+        allow_origin_regex=_LOCALHOST_ORIGIN_REGEX,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type", "X-CSRF-Token"],
     )
 
     # Store instances in app.state
     app.state.collector = collector
     app.state.watcher = watcher
+    app.state.service_mode = bool(service_mode)
+    app.state.supervisor = supervisor
+    app.state.auth_provider = effective_auth
 
     # Register API routes
     app.include_router(api_router)
@@ -118,10 +151,6 @@ def create_app(agents_dir: Path) -> FastAPI:
             </body>
             </html>
             """)
-
-    @app.on_event("startup")
-    async def startup_event():
-        collector.collect_all()
 
     return app
 

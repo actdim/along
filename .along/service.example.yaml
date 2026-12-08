@@ -1,0 +1,33 @@
+# Host-external Along Service configuration example.
+# Copy to ~/.along/service.yaml (or pass via `along serve --config <path>` / ALONG_SERVICE_CONFIG).
+# NEVER commit live operator allowlists, bot_token, or cookie_secret into repository-tracked files.
+
+host: "127.0.0.1"
+port: 8787
+# Set trusted_proxy: true ONLY behind a local HTTPS reverse proxy (Caddy/Nginx/Tailscale Serve)
+trusted_proxy: false
+# Set public_url to your HTTPS origin to enable Telegram Login Widget alongside Bot-challenge
+public_url: ""
+
+# Signed session cookie secret (recommended: reference env var from ~/.along/.env)
+cookie_secret: "${env:ALONG_SESSION_SECRET}"
+
+telegram:
+  bot_token: "${env:TELEGRAM_BOT_TOKEN}"
+  bot_username: "${env:ALONG_TELEGRAM_BOT_USERNAME:-your_along_bot}"
+  # Optional room/group restriction. When set alongside operators, BOTH chat_id and user_id must match.
+  allowed_chats: []
+
+# Per-repository operator allowlist and optional operational overrides.
+# Keys may be full repo path, repository directory basename, or "default".
+repos:
+  default:
+    concurrency: 1
+    worktree: false
+    runtime: "${env:ALONG_PIPELINE_RUNTIME:-claude-code}"
+    # model: ""
+    # effort: ""
+    operators:
+      - name: "Primary Operator"
+        telegram_id: 123456789
+        # discord_id: 987654321098765432

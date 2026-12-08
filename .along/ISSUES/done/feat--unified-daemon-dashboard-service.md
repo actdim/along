@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: unified-daemon-dashboard-service
 type: feat
-status: open
+status: done
+completed: 2026-12-08
 priority: high
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-08
 agent: antigravity
 tags: [daemon, dashboard, telegram, service, orchestrator]
 blocked_by: [feat--universal-pipeline-orchestrator, feat--orchestrator-webdev-pipeline]
@@ -50,8 +51,8 @@ Currently, `along daemon` (`scripts/alongkit/daemon.py`) and `along_dash` (`dash
 - REQ-10: Documentation (`docs/` topic and deployment guide) MUST cover end-to-end VPS setup and Dashboard access instructions for both **Windows** (PowerShell / OpenSSH `ssh -N -L` / Windows systemd-equivalent or background run / Tailscale) and **Linux** (systemd unit + SSH tunnel `ssh -N -L` / Tailscale Serve / optional HTTPS reverse proxy for Login Widget), including configuring `~/.along/service.yaml`, `.env`, and repo `.along/config.yaml`.
 
 ## Acceptance Criteria
-- [ ] Tracked `.along/service.example.yaml` documents operator allowlist/auth settings while live `operators` and secrets resolve strictly outside git-tracked agent paths.
-- [ ] Single unified FastAPI host (`along daemon --web` / `along serve`) enforces Telegram Bot-challenge login (working on `localhost` without a domain) and optional HTTPS Telegram Login Widget, with fail-closed `user_id` allowlist verification.
-- [ ] Service dispatches multiple concurrent worker runs cleanly into isolated `git worktree` subprocesses with per-issue/branch locks, streams live stage progress over SSE, and supports stop/resume; headless stdlib `along daemon` still works without FastAPI installed.
-- [ ] Telegram receives one Live Status Card updated in-place via `editMessageText` as stages start, retry, pause (`needs-input`), or complete, without HTTP 409 conflicts.
-- [ ] Mutating Dashboard endpoints enforce localhost/origin restrictions, CSRF/session auth, `packages/dashboard-ui/` typecheck/build/visual + unit tests pass, and VPS setup/access docs cover Windows and Linux.
+- [x] Tracked `.along/service.example.yaml` documents operator allowlist/auth settings while live `operators` and secrets resolve strictly outside git-tracked agent paths.
+- [x] Single unified FastAPI host (`along daemon --web` / `along serve`) enforces Telegram Bot-challenge login (working on `localhost` without a domain) and optional HTTPS Telegram Login Widget, with fail-closed `user_id` allowlist verification.
+- [x] Service dispatches multiple concurrent worker runs cleanly into isolated `git worktree` subprocesses with per-issue/branch locks, streams live stage progress over SSE, and supports stop/resume; headless stdlib `along daemon` still works without FastAPI installed.
+- [x] Telegram receives one Live Status Card updated in-place via `editMessageText` as stages start, retry, pause (`needs-input`), or complete, without HTTP 409 conflicts.
+- [x] Mutating Dashboard endpoints enforce localhost/origin restrictions, CSRF/session auth, `packages/dashboard-ui/` typecheck/build/visual + unit tests pass, and VPS setup/access docs cover Windows and Linux.

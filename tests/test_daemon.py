@@ -54,8 +54,16 @@ class TestDaemonLifecycle(unittest.TestCase):
 
     def setUp(self) -> None:
         self.repo = hermetic.make_repo_fixture(prefix="along-test-daemon-lifecycle-")
+        iso_home = hermetic.isolated_home()
+        self._env_patch = patch.dict(
+            os.environ,
+            {"HOME": iso_home, "USERPROFILE": iso_home, "ALONG_HOME": os.path.join(iso_home, ".along")},
+            clear=False,
+        )
+        self._env_patch.start()
 
     def tearDown(self) -> None:
+        self._env_patch.stop()
         shutil.rmtree(self.repo, ignore_errors=True)
 
     def test_pid_file_management(self) -> None:
@@ -150,8 +158,16 @@ class TestTelegramIngress(unittest.TestCase):
 
     def setUp(self) -> None:
         self.repo = hermetic.make_repo_fixture(prefix="along-test-daemon-telegram-")
+        iso_home = hermetic.isolated_home()
+        self._env_patch = patch.dict(
+            os.environ,
+            {"HOME": iso_home, "USERPROFILE": iso_home, "ALONG_HOME": os.path.join(iso_home, ".along")},
+            clear=False,
+        )
+        self._env_patch.start()
 
     def tearDown(self) -> None:
+        self._env_patch.stop()
         shutil.rmtree(self.repo, ignore_errors=True)
 
     def test_parse_telegram_command(self) -> None:
@@ -166,12 +182,20 @@ class TestTelegramIngress(unittest.TestCase):
     def test_is_sender_authorized(self) -> None:
         allowed = ["12345", "67890"]
 
-        # Valid chat_id or user_id
-        self.assertTrue(daemon.is_sender_authorized(allowed, chat_id=12345, user_id=99999))
+        # Strict numeric user_id required; chat_id alone in a group MUST NOT grant access
+        self.assertFalse(daemon.is_sender_authorized(allowed, chat_id=12345, user_id=99999))
+        self.assertFalse(daemon.is_sender_authorized(allowed, chat_id="12345", user_id=None))
         self.assertTrue(daemon.is_sender_authorized(allowed, chat_id=88888, user_id=67890))
-        self.assertTrue(daemon.is_sender_authorized(allowed, chat_id="12345", user_id=None))
+        self.assertTrue(daemon.is_sender_authorized(allowed, chat_id=12345, user_id=12345))
 
-        # Unauthorized
+        # Operators allowlist + optional chat_id room restriction
+        ops = [{"name": "Op1", "telegram_id": 67890}]
+        self.assertTrue(daemon.is_sender_authorized(None, chat_id=-1001, user_id=67890, operators=ops))
+        self.assertFalse(daemon.is_sender_authorized(["-100999"], chat_id=-1001, user_id=67890, operators=ops))
+        self.assertTrue(daemon.is_sender_authorized(["-100999"], chat_id=-100999, user_id=67890, operators=ops))
+        self.assertFalse(daemon.is_sender_authorized(["-100999"], chat_id=-100999, user_id=11111, operators=ops))
+
+        # Unauthorized / empty allowlist (fail-closed)
         self.assertFalse(daemon.is_sender_authorized(allowed, chat_id=11111, user_id=22222))
         self.assertFalse(daemon.is_sender_authorized([], chat_id=12345, user_id=12345))
         self.assertFalse(daemon.is_sender_authorized(None, chat_id=12345, user_id=12345))
@@ -263,8 +287,16 @@ class TestConcurrencyAndClaims(unittest.TestCase):
 
     def setUp(self) -> None:
         self.repo = hermetic.make_repo_fixture(prefix="along-test-daemon-claims-")
+        iso_home = hermetic.isolated_home()
+        self._env_patch = patch.dict(
+            os.environ,
+            {"HOME": iso_home, "USERPROFILE": iso_home, "ALONG_HOME": os.path.join(iso_home, ".along")},
+            clear=False,
+        )
+        self._env_patch.start()
 
     def tearDown(self) -> None:
+        self._env_patch.stop()
         shutil.rmtree(self.repo, ignore_errors=True)
 
     def test_single_concurrency_busy_rejection(self) -> None:
@@ -400,21 +432,32 @@ class TestDaemonCli(unittest.TestCase):
     def test_daemon_command_has_no_port_placeholder(self) -> None:
         import io
         from contextlib import redirect_stderr, redirect_stdout
+        from alongkit.commands.daemon import build_serve_parser, handle_serve_command
 
         buf = io.StringIO()
         with redirect_stdout(buf):
             self.assertEqual(handle_daemon_command(self.repo, ["--help"]), 0)
-        self.assertNotIn("--port", buf.getvalue())
+        self.assertIn("--web", buf.getvalue())
 
         parser = build_parser()
-        subparsers_actions = [
-            action for action in parser._actions
-            if isinstance(action, argparse._SubParsersAction)
-        ]
-        start_parser = subparsers_actions[0].choices["start"]
-        start_help = start_parser.format_help()
-        self.assertNotIn("--port", start_help)
+        parsed_web, extra_web = parser.parse_known_args(["--web", "--port", "8787", "--host", "127.0.0.1"])
+        self.assertEqual(extra_web, [])
+        self.assertTrue(parsed_web.web)
+        self.assertEqual(parsed_web.port, 8787)
 
+        serve_parser = build_serve_parser()
+        parsed_serve, extra_serve = serve_parser.parse_known_args(["--port", "9090", "--concurrency", "2"])
+        self.assertEqual(extra_serve, [])
+        self.assertEqual(parsed_serve.port, 9090)
+        self.assertEqual(parsed_serve.concurrency, 2)
+
+        with patch("alongkit.commands.daemon.run_web_service", return_value=0) as mock_web:
+            self.assertEqual(handle_serve_command(self.repo, ["--port", "9090", "--no-browser"]), 0)
+            mock_web.assert_called_once()
+            self.assertEqual(handle_daemon_command(self.repo, ["--web", "--port", "9091", "--no-browser"]), 0)
+            self.assertEqual(mock_web.call_count, 2)
+
+        # Standalone headless `along daemon start --port 1` without --web MUST still fail exit 2
         with patch("alongkit.daemon.start_daemon") as mock_start, redirect_stderr(io.StringIO()):
             with self.assertRaises((SystemExit, ValidationError)) as ctx:
                 handle_daemon_command(self.repo, ["start", "--port", "1"])
@@ -462,8 +505,16 @@ class TestDaemonLifecycleSafety(unittest.TestCase):
 
     def setUp(self) -> None:
         self.repo = hermetic.make_repo_fixture(prefix="along-test-daemon-safety-")
+        iso_home = hermetic.isolated_home()
+        self._env_patch = patch.dict(
+            os.environ,
+            {"HOME": iso_home, "USERPROFILE": iso_home, "ALONG_HOME": os.path.join(iso_home, ".along")},
+            clear=False,
+        )
+        self._env_patch.start()
 
     def tearDown(self) -> None:
+        self._env_patch.stop()
         daemon.remove_pid(self.repo)
         shutil.rmtree(self.repo, ignore_errors=True)
 

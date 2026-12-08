@@ -47,6 +47,7 @@ describe('DashboardApiClient and DTO Type Safety', () => {
       by_priority: { critical: 1, high: 3, medium: 4, low: 2 },
       scan_timestamp: '2026-09-22 12:00:00',
       protocol_version: '3.9.4',
+      verify_policy: 'tests: required (default)',
     };
 
     const mockIssue: Issue = {

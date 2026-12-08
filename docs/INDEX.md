@@ -55,15 +55,20 @@ flowchart TD
     INDEX --> T_SYSTEM_COMPARISONS
     T_TROUBLESHOOTING["Troubleshooting & Developer Diagnostics Guide"]
     INDEX --> T_TROUBLESHOOTING
+    T_VPS_SERVICE_AND_ACCESS["VPS Service Mode, Operator Auth & Remote Dashboard Access"]
+    INDEX --> T_VPS_SERVICE_AND_ACCESS
     T_WEBDEV_VERIFICATION["WebDev & Browser Execution Substrate"]
     INDEX --> T_WEBDEV_VERIFICATION
     T_ARCHITECTURE -.->|references| T_CLI_REFERENCE
     T_ARCHITECTURE -.->|references| T_SETUP_AND_WORKFLOW
     T_ARCHITECTURE -.->|references| T_SESSION_LIFECYCLE
+    T_ARCHITECTURE -.->|references| T_VPS_SERVICE_AND_ACCESS
+    T_AUTONOMOUS_ENVIRONMENT -.->|references| T_VPS_SERVICE_AND_ACCESS
     T_CLI_REFERENCE -.->|references| T_SETUP_AND_WORKFLOW
     T_CLI_REFERENCE -.->|references| T_RUNTIME_HOOKS_AND_GATES
     T_CLI_REFERENCE -.->|references| T_PARALLEL_SESSIONS
     T_CLI_REFERENCE -.->|references| T_SESSION_LIFECYCLE
+    T_CLI_REFERENCE -.->|references| T_VPS_SERVICE_AND_ACCESS
     T_DECLARATIVE_GATES_AND_TRACEABILITY -.->|references| T_RUNTIME_HOOKS_AND_GATES
     T_DOMAIN_MODEL -.->|references| T_MIGRATIONS
     T_LLM_WIKI_ARCHITECTURE -.->|references| T_SYSTEM_COMPARISONS
@@ -112,6 +117,7 @@ flowchart TD
 - **[Skills & Slash Commands Technical Reference](./topic--skills-reference.md)** (reference) `skills`, `commands`, `reference`, `runners`, `lifecycle`, `automation`, `multi-agent`, `cursor`
 - **[System Comparisons & Alternative Architectural Paradigms](./topic--system-comparisons.md)** (explanation) `comparisons`, `architecture`, `paradigms`, `memory`, `zero-vector`, `mechanical-gates`, `governance`, `engineering-decisions`
 - **[Troubleshooting & Developer Diagnostics Guide](./topic--troubleshooting.md)** (guide) `troubleshooting`, `diagnostics`, `packaging`, `alongkit`, `uv`, `pep-723`, `api-discovery`, `anti-patterns`
+- **[VPS Service Mode, Operator Auth & Remote Dashboard Access](./topic--vps-service-and-access.md)** (topic) `architecture`, `daemon`, `dashboard`, `security`, `telegram`, `vps`, `windows`, `linux`
 - **[WebDev & Browser Execution Substrate](./topic--webdev-verification.md)** (reference) `webdev`, `browser`, `playwright`, `cft`, `verification`, `testing`, `runner`, `interactive`, `orchestrator`
 
 ---

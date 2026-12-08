@@ -23,10 +23,12 @@ if __name__ == "__main__":
         "Run: along daemon --help   (or: python scripts/along_exec.py daemon --help)"
     )
 
+from dataclasses import dataclass
 import json
 import os
 import random
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -35,14 +37,17 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-from . import entities, handoff, orchestrator, proc, repo, textio, worktree
+from . import auth, entities, handoff, orchestration_profiles, orchestrator, proc, repo, service_config, textio, worktree
 from .proc import is_pid_alive
 from .telegram import (
     API_BASE,
+    OperationalChatGateway,
     TelegramAuthError,
+    TelegramChatGateway,
     TelegramClient,
     TelegramConflictError,
     TelegramRateLimitError,
@@ -50,6 +55,7 @@ from .telegram import (
 )
 
 DAEMON_DIR_NAME: str = ".daemon"
+RUNS_DIR_NAME: str = "runs"
 PID_FILE_NAME: str = "daemon.pid"
 STATE_FILE_NAME: str = "daemon.json"
 LOG_FILE_NAME: str = "daemon.log"
@@ -65,6 +71,27 @@ DEFAULT_CONFLICT_WINDOW: float = 60.0
 LOG_MAX_BYTES: int = 5 * 1024 * 1024
 #: sysexits EX_CONFIG: a bad bot token. The systemd unit does not restart on it.
 EXIT_CONFIG: int = 78
+
+ACTIVE_RUN_STATUSES: frozenset[str] = frozenset({"queued", "running"})
+TERMINAL_RUN_STATUSES: frozenset[str] = frozenset({
+    "completed",
+    "failed",
+    "timeout",
+    "blocked",
+    "cancelled",
+    "interrupted",
+    "dry-run",
+})
+_SAFE_RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_SAFE_SLUG_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
+
+
+class RunConflictError(ValueError):
+    """Raised when a run violates exclusive per-issue/worktree locks or invalid state transitions."""
+
+
+class RunNotFoundError(LookupError):
+    """Raised when a requested run_id does not exist in `.along/.daemon/runs/`."""
 
 
 def _utc_now_iso() -> str:
@@ -95,6 +122,252 @@ def get_state_file(repo_root: str) -> str:
 def get_log_file(repo_root: str) -> str:
     """Return the filesystem path for the daemon log file."""
     return os.path.join(get_daemon_dir(repo_root), LOG_FILE_NAME)
+
+
+def get_runs_dir(repo_root: str) -> str:
+    """Return the filesystem directory holding disk-backed daemon run records."""
+    return os.path.join(get_daemon_dir(repo_root), RUNS_DIR_NAME)
+
+
+def _validate_run_id(run_id: str) -> str:
+    clean = str(run_id or "").strip()
+    if not _SAFE_RUN_ID_RE.match(clean) or ".." in clean:
+        raise ValueError(f"Invalid run_id '{run_id}'")
+    return clean
+
+
+def get_run_record_path(repo_root: str, run_id: str) -> str:
+    """Return `.along/.daemon/runs/<run_id>.json` path."""
+    return os.path.join(get_runs_dir(repo_root), f"{_validate_run_id(run_id)}.json")
+
+
+def get_run_events_path(repo_root: str, run_id: str) -> str:
+    """Return `.along/.daemon/runs/<run_id>.events.jsonl` path."""
+    return os.path.join(get_runs_dir(repo_root), f"{_validate_run_id(run_id)}.events.jsonl")
+
+
+def get_run_checkpoint_path(repo_root: str, run_id: str) -> str:
+    """Return `.along/.daemon/runs/<run_id>.checkpoint.json` path."""
+    return os.path.join(get_runs_dir(repo_root), f"{_validate_run_id(run_id)}.checkpoint.json")
+
+
+def get_run_log_path(repo_root: str, run_id: str) -> str:
+    """Return `.along/.daemon/runs/<run_id>.output.log` path."""
+    return os.path.join(get_runs_dir(repo_root), f"{_validate_run_id(run_id)}.output.log")
+
+
+def load_run_record(repo_root: str, run_id: str) -> Optional[Dict[str, Any]]:
+    """Load a run record dictionary from `.along/.daemon/runs/<run_id>.json`."""
+    try:
+        path = get_run_record_path(repo_root, run_id)
+    except ValueError:
+        return None
+    if not os.path.isfile(path):
+        return None
+    try:
+        raw = textio.read_text(path, strict=False)
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError, ValueError):
+        return None
+
+
+def save_run_record(repo_root: str, record: Dict[str, Any]) -> str:
+    """Persist a run record atomically to `.along/.daemon/runs/<run_id>.json`."""
+    run_id = _validate_run_id(str(record.get("run_id") or ""))
+    rdir = get_runs_dir(repo_root)
+    os.makedirs(rdir, exist_ok=True)
+    path = get_run_record_path(repo_root, run_id)
+    record["updated_at"] = _utc_now_iso()
+    textio.write_text(path, json.dumps(record, indent=2) + "\n", newline="\n")
+    return path
+
+
+def list_run_records(
+    repo_root: str,
+    *,
+    status: Optional[str] = None,
+    limit: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """List disk-backed run records sorted newest-first."""
+    rdir = get_runs_dir(repo_root)
+    if not os.path.isdir(rdir):
+        return []
+    records: List[Dict[str, Any]] = []
+    try:
+        names = sorted(os.listdir(rdir))
+    except OSError:
+        return []
+    for fname in names:
+        if not fname.endswith(".json") or fname.endswith(".checkpoint.json"):
+            continue
+        rid = fname[:-5]
+        rec = load_run_record(repo_root, rid)
+        if rec is None:
+            continue
+        if status and rec.get("status") != status:
+            continue
+        records.append(rec)
+    records.sort(key=lambda r: (str(r.get("created_at") or ""), str(r.get("run_id") or "")), reverse=True)
+    if limit is not None and limit >= 0:
+        return records[:limit]
+    return records
+
+
+def read_run_events(
+    events_path: Optional[str],
+    offset: int = 0,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Read structured JSONL events starting at byte `offset`; return `(events, new_offset)`."""
+    if not events_path or not os.path.isfile(events_path):
+        return [], offset
+    events: List[Dict[str, Any]] = []
+    new_offset = offset
+    try:
+        with open(events_path, "r", encoding="utf-8", errors="replace") as handle:
+            if offset > 0:
+                handle.seek(offset)
+            while True:
+                line = handle.readline()
+                if not line:
+                    break
+                if not line.endswith("\n"):
+                    # Wait for complete line write before advancing offset
+                    break
+                new_offset = handle.tell()
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                try:
+                    parsed = json.loads(stripped)
+                    if isinstance(parsed, dict):
+                        events.append(parsed)
+                except (json.JSONDecodeError, ValueError):
+                    continue
+    except OSError:
+        return [], offset
+    return events, new_offset
+
+
+def _summarize_events(events_path: Optional[str]) -> Dict[str, Any]:
+    """Summarize stages, current stage, and terminal outcome from an `.events.jsonl` stream."""
+    events, _ = read_run_events(events_path, 0)
+    stages_map: Dict[str, Dict[str, Any]] = {}
+    stage_order: List[str] = []
+    current_stage: Optional[str] = None
+    terminal_event: Optional[Dict[str, Any]] = None
+    needs_input_event: Optional[Dict[str, Any]] = None
+
+    for ev in events:
+        ev_type = str(ev.get("event") or "")
+        if ev_type == "run_started":
+            terminal_event = None
+            needs_input_event = None
+        sid = ev.get("stage_id")
+        if sid:
+            sid_str = str(sid)
+            if sid_str not in stages_map:
+                stage_order.append(sid_str)
+                stages_map[sid_str] = {
+                    "id": sid_str,
+                    "status": "pending",
+                    "attempt": ev.get("attempt") or 1,
+                    "runtime": ev.get("runtime"),
+                    "model": ev.get("model"),
+                    "effort": ev.get("effort"),
+                    "duration_ms": ev.get("duration_ms") or 0.0,
+                    "detail": ev.get("detail") or "",
+                }
+            entry = stages_map[sid_str]
+            if ev.get("attempt") is not None:
+                entry["attempt"] = ev.get("attempt")
+            if ev.get("runtime"):
+                entry["runtime"] = ev.get("runtime")
+            if ev.get("model"):
+                entry["model"] = ev.get("model")
+            if ev.get("effort"):
+                entry["effort"] = ev.get("effort")
+            if ev.get("duration_ms"):
+                entry["duration_ms"] = ev.get("duration_ms")
+            if ev.get("detail"):
+                entry["detail"] = ev.get("detail")
+
+            if ev_type == "stage_started":
+                entry["status"] = ev.get("status") or "running"
+                current_stage = sid_str
+            elif ev_type == "stage_retry":
+                entry["status"] = "retry"
+                current_stage = sid_str
+            elif ev_type == "stage_skipped":
+                entry["status"] = "skipped"
+            elif ev_type == "needs_input":
+                entry["status"] = "needs-input"
+                current_stage = sid_str
+                needs_input_event = ev
+            elif ev_type == "stage_finished":
+                entry["status"] = ev.get("status") or "passed"
+
+        if ev_type == "run_finished":
+            terminal_event = ev
+
+    return {
+        "events": events,
+        "stages": [stages_map[k] for k in stage_order],
+        "current_stage": current_stage,
+        "terminal_event": terminal_event,
+        "needs_input_event": needs_input_event,
+    }
+
+
+def reconcile_orphaned_runs(
+    repo_root: str,
+    *,
+    active_run_ids: Sequence[str] = (),
+) -> List[Dict[str, Any]]:
+    """Reconcile `.along/.daemon/runs/*.json` records left `running` across a daemon restart.
+
+    Verifies `(pid, process_identity(pid))` via `is_daemon_process` before marking a dead
+    or PID-reused worker `interrupted` (or recovering its true terminal event from
+    `.events.jsonl`). Never signals an unverified PID.
+    """
+    active_set = set(active_run_ids)
+    updated: List[Dict[str, Any]] = []
+    for rec in list_run_records(repo_root):
+        rid = str(rec.get("run_id") or "")
+        if not rid or rid in active_set:
+            continue
+        if rec.get("status") != "running":
+            continue
+        pid = rec.get("pid")
+        pid_token = rec.get("pid_token")
+        if is_daemon_process(pid, pid_token):
+            # Process is genuinely still alive with matching start-time identity
+            continue
+
+        summary = _summarize_events(rec.get("events_file"))
+        term = summary.get("terminal_event")
+        ni = summary.get("needs_input_event")
+        if summary["stages"]:
+            rec["stages"] = summary["stages"]
+        if summary["current_stage"]:
+            rec["current_stage"] = summary["current_stage"]
+
+        if term and term.get("status") in ("completed", "failed", "timeout", "blocked", "needs-input", "dry-run"):
+            rec["status"] = str(term["status"])
+            rec["reason"] = str(term.get("detail") or "") or None
+        elif ni is not None:
+            rec["status"] = "needs-input"
+            rec["reason"] = str(ni.get("detail") or "Paused awaiting operator input")
+        else:
+            rec["status"] = "interrupted"
+            rec["reason"] = "Daemon restarted after worker process exited or PID identity changed."
+
+        rec["finished_at"] = rec.get("finished_at") or _utc_now_iso()
+        rec["pid"] = None
+        rec["pid_token"] = None
+        save_run_record(repo_root, rec)
+        updated.append(rec)
+    return updated
 
 
 def process_identity(pid: int) -> Optional[str]:
@@ -471,92 +744,104 @@ def is_sender_authorized(
     allowed_ids: Optional[Sequence[Union[int, str]]],
     chat_id: Optional[Union[int, str]],
     user_id: Optional[Union[int, str]],
+    operators: Optional[Sequence[Any]] = None,
 ) -> bool:
-    """Verify whether sender chat_id or user_id is authorized.
+    """Verify sender authorization via strict immutable numeric user_id matching.
 
-    If allowed_ids is empty or None, authorization fails (fail-closed security).
+    Security invariants (fail-closed):
+    - A missing or non-numeric `user_id` NEVER passes authorization.
+    - When `operators` is configured, `user_id` MUST match an allowlisted operator's
+      numeric ID; if `allowed_ids` (`chat_ids`) room restriction is also configured,
+      BOTH `chat_id` and `user_id` must pass.
+    - In legacy mode (no `operators` configured, only `allowed_ids`), `user_id` MUST
+      explicitly match `allowed_ids`; matching `chat_id` alone in a group NEVER grants
+      access.
     """
-    if not allowed_ids:
+    norm_uid = service_config.normalize_numeric_id(user_id, allow_negative=False)
+    if not norm_uid:
         return False
 
-    allowed_set = {str(item).strip() for item in allowed_ids if str(item).strip()}
-    if not allowed_set:
+    norm_cid = service_config.normalize_numeric_id(chat_id, allow_negative=True)
+    allowed_chat_set = set()
+    if allowed_ids:
+        for item in allowed_ids:
+            cid = service_config.normalize_numeric_id(item, allow_negative=True)
+            if cid:
+                allowed_chat_set.add(cid)
+
+    if operators is not None and len(operators) > 0:
+        parsed_ops = service_config.parse_operators(operators)
+        op_ids = {op.telegram_id for op in parsed_ops if op.telegram_id}
+        if not op_ids or norm_uid not in op_ids:
+            return False
+        if allowed_chat_set and (not norm_cid or norm_cid not in allowed_chat_set):
+            return False
+        return True
+
+    if not allowed_chat_set:
         return False
 
-    if chat_id is not None and str(chat_id).strip() in allowed_set:
-        return True
-    if user_id is not None and str(user_id).strip() in allowed_set:
-        return True
-    return False
+    return norm_uid in allowed_chat_set
 
 
-def resolve_daemon_config(repo_root: str) -> Dict[str, Any]:
-    """Resolve Telegram token, chat IDs, and operational settings from env and configs."""
-    t_settings = resolve_telegram_settings(repo_root)
-    cfg: Dict[str, Any] = {
-        "bot_token": t_settings.bot_token,
-        "chat_ids": list(t_settings.chat_ids),
-        "poll_interval": DEFAULT_POLL_INTERVAL,
-        "worktree": False,
-        "max_command_age": DEFAULT_MAX_COMMAND_AGE,
-        "conflict_window": DEFAULT_CONFLICT_WINDOW,
+def resolve_daemon_config(
+    repo_root: str,
+    *,
+    service_config_path: Optional[str] = None,
+    global_dir: Optional[str] = None,
+    environ: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    """Resolve two-layer daemon and host service settings from repo and host configs."""
+    svc = service_config.load_service_config(
+        repo_root=repo_root,
+        service_config_path=service_config_path,
+        global_dir=global_dir,
+        environ=environ,
+    )
+    return {
+        "bot_token": svc.bot_token,
+        "bot_username": svc.bot_username,
+        "chat_ids": list(svc.chat_ids),
+        "operators": list(svc.operators),
+        "cookie_secret": svc.cookie_secret,
+        "public_url": svc.public_url,
+        "host": svc.host,
+        "port": svc.port,
+        "allow_insecure_bind": svc.allow_insecure_bind,
+        "trusted_proxy": svc.trusted_proxy,
+        "runtime": svc.runtime,
+        "model": svc.model,
+        "effort": svc.effort,
+        "concurrency": svc.concurrency,
+        "poll_interval": svc.poll_interval,
+        "worktree": svc.worktree,
+        "max_command_age": svc.max_command_age,
+        "conflict_window": svc.conflict_window,
+        "warnings": list(svc.warnings),
+        "service_config": svc,
     }
-
-    # 1. Read local repo config for daemon operational parameters
-    local_cfg_path = os.path.join(repo.state_dir(repo_root), "config.json")
-    if os.path.isfile(local_cfg_path):
-        try:
-            with open(local_cfg_path, "r", encoding="utf-8") as f:
-                loaded = json.load(f)
-                if isinstance(loaded, dict):
-                    d_section = loaded.get("daemon", {})
-                    if isinstance(d_section, dict):
-                        if "worktree" in d_section:
-                            cfg["worktree"] = bool(d_section["worktree"])
-                        if "poll_interval" in d_section:
-                            cfg["poll_interval"] = float(d_section["poll_interval"])
-                        if "max_command_age" in d_section:
-                            cfg["max_command_age"] = float(d_section["max_command_age"])
-                        if "conflict_window" in d_section:
-                            cfg["conflict_window"] = float(d_section["conflict_window"])
-        except (OSError, json.JSONDecodeError, ValueError, TypeError):
-            pass
-
-    # 2. Environment operational settings (authoritative)
-    env_interval = os.environ.get("ALONG_DAEMON_POLL_INTERVAL")
-    if env_interval:
-        try:
-            cfg["poll_interval"] = float(env_interval)
-        except (ValueError, TypeError):
-            pass
-
-    env_wt = os.environ.get("ALONG_DAEMON_WORKTREE")
-    if env_wt:
-        cfg["worktree"] = env_wt.lower() in ("1", "true", "yes")
-
-    env_age = os.environ.get("ALONG_DAEMON_MAX_COMMAND_AGE")
-    if env_age:
-        try:
-            cfg["max_command_age"] = float(env_age)
-        except (ValueError, TypeError):
-            pass
-
-    env_cw = os.environ.get("ALONG_DAEMON_CONFLICT_WINDOW")
-    if env_cw:
-        try:
-            cfg["conflict_window"] = float(env_cw)
-        except (ValueError, TypeError):
-            pass
-
-    return cfg
 
 
 # ---------------------------------------------------------------------------
 # Runner Daemon Engine
 # ---------------------------------------------------------------------------
 
+@dataclass
+class _WorkerHandle:
+    """In-memory supervision state for a running worker subprocess."""
+
+    run_id: str
+    popen: Optional[subprocess.Popen]
+    pid: Optional[int]
+    pid_token: Optional[str]
+    worktree_info: Optional[worktree.WorktreeInfo] = None
+    worktree_slug: Optional[str] = None
+    events_offset: int = 0
+    cancel_requested: bool = False
+
+
 class RunnerDaemon:
-    """Supervises VPS background execution loop and Telegram ingress."""
+    """Supervises VPS background execution loop, subprocess worker pool, and Telegram ingress."""
 
     def __init__(
         self,
@@ -572,19 +857,61 @@ class RunnerDaemon:
         max_command_age: Optional[float] = None,
         stop_grace_seconds: float = DEFAULT_STOP_GRACE_SECONDS,
         conflict_window: Optional[float] = None,
+        operators: Optional[Sequence[Any]] = None,
+        service_config_path: Optional[str] = None,
+        global_dir: Optional[str] = None,
+        concurrency: Optional[int] = None,
+        auth_provider: Optional[auth.OperatorAuthProvider] = None,
+        chat_gateway: Optional[OperationalChatGateway] = None,
     ) -> None:
         self.repo_root = os.path.abspath(repo_root) if repo_root else (repo.find_repo_root() or os.getcwd())
-        config = resolve_daemon_config(self.repo_root)
+        config = resolve_daemon_config(
+            self.repo_root,
+            service_config_path=service_config_path,
+            global_dir=global_dir,
+        )
+        self.service_config: service_config.ServiceConfig = config["service_config"]
+        self.config_warnings: List[str] = list(config.get("warnings") or [])
 
         self.bot_token = telegram_token or config.get("bot_token", "")
         self.allowed_chats = list(allowed_chats) if allowed_chats is not None else config.get("chat_ids", [])
+        if operators is not None:
+            self.operators = service_config.parse_operators(operators)
+        else:
+            self.operators = list(config.get("operators") or [])
         self.poll_interval = float(poll_interval) if poll_interval is not None else float(config.get("poll_interval", DEFAULT_POLL_INTERVAL))
-        self.use_worktree = bool(use_worktree or config.get("worktree", False))
+        eff_concurrency = int(concurrency) if concurrency is not None else int(config.get("concurrency", 1))
+        if eff_concurrency < 1:
+            raise ValueError(f"concurrency must be >= 1, got {eff_concurrency}")
+        self.concurrency = eff_concurrency
+        self.use_worktree = bool(use_worktree or config.get("worktree", False) or self.concurrency > 1)
         self.dry_run = bool(dry_run)
         self.log_to_stdout = bool(log_to_stdout)
 
         self.client = telegram_client or (TelegramClient(self.bot_token) if self.bot_token else None)
+        if chat_gateway is not None:
+            self.chat_gateway: Optional[OperationalChatGateway] = chat_gateway
+        elif self.client is not None:
+            self.chat_gateway = TelegramChatGateway(self.client)
+        else:
+            self.chat_gateway = None
+        self._legacy_inline_mode = orchestrator_fn is not None
         self.orchestrator_fn = orchestrator_fn or orchestrator.run_orchestration
+        if auth_provider is not None:
+            self.auth_provider = auth_provider
+        else:
+            effective_ops = list(self.operators)
+            if not effective_ops and self.allowed_chats:
+                effective_ops = service_config.parse_operators(self.allowed_chats)
+            self.auth_provider = auth.OperatorAuthProvider(
+                operators=effective_ops,
+                cookie_secret=str(config.get("cookie_secret") or ""),
+                bot_token=self.bot_token,
+                bot_username=config.get("bot_username"),
+                public_url=config.get("public_url"),
+                trusted_proxy=bool(config.get("trusted_proxy", False)),
+                challenges_path=os.path.join(get_daemon_dir(self.repo_root), "auth_challenges.json"),
+            )
 
         self.max_command_age = float(max_command_age if max_command_age is not None
                                      else config.get("max_command_age", DEFAULT_MAX_COMMAND_AGE))
@@ -601,11 +928,20 @@ class RunnerDaemon:
         saved_offset = load_daemon_state(self.repo_root).get("telegram_offset")
         self.last_update_id: Optional[int] = saved_offset if isinstance(saved_offset, int) else None
         self.started_at: Optional[str] = None
-        # Tasks run on a worker thread inside run(), inline when called directly.
+        # Legacy single-task lock + modern worker pool lock
         self._task_lock = threading.Lock()
+        self._queue_lock = threading.RLock()
+        self._state_lock = threading.RLock()
         self._async_tasks = False
         self._worker: Optional[threading.Thread] = None
         self._task_chat: Optional[Union[int, str]] = None
+        self._workers: Dict[str, _WorkerHandle] = {}
+        self._supervisor_wake = threading.Event()
+        self._supervisor_thread: Optional[threading.Thread] = None
+        self._along_exec_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "along_exec.py",
+        )
 
     def log(self, message: str, level: str = "INFO") -> None:
         """Write structured log to file and optional stdout."""
@@ -617,6 +953,7 @@ class RunnerDaemon:
         """Request loop termination."""
         self._stop_requested = True
         self._stop_event.set()
+        self._supervisor_wake.set()
 
     def _sleep(self, seconds: float) -> None:
         """Wait between polls; returns early when a stop is requested."""
@@ -627,10 +964,20 @@ class RunnerDaemon:
         d = min(self.poll_interval * (2 ** (max(1, failures) - 1)), MAX_POLL_BACKOFF_SECONDS)
         return (d / 2.0) + random.uniform(0.0, d / 2.0)
 
+    def _update_daemon_state(self, **updates: Any) -> Dict[str, Any]:
+        """Thread-safe read-modify-write update of `daemon.json` preserving `telegram_offset`."""
+        with self._state_lock:
+            st = load_daemon_state(self.repo_root)
+            st.update(updates)
+            if self.last_update_id is not None:
+                cur_off = st.get("telegram_offset")
+                if not isinstance(cur_off, int) or self.last_update_id > cur_off:
+                    st["telegram_offset"] = self.last_update_id
+            save_daemon_state(self.repo_root, st)
+            return st
+
     def _save_offset(self, update_id: int) -> None:
-        st = load_daemon_state(self.repo_root)
-        st["telegram_offset"] = update_id
-        save_daemon_state(self.repo_root, st)
+        self._update_daemon_state(telegram_offset=update_id)
 
     def _setup_signals(self) -> None:
         """Register signal handlers for graceful termination."""
@@ -669,17 +1016,754 @@ class RunnerDaemon:
         st = get_daemon_status(self.repo_root)
         uptime = st.get("uptime_seconds")
         uptime_str = f"{int(uptime)}s" if uptime is not None else "unknown"
-        task_str = self.current_task or "None (idle)"
+        active_runs = [r for r in self.list_runs() if r.get("status") == "running"]
+        queued_runs = [r for r in self.list_runs() if r.get("status") == "queued"]
+        if active_runs:
+            task_str = ", ".join(f"{r.get('target')} ({r.get('run_id')})" for r in active_runs)
+        else:
+            task_str = self.current_task or "None (idle)"
         msg = (
             f"[Along Runner Status]\n"
             f"Status: {st.get('status', 'running')}\n"
             f"PID: {st.get('pid')}\n"
             f"Uptime: {uptime_str}\n"
             f"Active Task: {task_str}\n"
+            f"Concurrency: {self.concurrency} (running: {len(active_runs)}, queued: {len(queued_runs)})\n"
             f"Worktree Isolation: {'Enabled' if self.use_worktree else 'Disabled'}\n"
             f"Poll Interval: {self.poll_interval}s"
         )
         self._send_telegram(chat_id, msg)
+
+    # -----------------------------------------------------------------------
+    # Subprocess Worker Pool, Queue & Worktree Concurrency Locks
+    # -----------------------------------------------------------------------
+
+    def list_runs(
+        self,
+        *,
+        status: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> List[Dict[str, Any]]:
+        """List disk-backed run records for this repository."""
+        with self._queue_lock:
+            return list_run_records(self.repo_root, status=status, limit=limit)
+
+    def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
+        """Get a single run record refreshed with latest event summary if available."""
+        with self._queue_lock:
+            rec = load_run_record(self.repo_root, run_id)
+            if rec is None:
+                return None
+            if rec.get("events_file") and os.path.isfile(str(rec["events_file"])):
+                summary = _summarize_events(str(rec["events_file"]))
+                if summary["stages"]:
+                    rec["stages"] = summary["stages"]
+                if summary["current_stage"]:
+                    rec["current_stage"] = summary["current_stage"]
+            return rec
+
+    def _sync_daemon_summary_state(self) -> None:
+        """Synchronize daemon.json summary pointers with active/queued disk runs."""
+        with self._queue_lock:
+            all_runs = list_run_records(self.repo_root)
+            running = [r for r in all_runs if r.get("status") == "running"]
+            queued = [r for r in all_runs if r.get("status") == "queued"]
+            updates: Dict[str, Any] = {
+                "concurrency": self.concurrency,
+                "worktree": self.use_worktree,
+                "active_runs": [r.get("run_id") for r in running],
+                "queued_runs": [r.get("run_id") for r in queued],
+            }
+            if running:
+                first = running[0]
+                updates["status"] = "busy"
+                updates["current_task"] = first.get("target") or first.get("slug")
+                updates["current_run_id"] = first.get("run_id")
+                self.current_task = updates["current_task"]
+                self.current_run_id = updates["current_run_id"]
+            else:
+                if not self._legacy_inline_mode or self.current_task is None:
+                    updates["status"] = "idle"
+                    updates["current_task"] = None
+                    updates["current_run_id"] = None
+                if not self._legacy_inline_mode:
+                    self.current_task = None
+                    self.current_run_id = None
+            self._update_daemon_state(**updates)
+
+    def _active_issue_or_branch_conflicts(
+        self,
+        *,
+        slug: Optional[str],
+        exclude_run_id: Optional[str] = None,
+    ) -> Optional[str]:
+        """Return conflict description if `slug` is already locked by an active/queued run."""
+        if not slug:
+            return None
+        for rec in list_run_records(self.repo_root):
+            rid = str(rec.get("run_id") or "")
+            if exclude_run_id and rid == exclude_run_id:
+                continue
+            if rec.get("status") not in ACTIVE_RUN_STATUSES:
+                continue
+            if rec.get("slug") == slug or rec.get("worktree_slug") == slug:
+                return f"Issue '{slug}' is already {rec.get('status')} under run '{rid}'."
+        return None
+
+    def enqueue_run(
+        self,
+        *,
+        kind: str,
+        slug: Optional[str] = None,
+        pipeline: Optional[str] = None,
+        set_vars: Optional[Mapping[str, Any]] = None,
+        overrides: Optional[Mapping[str, Any]] = None,
+        from_stage: Optional[str] = None,
+        dry_run: Optional[bool] = None,
+        worktree_mode: Optional[bool] = None,
+        chat_id: Optional[Union[int, str]] = None,
+        requested_by: Optional[str] = None,
+        dispatch_now: bool = True,
+    ) -> Dict[str, Any]:
+        """Validate, persist to `.along/.daemon/runs/<run_id>.json`, and wake worker pool."""
+        clean_kind = str(kind or "").strip().lower()
+        if clean_kind not in ("issue", "pipeline"):
+            raise ValueError(f"Invalid run kind '{kind}'; expected 'issue' or 'pipeline'.")
+
+        clean_slug: Optional[str] = None
+        if slug is not None and str(slug).strip():
+            clean_slug = str(slug).strip()
+            if not _SAFE_SLUG_RE.match(clean_slug):
+                raise ValueError(f"Invalid slug '{clean_slug}'. Use only alphanumeric characters, hyphens, and underscores.")
+
+        clean_pipeline: Optional[str] = None
+        if clean_kind == "issue":
+            if not clean_slug:
+                raise ValueError("Issue run requires a non-empty 'slug'.")
+            target_label = clean_slug
+        else:
+            raw_pipe = str(pipeline or "").strip()
+            if not raw_pipe:
+                raise ValueError("Pipeline run requires a pipeline template name or config path.")
+            # Resolve relative filesystem path cleanly before worker might switch into a worktree
+            if os.path.isfile(raw_pipe):
+                clean_pipeline = os.path.abspath(raw_pipe)
+            elif os.path.isfile(os.path.join(self.repo_root, raw_pipe)):
+                clean_pipeline = os.path.abspath(os.path.join(self.repo_root, raw_pipe))
+            else:
+                clean_pipeline = raw_pipe
+            target_label = raw_pipe
+
+        effective_dry_run = self.dry_run if dry_run is None else bool(dry_run)
+        effective_wt = bool(self.use_worktree or self.concurrency > 1 or (worktree_mode is True))
+        if worktree_mode is False and self.concurrency <= 1 and not self.use_worktree:
+            effective_wt = False
+
+        run_id = f"run-{int(time.time())}-{uuid.uuid4().hex[:8]}"
+        wt_slug = (clean_slug if clean_slug else f"run-{run_id}") if effective_wt else None
+
+        clean_vars: Dict[str, str] = {}
+        if set_vars:
+            for k, v in set_vars.items():
+                clean_vars[str(k)] = "" if v is None else str(v)
+
+        clean_overrides: Dict[str, Any] = {}
+        if overrides:
+            for ok_key in ("runtime", "model", "effort", "timeout"):
+                if overrides.get(ok_key) is not None and str(overrides[ok_key]).strip() != "":
+                    clean_overrides[ok_key] = overrides[ok_key]
+
+        with self._queue_lock:
+            conflict = self._active_issue_or_branch_conflicts(slug=clean_slug)
+            if conflict:
+                raise RunConflictError(conflict)
+
+            if clean_slug and not effective_dry_run and handoff.is_claim_active(self.repo_root, clean_slug):
+                claim_info = handoff.get_claim(self.repo_root, clean_slug)
+                owner = claim_info.get("run_id") if claim_info else "another process"
+                raise RunConflictError(f"Issue '{clean_slug}' is claimed in state.json by {owner}.")
+
+            events_file = get_run_events_path(self.repo_root, run_id)
+            checkpoint_file = get_run_checkpoint_path(self.repo_root, run_id) if clean_kind == "pipeline" else None
+            log_file = get_run_log_path(self.repo_root, run_id)
+
+            effective_chat_id = str(chat_id) if chat_id is not None else None
+            if not effective_chat_id and self.client is not None:
+                if self.allowed_chats:
+                    effective_chat_id = str(self.allowed_chats[0])
+                elif requested_by and service_config.normalize_numeric_id(requested_by, allow_negative=False):
+                    effective_chat_id = str(requested_by)
+
+            record: Dict[str, Any] = {
+                "schema": 1,
+                "run_id": run_id,
+                "kind": clean_kind,
+                "target": target_label,
+                "slug": clean_slug,
+                "pipeline": clean_pipeline,
+                "set_vars": clean_vars,
+                "overrides": clean_overrides,
+                "from_stage": str(from_stage).strip() if from_stage else None,
+                "resume": False,
+                "status": "queued",
+                "dry_run": effective_dry_run,
+                "worktree": effective_wt,
+                "worktree_slug": wt_slug,
+                "worktree_path": None,
+                "worktree_branch": None,
+                "pid": None,
+                "pid_token": None,
+                "chat_id": effective_chat_id,
+                "requested_by": str(requested_by) if requested_by is not None else None,
+                "telegram_message_id": None,
+                "events_file": events_file,
+                "checkpoint_file": checkpoint_file,
+                "log_file": log_file,
+                "created_at": _utc_now_iso(),
+                "started_at": None,
+                "finished_at": None,
+                "exit_code": None,
+                "current_stage": None,
+                "stages": [],
+                "reason": None,
+            }
+            save_run_record(self.repo_root, record)
+            self._sync_daemon_summary_state()
+            self.log(
+                f"Enqueued {clean_kind} run '{target_label}' (run_id={run_id}, "
+                f"worktree={effective_wt}, concurrency={self.concurrency})"
+            )
+
+        self._supervisor_wake.set()
+        if dispatch_now:
+            self.step_supervisor()
+            latest = self.get_run(run_id)
+            if latest is not None:
+                return latest
+        return record
+
+    def _build_worker_command(self, rec: Mapping[str, Any]) -> List[str]:
+        """Build isolated child CLI command for `along orchestrate`."""
+        cmd = [sys.executable, self._along_exec_path, "orchestrate"]
+        kind = str(rec.get("kind") or "issue")
+        overrides = rec.get("overrides") if isinstance(rec.get("overrides"), Mapping) else {}
+        events_file = str(rec.get("events_file") or "")
+
+        if kind == "issue":
+            cmd.append(str(rec["slug"]))
+            if events_file:
+                cmd.extend(["--events-file", events_file])
+            if rec.get("resume"):
+                cmd.append("--resume")
+            if rec.get("dry_run"):
+                cmd.append("--dry-run")
+            rt = overrides.get("runtime")
+            if rt:
+                for role_flag in ("--scout", "--architect", "--implementer", "--reviewer"):
+                    cmd.extend([role_flag, str(rt)])
+            if overrides.get("model"):
+                cmd.extend(["--model", str(overrides["model"])])
+            if overrides.get("timeout") is not None:
+                cmd.extend(["--timeout", str(int(overrides["timeout"]))])
+            return cmd
+
+        # Pipeline run
+        cmd.append("pipeline")
+        cp_file = rec.get("checkpoint_file")
+        if rec.get("pipeline"):
+            cmd.append(str(rec["pipeline"]))
+        if rec.get("resume") and cp_file:
+            cmd.append("--resume")
+        if cp_file:
+            cmd.extend(["--checkpoint-file", str(cp_file)])
+        if rec.get("from_stage"):
+            cmd.extend(["--from-stage", str(rec["from_stage"])])
+        if events_file:
+            cmd.extend(["--events-file", events_file])
+        if rec.get("slug"):
+            cmd.extend(["--issue", str(rec["slug"])])
+        if rec.get("dry_run"):
+            cmd.append("--dry-run")
+        if overrides.get("runtime"):
+            cmd.extend(["--runtime", str(overrides["runtime"])])
+        if overrides.get("model"):
+            cmd.extend(["--model", str(overrides["model"])])
+        if overrides.get("effort"):
+            cmd.extend(["--effort", str(overrides["effort"])])
+        if overrides.get("timeout") is not None:
+            cmd.extend(["--timeout", str(int(overrides["timeout"]))])
+        set_vars = rec.get("set_vars")
+        if isinstance(set_vars, Mapping):
+            for k, v in set_vars.items():
+                cmd.extend(["--set", f"{k}={v}"])
+        return cmd
+
+    def _spawn_worker_subprocess(
+        self,
+        cmd: List[str],
+        cwd: str,
+        log_file: str,
+    ) -> subprocess.Popen:
+        """Spawn isolated worker subprocess in its own process group with log redirection."""
+        parent = os.path.dirname(log_file)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(log_file, "a", encoding="utf-8", errors="replace") as log_handle:
+            return subprocess.Popen(
+                cmd,
+                cwd=cwd,
+                env=proc.child_env(),
+                stdin=subprocess.DEVNULL,
+                stdout=log_handle,
+                stderr=subprocess.STDOUT,
+                **proc.spawn_group_kwargs(),
+            )
+
+    def _dispatch_queued_runs(self) -> List[str]:
+        """Launch queued runs up to `self.concurrency`, enforcing worktree and issue locks."""
+        started_ids: List[str] = []
+        with self._queue_lock:
+            running_count = sum(
+                1 for r in list_run_records(self.repo_root)
+                if r.get("status") == "running"
+            )
+            if running_count >= self.concurrency:
+                return started_ids
+
+            queued = [r for r in list_run_records(self.repo_root) if r.get("status") == "queued"]
+            # FIFO order by created_at
+            queued.sort(key=lambda r: (str(r.get("created_at") or ""), str(r.get("run_id") or "")))
+
+            for rec in queued:
+                if running_count >= self.concurrency:
+                    break
+                rid = str(rec["run_id"])
+                slug = rec.get("slug")
+                # Check exclusive lock against currently running runs
+                conflict = False
+                for active_rec in list_run_records(self.repo_root, status="running"):
+                    if slug and (active_rec.get("slug") == slug or active_rec.get("worktree_slug") == slug):
+                        conflict = True
+                        break
+                if conflict:
+                    continue
+
+                use_wt = bool(rec.get("worktree") or self.use_worktree or self.concurrency > 1)
+                wt_slug = rec.get("worktree_slug") or (slug if slug else f"run-{rid}") if use_wt else None
+                wt_info: Optional[worktree.WorktreeInfo] = None
+                exec_cwd = self.repo_root
+
+                try:
+                    if use_wt and wt_slug:
+                        wt_info = worktree.create_worktree(self.repo_root, wt_slug)
+                        exec_cwd = wt_info.path
+                        rec["worktree"] = True
+                        rec["worktree_slug"] = wt_slug
+                        rec["worktree_path"] = wt_info.path
+                        rec["worktree_branch"] = wt_info.branch
+
+                    cmd = self._build_worker_command(rec)
+                    popen_obj = self._spawn_worker_subprocess(cmd, exec_cwd, str(rec["log_file"]))
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+                    rec["status"] = "failed"
+                    rec["finished_at"] = _utc_now_iso()
+                    rec["reason"] = f"Failed to start worker subprocess: {exc}"
+                    save_run_record(self.repo_root, rec)
+                    self.log(f"Failed starting run '{rid}': {exc}", level="ERROR")
+                    if rec.get("chat_id"):
+                        self._send_telegram(rec["chat_id"], f"Run '{rid}' failed to start: {exc}")
+                    continue
+
+                pid_tok = process_identity(popen_obj.pid)
+                rec["status"] = "running"
+                rec["started_at"] = rec.get("started_at") or _utc_now_iso()
+                rec["pid"] = popen_obj.pid
+                rec["pid_token"] = pid_tok
+                save_run_record(self.repo_root, rec)
+
+                self._workers[rid] = _WorkerHandle(
+                    run_id=rid,
+                    popen=popen_obj,
+                    pid=popen_obj.pid,
+                    pid_token=pid_tok,
+                    worktree_info=wt_info,
+                    worktree_slug=wt_slug,
+                )
+                running_count += 1
+                started_ids.append(rid)
+                self.log(f"Started worker subprocess PID {popen_obj.pid} for run '{rid}' ({rec.get('target')})")
+                if rec.get("chat_id"):
+                    self._on_run_started_notification(rec)
+
+            self._sync_daemon_summary_state()
+        return started_ids
+
+    def _teardown_worker_worktree(self, rec: Dict[str, Any], wt_slug: Optional[str], wt_path: Optional[str]) -> None:
+        """Clean up worktree according to run outcome and issue vs ad-hoc pipeline kind."""
+        if not wt_slug or not wt_path or not os.path.isdir(wt_path):
+            return
+        status_str = str(rec.get("status") or "")
+        # Keep paused worktrees intact so resuming preserves intermediate outputs
+        if status_str == "needs-input":
+            self.log(f"Preserving worktree '{wt_slug}' while run '{rec.get('run_id')}' is paused (needs-input)")
+            return
+
+        git_st = proc.git(["status", "--porcelain"], cwd=wt_path)
+        if not git_st.ok or (git_st.stdout or "").strip():
+            self.log(
+                f"Worktree '{wt_slug}' has uncommitted changes (or git status failed); kept at {wt_path}",
+                level="WARNING",
+            )
+            rec["worktree_kept"] = True
+            return
+
+        is_issue_bound = bool(rec.get("slug"))
+        try:
+            worktree.remove_worktree(
+                self.repo_root,
+                wt_slug,
+                force=True,
+                delete_branch=(not is_issue_bound),
+            )
+            if not is_issue_bound:
+                eph_sess = os.path.join(repo.state_dir(self.repo_root), ".session", wt_slug)
+                if os.path.isdir(eph_sess):
+                    shutil.rmtree(eph_sess, ignore_errors=True)
+        except (OSError, RuntimeError) as exc:
+            self.log(f"Failed removing worktree '{wt_slug}': {exc}", level="WARNING")
+
+    def _reap_workers(self) -> List[Dict[str, Any]]:
+        """Check running subprocesses, finalize finished runs, and tear down clean worktrees."""
+        finished: List[Dict[str, Any]] = []
+        with self._queue_lock:
+            for rid, handle in list(self._workers.items()):
+                rc: Optional[int] = None
+                exited = False
+                if handle.popen is not None:
+                    rc = handle.popen.poll()
+                    exited = rc is not None
+                else:
+                    exited = not is_daemon_process(handle.pid, handle.pid_token)
+
+                # Poll new events before finalizing
+                self._poll_worker_events_locked(rid, handle)
+                if not exited:
+                    continue
+
+                rec = load_run_record(self.repo_root, rid) or {"run_id": rid}
+                summary = _summarize_events(rec.get("events_file"))
+                if summary["stages"]:
+                    rec["stages"] = summary["stages"]
+                if summary["current_stage"]:
+                    rec["current_stage"] = summary["current_stage"]
+
+                term = summary.get("terminal_event")
+                ni = summary.get("needs_input_event")
+                if handle.cancel_requested or rec.get("status") == "cancelled":
+                    final_status = "cancelled"
+                    reason = rec.get("reason") or "Cancelled by operator"
+                elif term and term.get("status") in ("completed", "failed", "timeout", "blocked", "dry-run"):
+                    final_status = str(term["status"])
+                    reason = str(term.get("detail") or "") or None
+                elif (term and term.get("status") == "needs-input") or ni is not None or rc == orchestrator.EXIT_NEEDS_INPUT:
+                    final_status = "needs-input"
+                    reason = (
+                        (ni or term or {}).get("detail")
+                        or "Paused awaiting operator input"
+                    )
+                elif rc == 0:
+                    final_status = "dry-run" if rec.get("dry_run") else "completed"
+                    reason = None
+                elif rc is None:
+                    final_status = "interrupted"
+                    reason = "Worker exited after daemon restart without final event"
+                else:
+                    final_status = "failed"
+                    reason = f"Worker subprocess exited with code {rc}"
+
+                rec["status"] = final_status
+                rec["exit_code"] = rc
+                rec["finished_at"] = _utc_now_iso()
+                rec["pid"] = None
+                rec["pid_token"] = None
+                rec["reason"] = reason if final_status not in ("completed", "dry-run") else None
+
+                wt_slug = handle.worktree_slug or rec.get("worktree_slug")
+                wt_path = (handle.worktree_info.path if handle.worktree_info else None) or rec.get("worktree_path")
+                save_run_record(self.repo_root, rec)
+                self._teardown_worker_worktree(rec, wt_slug, wt_path)
+                save_run_record(self.repo_root, rec)
+
+                self._workers.pop(rid, None)
+                finished.append(rec)
+                self.log(f"Run '{rid}' finished with status '{final_status}'" + (f": {reason}" if reason else ""))
+                if rec.get("chat_id"):
+                    self._on_run_finished_notification(rec)
+
+            if finished:
+                self._sync_daemon_summary_state()
+        return finished
+
+    def _poll_worker_events_locked(self, rid: str, handle: _WorkerHandle) -> None:
+        """Read newly appended `.events.jsonl` lines for a running worker and update record/cards."""
+        rec = load_run_record(self.repo_root, rid)
+        if not rec:
+            return
+        events_path = rec.get("events_file")
+        new_events, new_offset = read_run_events(events_path, handle.events_offset)
+        if not new_events:
+            return
+        handle.events_offset = new_offset
+        summary = _summarize_events(events_path)
+        rec["stages"] = summary["stages"]
+        if summary["current_stage"]:
+            rec["current_stage"] = summary["current_stage"]
+        save_run_record(self.repo_root, rec)
+        if rec.get("chat_id"):
+            self._on_run_events_notification(rec, new_events)
+
+    def _on_run_started_notification(self, rec: Dict[str, Any]) -> None:
+        """Send initial Live Status Card for a started run."""
+        if self.chat_gateway is not None:
+            before_mid = rec.get("telegram_message_id")
+            self.chat_gateway.send_or_update_run_card(rec, force=True)
+            if rec.get("telegram_message_id") != before_mid:
+                save_run_record(self.repo_root, rec)
+            return
+        target = rec.get("target") or rec.get("slug") or rec.get("run_id")
+        self._send_telegram(rec["chat_id"], f"Starting execution for '{target}' (run: {rec['run_id']})...")
+
+    def _on_run_events_notification(self, rec: Dict[str, Any], new_events: List[Dict[str, Any]]) -> None:
+        """Update Live Status Card from incremental `.events.jsonl` events."""
+        if self.chat_gateway is None:
+            return
+        force = any(ev.get("event") in ("needs_input", "run_finished") for ev in new_events)
+        before_mid = rec.get("telegram_message_id")
+        self.chat_gateway.send_or_update_run_card(rec, events=new_events, force=force)
+        if rec.get("telegram_message_id") != before_mid:
+            save_run_record(self.repo_root, rec)
+
+    def _on_run_finished_notification(self, rec: Dict[str, Any]) -> None:
+        """Flush terminal Live Status Card immediately on completion, pause, or failure."""
+        if self.chat_gateway is not None:
+            before_mid = rec.get("telegram_message_id")
+            self.chat_gateway.send_or_update_run_card(rec, force=True)
+            if rec.get("telegram_message_id") != before_mid:
+                save_run_record(self.repo_root, rec)
+            return
+        target = rec.get("target") or rec.get("slug") or rec.get("run_id")
+        st = rec.get("status")
+        reason = rec.get("reason")
+        if st == "completed":
+            self._send_telegram(rec["chat_id"], f"Run '{target}' ({rec['run_id']}) completed successfully.")
+        elif st == "needs-input":
+            self._send_telegram(
+                rec["chat_id"],
+                f"Run '{target}' ({rec['run_id']}) paused: awaiting operator input."
+                + (f" Reason: {reason}." if reason else ""),
+            )
+        else:
+            self._send_telegram(
+                rec["chat_id"],
+                f"Run '{target}' ({rec['run_id']}) finished: {st}"
+                + (f" ({reason})" if reason else ""),
+            )
+
+    def reconcile_orphans(self) -> List[Dict[str, Any]]:
+        """Reconcile any runs marked `running` on disk whose daemon crashed or restarted."""
+        with self._queue_lock:
+            reconciled = reconcile_orphaned_runs(
+                self.repo_root,
+                active_run_ids=list(self._workers.keys()),
+            )
+            # Attach monitor handles for any genuinely live post-restart orphans
+            for rec in list_run_records(self.repo_root, status="running"):
+                rid = str(rec.get("run_id") or "")
+                if rid and rid not in self._workers:
+                    pid = rec.get("pid")
+                    pid_tok = rec.get("pid_token")
+                    if is_daemon_process(pid, pid_tok):
+                        self._workers[rid] = _WorkerHandle(
+                            run_id=rid,
+                            popen=None,
+                            pid=pid,
+                            pid_token=pid_tok,
+                            worktree_slug=rec.get("worktree_slug"),
+                        )
+            self._sync_daemon_summary_state()
+            return reconciled
+
+    def step_supervisor(self) -> Dict[str, Any]:
+        """Execute one non-blocking supervisor tick (poll events, reap finished, dispatch queued)."""
+        with self._queue_lock:
+            for rid, handle in list(self._workers.items()):
+                self._poll_worker_events_locked(rid, handle)
+            finished = self._reap_workers()
+            started = self._dispatch_queued_runs()
+            return {"started": started, "finished": [r["run_id"] for r in finished]}
+
+    def stop_run(self, run_id: str) -> Dict[str, Any]:
+        """Cancel a queued run or kill an active subprocess worker tree cleanly."""
+        with self._queue_lock:
+            rec = load_run_record(self.repo_root, run_id)
+            if rec is None:
+                raise RunNotFoundError(f"Run '{run_id}' not found")
+
+            cur_status = str(rec.get("status") or "")
+            if cur_status == "queued":
+                rec["status"] = "cancelled"
+                rec["finished_at"] = _utc_now_iso()
+                rec["reason"] = "Cancelled before execution started"
+                save_run_record(self.repo_root, rec)
+                self._sync_daemon_summary_state()
+                return rec
+
+            if cur_status != "running":
+                raise RunConflictError(f"Run '{run_id}' is '{cur_status}' and cannot be stopped.")
+
+            handle = self._workers.get(run_id)
+            if handle is not None:
+                handle.cancel_requested = True
+                target = handle.popen if handle.popen is not None else handle.pid
+                if target:
+                    if handle.popen is not None or is_daemon_process(handle.pid, handle.pid_token):
+                        proc.kill_process_tree(target, grace=3.0)
+                rec["status"] = "cancelled"
+                rec["reason"] = "Cancelled by operator"
+                save_run_record(self.repo_root, rec)
+                self._reap_workers()
+                return load_run_record(self.repo_root, run_id) or rec
+
+            # Post-restart orphan on disk: verify PID identity BEFORE signalling
+            pid = rec.get("pid")
+            pid_token = rec.get("pid_token")
+            if is_daemon_process(pid, pid_token):
+                proc.kill_process_tree(pid, grace=3.0)
+                rec["status"] = "cancelled"
+                rec["reason"] = "Cancelled by operator"
+            else:
+                rec["status"] = "interrupted"
+                rec["reason"] = "Worker process already exited or PID identity mismatch"
+            rec["pid"] = None
+            rec["pid_token"] = None
+            rec["finished_at"] = _utc_now_iso()
+            save_run_record(self.repo_root, rec)
+            self._teardown_worker_worktree(rec, rec.get("worktree_slug"), rec.get("worktree_path"))
+            save_run_record(self.repo_root, rec)
+            self._sync_daemon_summary_state()
+            return rec
+
+    def resume_run(
+        self,
+        run_id: str,
+        *,
+        from_stage: Optional[str] = None,
+        answer: Optional[str] = None,
+        set_vars: Optional[Mapping[str, Any]] = None,
+        dispatch_now: bool = True,
+    ) -> Dict[str, Any]:
+        """Resume a paused `needs-input` (or `interrupted`/`failed`) run without repeating finished stages."""
+        with self._queue_lock:
+            rec = load_run_record(self.repo_root, run_id)
+            if rec is None:
+                raise RunNotFoundError(f"Run '{run_id}' not found")
+
+            cur_status = str(rec.get("status") or "")
+            if cur_status not in ("needs-input", "interrupted", "failed"):
+                raise RunConflictError(f"Run '{run_id}' is '{cur_status}' and cannot be resumed.")
+
+            slug = rec.get("slug")
+            conflict = self._active_issue_or_branch_conflicts(slug=slug, exclude_run_id=run_id)
+            if conflict:
+                raise RunConflictError(conflict)
+
+            if answer and slug:
+                target_root = rec.get("worktree_path") if (rec.get("worktree_path") and os.path.isdir(str(rec.get("worktree_path")))) else self.repo_root
+                for q in handoff.list_questions(target_root, str(slug), status="open"):
+                    handoff.answer_question(target_root, str(slug), str(q["id"]), str(answer), answered_by="operator")
+
+            if set_vars:
+                merged_vars = dict(rec.get("set_vars") or {})
+                for k, v in set_vars.items():
+                    merged_vars[str(k)] = "" if v is None else str(v)
+                rec["set_vars"] = merged_vars
+
+            if from_stage and str(from_stage).strip():
+                rec["from_stage"] = str(from_stage).strip()
+            rec["resume"] = True
+            rec["status"] = "queued"
+            rec["finished_at"] = None
+            rec["exit_code"] = None
+            rec["pid"] = None
+            rec["pid_token"] = None
+            rec["reason"] = None
+            save_run_record(self.repo_root, rec)
+            self._sync_daemon_summary_state()
+            self.log(f"Queued resume for run '{run_id}' (from_stage={rec.get('from_stage')})")
+
+        self._supervisor_wake.set()
+        if dispatch_now:
+            self.step_supervisor()
+            latest = self.get_run(run_id)
+            if latest is not None:
+                return latest
+        return rec
+
+    def _supervisor_loop(self) -> None:
+        """Background worker pool supervisor loop."""
+        while not self._stop_requested:
+            try:
+                self.step_supervisor()
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+                self.log(f"Supervisor tick error: {exc}", level="ERROR")
+            self._supervisor_wake.wait(0.25)
+            self._supervisor_wake.clear()
+
+    def start_supervisor(self) -> None:
+        """Start the background worker pool supervisor thread if not already running."""
+        if self._supervisor_thread is not None and self._supervisor_thread.is_alive():
+            return
+        self.reconcile_orphans()
+        self._supervisor_thread = threading.Thread(
+            target=self._supervisor_loop,
+            name="along-daemon-supervisor",
+            daemon=True,
+        )
+        self._supervisor_thread.start()
+
+    def stop_supervisor(self) -> None:
+        """Stop supervisor thread and terminate/wait on active worker subprocesses."""
+        self.request_stop()
+        sup = self._supervisor_thread
+        if sup is not None and sup.is_alive():
+            sup.join(timeout=max(2.0, min(self.stop_grace_seconds, 5.0)))
+        with self._queue_lock:
+            active_handles = list(self._workers.items())
+        if active_handles:
+            deadline = time.monotonic() + min(self.stop_grace_seconds, 5.0)
+            while time.monotonic() < deadline:
+                self._reap_workers()
+                with self._queue_lock:
+                    if not self._workers:
+                        break
+                time.sleep(0.1)
+            with self._queue_lock:
+                remaining = list(self._workers.items())
+            for rid, handle in remaining:
+                target = handle.popen if handle.popen is not None else handle.pid
+                if target and (handle.popen is not None or is_daemon_process(handle.pid, handle.pid_token)):
+                    self.log(f"Terminating active worker for run '{rid}' at shutdown...", level="WARNING")
+                    proc.kill_process_tree(target, grace=2.0)
+                rec = load_run_record(self.repo_root, rid)
+                if rec and rec.get("status") == "running":
+                    rec["status"] = "interrupted"
+                    rec["finished_at"] = _utc_now_iso()
+                    rec["pid"] = None
+                    rec["pid_token"] = None
+                    rec["reason"] = "Interrupted during daemon shutdown"
+                    save_run_record(self.repo_root, rec)
+                self._workers.pop(rid, None)
+            self._sync_daemon_summary_state()
 
     def handle_task_command(self, chat_id: Union[int, str], slug: Optional[str]) -> None:
         """Handle /task or /run command to dispatch execution."""
@@ -689,8 +1773,24 @@ class RunnerDaemon:
 
         clean_slug = slug.strip()
         # Security sanitization on slug: only standard alphanumeric, hyphens, underscores
-        if not re.match(r"^[a-zA-Z0-9_-]+$", clean_slug):
+        if not _SAFE_SLUG_RE.match(clean_slug):
             self._send_telegram(chat_id, f"Error: Invalid slug '{clean_slug}'. Use only alphanumeric characters, hyphens, and underscores.")
+            return
+
+        if not self._legacy_inline_mode:
+            try:
+                rec = self.enqueue_run(
+                    kind="issue",
+                    slug=clean_slug,
+                    chat_id=chat_id,
+                    requested_by=str(chat_id),
+                    dispatch_now=True,
+                )
+                if rec.get("status") == "queued":
+                    self._send_telegram(chat_id, f"Queued issue '{clean_slug}' (run: {rec['run_id']}).")
+            except (RunConflictError, ValueError) as exc:
+                self.log(f"Rejected dispatch for '{clean_slug}': {exc}", level="WARNING")
+                self._send_telegram(chat_id, str(exc))
             return
 
         with self._task_lock:
@@ -721,11 +1821,7 @@ class RunnerDaemon:
             self._task_chat = chat_id
 
         # Update daemon state
-        st = load_daemon_state(self.repo_root)
-        st["status"] = "busy"
-        st["current_task"] = clean_slug
-        st["current_run_id"] = run_id
-        save_daemon_state(self.repo_root, st)
+        self._update_daemon_state(status="busy", current_task=clean_slug, current_run_id=run_id)
 
         self.log(f"Dispatched execution for task '{clean_slug}' (run_id: {run_id}, worktree: {self.use_worktree})...")
         self._send_telegram(chat_id, f"Starting execution for issue '{clean_slug}' (run: {run_id})...")
@@ -740,6 +1836,77 @@ class RunnerDaemon:
             self._worker.start()
         else:
             self._execute_task(chat_id, clean_slug, run_id)
+
+    def handle_pipeline_command(self, chat_id: Union[int, str], user_id: Union[int, str, None], arg: Optional[str]) -> None:
+        """Handle /pipeline <template_or_path> [--issue <slug>] [KEY=VAL ...] via Telegram."""
+        if not arg:
+            self._send_telegram(chat_id, "Usage: /pipeline <name_or_path> [--issue <slug>] [KEY=VAL ...]")
+            return
+        tokens = arg.split()
+        target = tokens[0]
+        issue_slug: Optional[str] = None
+        set_vars: Dict[str, str] = {}
+        i = 1
+        while i < len(tokens):
+            tok = tokens[i]
+            if tok == "--issue" and i + 1 < len(tokens):
+                issue_slug = tokens[i + 1]
+                i += 2
+            elif "=" in tok:
+                k, v = tok.split("=", 1)
+                if k.strip():
+                    set_vars[k.strip()] = v
+                i += 1
+            else:
+                i += 1
+        try:
+            rec = self.enqueue_run(
+                kind="pipeline",
+                pipeline=target,
+                slug=issue_slug,
+                set_vars=set_vars or None,
+                chat_id=chat_id,
+                requested_by=str(user_id) if user_id is not None else str(chat_id),
+                dispatch_now=True,
+            )
+            if rec.get("status") == "queued":
+                self._send_telegram(chat_id, f"Queued pipeline '{target}' (run: {rec['run_id']}).")
+        except (RunConflictError, ValueError) as exc:
+            self._send_telegram(chat_id, str(exc))
+
+    def handle_stop_command(self, chat_id: Union[int, str], arg: Optional[str]) -> None:
+        """Handle /stop [run_id] via Telegram."""
+        target_id = (arg or "").strip()
+        if not target_id:
+            active = [r for r in self.list_runs() if r.get("status") in ACTIVE_RUN_STATUSES]
+            if len(active) == 1:
+                target_id = str(active[0]["run_id"])
+            elif not active:
+                self._send_telegram(chat_id, "No active or queued runs to stop.")
+                return
+            else:
+                ids = ", ".join(str(r["run_id"]) for r in active)
+                self._send_telegram(chat_id, f"Multiple active runs ({ids}). Specify: /stop <run_id>")
+                return
+        try:
+            rec = self.stop_run(target_id)
+            self._send_telegram(chat_id, f"Run '{target_id}' status: {rec.get('status')}.")
+        except (RunNotFoundError, RunConflictError, ValueError) as exc:
+            self._send_telegram(chat_id, str(exc))
+
+    def handle_resume_command(self, chat_id: Union[int, str], arg: Optional[str]) -> None:
+        """Handle /resume <run_id> [from_stage] via Telegram."""
+        if not arg:
+            self._send_telegram(chat_id, "Usage: /resume <run_id> [from_stage]")
+            return
+        parts = arg.split(None, 1)
+        target_id = parts[0].strip()
+        from_stage = parts[1].strip() if len(parts) > 1 else None
+        try:
+            rec = self.resume_run(target_id, from_stage=from_stage, dispatch_now=True)
+            self._send_telegram(chat_id, f"Resuming run '{target_id}' (status: {rec.get('status')}).")
+        except (RunNotFoundError, RunConflictError, ValueError) as exc:
+            self._send_telegram(chat_id, str(exc))
 
     def _teardown_worktree(self, chat_id: Union[int, str], slug: str, wt_info: Any) -> None:
         """Remove a clean worktree, keep its branch; keep a dirty worktree whole.
@@ -816,11 +1983,7 @@ class RunnerDaemon:
                 self.current_task = None
                 self.current_run_id = None
                 self._task_chat = None
-            st = load_daemon_state(self.repo_root)
-            st["status"] = "idle"
-            st["current_task"] = None
-            st["current_run_id"] = None
-            save_daemon_state(self.repo_root, st)
+            self._update_daemon_state(status="idle", current_task=None, current_run_id=None)
             self.log(f"Runner returned to idle state.")
 
     def process_update(self, update: Dict[str, Any]) -> None:
@@ -836,7 +1999,7 @@ class RunnerDaemon:
         text = msg.get("text", "")
 
         # Authorization filter
-        if not is_sender_authorized(self.allowed_chats, chat_id, user_id):
+        if not is_sender_authorized(self.allowed_chats, chat_id, user_id, operators=self.operators):
             self.log(
                 f"Unauthorized ingress attempt rejected from chat_id={chat_id}, user_id={user_id}",
                 level="WARNING",
@@ -862,33 +2025,55 @@ class RunnerDaemon:
 
         self.log(f"Authorized Telegram command '{cmd}' from user_id={user_id} in chat_id={chat_id}")
 
+        login_nonce = auth.parse_login_nonce_command(cmd, arg)
+        if login_nonce:
+            ok, reply_msg, _challenge = self.auth_provider.approve_challenge_by_nonce(login_nonce, user_id)
+            if ok:
+                self.log(f"Approved Dashboard login challenge for user_id={user_id}")
+            else:
+                self.log(f"Rejected Dashboard login challenge from user_id={user_id}: {reply_msg}", level="WARNING")
+            self._send_telegram(chat_id, reply_msg)
+            return
+
         if cmd in ("task", "run"):
             self.handle_task_command(chat_id, arg)
+        elif cmd == "pipeline":
+            self.handle_pipeline_command(chat_id, user_id, arg)
+        elif cmd == "stop":
+            self.handle_stop_command(chat_id, arg)
+        elif cmd == "resume":
+            self.handle_resume_command(chat_id, arg)
         elif cmd == "status":
             self.handle_status_command(chat_id)
         elif cmd in ("help", "start"):
             help_msg = (
                 "[Along Runner Daemon]\n"
                 "Available commands:\n"
-                "- /task <slug> : Dispatch issue execution\n"
-                "- /run <slug>  : Alias for /task\n"
-                "- /status      : Check runner daemon health and active task\n"
-                "- /help        : Show this message"
+                "- /task <slug>     : Dispatch issue execution\n"
+                "- /run <slug>      : Alias for /task\n"
+                "- /pipeline <name> : Dispatch stages YAML pipeline\n"
+                "- /stop [run_id]   : Cancel a queued or running execution\n"
+                "- /resume <run_id> : Resume a paused needs-input run\n"
+                "- /status          : Check runner daemon health and active runs\n"
+                "- /help            : Show this message"
             )
             self._send_telegram(chat_id, help_msg)
         else:
             self._send_telegram(chat_id, f"Unknown command '{cmd}'. Send /help for command list.")
 
-    def run(self) -> int:
+    def run(self, *, setup_signals: bool = True, acquire_pid: bool = True) -> int:
         """Main entry point for runner daemon event loop."""
         my_pid = os.getpid()
         self.started_at = _utc_now_iso()
-        if not acquire_pid_file(self.repo_root):
+        if acquire_pid and not acquire_pid_file(self.repo_root):
             self.log(f"Another runner daemon (PID {read_pid(self.repo_root)}) is running for this repository; "
                      "exiting.", level="ERROR")
             return 1
-        self._setup_signals()
+        if setup_signals:
+            self._setup_signals()
         self._async_tasks = True
+        for warn in self.config_warnings:
+            self.log(warn, level="WARNING")
 
         initial_state = {
             "pid": my_pid,
@@ -896,16 +2081,19 @@ class RunnerDaemon:
             "started_at": self.started_at,
             "current_task": None,
             "current_run_id": None,
+            "concurrency": self.concurrency,
             "worktree": self.use_worktree,
             "poll_interval": self.poll_interval,
             "last_poll_at": None,
             "telegram_offset": self.last_update_id,
         }
-        save_daemon_state(self.repo_root, initial_state)
+        with self._state_lock:
+            save_daemon_state(self.repo_root, initial_state)
+        self.start_supervisor()
 
         self.log(
             f"Runner daemon started (PID {my_pid}, interval={self.poll_interval}s, "
-            f"worktree={self.use_worktree}, dry_run={self.dry_run})"
+            f"concurrency={self.concurrency}, worktree={self.use_worktree}, dry_run={self.dry_run})"
         )
 
         if not self.bot_token:
@@ -920,9 +2108,7 @@ class RunnerDaemon:
         try:
             while not self._stop_requested:
                 now_iso = _utc_now_iso()
-                st = load_daemon_state(self.repo_root)
-                st["last_poll_at"] = now_iso
-                save_daemon_state(self.repo_root, st)
+                self._update_daemon_state(last_poll_at=now_iso)
 
                 if self.client and self.bot_token:
                     try:
@@ -992,11 +2178,10 @@ class RunnerDaemon:
         finally:
             self.log("Runner daemon shutting down...")
             self._finish_worker()
-            remove_pid(self.repo_root)
-            final_state = load_daemon_state(self.repo_root)
-            final_state["status"] = "stopped"
-            final_state["current_task"] = None
-            save_daemon_state(self.repo_root, final_state)
+            self.stop_supervisor()
+            if acquire_pid:
+                remove_pid(self.repo_root)
+            self._update_daemon_state(status="stopped", current_task=None)
             self.log("Runner daemon stopped cleanly.")
 
         return exit_code
@@ -1021,6 +2206,8 @@ def start_daemon(
     use_worktree: bool = False,
     dry_run: bool = False,
     foreground: bool = False,
+    concurrency: Optional[int] = None,
+    service_config_path: Optional[str] = None,
 ) -> int:
     """Start runner daemon in foreground or detached background process."""
     status = get_daemon_status(repo_root)
@@ -1037,6 +2224,8 @@ def start_daemon(
             use_worktree=use_worktree,
             dry_run=dry_run,
             log_to_stdout=True,
+            concurrency=concurrency,
+            service_config_path=service_config_path,
         )
         return daemon.run()
 
@@ -1056,6 +2245,10 @@ def start_daemon(
         cmd.append("--worktree")
     if dry_run:
         cmd.append("--dry-run")
+    if concurrency is not None:
+        cmd.extend(["--concurrency", str(concurrency)])
+    if service_config_path:
+        cmd.extend(["--config", service_config_path])
 
     env = proc.child_env()
 
@@ -1110,12 +2303,16 @@ def start_daemon(
 
 
 __all__ = [
+    "ACTIVE_RUN_STATUSES",
     "DEFAULT_CONFLICT_WINDOW",
     "DEFAULT_MAX_COMMAND_AGE",
     "DEFAULT_POLL_INTERVAL",
     "DEFAULT_TIMEOUT_SEC",
     "EXIT_CONFIG",
+    "RunConflictError",
+    "RunNotFoundError",
     "RunnerDaemon",
+    "TERMINAL_RUN_STATUSES",
     "TelegramAuthError",
     "TelegramClient",
     "TelegramConflictError",
@@ -1126,18 +2323,28 @@ __all__ = [
     "get_daemon_status",
     "get_log_file",
     "get_pid_file",
+    "get_run_checkpoint_path",
+    "get_run_events_path",
+    "get_run_log_path",
+    "get_run_record_path",
+    "get_runs_dir",
     "get_state_file",
     "is_daemon_process",
     "is_pid_alive",
     "is_sender_authorized",
+    "list_run_records",
     "load_daemon_state",
+    "load_run_record",
     "parse_telegram_command",
     "process_identity",
     "read_pid",
     "read_pid_record",
+    "read_run_events",
+    "reconcile_orphaned_runs",
     "remove_pid",
     "resolve_daemon_config",
     "save_daemon_state",
+    "save_run_record",
     "start_daemon",
     "stop_daemon",
     "tail_daemon_logs",

@@ -16,9 +16,14 @@ export type HeaderStruct = ComponentStruct<
       scanTimestamp: string;
       sseConnected: boolean;
       protocolVersion?: string;
+      serviceMode?: boolean;
+      authenticated?: boolean;
+      operatorName?: string;
     };
     msgScope: {
-      publish: DashboardMsgChannels<'APP.SEARCH.OPEN'>;
+      publish: DashboardMsgChannels<
+        'APP.SEARCH.OPEN' | 'APP.RUN.LAUNCH.OPEN' | 'APP.AUTH.OPEN' | 'APP.AUTH.LOGOUT'
+      >;
     };
   }
 >;
@@ -34,6 +39,9 @@ export const useHeader = (params: ComponentParams<HeaderStruct>): Component<Head
       scanTimestamp: '',
       sseConnected: false,
       protocolVersion: '3.9.4',
+      serviceMode: false,
+      authenticated: false,
+      operatorName: '',
     },
     view: () => (
       <header className="sticky top-0 z-30 bg-slate-950/80 backdrop-blur-md border-b border-slate-800">
@@ -65,6 +73,23 @@ export const useHeader = (params: ComponentParams<HeaderStruct>): Component<Head
 
             {/* Actions */}
             <div className="flex items-center gap-2">
+              {m.serviceMode && m.authenticated && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    c.msgBus.send({
+                      channel: 'APP.RUN.LAUNCH.OPEN',
+                      payload: undefined,
+                    });
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-500 rounded-lg text-xs font-semibold text-white transition cursor-pointer"
+                  title="Launch new orchestrator issue or pipeline run"
+                >
+                  <span className="iconify lucide--play w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Launch Run</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
@@ -92,6 +117,37 @@ export const useHeader = (params: ComponentParams<HeaderStruct>): Component<Head
                 <span className="iconify lucide--file-code-2 w-4 h-4" />
                 <span className="hidden lg:inline">Swagger API</span>
               </a>
+
+              {m.serviceMode && m.authenticated && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    c.msgBus.send({
+                      channel: 'APP.AUTH.LOGOUT',
+                    });
+                  }}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-lg text-xs text-slate-300 transition cursor-pointer"
+                  title="Sign out operator session"
+                >
+                  <span className="iconify lucide--log-out w-3.5 h-3.5 text-slate-400" />
+                  <span className="hidden md:inline">{m.operatorName || 'Sign Out'}</span>
+                </button>
+              )}
+
+              {m.serviceMode && !m.authenticated && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    c.msgBus.send({
+                      channel: 'APP.AUTH.OPEN',
+                    });
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-500 rounded-lg text-xs font-semibold text-white transition cursor-pointer"
+                >
+                  <span className="iconify lucide--lock w-3.5 h-3.5" />
+                  <span>Sign In</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

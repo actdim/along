@@ -6,7 +6,7 @@ title: Along CLI Command Reference
 type: reference
 curated: true
 created: 2026-09-14
-updated: 2026-11-25
+updated: 2026-12-08
 tags: [cli, commands, router, lifecycle, tools, reference, cursor]
 ---
 
@@ -788,6 +788,35 @@ Compile compact, role-specific handoff context for an issue (`scripts/alongkit/c
   along brief my-feature --role implementer
   along brief my-feature --role reviewer
   ```
+
+### `along serve` & `along daemon`
+Unified host execution supervisor, Telegram Bot ingress dispatcher, and authenticated FastAPI web dashboard service (`scripts/alongkit/commands/daemon.py`). Headless `along daemon start` remains 100% FastAPI-free (`actdim-along` core); `along serve` and `along daemon --web` lazy-import the optional `[dash]` stack.
+
+- **Subcommands (`along daemon`)**:
+  - `--web`: Launch unified foreground daemon supervisor + authenticated FastAPI web dashboard (equivalent to `along serve`).
+  - `start [--foreground] [--concurrency <N>] [--worktree] [--dry-run] [--poll-interval <sec>] [--config <path>]`: Start headless background/foreground runner daemon.
+  - `stop`: Gracefully terminate running daemon process verified by PID + identity token.
+  - `status [--json]`: Display daemon state, uptime, concurrency, and active task.
+  - `logs [-f] [--tail <N>]`: View or follow `.along/.daemon/daemon.log`.
+- **Web Service Options (`along serve` / `along daemon --web`)**:
+  - `--host <ip>`: Web bind host (default: `127.0.0.1`; non-localhost binds fail unless TLS proxy or `--allow-insecure-bind` is set).
+  - `--port <port>`: Web server port (default: `8787`).
+  - `--config <path>`: Explicit host-external service configuration file (`service.yaml` / `.json`).
+  - `--concurrency <N>`: Maximum concurrent child worker subprocesses (values `> 1` automatically force `--worktree`).
+  - `--worktree`: Execute runs in isolated git worktrees.
+  - `--poll-interval <sec>`: Telegram polling interval in seconds.
+  - `--dry-run`: Simulate orchestration runs without modifying files.
+  - `--allow-insecure-bind`: Explicitly permit non-localhost binding over plain HTTP.
+  - `--no-browser`: Do not automatically open a local browser window.
+- **Usage**:
+  ```bash
+  along serve
+  along serve --host 127.0.0.1 --port 8787 --concurrency 2 --no-browser
+  along daemon --web --port 8787 --no-browser
+  along daemon start --worktree
+  along daemon status --json
+  ```
+See [VPS Service Mode, Operator Auth & Remote Dashboard Access](./topic--vps-service-and-access.md) for deployment topologies.
 
 ### `along webdev`
 Substrate for web development services, interactive browser sessions, visual proof capture, and Playwright verification (`scripts/along_webdev.py`).

@@ -51,6 +51,7 @@ const mockDashboardData: FullDashboardData = {
     by_priority: { critical: 0, high: 1, medium: 0, low: 0 },
     scan_timestamp: '2026-12-06 14:30:00',
     protocol_version: '4.9.1',
+    verify_policy: 'tests: required (default)',
   },
   issues: [
     {

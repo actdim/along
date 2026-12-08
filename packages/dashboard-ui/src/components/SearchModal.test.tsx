@@ -43,6 +43,7 @@ const mockData: FullDashboardData = {
     by_priority: { critical: 0, high: 1, medium: 0, low: 0 },
     scan_timestamp: '2026-11-09 00:00:00',
     protocol_version: '4.7.0',
+    verify_policy: 'tests: required (default)',
   },
   issues: [
     {

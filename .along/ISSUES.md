@@ -52,7 +52,6 @@
 - [ ] `(feat)` [team-worktree-concurrency-rules](ISSUES/feat--team-worktree-concurrency-rules.md)
 - [ ] `(feat)` [team-worktree-lifecycle](ISSUES/feat--team-worktree-lifecycle.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
-- [ ] `(feat)` [unified-daemon-dashboard-service](ISSUES/feat--unified-daemon-dashboard-service.md) - plan approved
 - [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
 - [ ] `(feat)` [zero-step-state-recovery-and-drift-detection](ISSUES/feat--zero-step-state-recovery-and-drift-detection.md)
 - [ ] `(task)` [gate-event-remeasure](ISSUES/task--gate-event-remeasure.md)
@@ -60,8 +59,8 @@
 
 ## Done (recent)
 - [x] `(feat)` [webdev-checklist-ps1-workflow](ISSUES/done/feat--webdev-checklist-ps1-workflow.md)
+- [x] `(feat)` [unified-daemon-dashboard-service](ISSUES/done/feat--unified-daemon-dashboard-service.md)
 - [x] `(feat)` [pi-harness-support](ISSUES/done/feat--pi-harness-support.md)
 - [x] `(feat)` [orchestrator-webdev-pipeline](ISSUES/done/feat--orchestrator-webdev-pipeline.md)
 - [x] `(bug)` [pipeline-harness-default-model](ISSUES/done/bug--pipeline-harness-default-model.md)
-- [x] `(bug)` [dashboard-search-modal-input](ISSUES/done/bug--dashboard-search-modal-input.md)
-<!-- 392 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 393 older completed issue(s) archived in .along/ISSUES/done/ -->

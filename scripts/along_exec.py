@@ -22,6 +22,7 @@ from alongkit.commands import (
     handle_brief_command,
     handle_budget_command,
     handle_daemon_command,
+    handle_serve_command,
     handle_decision_command,
     handle_devenv_command,
     handle_doctor_command,
@@ -97,7 +98,7 @@ HELP_FLAGS = ("-h", "--help")
 
 _BOARD_COMMANDS = frozenset({
     "issue", "milestone", "milestones", "start", "begin", "session", "plan", "decision",
-    "scratch", "worktree", "wrap", "commit", "brief", "orchestrate", "team", "daemon",
+    "scratch", "worktree", "wrap", "commit", "brief", "orchestrate", "team", "daemon", "serve",
 })
 
 
@@ -170,6 +171,7 @@ Entity Management Commands:
   orchestrate    Execute cross-runtime multi-agent loop or stages pipeline (along orchestrate [<slug>|pipeline <cfg>])
   team           Along team multi-agent orchestration (along team orchestrate <slug> [options])
   daemon         VPS runner host daemon and Telegram ingress dispatcher
+  serve          Unified Along daemon supervisor and authenticated web dashboard service
   env            Isolated Docker environment management (up, down, status, logs, shell, update)
   budget         Measure context footprint and check token budgets (--json, --check)
   context-budget Measure context footprint and check token budgets (--json, --check)
@@ -349,6 +351,7 @@ def main():
         "orchestrate": handle_orchestrate_command,
         "team": handle_team_command,
         "daemon": handle_daemon_command,
+        "serve": handle_serve_command,
     }
 
     is_pipeline_cmd = (cmd == "orchestrate" and bool(extra_args) and extra_args[0].lower() == "pipeline")

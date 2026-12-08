@@ -2,10 +2,156 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Along Dashboard & Knowledge Base API",
-    "description": "Type-safe OpenAPI REST & SSE service for Along Protocol entities, dependency DAGs, and Knowledge Base search.",
-    "version": "3.9.4"
+    "description": "Type-safe OpenAPI REST & SSE service for Along Protocol entities, dependency DAGs, Knowledge Base search, and unified run supervision.",
+    "version": "4.9.5"
   },
   "paths": {
+    "/api/auth/status": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Get authentication and service-mode status",
+        "operationId": "getAuthStatus",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/challenge": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create a Telegram Bot-challenge login nonce",
+        "operationId": "createAuthChallenge",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthChallengeCreateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/challenge/{challenge_id}": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Poll or consume a Telegram Bot-challenge",
+        "operationId": "pollAuthChallenge",
+        "parameters": [
+          {
+            "name": "challenge_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Challenge Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthChallengeStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/telegram-widget": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Authenticate using HTTPS Telegram Login Widget HMAC",
+        "operationId": "loginTelegramWidget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramWidgetAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Clear operator session cookie",
+        "operationId": "logoutAuth",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthLogoutResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/metrics": {
       "get": {
         "tags": [
@@ -81,6 +227,7 @@
             "required": false,
             "schema": {
               "description": "Filter by status (open, in-progress, blocked, done)",
+              "title": "Status",
               "type": "string",
               "nullable": true
             },
@@ -92,6 +239,7 @@
             "required": false,
             "schema": {
               "description": "Filter by type (feat, bug, debt, task, docs, spike)",
+              "title": "Type",
               "type": "string",
               "nullable": true
             },
@@ -103,6 +251,7 @@
             "required": false,
             "schema": {
               "description": "Filter by priority (critical, high, medium, low)",
+              "title": "Priority",
               "type": "string",
               "nullable": true
             },
@@ -114,6 +263,7 @@
             "required": false,
             "schema": {
               "description": "Filter by milestone slug",
+              "title": "Milestone",
               "type": "string",
               "nullable": true
             },
@@ -329,6 +479,7 @@
             "required": false,
             "schema": {
               "description": "Filter by category type",
+              "title": "Type",
               "type": "string",
               "nullable": true
             },
@@ -340,6 +491,7 @@
             "required": false,
             "schema": {
               "description": "Filter by tag",
+              "title": "Tag",
               "type": "string",
               "nullable": true
             },
@@ -400,6 +552,7 @@
             "required": false,
             "schema": {
               "description": "Filter by tag",
+              "title": "Tag",
               "type": "string",
               "nullable": true
             },
@@ -411,6 +564,7 @@
             "required": false,
             "schema": {
               "description": "Filter by entity type (kb, issue, decision, session)",
+              "title": "Type",
               "type": "string",
               "nullable": true
             },
@@ -522,10 +676,562 @@
           }
         }
       }
+    },
+    "/api/runs/pipelines": {
+      "get": {
+        "tags": [
+          "Runs"
+        ],
+        "summary": "List available built-in and repository pipeline templates",
+        "operationId": "listPipelineTemplates",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelinesListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "tags": [
+          "Runs"
+        ],
+        "summary": "List queued, running, paused, and historical runs",
+        "operationId": "listSupervisorRuns",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Optional run status filter",
+              "title": "Status",
+              "type": "string",
+              "nullable": true
+            },
+            "description": "Optional run status filter"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Maximum number of runs to return",
+              "title": "Limit",
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "nullable": true
+            },
+            "description": "Maximum number of runs to return"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RunSummarySchema"
+                  },
+                  "title": "Response Listsupervisorruns"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Runs"
+        ],
+        "summary": "Enqueue an issue or pipeline run in the unified service supervisor",
+        "operationId": "createSupervisorRun",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSummarySchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}": {
+      "get": {
+        "tags": [
+          "Runs"
+        ],
+        "summary": "Get run status and stage summary by run_id",
+        "operationId": "getSupervisorRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSummarySchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/stop": {
+      "post": {
+        "tags": [
+          "Runs"
+        ],
+        "summary": "Cancel a queued run or terminate a running worker subprocess tree",
+        "operationId": "stopSupervisorRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSummarySchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/resume": {
+      "post": {
+        "tags": [
+          "Runs"
+        ],
+        "summary": "Resume a paused needs-input run without repeating completed stages",
+        "operationId": "resumeSupervisorRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "Body",
+                "$ref": "#/components/schemas/ResumeRunRequest",
+                "nullable": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSummarySchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/events": {
+      "get": {
+        "tags": [
+          "Runs"
+        ],
+        "summary": "Stream live orchestrator stage progress events for a run via Server-Sent Events (SSE)",
+        "operationId": "streamSupervisorRunEvents",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AuthChallengeCreateResponse": {
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "title": "Challenge Id",
+            "description": "Challenge polling identifier"
+          },
+          "expires_at": {
+            "type": "integer",
+            "title": "Expires At",
+            "description": "Unix epoch expiration timestamp"
+          },
+          "bot_deep_link_command": {
+            "type": "string",
+            "title": "Bot Deep Link Command",
+            "description": "Command sent to Telegram bot, e.g. /start login_<nonce>"
+          },
+          "manual_command": {
+            "type": "string",
+            "title": "Manual Command",
+            "description": "Manual fallback command, e.g. /login <nonce>"
+          },
+          "telegram_url": {
+            "title": "Telegram Url",
+            "description": "Direct https://t.me/<bot>?start=login_<nonce> URL if bot_username is configured",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "challenge_id",
+          "expires_at",
+          "bot_deep_link_command",
+          "manual_command"
+        ],
+        "title": "AuthChallengeCreateResponse",
+        "description": "Newly created single-use Telegram Bot-challenge login prompt."
+      },
+      "AuthChallengeStatusResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "not_found",
+              "denied"
+            ],
+            "title": "Status",
+            "description": "Current challenge state"
+          },
+          "authenticated": {
+            "type": "boolean",
+            "title": "Authenticated",
+            "description": "True once approved and session cookie issued",
+            "default": false
+          },
+          "user_id": {
+            "title": "User Id",
+            "description": "Operator numeric user ID if approved",
+            "type": "string",
+            "nullable": true
+          },
+          "operator_name": {
+            "title": "Operator Name",
+            "description": "Operator display name if approved",
+            "type": "string",
+            "nullable": true
+          },
+          "csrf_token": {
+            "title": "Csrf Token",
+            "description": "Session-bound X-CSRF-Token if approved",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "AuthChallengeStatusResponse",
+        "description": "Polling result for an active Telegram Bot-challenge."
+      },
+      "AuthLogoutResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "description": "True when session cookie was cleared",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "AuthLogoutResponse",
+        "description": "Logout confirmation payload."
+      },
+      "AuthStatusResponse": {
+        "properties": {
+          "service_mode": {
+            "type": "boolean",
+            "title": "Service Mode",
+            "description": "True when running under along serve / along daemon --web"
+          },
+          "authenticated": {
+            "type": "boolean",
+            "title": "Authenticated",
+            "description": "True if caller holds a valid signed operator session",
+            "default": false
+          },
+          "user_id": {
+            "title": "User Id",
+            "description": "Authenticated operator numeric user ID",
+            "type": "string",
+            "nullable": true
+          },
+          "operator_name": {
+            "title": "Operator Name",
+            "description": "Authenticated operator display name",
+            "type": "string",
+            "nullable": true
+          },
+          "provider": {
+            "title": "Provider",
+            "description": "Authentication provider used",
+            "type": "string",
+            "nullable": true
+          },
+          "csrf_token": {
+            "title": "Csrf Token",
+            "description": "Session-bound X-CSRF-Token value",
+            "type": "string",
+            "nullable": true
+          },
+          "login_widget_enabled": {
+            "type": "boolean",
+            "title": "Login Widget Enabled",
+            "description": "True when HTTPS public_url + bot_token allow Telegram Login Widget",
+            "default": false
+          },
+          "bot_username": {
+            "title": "Bot Username",
+            "description": "Configured Telegram bot username (without @)",
+            "type": "string",
+            "nullable": true
+          },
+          "public_url": {
+            "title": "Public Url",
+            "description": "Configured public HTTPS base URL if any",
+            "type": "string",
+            "nullable": true
+          },
+          "operators_configured": {
+            "type": "boolean",
+            "title": "Operators Configured",
+            "description": "True if at least one operator allowlist entry is configured",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "service_mode"
+        ],
+        "title": "AuthStatusResponse",
+        "description": "Current operator authentication and service-mode status."
+      },
+      "CreateRunRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "issue",
+              "pipeline"
+            ],
+            "title": "Kind",
+            "description": "Execution kind",
+            "default": "issue"
+          },
+          "slug": {
+            "title": "Slug",
+            "description": "Issue slug (required when kind=issue; optional issue binding for pipeline)",
+            "type": "string",
+            "nullable": true
+          },
+          "pipeline": {
+            "title": "Pipeline",
+            "description": "Pipeline template name or path (required when kind=pipeline)",
+            "type": "string",
+            "nullable": true
+          },
+          "runtime": {
+            "title": "Runtime",
+            "description": "Optional runtime override",
+            "type": "string",
+            "nullable": true
+          },
+          "model": {
+            "title": "Model",
+            "description": "Optional model override",
+            "type": "string",
+            "nullable": true
+          },
+          "effort": {
+            "title": "Effort",
+            "description": "Optional reasoning effort override",
+            "type": "string",
+            "nullable": true
+          },
+          "timeout": {
+            "title": "Timeout",
+            "description": "Optional timeout override in seconds",
+            "type": "integer",
+            "minimum": 1.0,
+            "nullable": true
+          },
+          "worktree": {
+            "title": "Worktree",
+            "description": "Optional isolated worktree override",
+            "type": "boolean",
+            "nullable": true
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "description": "Dry-run preview mode",
+            "type": "boolean",
+            "nullable": true
+          },
+          "from_stage": {
+            "title": "From Stage",
+            "description": "Optional starting stage ID for pipelines",
+            "type": "string",
+            "nullable": true
+          },
+          "set_vars": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Set Vars",
+            "description": "Pipeline template variable overrides"
+          },
+          "chat_id": {
+            "title": "Chat Id",
+            "description": "Optional explicit Telegram chat_id for Live Status Card",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "title": "CreateRunRequest",
+        "description": "Request body to enqueue an issue or declarative stages pipeline run."
+      },
       "DashboardMetricsSchema": {
         "properties": {
           "total_issues": {
@@ -605,13 +1311,17 @@
           "protocol_version": {
             "type": "string",
             "title": "Protocol Version",
-            "default": "3.9.4"
+            "default": "4.9.1"
+          },
+          "verify_policy": {
+            "type": "string",
+            "title": "Verify Policy",
+            "default": "tests: required (default)"
           }
         },
         "type": "object",
         "title": "DashboardMetricsSchema",
-        "description": "Aggregated project metrics.",
-        "additionalProperties": false
+        "description": "Aggregated project metrics."
       },
       "DecisionSchema": {
         "properties": {
@@ -621,11 +1331,13 @@
             "description": "Decision identifier, e.g. ADR-001"
           },
           "slug": {
+            "title": "Slug",
             "description": "Decision slug",
             "type": "string",
             "nullable": true
           },
           "number": {
+            "title": "Number",
             "description": "Sequential ADR number",
             "type": "integer",
             "nullable": true
@@ -636,6 +1348,7 @@
             "description": "Decision title"
           },
           "date": {
+            "title": "Date",
             "description": "Date recorded YYYY-MM-DD",
             "type": "string",
             "nullable": true
@@ -647,31 +1360,37 @@
             "default": "Accepted"
           },
           "context": {
+            "title": "Context",
             "description": "Context and problem description",
             "type": "string",
             "nullable": true
           },
           "decision": {
+            "title": "Decision",
             "description": "Decision made",
             "type": "string",
             "nullable": true
           },
           "consequences": {
+            "title": "Consequences",
             "description": "Consequences and trade-offs",
             "type": "string",
             "nullable": true
           },
           "superseded_by": {
+            "title": "Superseded By",
             "description": "ADR identifier that supersedes this",
             "type": "string",
             "nullable": true
           },
           "file_path": {
+            "title": "File Path",
             "description": "Relative path to ADR file",
             "type": "string",
             "nullable": true
           },
           "raw_markdown": {
+            "title": "Raw Markdown",
             "description": "Full raw markdown of the entry",
             "type": "string",
             "nullable": true
@@ -683,8 +1402,7 @@
           "title"
         ],
         "title": "DecisionSchema",
-        "description": "Schema for an ADR entry in .along/DECISIONS.md.",
-        "additionalProperties": false
+        "description": "Schema for an ADR entry in .along/DECISIONS.md."
       },
       "FullDashboardDataSchema": {
         "properties": {
@@ -766,8 +1484,7 @@
           "metrics"
         ],
         "title": "FullDashboardDataSchema",
-        "description": "Complete dataset for dashboard SPA.",
-        "additionalProperties": false
+        "description": "Complete dataset for dashboard SPA."
       },
       "HTTPValidationError": {
         "properties": {
@@ -780,8 +1497,7 @@
           }
         },
         "type": "object",
-        "title": "HTTPValidationError",
-        "additionalProperties": false
+        "title": "HTTPValidationError"
       },
       "IssueSchema": {
         "properties": {
@@ -802,16 +1518,19 @@
             "description": "Canonical entity identifier, e.g. feat--login"
           },
           "title": {
+            "title": "Title",
             "description": "Human readable title",
             "type": "string",
             "nullable": true
           },
           "body": {
+            "title": "Body",
             "description": "Markdown body content",
             "type": "string",
             "nullable": true
           },
           "file_path": {
+            "title": "File Path",
             "description": "Relative file path in repository",
             "type": "string",
             "nullable": true
@@ -858,21 +1577,25 @@
             "default": "medium"
           },
           "created": {
+            "title": "Created",
             "description": "Creation date YYYY-MM-DD",
             "type": "string",
             "nullable": true
           },
           "updated": {
+            "title": "Updated",
             "description": "Last update date YYYY-MM-DD",
             "type": "string",
             "nullable": true
           },
           "completed": {
+            "title": "Completed",
             "description": "Completion date YYYY-MM-DD",
             "type": "string",
             "nullable": true
           },
           "agent": {
+            "title": "Agent",
             "description": "Agent or author that worked on the issue",
             "type": "string",
             "nullable": true
@@ -886,6 +1609,7 @@
             "description": "Array of topical tags"
           },
           "milestone": {
+            "title": "Milestone",
             "description": "Milestone slug this issue belongs to",
             "type": "string",
             "nullable": true
@@ -907,16 +1631,19 @@
             "description": "List of related entity keys"
           },
           "parent": {
+            "title": "Parent",
             "description": "Parent epic/entity key",
             "type": "string",
             "nullable": true
           },
           "superseded_by": {
+            "title": "Superseded By",
             "description": "Canonical entity key that supersedes this issue",
             "type": "string",
             "nullable": true
           },
           "duplicate_of": {
+            "title": "Duplicate Of",
             "description": "Canonical entity key this issue duplicates",
             "type": "string",
             "nullable": true
@@ -928,8 +1655,7 @@
           "id"
         ],
         "title": "IssueSchema",
-        "description": "Schema for .along/ISSUES/<type>--<slug>.md.",
-        "additionalProperties": false
+        "description": "Schema for .along/ISSUES/<type>--<slug>.md."
       },
       "KBArticleSchema": {
         "properties": {
@@ -963,11 +1689,13 @@
             "default": "topic"
           },
           "created": {
+            "title": "Created",
             "description": "Creation date YYYY-MM-DD",
             "type": "string",
             "nullable": true
           },
           "updated": {
+            "title": "Updated",
             "description": "Last update date YYYY-MM-DD",
             "type": "string",
             "nullable": true
@@ -1024,8 +1752,7 @@
           "file_path"
         ],
         "title": "KBArticleSchema",
-        "description": "Schema for Knowledge Base article in .along/KB/ or docs/.",
-        "additionalProperties": false
+        "description": "Schema for Knowledge Base article in .along/KB/ or docs/."
       },
       "KBGraphEdge": {
         "properties": {
@@ -1042,6 +1769,7 @@
             "title": "Type"
           },
           "label": {
+            "title": "Label",
             "type": "string",
             "nullable": true
           }
@@ -1052,8 +1780,7 @@
           "target",
           "type"
         ],
-        "title": "KBGraphEdge",
-        "additionalProperties": false
+        "title": "KBGraphEdge"
       },
       "KBGraphNode": {
         "properties": {
@@ -1088,8 +1815,7 @@
           "type",
           "category"
         ],
-        "title": "KBGraphNode",
-        "additionalProperties": false
+        "title": "KBGraphNode"
       },
       "KBGraphSchema": {
         "properties": {
@@ -1110,8 +1836,7 @@
         },
         "type": "object",
         "title": "KBGraphSchema",
-        "description": "Bidirectional graph of Knowledge Base articles and related entities.",
-        "additionalProperties": false
+        "description": "Bidirectional graph of Knowledge Base articles and related entities."
       },
       "MilestoneSchema": {
         "properties": {
@@ -1132,16 +1857,19 @@
             "description": "Canonical entity identifier, e.g. feat--login"
           },
           "title": {
+            "title": "Title",
             "description": "Human readable title",
             "type": "string",
             "nullable": true
           },
           "body": {
+            "title": "Body",
             "description": "Markdown body content",
             "type": "string",
             "nullable": true
           },
           "file_path": {
+            "title": "File Path",
             "description": "Relative file path in repository",
             "type": "string",
             "nullable": true
@@ -1158,11 +1886,13 @@
             "default": "open"
           },
           "due_date": {
+            "title": "Due Date",
             "description": "Target due date YYYY-MM-DD",
             "type": "string",
             "nullable": true
           },
           "created": {
+            "title": "Created",
             "description": "Creation date YYYY-MM-DD",
             "type": "string",
             "nullable": true
@@ -1190,8 +1920,22 @@
           "id"
         ],
         "title": "MilestoneSchema",
-        "description": "Schema for .along/MILESTONES/<slug>.md.",
-        "additionalProperties": false
+        "description": "Schema for .along/MILESTONES/<slug>.md."
+      },
+      "PipelinesListResponse": {
+        "properties": {
+          "pipelines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pipelines",
+            "description": "Available pipeline template names"
+          }
+        },
+        "type": "object",
+        "title": "PipelinesListResponse",
+        "description": "Available built-in and repository pipeline template names."
       },
       "PriorityBreakdown": {
         "properties": {
@@ -1217,8 +1961,34 @@
           }
         },
         "type": "object",
-        "title": "PriorityBreakdown",
-        "additionalProperties": false
+        "title": "PriorityBreakdown"
+      },
+      "ResumeRunRequest": {
+        "properties": {
+          "from_stage": {
+            "title": "From Stage",
+            "description": "Optional stage ID override when resuming pipeline",
+            "type": "string",
+            "nullable": true
+          },
+          "answer": {
+            "title": "Answer",
+            "description": "Optional operator answer recorded to open questions",
+            "type": "string",
+            "nullable": true
+          },
+          "set_vars": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Set Vars",
+            "description": "Updated pipeline variable overrides"
+          }
+        },
+        "type": "object",
+        "title": "ResumeRunRequest",
+        "description": "Request body to resume a paused needs-input run."
       },
       "RiskSchema": {
         "properties": {
@@ -1239,16 +2009,19 @@
             "description": "Canonical entity identifier, e.g. feat--login"
           },
           "title": {
+            "title": "Title",
             "description": "Human readable title",
             "type": "string",
             "nullable": true
           },
           "body": {
+            "title": "Body",
             "description": "Markdown body content",
             "type": "string",
             "nullable": true
           },
           "file_path": {
+            "title": "File Path",
             "description": "Relative file path in repository",
             "type": "string",
             "nullable": true
@@ -1277,22 +2050,26 @@
             "default": "active"
           },
           "owner": {
+            "title": "Owner",
             "description": "Owner (agent or user)",
             "default": "agent",
             "type": "string",
             "nullable": true
           },
           "mitigation": {
+            "title": "Mitigation",
             "description": "Mitigation strategy summary",
             "type": "string",
             "nullable": true
           },
           "created": {
+            "title": "Created",
             "description": "Creation date YYYY-MM-DD",
             "type": "string",
             "nullable": true
           },
           "updated": {
+            "title": "Updated",
             "description": "Update date YYYY-MM-DD",
             "type": "string",
             "nullable": true
@@ -1304,8 +2081,218 @@
           "id"
         ],
         "title": "RiskSchema",
-        "description": "Schema for .along/RISKS/<slug>.md.",
-        "additionalProperties": false
+        "description": "Schema for .along/RISKS/<slug>.md."
+      },
+      "RunStageSchema": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Stage or step identifier"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "Stage status (pending, running, retry, passed, skipped, needs-input, failed)"
+          },
+          "attempt": {
+            "title": "Attempt",
+            "description": "Execution attempt counter",
+            "default": 1,
+            "type": "integer",
+            "nullable": true
+          },
+          "runtime": {
+            "title": "Runtime",
+            "description": "Runtime adapter used for stage",
+            "type": "string",
+            "nullable": true
+          },
+          "model": {
+            "title": "Model",
+            "description": "Model identifier",
+            "type": "string",
+            "nullable": true
+          },
+          "effort": {
+            "title": "Effort",
+            "description": "Reasoning effort level",
+            "type": "string",
+            "nullable": true
+          },
+          "duration_ms": {
+            "type": "number",
+            "title": "Duration Ms",
+            "description": "Stage duration in milliseconds",
+            "default": 0.0
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "Latest stage status detail",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "RunStageSchema",
+        "description": "Execution summary for one stage or step of a run."
+      },
+      "RunSummarySchema": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id",
+            "description": "Unique run identifier"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "issue",
+              "pipeline"
+            ],
+            "title": "Kind",
+            "description": "Run dispatch kind"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target",
+            "description": "Target issue slug or pipeline name/path"
+          },
+          "slug": {
+            "title": "Slug",
+            "description": "Bound issue slug if any",
+            "type": "string",
+            "nullable": true
+          },
+          "pipeline": {
+            "title": "Pipeline",
+            "description": "Pipeline template or path if kind=pipeline",
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "Run status (queued, running, needs-input, completed, failed, cancelled, interrupted, timeout, blocked, dry-run)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run",
+            "description": "True for dry-run preview",
+            "default": false
+          },
+          "worktree": {
+            "type": "boolean",
+            "title": "Worktree",
+            "description": "True if isolated git worktree was used",
+            "default": false
+          },
+          "worktree_slug": {
+            "title": "Worktree Slug",
+            "description": "Isolated worktree slug",
+            "type": "string",
+            "nullable": true
+          },
+          "worktree_branch": {
+            "title": "Worktree Branch",
+            "description": "Isolated git branch name",
+            "type": "string",
+            "nullable": true
+          },
+          "pid": {
+            "title": "Pid",
+            "description": "Active child subprocess PID if running",
+            "type": "integer",
+            "nullable": true
+          },
+          "chat_id": {
+            "title": "Chat Id",
+            "description": "Bound Telegram chat ID for Live Status Card updates",
+            "type": "string",
+            "nullable": true
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "description": "Operator ID that dispatched the run",
+            "type": "string",
+            "nullable": true
+          },
+          "telegram_message_id": {
+            "title": "Telegram Message Id",
+            "description": "Telegram Live Status Card message_id",
+            "type": "integer",
+            "nullable": true
+          },
+          "created_at": {
+            "title": "Created At",
+            "description": "ISO 8601 creation timestamp",
+            "type": "string",
+            "nullable": true
+          },
+          "started_at": {
+            "title": "Started At",
+            "description": "ISO 8601 start timestamp",
+            "type": "string",
+            "nullable": true
+          },
+          "finished_at": {
+            "title": "Finished At",
+            "description": "ISO 8601 completion timestamp",
+            "type": "string",
+            "nullable": true
+          },
+          "exit_code": {
+            "title": "Exit Code",
+            "description": "Worker subprocess exit code",
+            "type": "integer",
+            "nullable": true
+          },
+          "current_stage": {
+            "title": "Current Stage",
+            "description": "Currently active or last stage ID",
+            "type": "string",
+            "nullable": true
+          },
+          "from_stage": {
+            "title": "From Stage",
+            "description": "Requested starting or resumed stage ID",
+            "type": "string",
+            "nullable": true
+          },
+          "resume": {
+            "type": "boolean",
+            "title": "Resume",
+            "description": "True if resuming from checkpoint",
+            "default": false
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/RunStageSchema"
+            },
+            "type": "array",
+            "title": "Stages",
+            "description": "Ordered stage progress list"
+          },
+          "reason": {
+            "title": "Reason",
+            "description": "Pause, failure, or cancellation note",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "kind",
+          "target",
+          "status"
+        ],
+        "title": "RunSummarySchema",
+        "description": "Disk-backed run supervision record."
       },
       "SearchResponse": {
         "properties": {
@@ -1330,8 +2317,7 @@
           "query",
           "total"
         ],
-        "title": "SearchResponse",
-        "additionalProperties": false
+        "title": "SearchResponse"
       },
       "SearchResultItem": {
         "properties": {
@@ -1376,8 +2362,7 @@
           "snippet",
           "file_path"
         ],
-        "title": "SearchResultItem",
-        "additionalProperties": false
+        "title": "SearchResultItem"
       },
       "SessionSchema": {
         "properties": {
@@ -1398,16 +2383,19 @@
             "description": "Canonical entity identifier, e.g. feat--login"
           },
           "title": {
+            "title": "Title",
             "description": "Human readable title",
             "type": "string",
             "nullable": true
           },
           "body": {
+            "title": "Body",
             "description": "Markdown body content",
             "type": "string",
             "nullable": true
           },
           "file_path": {
+            "title": "File Path",
             "description": "Relative file path in repository",
             "type": "string",
             "nullable": true
@@ -1418,26 +2406,31 @@
             "description": "Session date YYYY-MM-DD"
           },
           "agent": {
+            "title": "Agent",
             "description": "Agent model/tool name",
             "type": "string",
             "nullable": true
           },
           "branch": {
+            "title": "Branch",
             "description": "Git branch name",
             "type": "string",
             "nullable": true
           },
           "commit": {
+            "title": "Commit",
             "description": "Git commit hash",
             "type": "string",
             "nullable": true
           },
           "summary": {
+            "title": "Summary",
             "description": "Summary of work completed",
             "type": "string",
             "nullable": true
           },
           "milestone": {
+            "title": "Milestone",
             "description": "Associated milestone",
             "type": "string",
             "nullable": true
@@ -1490,8 +2483,7 @@
           "date"
         ],
         "title": "SessionSchema",
-        "description": "Schema for .along/SESSIONS/<YYYY>/<YYYY-MM-DD>--<slug>.md.",
-        "additionalProperties": false
+        "description": "Schema for .along/SESSIONS/<YYYY>/<YYYY-MM-DD>--<slug>.md."
       },
       "SpikeSchema": {
         "properties": {
@@ -1512,16 +2504,19 @@
             "description": "Canonical entity identifier, e.g. feat--login"
           },
           "title": {
+            "title": "Title",
             "description": "Human readable title",
             "type": "string",
             "nullable": true
           },
           "body": {
+            "title": "Body",
             "description": "Markdown body content",
             "type": "string",
             "nullable": true
           },
           "file_path": {
+            "title": "File Path",
             "description": "Relative file path in repository",
             "type": "string",
             "nullable": true
@@ -1538,21 +2533,25 @@
             "default": "hypothesis"
           },
           "hypothesis": {
+            "title": "Hypothesis",
             "description": "Spike hypothesis statement",
             "type": "string",
             "nullable": true
           },
           "outcome": {
+            "title": "Outcome",
             "description": "Spike outcome and conclusion",
             "type": "string",
             "nullable": true
           },
           "resulting_adr": {
+            "title": "Resulting Adr",
             "description": "Linked ADR in DECISIONS.md",
             "type": "string",
             "nullable": true
           },
           "created": {
+            "title": "Created",
             "description": "Creation date YYYY-MM-DD",
             "type": "string",
             "nullable": true
@@ -1564,8 +2563,7 @@
           "id"
         ],
         "title": "SpikeSchema",
-        "description": "Schema for .along/SPIKES/<slug>.md.",
-        "additionalProperties": false
+        "description": "Schema for .along/SPIKES/<slug>.md."
       },
       "StatusBreakdown": {
         "properties": {
@@ -1606,8 +2604,58 @@
           }
         },
         "type": "object",
-        "title": "StatusBreakdown",
-        "additionalProperties": false
+        "title": "StatusBreakdown"
+      },
+      "TelegramWidgetAuthRequest": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id",
+            "description": "Immutable numeric Telegram user ID"
+          },
+          "auth_date": {
+            "type": "integer",
+            "title": "Auth Date",
+            "description": "Unix timestamp from Telegram Login Widget"
+          },
+          "hash": {
+            "type": "string",
+            "title": "Hash",
+            "description": "Telegram HMAC-SHA256 verification hash"
+          },
+          "first_name": {
+            "title": "First Name",
+            "description": "Telegram user first name",
+            "type": "string",
+            "nullable": true
+          },
+          "last_name": {
+            "title": "Last Name",
+            "description": "Telegram user last name",
+            "type": "string",
+            "nullable": true
+          },
+          "username": {
+            "title": "Username",
+            "description": "Telegram username",
+            "type": "string",
+            "nullable": true
+          },
+          "photo_url": {
+            "title": "Photo Url",
+            "description": "Telegram avatar URL",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "auth_date",
+          "hash"
+        ],
+        "title": "TelegramWidgetAuthRequest",
+        "description": "Telegram Login Widget HMAC verification payload."
       },
       "TypeBreakdown": {
         "properties": {
@@ -1638,8 +2686,7 @@
           }
         },
         "type": "object",
-        "title": "TypeBreakdown",
-        "additionalProperties": false
+        "title": "TypeBreakdown"
       },
       "ValidationError": {
         "properties": {
@@ -1679,8 +2726,7 @@
           "msg",
           "type"
         ],
-        "title": "ValidationError",
-        "additionalProperties": false
+        "title": "ValidationError"
       }
     }
   }

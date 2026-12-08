@@ -6,7 +6,7 @@ type: topic
 category: architecture
 status: active
 created: 2026-10-23
-updated: 2026-10-29
+updated: 2026-12-08
 tags: [architecture, docker, isolation, autonomous, environment, security, vps]
 ---
 
@@ -235,40 +235,28 @@ along env update myproj
 ```
 When docker pull or compose up fails, `along env update` reports the error and exits with non-zero exit code 1.
 
-### Runner daemon (`along daemon`)
+### Runner daemon (`along daemon` and `along serve`)
 
-`along daemon start` (background) or `--foreground` (systemd: `docker/along-runner.service`) polls the
-Telegram Bot API and runs `/task <slug>` through the orchestrator. Runtime files live in
-`.along/.daemon/` (git-ignored):
+`along daemon start` (background headless) or `--foreground` (systemd), as well as the unified authenticated dashboard service `along serve` / `along daemon --web`, poll the Telegram Bot API and dispatch worker subprocesses through the orchestrator (`CrossRuntimeOrchestrator`). For full host configuration, fail-closed auth, and remote Windows/Linux VPS deployment guides, see [VPS Service Mode, Operator Auth & Remote Dashboard Access](./topic--vps-service-and-access.md).
 
-- `daemon.pid`: PID on line 1 and the process start-time token on line 2, created exclusively. `status`
-  and `stop` act only on the process that wrote it; a live PID with another or no token (PID reuse, or a
-  file from an older version) is reported as `stale-pid` and never signalled.
-- `daemon.json`: status, current task and `telegram_offset`, saved before each update runs, so a restart
-  never runs an accepted command again.
-- `daemon.log`: rotated to `daemon.log.1` above 5 MB.
+Runtime files live in git-ignored `.along/.daemon/`:
 
-#### Telegram Configuration & Precedence
+- `daemon.pid`: PID on line 1 and the process start-time token on line 2, created exclusively. `status` and `stop` act only on the process that wrote it; live PIDs whose identity token mismatches (`PID` reuse or legacy file) report `stale-pid` and are never signalled.
+- `daemon.json`: Supervisor summary status (`concurrency`, active run list/count) and `telegram_offset` saved before each update runs so restarts never replay accepted commands.
+- `runs/<run_id>.json`, `runs/<run_id>.events.jsonl`, `runs/<run_id>.checkpoint.json`: Disk-backed isolated subprocess worker state and resumable NDJSON stage telemetry.
+- `daemon.log`: Rotated to `daemon.log.1` above 5 MB.
 
-Telegram settings are resolved uniformly via `alongkit.telegram` across daemon and feedback tools. Configuration merges through strict precedence (lower to higher priority, higher overwrites):
-1. **Global Configuration**: `~/.along/config.json` (`transports.telegram` or `daemon` section).
-2. **Local Repository Configuration**: `.along/config.json` (`transports.telegram` or `daemon` section).
-3. **Environment Variables**:
-   - Bot Token: `ALONG_TELEGRAM_BOT_TOKEN` or `TELEGRAM_BOT_TOKEN`.
-   - Primary Chat ID: `ALONG_TELEGRAM_CHAT_ID` or `TELEGRAM_CHAT_ID`.
-   - Allowed Chats: `ALONG_TELEGRAM_ALLOWED_CHATS` or `TELEGRAM_ALLOWED_CHATS` (comma-separated chat IDs).
+#### Two-Layer Configuration & Operator Authorization
 
-Tasks run on a worker thread: `/status` answers during a run, a second `/task` gets "Runner busy", and on
-SIGTERM the daemon stops polling and waits up to 20 s for the task. Commands older than
-`max_command_age` (default 600 s; `daemon.max_command_age` in `.along/config.json` or
-`ALONG_DAEMON_MAX_COMMAND_AGE`) are ignored with a reply. Transient poll errors back off
-exponentially with jitter up to 300 s, resetting on success. HTTP 429 honors `retry_after`. HTTP 409
-Conflict is retried within `conflict_window` (default 60 s; `daemon.conflict_window` in `.along/config.json`
-or `ALONG_DAEMON_CONFLICT_WINDOW`); if it outlasts the window, the daemon notifies allowed chats and exits
-with code 78. A rejected bot token (HTTP 401/404) exits with code 78 immediately. The systemd unit's
-`RestartPreventExitStatus=78` prevents automatic restart on permanent configuration or conflict errors.
-With `--worktree`, a clean worktree is removed but its `along/<slug>` branch is kept and named in the
-reply; a worktree with uncommitted changes is kept whole.
+Security settings and secrets are loaded exclusively from host-external config (`~/.along/service.yaml`, `~/.along/.env`, `--config`) while non-secret operational defaults (`runtime`, `model`, `concurrency`, `worktree`, `poll_interval`, etc.) come from `.along/config.yaml` via `envcfg`:
+- Security keys (`operators`, `cookie_secret`, `bot_token`, `allowed_chats`, `public_url`, `host`, `port`) placed in repo-tracked `.along/config.*` are ignored with a warning.
+- Telegram ingress (`/task`, `/pipeline`, `/stop`, `/resume`, `/start login_<nonce>`, `/login <nonce>`) strictly authorizes immutable numeric `user_id` entries configured under `operators`; a group `chat_id` alone never grants operator privileges.
+
+#### Execution, Concurrency & Telegram Live Cards
+
+Each run executes in an isolated process group spawned via `proc.spawn_group_kwargs()` and killed via `proc.kill_process_tree()`. When `concurrency > 1`, `--worktree` isolation is forced automatically with exclusive per-issue locks (rejecting duplicate active issue runs) and unique ephemeral worktrees (`run-<run_id>`) for ad-hoc pipelines. On clean completion, clean worktrees are removed while branches are kept; dirty or paused (`needs-input`) worktrees remain intact for inspection or `/resume` / Dashboard continuation.
+
+Telegram notifications post and update secret-redacted (`alongkit.telemetry.redactor.Redactor`) Live Status Cards in-place via `editMessageText`, deduplicated by message hash, throttled to `>= 1.5s`, and honoring `HTTP 429 retry_after`. Polling transient errors back off exponentially with jitter up to 300 s; persistent HTTP `409 Conflict` outlasting `conflict_window` or HTTP `401/404` exits with code 78 (`RestartPreventExitStatus=78`).
 
 Architect self-approval: Multi-agent orchestration requires human operator plan approval by default. When running headless in an autonomous environment without human operators, setting `ALONG_ARCHITECT_SELF_APPROVAL=1` enables the architect phase to self-approve the living plan and transition directly to the implementer phase. If unset or `0`, the orchestrator marks `plan_status: needs-approval`, updates session state to `needs-input`, and halts for external review.
 

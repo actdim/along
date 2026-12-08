@@ -3,15 +3,24 @@
  * Single source of truth is src/api/client.ts.
  */
 import type {
+  AuthChallengeCreateResponse,
+  AuthChallengeStatusResponse,
+  AuthLogoutResponse,
+  AuthStatusResponse,
+  CreateRunRequest,
   IssueSchema,
   IssueSchemaStatus,
   IssueSchemaType,
   IssueSchemaPriority,
   MilestoneSchema,
   MilestoneSchemaStatus,
+  PipelinesListResponse,
+  ResumeRunRequest,
   RiskSchema,
   RiskSchemaSeverity,
   RiskSchemaStatus,
+  RunStageSchema,
+  RunSummarySchema,
   SpikeSchema,
   SpikeSchemaStatus,
   SessionSchema,
@@ -24,6 +33,7 @@ import type {
   KBGraphSchema,
   KBGraphNode,
   KBGraphEdge,
+  TelegramWidgetAuthRequest,
 } from './api/client';
 
 export type Issue = IssueSchema;
@@ -47,10 +57,39 @@ export type KBArticle = KBArticleSchema;
 export type DashboardMetrics = DashboardMetricsSchema;
 export type FullDashboardData = FullDashboardDataSchema;
 
+export interface RunStageEventPayload {
+  event?: string;
+  id?: string;
+  target?: string;
+  status?: string;
+  detail?: string;
+  reason?: string;
+  attempt?: number;
+  duration_ms?: number;
+}
+
+export interface RunStatusEventPayload {
+  run_id?: string | null;
+  status?: string;
+  current_stage?: string | null;
+  stages?: RunStageSchema[];
+  reason?: string | null;
+}
+
 export type {
+  AuthChallengeCreateResponse,
+  AuthChallengeStatusResponse,
+  AuthLogoutResponse,
+  AuthStatusResponse,
+  CreateRunRequest,
+  PipelinesListResponse,
+  ResumeRunRequest,
+  RunStageSchema,
+  RunSummarySchema,
   SearchResultItem,
   SearchResponse,
   KBGraphSchema,
   KBGraphNode,
   KBGraphEdge,
+  TelegramWidgetAuthRequest,
 };

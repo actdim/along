@@ -4,26 +4,85 @@ import {
   type MsgProviderAdapter,
 } from '@actdim/msgmesh/adapters';
 import type { MsgBus, MsgStructBase } from '@actdim/msgmesh/contracts';
-import { DashboardApiClient } from '../api/client';
+import { ApiException, DashboardApiClient } from '../api/client';
 import { dashboardBus, type DashboardChannelPrefix } from '../bus';
-import { FullDashboardData } from '../types';
+import type { FullDashboardData } from '../types';
+
+export interface StartServiceOptions {
+  deferSse?: boolean;
+}
+
+export function extractApiErrorMessage(err: unknown, fallback = 'Request failed'): string {
+  if (err instanceof ApiException) {
+    if (err.response) {
+      try {
+        const parsed: unknown = JSON.parse(err.response);
+        if (
+          typeof parsed === 'object' &&
+          parsed !== null &&
+          'detail' in parsed &&
+          typeof parsed.detail === 'string'
+        ) {
+          return parsed.detail;
+        }
+      } catch {
+        // Fall through to plain response/message
+      }
+    }
+    return err.message || fallback;
+  }
+  if (err instanceof Error) {
+    return err.message || fallback;
+  }
+  return fallback;
+}
 
 /**
- * Service Provider wrapping NSwag DashboardApiClient via standard MsgMesh dynamic adapters.
+ * Service Provider wrapping NSwag DashboardApiClient via standard MsgMesh dynamic adapters
+ * with same-origin cookie credentials and X-CSRF-Token injection for mutating requests.
  */
 export class DashboardApiService {
   private static instance: DashboardApiService | null = null;
   private sseSource: EventSource | null = null;
   private client: DashboardApiClient;
+  private csrfToken: string | null = null;
 
   constructor() {
-    this.client = new DashboardApiClient();
+    const httpAdapter = {
+      fetch: async (url: RequestInfo, init?: RequestInit): Promise<Response> => {
+        const method = (init?.method ?? 'GET').toUpperCase();
+        const headers = new Headers(init?.headers);
+        if (
+          this.csrfToken &&
+          method !== 'GET' &&
+          method !== 'HEAD' &&
+          method !== 'OPTIONS'
+        ) {
+          headers.set('X-CSRF-Token', this.csrfToken);
+        }
+        const nextInit: RequestInit = {
+          ...init,
+          credentials: 'same-origin',
+          headers,
+        };
+        const resp = await window.fetch(url, nextInit);
+        if (resp.status === 401 && !String(url).includes('/api/auth/')) {
+          dashboardBus.send({
+            channel: 'APP.AUTH.REQUIRED',
+          });
+        }
+        return resp;
+      },
+    };
+    this.client = new DashboardApiClient('', httpAdapter);
   }
 
-  static start(): DashboardApiService {
+  static start(options?: StartServiceOptions): DashboardApiService {
     if (!this.instance) {
       this.instance = new DashboardApiService();
       this.instance.registerAdapter();
+    }
+    if (!options?.deferSse) {
       this.instance.connectSSE();
     }
     return this.instance;
@@ -31,11 +90,26 @@ export class DashboardApiService {
 
   static stop(): void {
     if (this.instance) {
-      if (this.instance.sseSource) {
-        this.instance.sseSource.close();
-        this.instance.sseSource = null;
-      }
+      this.instance.closeSSE();
       this.instance = null;
+    }
+  }
+
+  static setCsrfToken(token: string | null): void {
+    if (this.instance) {
+      this.instance.csrfToken = token;
+    }
+  }
+
+  static connectEvents(): void {
+    if (this.instance) {
+      this.instance.connectSSE();
+    }
+  }
+
+  static stopEvents(): void {
+    if (this.instance) {
+      this.instance.closeSSE();
     }
   }
 
@@ -57,7 +131,21 @@ export class DashboardApiService {
     );
   }
 
+  private closeSSE() {
+    if (this.sseSource) {
+      this.sseSource.close();
+      this.sseSource = null;
+    }
+    dashboardBus.send({
+      channel: 'APP.SSE.STATUS',
+      payload: { connected: false },
+    });
+  }
+
   private connectSSE() {
+    if (this.sseSource) {
+      return;
+    }
     try {
       this.sseSource = new EventSource('/api/events');
 
@@ -69,7 +157,6 @@ export class DashboardApiService {
       };
 
       this.sseSource.addEventListener('reload', async () => {
-        console.log('[SSE] File change detected -> reloading dashboard data via client...');
         try {
           const data: FullDashboardData = await this.client.getFullData();
           dashboardBus.send({
@@ -79,6 +166,12 @@ export class DashboardApiService {
         } catch (err) {
           console.error('[SSE] Failed refreshing data:', err);
         }
+      });
+
+      this.sseSource.addEventListener('run_update', () => {
+        dashboardBus.send({
+          channel: 'APP.RUNS.REFRESH',
+        });
       });
 
       this.sseSource.onerror = () => {

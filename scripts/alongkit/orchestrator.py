@@ -164,6 +164,8 @@ class CrossRuntimeOrchestrator:
         force: bool = False,
         runner_factory: Optional[Callable[..., BaseRunner]] = None,
         profile: Optional[str] = None,
+        events_file: Optional[str] = None,
+        resume: bool = False,
     ) -> None:
         self.repo_root = os.path.abspath(repo_root) if repo_root else (repo.find_repo_root() or os.getcwd())
         self.slug = resolve_orchestrator_issue(self.repo_root, slug)
@@ -184,6 +186,9 @@ class CrossRuntimeOrchestrator:
         self.run_id = f"orch-{uuid.uuid4().hex[:12]}"
         self.active_runner: Optional[BaseRunner] = None
         self.execution_log: List[Dict[str, Any]] = []
+        self.events_file: Optional[str] = os.path.abspath(events_file) if events_file else None
+        self.resume: bool = bool(resume)
+        self.events: List[Dict[str, Any]] = []
 
         self.tracer: Optional[Any] = None
         try:
@@ -196,6 +201,43 @@ class CrossRuntimeOrchestrator:
             )
         except (ValueError, OSError, RuntimeError):
             self.tracer = None
+
+    def _emit_event(
+        self,
+        event: str,
+        *,
+        stage_id: Optional[str] = None,
+        attempt: Optional[int] = None,
+        status: str = "",
+        runtime: Optional[str] = None,
+        model: Optional[str] = None,
+        effort: Optional[str] = None,
+        duration_ms: float = 0.0,
+        detail: str = "",
+    ) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {
+            "schema": 1,
+            "ts": session._utc_now_iso(),
+            "run_id": self.run_id,
+            "pipeline": self.slug,
+            "event": event,
+            "stage_id": stage_id,
+            "attempt": attempt,
+            "status": status,
+            "runtime": runtime,
+            "model": model,
+            "effort": effort,
+            "duration_ms": round(float(duration_ms), 1),
+            "detail": str(detail or ""),
+        }
+        self.events.append(payload)
+        if self.events_file:
+            parent = os.path.dirname(self.events_file)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(self.events_file, "a", encoding="utf-8", newline="\n") as handle:
+                handle.write(json.dumps(payload, ensure_ascii=True) + "\n")
+        return payload
 
     def _role_timeout(self, role: str) -> int:
         """Per-run timeout for `role`: role config, then the orchestrator's, then DEFAULT_TIMEOUT."""
@@ -575,6 +617,38 @@ class CrossRuntimeOrchestrator:
         if total_steps <= 0:
             total_steps = 1
 
+        if self.resume:
+            steps_list = st.get("steps", [])
+            passed_nums = {
+                int(s.get("step"))
+                for s in steps_list
+                if isinstance(s, dict) and s.get("status") == "passed" and s.get("step") is not None
+            }
+            for skipped_num in sorted(n for n in passed_nums if n < current_step):
+                self._emit_event(
+                    "stage_skipped",
+                    stage_id=f"step-{skipped_num}",
+                    status="skipped",
+                    detail=f"Skipped previously passed step {skipped_num}",
+                )
+            while current_step <= total_steps and current_step in passed_nums:
+                self._emit_event(
+                    "stage_skipped",
+                    stage_id=f"step-{current_step}",
+                    status="skipped",
+                    detail=f"Skipped previously passed step {current_step}",
+                )
+                current_step += 1
+            if current_step > total_steps:
+                session.update_state(self.repo_root, self.slug, status="completed")
+                return {
+                    "status": "completed",
+                    "current_step": total_steps,
+                    "total_steps": total_steps,
+                }
+            if st.get("status") == "needs-input":
+                session.update_state(self.repo_root, self.slug, current_step=current_step, status="in-progress")
+
         while current_step <= total_steps:
             st = session.load_state(self.repo_root, self.slug)
             steps = st.get("steps", [])
@@ -606,6 +680,16 @@ class CrossRuntimeOrchestrator:
             if not self._renew_claim("implementer"):
                 return self._claim_lost("implementer", current_step)
             impl_runner = self._instantiate_runner("implementer")
+            impl_t0 = time.monotonic()
+            self._emit_event(
+                "stage_started",
+                stage_id=f"step-{current_step}",
+                attempt=retries + 1,
+                status="running",
+                runtime=getattr(impl_runner, "runtime", None),
+                model=getattr(impl_runner, "model", None),
+                detail=f"Implementer step {current_step}/{total_steps}",
+            )
             impl_span = (
                 self.tracer.phase_span(
                     f"phase.step.{current_step}",
@@ -633,6 +717,16 @@ class CrossRuntimeOrchestrator:
             impl_outcome = impl_record.get("outcome")
             if impl_outcome == "needs-input" or handoff.has_open_questions(self.repo_root, self.slug):
                 session.update_state(self.repo_root, self.slug, current_step=current_step, status="needs-input")
+                self._emit_event(
+                    "needs_input",
+                    stage_id=f"step-{current_step}",
+                    attempt=retries + 1,
+                    status="needs-input",
+                    runtime=getattr(impl_runner, "runtime", None),
+                    model=getattr(impl_runner, "model", None),
+                    duration_ms=(time.monotonic() - impl_t0) * 1000.0,
+                    detail=f"Implementer paused on step {current_step}",
+                )
                 return {
                     "status": "needs-input",
                     "phase": "implementer",
@@ -658,6 +752,16 @@ class CrossRuntimeOrchestrator:
             if impl_outcome == "fail":
                 # A failed implementation is a failed attempt; there is nothing to review.
                 # [bug--orchestrator-review-fail-open] REQ-3
+                self._emit_event(
+                    "stage_retry",
+                    stage_id=f"step-{current_step}",
+                    attempt=retries + 1,
+                    status="retry",
+                    runtime=getattr(impl_runner, "runtime", None),
+                    model=getattr(impl_runner, "model", None),
+                    duration_ms=(time.monotonic() - impl_t0) * 1000.0,
+                    detail=f"Implementer failed (exit code {impl_record.get('exit_code')})",
+                )
                 failure = self._record_step_failure(current_step, [{
                     "severity": "blocking",
                     "description": f"Implementer run failed (exit code {impl_record.get('exit_code')}).",
@@ -705,6 +809,16 @@ class CrossRuntimeOrchestrator:
             rev_outcome = rev_record.get("outcome")
             if rev_outcome == "needs-input" or handoff.has_open_questions(self.repo_root, self.slug):
                 session.update_state(self.repo_root, self.slug, current_step=current_step, status="needs-input")
+                self._emit_event(
+                    "needs_input",
+                    stage_id=f"step-{current_step}",
+                    attempt=retries + 1,
+                    status="needs-input",
+                    runtime=getattr(rev_runner, "runtime", None),
+                    model=getattr(rev_runner, "model", None),
+                    duration_ms=(time.monotonic() - impl_t0) * 1000.0,
+                    detail=f"Reviewer paused on step {current_step}",
+                )
                 return {
                     "status": "needs-input",
                     "phase": "reviewer",
@@ -730,6 +844,16 @@ class CrossRuntimeOrchestrator:
             verdict, defects = self._evaluate_review(current_step, rev_runner, rev_record)
 
             if verdict == "pass":
+                self._emit_event(
+                    "stage_finished",
+                    stage_id=f"step-{current_step}",
+                    attempt=retries + 1,
+                    status="passed",
+                    runtime=getattr(rev_runner, "runtime", None),
+                    model=getattr(rev_runner, "model", None),
+                    duration_ms=(time.monotonic() - impl_t0) * 1000.0,
+                    detail="passed",
+                )
                 session.update_state(
                     self.repo_root,
                     self.slug,
@@ -755,6 +879,16 @@ class CrossRuntimeOrchestrator:
                         step_status="pending",
                     )
             else:
+                self._emit_event(
+                    "stage_retry",
+                    stage_id=f"step-{current_step}",
+                    attempt=retries + 1,
+                    status="retry",
+                    runtime=getattr(rev_runner, "runtime", None),
+                    model=getattr(rev_runner, "model", None),
+                    duration_ms=(time.monotonic() - impl_t0) * 1000.0,
+                    detail=f"Reviewer verdict FAIL on step {current_step}",
+                )
                 failure = self._record_step_failure(current_step, defects)
                 if failure:
                     return failure
@@ -772,8 +906,17 @@ class CrossRuntimeOrchestrator:
         skip_architect: bool = False,
     ) -> Dict[str, Any]:
         """Execute complete orchestration lifecycle."""
+        run_start = time.monotonic()
         if self.dry_run:
-            return self.preview(skip_scout=skip_scout, skip_architect=skip_architect)
+            self._emit_event("run_started", status="dry-run", detail=f"Dry-run issue '{self.slug}'")
+            preview_res = self.preview(skip_scout=skip_scout, skip_architect=skip_architect)
+            self._emit_event(
+                "run_finished",
+                status="dry-run",
+                duration_ms=(time.monotonic() - run_start) * 1000.0,
+                detail=f"Dry-run issue '{self.slug}' completed",
+            )
+            return preview_res
 
         # An issue run straight from the daemon has no blackboard yet; the claim lives in it.
         if session.load_state(self.repo_root, self.slug) is None and session.issue_file(self.repo_root, self.slug):
@@ -787,10 +930,38 @@ class CrossRuntimeOrchestrator:
             force=self.force,
         )
         if not claimed:
-            return {
+            res = {
                 "status": "blocked",
                 "reason": f"Issue '{self.slug}' is currently claimed by another process in state.json.",
             }
+            self._emit_event("run_started", status="running", detail=f"Starting issue '{self.slug}'")
+            self._emit_event(
+                "run_finished",
+                status="blocked",
+                duration_ms=(time.monotonic() - run_start) * 1000.0,
+                detail=res["reason"],
+            )
+            return res
+
+        self._emit_event(
+            "run_started",
+            status="running",
+            detail=f"{'Resuming' if self.resume else 'Starting'} issue '{self.slug}'",
+        )
+
+        if self.resume:
+            st_cur = session.load_state(self.repo_root, self.slug) or {}
+            research_file = os.path.join(session.get_session_dir(self.repo_root, self.slug), "research.md")
+            if st_cur.get("phase") in ("planning", "execution") or (
+                os.path.isfile(research_file) and not session.is_scaffold_research(textio.read_text(research_file, strict=False))
+            ):
+                skip_scout = True
+                self._emit_event("stage_skipped", stage_id="scout", status="skipped", detail="Resumed with existing research")
+            if st_cur.get("plan_approved") or session.issue_plan_state(self.repo_root, self.slug) == session.PLAN_READY:
+                if not st_cur.get("plan_approved"):
+                    self.run_issue_plan_phase()
+                skip_architect = True
+                self._emit_event("stage_skipped", stage_id="architect", status="skipped", detail="Resumed with approved plan")
 
         can_handle_signals = threading.current_thread() is threading.main_thread()
         old_sigint = None
@@ -812,6 +983,7 @@ class CrossRuntimeOrchestrator:
             if hasattr(signal, "SIGTERM"):
                 signal.signal(signal.SIGTERM, _cleanup_handler)
 
+        final_res: Dict[str, Any] = {"status": "failed"}
         try:
             if self.tracer:
                 try:
@@ -822,19 +994,40 @@ class CrossRuntimeOrchestrator:
                     pass
 
             if not skip_scout:
+                self._emit_event("stage_started", stage_id="scout", attempt=1, status="running", detail="Scout phase")
                 scout_res = self.run_scout_phase()
                 if scout_res.get("status") != "done":
-                    return scout_res
+                    final_res = scout_res
+                    return final_res
+                self._emit_event("stage_finished", stage_id="scout", attempt=1, status="passed", detail="passed")
 
             if not skip_architect:
+                self._emit_event("stage_started", stage_id="architect", attempt=1, status="running", detail="Plan / architect phase")
                 arch_res = self.run_issue_plan_phase() or self.run_architect_phase()
                 if arch_res.get("status") != "done":
-                    return arch_res
+                    final_res = arch_res
+                    return final_res
+                self._emit_event("stage_finished", stage_id="architect", attempt=1, status="passed", detail="passed")
 
-            step_res = self.run_step_loop()
-            return step_res
+            final_res = self.run_step_loop()
+            return final_res
 
         finally:
+            end_status = str(final_res.get("status") or "failed")
+            end_detail = str(final_res.get("reason") or f"Issue '{self.slug}' finished with status '{end_status}'")
+            if end_status == "needs-input" and not any(e.get("event") == "needs_input" for e in self.events):
+                self._emit_event(
+                    "needs_input",
+                    stage_id=str(final_res.get("phase") or f"step-{final_res.get('step', 1)}"),
+                    status="needs-input",
+                    detail=end_detail,
+                )
+            self._emit_event(
+                "run_finished",
+                status=end_status,
+                duration_ms=(time.monotonic() - run_start) * 1000.0,
+                detail=end_detail,
+            )
             if self.tracer:
                 try:
                     self.tracer.end_run()
@@ -1851,6 +2044,8 @@ def run_orchestration(
     skip_architect: bool = False,
     runner_factory: Optional[Callable[..., BaseRunner]] = None,
     profile: Optional[str] = None,
+    events_file: Optional[str] = None,
+    resume: bool = False,
 ) -> Dict[str, Any]:
     """Convenience function to configure and execute orchestration."""
     role_cfg = load_role_config(repo_root, overrides=overrides, profile=profile)
@@ -1864,6 +2059,8 @@ def run_orchestration(
         force=force,
         runner_factory=runner_factory,
         profile=profile,
+        events_file=events_file,
+        resume=resume,
     )
     return orch.orchestrate(skip_scout=skip_scout, skip_architect=skip_architect)
 
