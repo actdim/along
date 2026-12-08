@@ -226,6 +226,7 @@ SKILL_TOOL_DIRS: tuple = (
     "~/.claude/skills/{skill}",
     "~/.codex/skills/{skill}",
     "~/.cursor/skills/{skill}",
+    "~/.pi/agent/skills/{skill}",
     "~/.config/opencode/skills/{skill}",
 )
 
@@ -490,7 +491,7 @@ IGNORED_DIRS: frozenset = frozenset({
 
 #: Provider configuration directories. Skipped by content scans because they hold
 #: copies of the engines and skills rather than repository content.
-PROVIDER_DIRS: frozenset = frozenset({".gemini", ".claude", ".codex", ".opencode"})
+PROVIDER_DIRS: frozenset = frozenset({".gemini", ".claude", ".codex", ".opencode", ".pi"})
 
 
 def iter_files(root: str, suffixes: Iterable[str] = (".md",),

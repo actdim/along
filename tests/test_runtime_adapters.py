@@ -30,6 +30,7 @@ from alongkit.runner import (
     DeepSeekHarnessRunner,
     GenericCliRunner,
     OpenCodeRunner,
+    PiRunner,
     RunResult,
     format_usage_summary,
     get_runner,
@@ -116,6 +117,53 @@ class TestCommandLineAndFlagMapping(unittest.TestCase):
         ]
         self.assertEqual(cmd, expected)
         self.assertNotIn("--dir", cmd)
+
+    def test_pi_command_line_and_flags(self) -> None:
+        runner = PiRunner(
+            repo_root=self.repo,
+            binary_path="custom-pi",
+            model="anthropic/claude-sonnet-4-6",
+            effort="high",
+            extra_args=["--tools", "read,write,edit,bash"],
+        )
+        self.assertTrue(runner.brief_via_stdin)
+        cmd = runner.build_command("Implement Pi adapter")
+        expected = [
+            "custom-pi",
+            "-p",
+            "--mode",
+            "json",
+            "--no-session",
+            "--model",
+            "anthropic/claude-sonnet-4-6",
+            "--thinking",
+            "high",
+            "--tools",
+            "read,write,edit,bash",
+        ]
+        self.assertEqual(cmd, expected)
+
+        runner_override = PiRunner(
+            repo_root=self.repo,
+            binary_path="custom-pi",
+            model="openai/gpt-5",
+            effort="high",
+            extra_args=["--thinking", "low"],
+        )
+        cmd_override = runner_override.build_command("Check thinking flag")
+        self.assertEqual(cmd_override.count("--thinking"), 1)
+        self.assertEqual(cmd_override[cmd_override.index("--thinking") + 1], "low")
+
+        runner_arg = PiRunner(
+            repo_root=self.repo,
+            binary_path="custom-pi",
+            model="openai/gpt-5",
+        )
+        runner_arg.brief_via_stdin = False
+        self.assertEqual(
+            runner_arg.build_command("Inline prompt")[-1],
+            "Inline prompt",
+        )
 
     def test_opencode_flags_match_recorded_2_3_2_help_and_contract(self) -> None:
         from alongkit import runtime as along_runtime
@@ -324,6 +372,9 @@ class TestCommandLineAndFlagMapping(unittest.TestCase):
         opencode = get_runner("opencode", repo_root=self.repo)
         self.assertIsInstance(opencode, OpenCodeRunner)
 
+        pi_runner = get_runner("pi", repo_root=self.repo)
+        self.assertIsInstance(pi_runner, PiRunner)
+
         generic = get_runner("generic", repo_root=self.repo)
         self.assertIsInstance(generic, GenericCliRunner)
 
@@ -467,6 +518,52 @@ class TestDeepSeekEnvironmentAndBinaryFallback(unittest.TestCase):
                     self.assertEqual(runner_default.resolve_binary(), fallback_bin)
 
 
+class TestPiEnvironmentIsolation(unittest.TestCase):
+    """Verify Pi environment allowlist and PI_ prefix passthrough."""
+
+    def setUp(self) -> None:
+        self.repo = hermetic.make_repo_fixture(prefix="along-test-pi-env-")
+        self.slug = "pi-env-task"
+        session.init_session(self.repo, self.slug, title="Pi Env Task")
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def test_pi_environment_allowlist_and_prefix(self) -> None:
+        orig_env = os.environ.copy()
+        try:
+            os.environ["ANTHROPIC_API_KEY"] = "sk-ant-pi"
+            os.environ["ANTHROPIC_BASE_URL"] = "https://ant.proxy.local"
+            os.environ["OPENAI_API_KEY"] = "sk-oai-pi"
+            os.environ["OPENAI_BASE_URL"] = "http://localhost:11434/v1"
+            os.environ["GEMINI_API_KEY"] = "gm-key-pi"
+            os.environ["OPENROUTER_API_KEY"] = "or-key-pi"
+            os.environ["PI_CODING_AGENT_DIR"] = "/tmp/pi-agent"
+            os.environ["PI_OFFLINE"] = "1"
+            os.environ["DEEPSEEK_API_KEY"] = "sk-ds-secret"
+            os.environ["ALONG_TELEGRAM_BOT_TOKEN"] = "123456:secret"
+
+            runner = PiRunner(repo_root=self.repo, issue_slug=self.slug)
+            child_env = runner.build_env()
+
+            for allowed in (
+                "ANTHROPIC_API_KEY",
+                "ANTHROPIC_BASE_URL",
+                "OPENAI_API_KEY",
+                "OPENAI_BASE_URL",
+                "GEMINI_API_KEY",
+                "OPENROUTER_API_KEY",
+                "PI_CODING_AGENT_DIR",
+                "PI_OFFLINE",
+            ):
+                self.assertIn(allowed, child_env)
+            self.assertNotIn("DEEPSEEK_API_KEY", child_env)
+            self.assertNotIn("ALONG_TELEGRAM_BOT_TOKEN", child_env)
+        finally:
+            os.environ.clear()
+            os.environ.update(orig_env)
+
+
 class TestOutputParsing(unittest.TestCase):
     """Verify structured output parsing across Claude Code, Codex, OpenCode, and Generic CLI."""
 
@@ -539,6 +636,62 @@ class TestOutputParsing(unittest.TestCase):
         parsed = runner.parse_output(stdout_payload, "", exit_code=0)
         self.assertEqual(parsed["outcome"], "done")
         self.assertIn("hello.txt", parsed["changed_files"])
+
+    def test_pi_jsonl_output_parsing(self) -> None:
+        runner = PiRunner(repo_root=self.repo)
+        sample_path = os.path.join(runner.fixture_dir(), "sample-ok.jsonl")
+        with open(sample_path, "r", encoding="utf-8") as f:
+            stdout_payload = f.read()
+        parsed = runner.parse_output(stdout_payload, "", exit_code=0)
+        self.assertEqual(parsed["outcome"], "done")
+        self.assertEqual(parsed["text"], "OK")
+        self.assertIsNotNone(parsed["usage"])
+        self.assertEqual(parsed["usage"]["input_tokens"], 1000)
+        self.assertEqual(parsed["usage"]["output_tokens"], 5)
+        self.assertEqual(parsed["usage"]["cache_read_tokens"], 200)
+        self.assertEqual(parsed["usage"]["cost"], 0.003135)
+
+    def test_pi_tool_execution_and_toolcall_parsing(self) -> None:
+        runner = PiRunner(repo_root=self.repo)
+        sample_path = os.path.join(runner.fixture_dir(), "sample-write.jsonl")
+        with open(sample_path, "r", encoding="utf-8") as f:
+            stdout_payload = f.read()
+        parsed = runner.parse_output(stdout_payload, "", exit_code=0)
+        self.assertEqual(parsed["outcome"], "done")
+        self.assertEqual(parsed["changed_files"], ["hello.txt", "src/app.py"])
+        self.assertEqual(parsed["text"], "Updated hello.txt and src/app.py.")
+        self.assertEqual(parsed["usage"]["input_tokens"], 1200)
+        self.assertEqual(parsed["usage"]["output_tokens"], 50)
+        self.assertEqual(parsed["usage"]["cache_read_tokens"], 400)
+        self.assertEqual(parsed["usage"]["cache_write_tokens"], 50)
+        self.assertAlmostEqual(parsed["usage"]["cost"], 0.004, places=6)
+
+    def test_pi_delta_fallback_failed_tool_exclusion_and_error(self) -> None:
+        runner = PiRunner(repo_root=self.repo)
+        jsonl_ok = "\n".join([
+            json.dumps({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "Part 1 "}}),
+            json.dumps({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "Part 2"}, "usage": {"input": 40, "output": 10}}),
+            json.dumps({"type": "tool_execution_start", "toolCallId": "tc-blocked", "toolName": "write", "args": {"path": "blocked.py"}}),
+            json.dumps({"type": "tool_execution_end", "toolCallId": "tc-blocked", "toolName": "write", "isError": True}),
+            json.dumps({"type": "tool_execution_start", "toolCallId": "tc-read", "toolName": "read", "args": {"path": "README.md"}}),
+            json.dumps({"type": "tool_execution_end", "toolCallId": "tc-read", "toolName": "read", "isError": False}),
+            json.dumps({"handoff_note": "Pi completed task."}),
+        ])
+        parsed_ok = runner.parse_output(jsonl_ok, "", exit_code=0)
+        self.assertEqual(parsed_ok["outcome"], "done")
+        self.assertEqual(parsed_ok["text"], "Part 1 Part 2")
+        self.assertEqual(parsed_ok["changed_files"], [])
+        self.assertEqual(parsed_ok["usage"]["input_tokens"], 40)
+        self.assertEqual(parsed_ok["usage"]["output_tokens"], 10)
+        self.assertEqual(parsed_ok["handoff_note"], "Pi completed task.")
+
+        jsonl_err = json.dumps({
+            "type": "message_end",
+            "message": {"role": "assistant", "content": [{"type": "text", "text": "API error"}], "stopReason": "error"},
+        })
+        parsed_err = runner.parse_output(jsonl_err, "", exit_code=0)
+        self.assertEqual(parsed_err["outcome"], "fail")
+        self.assertEqual(parsed_err["text"], "API error")
 
     def test_deepseek_ndjson_output_parsing(self) -> None:
         runner = DeepSeekHarnessRunner(repo_root=self.repo)

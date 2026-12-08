@@ -291,6 +291,7 @@ SESSION_ENV_MARKERS: Tuple[Tuple[str, str], ...] = (
     ("ANTIGRAVITY_CONVERSATION_ID", "antigravity"),
     ("CODEX_SESSION_ID", "codex"),
     ("OPENCODE_SESSION_ID", "opencode"),
+    ("PI_SESSION_ID", "pi"),
 )
 
 #: Every environment variable that ties a process to an agent session or issue; the test

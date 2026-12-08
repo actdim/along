@@ -5,10 +5,10 @@ title: Setup & Developer Workflow
 type: setup-workflow
 created: 2026-08-30
 updated: 2026-11-25
-tags: [setup-workflow, installation, lifecycle, runners, developer-workflow, testing, cursor]
+tags: [setup-workflow, installation, lifecycle, runners, developer-workflow, testing, cursor, pi]
 sources:
   - path: README.md
-    hash: "a8f714758a8ef6bdbe6ffe16beb9a5d7286ecb553c453af87954bd63a7b4583e"
+    hash: "2a5039b10952911eb481d7f47c477ead4cc655009fe3148b3df908235ea378e4"
   - path: AGENTS.md
     hash: "71c3c2c60c9a98c7056e9d1973fa4ca63a7b081146ab82aea9c91d28e26a9c3c"
 ---
@@ -21,7 +21,7 @@ Complete guide for installing Along, configuring repository lifecycle runners, a
 
 ## 1. Installation & Multi-Platform Setup
 
-Along installs globally and configures provider-agnostic agent discoverability across Claude Code, OpenAI Codex, OpenCode, Google Antigravity, DeepSeek Harness, and Cursor.
+Along installs globally and configures provider-agnostic agent discoverability across Claude Code, OpenAI Codex, OpenCode, Google Antigravity, DeepSeek Harness, Cursor, and Pi Coding Agent.
 
 ### One-Liner Installation (Recommended)
 
@@ -45,7 +45,7 @@ When working from a local clone of the repository:
 
 **Windows**:
 ```powershell
-# Install for all supported agent runtimes (Claude, Codex, Antigravity, OpenCode, DSH, Cursor)
+# Install for all supported agent runtimes (Claude, Codex, Antigravity, OpenCode, DSH, Cursor, Pi)
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Target all
 
 # Or run the batch installer, which forwards its arguments to install.ps1
@@ -60,12 +60,13 @@ chmod +x install.sh
 ```
 
 ### Supported Installation Targets
-- `-Target all` / `--target=all`: Deploys skills to `~/.claude/skills/`, `~/.codex/skills/`, `~/.gemini/config/skills/`, `~/.dsh/skills/`, `~/.cursor/skills/`, and `~/.config/opencode/commands/`.
+- `-Target all` / `--target=all`: Deploys skills to `~/.claude/skills/`, `~/.codex/skills/`, `~/.gemini/config/skills/`, `~/.dsh/skills/`, `~/.cursor/skills/`, `~/.pi/agent/skills/` (or `$PI_CODING_AGENT_DIR/skills/`), and `~/.config/opencode/commands/`.
 - `-Target claude` / `--target=claude`: Deploys only to Claude Code.
 - `-Target codex` / `--target=codex`: Deploys only to OpenAI Codex.
 - `-Target antigravity` / `--target=antigravity`: Deploys only to Google Antigravity.
 - `-Target dsh` / `--target=dsh`: Deploys only to DeepSeek Harness.
 - `-Target cursor` / `--target=cursor`: Deploys skills to `~/.cursor/skills/` and reconciles Cursor commit attribution (`~/.cursor/cli-config.json` when present). Global Cursor hooks (`~/.cursor/hooks.json`) remain opt-in via `along hook install --runtime cursor --global`.
+- `-Target pi` / `--target=pi`: Deploys skills to `~/.pi/agent/skills/` (overridable via `PI_CODING_AGENT_DIR`, `--pi-home`, or `-PiHome`) and installs the Pi lifecycle extension bridge (`along-gates.ts`) into `<pi-home>/extensions/along-gates.ts`. Pi natively discovers repository `AGENTS.md` and `SKILL.md` skills and can run headless in `stages:` pipelines or via `along run pi` (`pi -p --mode json --no-session` with `--thinking <effort>`).
 - `-Target opencode` / `--target=opencode`: Deploys only to OpenCode.
 
 ### What an Install Writes
@@ -85,12 +86,13 @@ in `alongkit.install.planned_files`.
 
 Every root is overridable, which is how the tests run a real installer without touching
 your own home: `--along-home=DIR --claude-home=DIR --codex-home=DIR --opencode-home=DIR
---antigravity-home=DIR --dsh-home=DIR --cursor-home=DIR` (`-AlongHome DIR`, `-ClaudeHome DIR`,
-..., `-CursorHome DIR` in PowerShell).
+--antigravity-home=DIR --dsh-home=DIR --cursor-home=DIR --pi-home=DIR` (`-AlongHome DIR`,
+`-ClaudeHome DIR`, ..., `-CursorHome DIR`, `-PiHome DIR` in PowerShell).
 
 The install also turns off AI commit attribution (`Co-Authored-By:` trailers) in Claude Code
 `settings.json` and, when a Cursor home exists, in Cursor `cli-config.json`. Global hooks are
-registered for Claude Code, Codex, OpenCode, Antigravity, and DeepSeek Harness; global Cursor
+registered for Claude Code, Codex, OpenCode, Antigravity, DeepSeek Harness, and Pi Coding Agent
+(`~/.pi/agent/extensions/along-gates.ts`); global Cursor
 hooks (`~/.cursor/hooks.json`) remain opt-in via `along hook install --runtime cursor --global`,
 so Cursor remains advisory by default unless hooks are explicitly installed.
 `/along-update` repeats attribution reconciliation on every run, including when the install is
@@ -118,7 +120,7 @@ Historically, `code-review-graph` was registered as an MCP server. By default th
 ```bash
 python scripts/configure_mcp.py --clean
 ```
-When opting into MCP registration for existing servers (`code-review-graph` via `-RegisterMcp` / `--register-mcp`, or `along-webdev` via `--server along-webdev`), only verified targets (`claude` at `~/.claude.json` and `cursor` at `~/.cursor/mcp.json`, both `verified: True` using the `mcpServers` JSON layout) are written by default; unverified targets (`codex`, `opencode`, `antigravity`, `dsh`) are printed unless `--include-unverified` is passed:
+When opting into MCP registration for existing servers (`code-review-graph` via `-RegisterMcp` / `--register-mcp`, or `along-webdev` via `--server along-webdev`), only verified targets (`claude` at `~/.claude.json` and `cursor` at `~/.cursor/mcp.json`, both `verified: True` using the `mcpServers` JSON layout) are written by default; unverified targets (`codex`, `opencode`, `antigravity`, `dsh`, `pi`) are printed unless `--include-unverified` is passed (and `pi`, which uses skills/CLI/TypeScript extensions rather than built-in MCP config, is always skipped):
 ```bash
 python scripts/configure_mcp.py --provider cursor --cursor-home ~/.cursor --server along-webdev
 ```

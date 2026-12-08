@@ -76,7 +76,8 @@ class InstallerCase(unittest.TestCase):
             opencode=os.path.join(home, ".config", "opencode"),
             antigravity=os.path.join(home, ".gemini", "config"),
             dsh=os.path.join(home, ".dsh"),
-            cursor=os.path.join(home, ".cursor"))
+            cursor=os.path.join(home, ".cursor"),
+            pi=os.path.join(home, ".pi", "agent"))
 
     def home_arguments(self, home, style):
         """The home overrides in the argument style of one installer."""
@@ -86,13 +87,14 @@ class InstallerCase(unittest.TestCase):
                  ("opencode-home", os.path.join(home, ".config", "opencode")),
                  ("antigravity-home", os.path.join(home, ".gemini", "config")),
                  ("dsh-home", os.path.join(home, ".dsh")),
-                 ("cursor-home", os.path.join(home, ".cursor"))]
+                 ("cursor-home", os.path.join(home, ".cursor")),
+                 ("pi-home", os.path.join(home, ".pi", "agent"))]
         if style == "sh":
             return [f"--{name}={value}" for name, value in pairs]
         flags = {"along-home": "-AlongHome", "claude-home": "-ClaudeHome",
                  "codex-home": "-CodexHome", "opencode-home": "-OpencodeHome",
                  "antigravity-home": "-AntigravityHome", "dsh-home": "-DshHome",
-                 "cursor-home": "-CursorHome"}
+                 "cursor-home": "-CursorHome", "pi-home": "-PiHome"}
         arguments = []
         for name, value in pairs:
             arguments.extend([flags[name], value])
@@ -212,6 +214,57 @@ class TestInstalledLayoutPlan(InstallerCase):
         for skill in install.source_skills(self.checkout):
             self.assertIn(os.path.join(homes.cursor, "skills", skill, "SKILL.md"), plan)
 
+    def test_pi_gets_skill_folders_under_agent_dir_and_respects_env_override(self):
+        self.assertIn("pi", install.PROVIDERS)
+        self.assertIn("pi", install.FOLDER_PROVIDERS)
+        home = self.make_home()
+        prev = os.environ.pop("PI_CODING_AGENT_DIR", None)
+        try:
+            default_homes = install.Homes.defaults(home)
+            self.assertEqual(default_homes.pi, os.path.join(home, ".pi", "agent"))
+            plan = install.planned_files(self.checkout, default_homes, ["pi"])
+            for skill in install.source_skills(self.checkout):
+                self.assertIn(os.path.join(default_homes.pi, "skills", skill, "SKILL.md"), plan)
+
+            custom_pi = os.path.join(home, "custom-pi-agent")
+            os.environ["PI_CODING_AGENT_DIR"] = custom_pi
+            env_homes = install.Homes.defaults(home)
+            self.assertEqual(env_homes.pi, os.path.abspath(custom_pi))
+        finally:
+            if prev is not None:
+                os.environ["PI_CODING_AGENT_DIR"] = prev
+            else:
+                os.environ.pop("PI_CODING_AGENT_DIR", None)
+
+    def test_along_update_global_skill_paths_include_pi(self):
+        from scripts import along_update
+        home = self.make_home()
+        custom_pi = os.path.join(home, "custom-pi-agent")
+        prev_home = os.environ.get("HOME")
+        prev_up = os.environ.get("USERPROFILE")
+        prev_pi = os.environ.get("PI_CODING_AGENT_DIR")
+        try:
+            os.environ["HOME"] = home
+            os.environ["USERPROFILE"] = home
+            os.environ.pop("PI_CODING_AGENT_DIR", None)
+            default_paths = along_update.get_global_skill_paths()
+            self.assertIn(
+                os.path.join(home, ".pi", "agent", "skills", "along-init", "protocol.md"),
+                default_paths,
+            )
+            os.environ["PI_CODING_AGENT_DIR"] = custom_pi
+            override_paths = along_update.get_global_skill_paths()
+            self.assertIn(
+                os.path.join(custom_pi, "skills", "along-init", "protocol.md"),
+                override_paths,
+            )
+        finally:
+            for key, val in (("HOME", prev_home), ("USERPROFILE", prev_up), ("PI_CODING_AGENT_DIR", prev_pi)):
+                if val is not None:
+                    os.environ[key] = val
+                else:
+                    os.environ.pop(key, None)
+
 
 class TestInstallManifestLifecycle(InstallerCase):
 
@@ -298,11 +351,15 @@ class TestMcpRegistrationContract(InstallerCase):
                   for entry in install.configure_mcp(install.PROVIDERS, homes)}
         for verified_provider in ("claude", "cursor"):
             self.assertEqual(report[verified_provider]["status"], "registered")
-        for provider in ("codex", "opencode", "antigravity", "dsh"):
+        for provider in ("codex", "opencode", "antigravity", "dsh", "pi"):
             self.assertEqual(report[provider]["status"], "skipped",
                              "an unverified provider must be reported, not written")
             self.assertFalse(os.path.exists(report[provider]["path"]),
                              "nothing may be created at an unverified path")
+
+        pi_opt_in = install.configure_mcp(["pi"], homes, include_unverified=True)
+        self.assertEqual(pi_opt_in[0]["status"], "skipped")
+        self.assertFalse(os.path.exists(pi_opt_in[0]["path"]))
 
         for mcp_path in (os.path.join(home, ".claude.json"),
                          os.path.join(homes.cursor, "mcp.json")):
@@ -542,6 +599,47 @@ class TestInstallerScriptsMatchThePlan(InstallerCase):
         with io.open(os.path.join(homes.cursor, "cli-config.json"), "r", encoding="utf-8") as handle:
             cli_data = json.load(handle)
         self.assertIs(cli_data["attribution"]["attributeCommitsToAgent"], False)
+
+        self.run_ps1(["-Uninstall"] + self.home_arguments(home, "ps1"))
+        still_there = [path for path in expected if os.path.lexists(path)]
+        self.assertEqual(still_there, [])
+
+    def test_bash_pi_target_matches_plan_and_uninstalls(self):
+        home = self.make_home()
+        homes = self.homes_for(home)
+        custom_pi = os.path.join(home, "custom pi agent")
+        custom_homes = install.Homes.defaults(
+            home,
+            along=homes.along,
+            claude=homes.claude,
+            codex=homes.codex,
+            opencode=homes.opencode,
+            antigravity=homes.antigravity,
+            dsh=homes.dsh,
+            cursor=homes.cursor,
+            pi=custom_pi,
+        )
+        args = [a for a in self.home_arguments(home, "sh") if not a.startswith("--pi-home=")]
+        self.run_sh(["--target", "pi", "--pi-home", custom_pi] + args)
+        plan = install.planned_files(self.checkout, custom_homes, ["pi"])
+        expected = {install.path_key(path) for path in plan}
+        actual = self.installed_under(install.owned_roots(custom_homes, ["pi"]))
+        self.assertEqual(sorted(expected - actual), [])
+        self.assertEqual(sorted(actual - expected), [])
+        manifest = self.read_manifest(home)
+        self.assertEqual(set(manifest["files"]), expected)
+        self.assertEqual(manifest["providers"], ["pi"])
+
+        self.run_sh(["--uninstall", "--pi-home", custom_pi] + args)
+        still_there = [path for path in expected if os.path.lexists(path)]
+        self.assertEqual(still_there, [])
+
+    def test_powershell_pi_target_matches_plan_and_uninstalls(self):
+        home = self.make_home()
+        self.run_ps1(["-Target", "pi"] + self.home_arguments(home, "ps1"))
+        expected = self.assert_matches_plan(home, ["pi"], "install.ps1 -Target pi")
+        manifest = self.read_manifest(home)
+        self.assertEqual(manifest["providers"], ["pi"])
 
         self.run_ps1(["-Uninstall"] + self.home_arguments(home, "ps1"))
         still_there = [path for path in expected if os.path.lexists(path)]

@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "3.7.0"
 slug: pi-harness-support
 type: feat
-status: open
+status: done
+completed: 2026-12-08
 priority: medium
 created: 2026-09-18
-updated: 2026-12-06
+updated: 2026-12-08
 agent: antigravity
 tags: [pi, providers, installer, runtime, hooks, orchestrator, documentation]
 milestone: v5.2.0-external-harness-expansion
@@ -45,9 +46,9 @@ The Pi coding agent (`@earendil-works/pi-coding-agent`, created by Mario Zechner
    - Add concise overview mention in `README.md` (keeping technical contracts in `docs/topic--*.md` per `[gate: doc-routing-compliance]`) and recompile `docs/INDEX.md` via `along kb-sync` (never hand-editing `docs/INDEX.md` per `[gate: projection-protection]`).
 
 ## Acceptance Criteria
-- [ ] `pi` is registered in `alongkit.install.PROVIDERS` and `FOLDER_PROVIDERS`.
-- [ ] `install.ps1 -Target pi` and `install.sh --target pi` successfully deploy `along-*` skills to Pi's skill path.
-- [ ] `install-manifest.json` tracks Pi artifacts and supports clean `--uninstall`.
-- [ ] Tests in `tests/test_installers.py` pass with zero parity drift.
-- [ ] Pi workflow and gate enforcement paths are documented in `docs/`.
-- [ ] `python scripts/along_kb_sync.py --check` passes without broken links.
+- [x] `pi` is registered in `alongkit.install.PROVIDERS` and `FOLDER_PROVIDERS`.
+- [x] `install.ps1 -Target pi` and `install.sh --target pi` successfully deploy `along-*` skills to Pi's skill path.
+- [x] `install-manifest.json` tracks Pi artifacts and supports clean `--uninstall`.
+- [x] Tests in `tests/test_installers.py` pass with zero parity drift.
+- [x] Pi workflow and gate enforcement paths are documented in `docs/`.
+- [x] `python scripts/along_kb_sync.py --check` passes without broken links.

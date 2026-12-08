@@ -44,3 +44,17 @@ Captured on: 2026-10-29
   - Usage and cost are recorded in `step_finish.part.tokens` and `step_finish.part.cost`.
   - Text parts have `type: "text"` and `part.text`.
   - Tool invocations have `type: "tool_use"`, with `part.tool` and `part.state.input.filePath`.
+
+## Pi Coding Agent (0.55.0)
+
+- Version: `pi --version` -> `0.55.0`
+- Help: `pi --help`
+- Prompt via stdin: Supported via piped stdin with `-p --mode json --no-session`.
+- Commands:
+  - OK sample: `pi -p --mode json --no-session`
+  - Reasoning effort: `pi -p --mode json --no-session --thinking <level>`
+- Schema notes:
+  - Output is JSONL events stream (`session`, `agent_start`, `turn_start`, `message_start`, `message_update`, `message_end`, `tool_execution_start`, `tool_execution_end`, `turn_end`, `agent_end`).
+  - Assistant text streams via `message_update.assistantMessageEvent.delta` (`type: "text_delta"`) and finalizes in `message_end.message.content`.
+  - File mutations (`write`, `edit`) emit `toolcall_*` / `tool_execution_*` with `args.path`.
+  - Usage and cost live on `message_end.message.usage` (`input`, `output`, `cacheRead`, `cacheWrite`, `cost.total`).

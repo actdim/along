@@ -31,6 +31,7 @@ from alongkit.hooks.adapters import codex as codex_adapter
 from alongkit.hooks.adapters import dsh as dsh_adapter
 from alongkit.hooks.adapters import generic as generic_adapter
 from alongkit.hooks.adapters import normalize
+from alongkit.hooks.adapters import pi as pi_adapter
 
 #: Claude Code built-in tool names (Claude Code settings documentation, "Tools available to
 #: Claude"). Extend this list when Claude Code adds a tool.
@@ -60,7 +61,7 @@ class TestAdapterMapsAreCanonical(unittest.TestCase):
         self.assertEqual(missing, [], f"Claude Code tools neither mapped nor exempt: {missing}")
 
     def test_adapter_maps_point_at_canonical_names(self):
-        for module in (claude_adapter, codex_adapter, generic_adapter, dsh_adapter):
+        for module in (claude_adapter, codex_adapter, generic_adapter, dsh_adapter, pi_adapter):
             for raw, canonical in module.TOOL_NAME_MAP.items() if hasattr(module, "TOOL_NAME_MAP") else module.DSH_TOOL_NAME_MAP.items():
                 self.assertTrue(
                     normalize.is_canonical(canonical),

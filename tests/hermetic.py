@@ -216,7 +216,7 @@ def repo_fixture(prefix: str = "along-fixture-",
 
 
 #: Provider-specific overrides that would point an engine back at real user state.
-PROVIDER_HOME_VARS = ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "OPENCODE_HOME", "GEMINI_HOME")
+PROVIDER_HOME_VARS = ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "OPENCODE_HOME", "GEMINI_HOME", "PI_CODING_AGENT_DIR")
 
 _ISOLATED_HOME: str | None = None
 

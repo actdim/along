@@ -8,7 +8,7 @@ updated: 2026-11-25
 tags: [architecture, boundaries, multi-agent, blackboard, concurrency, ast, flow, cursor]
 sources:
   - path: README.md
-    hash: "a8f714758a8ef6bdbe6ffe16beb9a5d7286ecb553c453af87954bd63a7b4583e"
+    hash: "2a5039b10952911eb481d7f47c477ead4cc655009fe3148b3df908235ea378e4"
   - path: dashboard/app.py
     hash: "c8accdcf0ec9842bbbfea5b4c48aa7bc84f896bf7fe61f52b8e8caa70acff211"
   - path: skills/along-dash/SKILL.md
@@ -33,6 +33,7 @@ flowchart TD
         OC["OpenCode (~/.config/opencode)"]
         AG["Antigravity (~/.gemini/config)"]
         CR["Cursor (~/.cursor)"]
+        PI["Pi Coding Agent (~/.pi/agent)"]
     end
 
     subgraph MemoryLayer["Repository Persistent Memory (.along/ & docs/)"]
@@ -59,6 +60,7 @@ flowchart TD
     OC --> AGENTS
     AG --> AGENTS
     CR --> AGENTS
+    PI --> AGENTS
 
     AGENTS --> ALONG_DIR
     AGENTS --> DOCS
@@ -84,6 +86,7 @@ Along avoids vendor lock-in by utilizing standard agent discovery paths without 
 | **OpenCode** | Reads `AGENTS.md` and `CLAUDE.md` natively. | `~/.config/opencode/commands/along-*.md` | Flat markdown command declarations. |
 | **Google Antigravity** | Reads `AGENTS.md` (or `GEMINI.md`) natively. | `~/.gemini/config/skills/along-*/` | Slash commands, `/goal` autonomy, and CLI tools. |
 | **Cursor** | Reads `.cursor/rules/along.mdc` (`alwaysApply: true`, pointing to `AGENTS.md`, `.along/`, and `docs/INDEX.md`) and `AGENTS.md`. | `~/.cursor/skills/along-*/` | Skills, `along` CLI workflows, optional `~/.cursor/mcp.json` (`mcpServers` for `code-review-graph` / `along-webdev`), and optional `.cursor/hooks.json` / `~/.cursor/hooks.json` via `GenericCliAdapter` (advisory by default until hooks are installed). |
+| **Pi Coding Agent** | Reads `AGENTS.md` / `CLAUDE.md` natively in workspace root and ancestors. | `~/.pi/agent/skills/along-*/` (or `$PI_CODING_AGENT_DIR/skills/`) | Headless JSONL execution (`PiRunner`: `pi -p --mode json --no-session`) and lifecycle TypeScript extension hooks (`.pi/extensions/along-gates.ts` via `PiAdapter`). |
 
 ---
 

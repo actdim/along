@@ -348,7 +348,7 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
                 print("  -i, --issue <slug>     Bind run to specific active issue (defaults to in-progress issue)")
                 print("  --run-id <id>          Explicit run ID for handoff run record")
                 print("  -m, --model <name>     Model identifier override")
-                print("  --effort <level>       Reasoning effort level (low, medium, high, max)")
+                print("  --effort <level>       Reasoning effort level (off, minimal, low, medium, high, xhigh, max)")
                 print("  --timeout <seconds>    Process timeout in seconds")
                 print("  -b, --binary <path>    Explicit path to CLI binary")
                 print("  -p, --brief <text>     Brief or prompt text for headless execution")

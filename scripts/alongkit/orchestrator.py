@@ -51,6 +51,7 @@ ORCHESTRATOR_RUNTIMES: Tuple[str, ...] = (
     "deepseek-harness",
     "dsh",
     "opencode",
+    "pi",
     "generic",
 )
 DEFAULT_MAX_RETRIES: int = 3

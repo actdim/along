@@ -14,6 +14,7 @@ from .codex import CodexAdapter
 from .dsh import DeepSeekHarnessAdapter
 from .generic import GenericCliAdapter
 from .opencode import OpenCodeAdapter
+from .pi import PiAdapter
 
 ADAPTERS: Dict[str, Type[BaseAdapter]] = {
     "antigravity": AntigravityAdapter,
@@ -35,6 +36,8 @@ ADAPTERS: Dict[str, Type[BaseAdapter]] = {
     "dsh": DeepSeekHarnessAdapter,
     "deepseek": DeepSeekHarnessAdapter,
     "deepseek-harness": DeepSeekHarnessAdapter,
+    "pi": PiAdapter,
+    "pi-coding-agent": PiAdapter,
 }
 
 

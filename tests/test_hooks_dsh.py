@@ -324,7 +324,7 @@ class TestDshAskCapability(unittest.TestCase):
         for runtime in ("antigravity", "claude", "dsh"):
             with self.subTest(runtime=runtime):
                 self.assertTrue(can_ask(runtime))
-        for runtime in ("codex", "cursor", "generic", "opencode"):
+        for runtime in ("codex", "cursor", "generic", "opencode", "pi"):
             with self.subTest(runtime=runtime):
                 self.assertFalse(can_ask(runtime))
 

@@ -36,6 +36,7 @@ from alongkit.runner import (
     DeepSeekHarnessRunner,
     GenericCliRunner,
     OpenCodeRunner,
+    PiRunner,
     RunResult,
 )
 from alongkit.webdev import config as webdev_config
@@ -427,6 +428,49 @@ class TestRunnerUpgrades(unittest.TestCase):
         self.assertNotIn("ALONG_OPENCODE_MODEL", child_env)
         self.assertNotIn("UNRELATED_DOTENV_SECRET", child_env)
 
+    def test_pi_runner_allow_adhoc_effort_and_multiline_stdin(self) -> None:
+        session_dir = os.path.join(self.repo, ".along", ".session")
+        if os.path.isdir(session_dir):
+            shutil.rmtree(session_dir)
+
+        shim_py = os.path.join(self.repo, "fake_pi.py")
+        textio.write_text(
+            shim_py,
+            (
+                "import json, sys\n"
+                "prompt = sys.stdin.read()\n"
+                "args = sys.argv[1:]\n"
+                "assert '-p' in args and '--mode' in args and 'json' in args and '--no-session' in args\n"
+                "thinking = args[args.index('--thinking') + 1] if '--thinking' in args else ''\n"
+                "model = args[args.index('--model') + 1] if '--model' in args else ''\n"
+                "msg = f'PI_OK:{model}:{thinking}:lines={len(prompt.splitlines())}'\n"
+                "print(json.dumps({'type': 'message_end', 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': msg}], 'usage': {'input': 20, 'output': 10, 'cost': {'total': 0.001}}, 'stopReason': 'stop'}}))\n"
+            ),
+            newline="\n",
+        )
+        if os.name == "nt":
+            shim_bin = os.path.join(self.repo, "fake_pi.cmd")
+            textio.write_text(shim_bin, f'@echo off\r\n"{sys.executable}" "{shim_py}" %*\r\n', newline="\r\n")
+        else:
+            shim_bin = os.path.join(self.repo, "fake_pi.sh")
+            textio.write_text(shim_bin, f'#!/bin/sh\nexec "{sys.executable}" "{shim_py}" "$@"\n', newline="\n")
+            os.chmod(shim_bin, 0o755)
+
+        runner = PiRunner(
+            repo_root=self.repo,
+            allow_adhoc=True,
+            binary_path=shim_bin,
+            model="anthropic/claude-sonnet-4-6",
+            effort="high",
+        )
+        multiline = "Line one\nLine two\nLine three"
+        rec = runner.execute_run(brief=multiline, role="scout")
+        self.assertEqual(rec["outcome"], "done")
+        self.assertEqual(rec["text"], "PI_OK:anthropic/claude-sonnet-4-6:high:lines=3")
+        self.assertIsNotNone(runner.last_result)
+        self.assertEqual(runner.last_result.text, "PI_OK:anthropic/claude-sonnet-4-6:high:lines=3")
+        self.assertFalse(os.path.exists(session_dir))
+
 
 class TestPipelineOrchestratorEngine(unittest.TestCase):
     """Verify stages: pipeline validation, execution, on_fail loops, events, and thread safety."""
@@ -774,6 +818,62 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
             self.assertIn("DeepSeek-A-Test", s1_txt)
             self.assertIn("STAGE2_OK", s2_txt)
             self.assertIn("VERDICT: PASS", s2_txt)
+
+    def test_simulated_pi_pipeline_with_env_interpolation(self) -> None:
+        shim_py = os.path.join(self.repo, "fake_pi_pipe.py")
+        textio.write_text(
+            shim_py,
+            (
+                "import json, sys\n"
+                "prompt = sys.stdin.read()\n"
+                "args = sys.argv[1:]\n"
+                "model = args[args.index('--model') + 1] if '--model' in args else ''\n"
+                "thinking = args[args.index('--thinking') + 1] if '--thinking' in args else ''\n"
+                "out_txt = f'Pi ran model={model} thinking={thinking}\\nVERDICT: PASS'\n"
+                "print(json.dumps({'type': 'message_end', 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': out_txt}], 'usage': {'input': 30, 'output': 15}, 'stopReason': 'stop'}}))\n"
+            ),
+            newline="\n",
+        )
+        if os.name == "nt":
+            shim_bin = os.path.join(self.repo, "fake_pi_pipe.cmd")
+            textio.write_text(shim_bin, f'@echo off\r\n"{sys.executable}" "{shim_py}" %*\r\n', newline="\r\n")
+        else:
+            shim_bin = os.path.join(self.repo, "fake_pi_pipe.sh")
+            textio.write_text(shim_bin, f'#!/bin/sh\nexec "{sys.executable}" "{shim_py}" "$@"\n', newline="\n")
+            os.chmod(shim_bin, 0o755)
+
+        textio.write_text(
+            os.path.join(self.repo, ".env"),
+            "PI_TEST_MODEL=openrouter/qwen/qwen3-coder\nPI_TEST_THINKING=medium\n",
+            newline="\n",
+        )
+        with tempfile.TemporaryDirectory() as out_dir:
+            spec = {
+                "name": "pi-stage-pipe",
+                "defaults": {
+                    "runtime": "pi",
+                    "model": "${env:PI_TEST_MODEL}",
+                    "effort": "${env:PI_TEST_THINKING}",
+                },
+                "stages": [
+                    {
+                        "id": "review",
+                        "prompt": "Verify repo state",
+                        "output_file": os.path.join(out_dir, "review.md"),
+                        "expect_verdict": True,
+                    }
+                ],
+            }
+            res = orchestrator.run_pipeline_orchestration(
+                pipeline=spec,
+                repo_root=self.repo,
+                runner_factory=lambda runtime, **kw: PiRunner(binary_path=shim_bin, **kw),
+            )
+            self.assertEqual(res["status"], "completed", res)
+            review_txt = textio.read_text(os.path.join(out_dir, "review.md"))
+            self.assertIn("model=openrouter/qwen/qwen3-coder", review_txt)
+            self.assertIn("thinking=medium", review_txt)
+            self.assertIn("VERDICT: PASS", review_txt)
 
     def test_cli_pipeline_dry_run_and_standalone_directory(self) -> None:
         buf = io.StringIO()

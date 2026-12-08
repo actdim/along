@@ -1,0 +1,17 @@
+pi - coding agent CLI
+
+Usage: pi [options] [prompt...]
+
+Options:
+  -p, --print                Run prompt non-interactively and print output
+  --mode <mode>              Output mode: text, json, rpc
+  --no-session               Do not persist session history to disk
+  --session-dir <dir>        Override session storage directory
+  --provider <name>          Provider name override
+  --model <pattern>          Model identifier or provider/model pattern
+  --thinking <level>         Thinking level: off, minimal, low, medium, high, xhigh
+  --tools <list>             Comma-separated list of enabled tools
+  --no-tools                 Disable all tools
+  --no-builtin-tools         Disable built-in tools while keeping extensions
+  -v, --version              Print version and exit
+  -h, --help                 Show help information

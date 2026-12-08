@@ -323,3 +323,4 @@ _Index of sessions (newest last). One line per session:_
 2026-12-08 - webdev-checklist-ps1-workflow - antigravity - Implement WebDev dual-mode HUD, selective service teardown, strict validator, and turnkey scenario folders - [Session Log](./SESSIONS/2026/2026-12-08--webdev-checklist-ps1-workflow.md)
 2026-12-08 - orchestrator-webdev-pipeline - antigravity - Add shipped pipeline templates, EXIT_NEEDS_INPUT contract, and checkpoint resume - [Session Log](./SESSIONS/2026/2026-12-08--orchestrator-webdev-pipeline.md)
 2026-12-08 - dashboard-search-modal-input - antigravity - Fix reactive SearchModal dialog rendering and async race guard - [Session Log](./SESSIONS/2026/2026-12-08--dashboard-search-modal-input.md)
+2026-12-08 - pi-harness-support - antigravity - Integrate Pi coding agent runtime, skill installer, and extension hook bridge - [Session Log](./SESSIONS/2026/2026-12-08--pi-harness-support.md)

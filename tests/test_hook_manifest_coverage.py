@@ -117,7 +117,7 @@ class TestRuntimeGateUnionAndManifestCoverage(unittest.TestCase):
         )
 
     def test_every_installed_runtime_manifest_is_superset_of_catalogue_union(self):
-        for rt in ("antigravity", "claude", "codex", "cursor", "dsh", "opencode"):
+        for rt in ("antigravity", "claude", "codex", "cursor", "dsh", "opencode", "pi"):
             with self.subTest(runtime=rt):
                 audit = audit_manifest_coverage(rt)
                 self.assertTrue(audit["has_hook"], f"{rt} has no PreToolUse hook")

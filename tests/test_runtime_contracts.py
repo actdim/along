@@ -16,7 +16,7 @@ if not os.environ.get("ALONG_TEST_RUNNER"):
 
 import hermetic
 from alongkit import orchestrator
-from alongkit.runner import ClaudeCodeRunner, CodexRunner, OpenCodeRunner
+from alongkit.runner import ClaudeCodeRunner, CodexRunner, OpenCodeRunner, PiRunner
 
 
 class TestRuntimeContracts(unittest.TestCase):
@@ -36,6 +36,20 @@ class TestRuntimeContracts(unittest.TestCase):
 
     def test_opencode_contracts_against_help_fixture(self) -> None:
         self._verify_runner_contract(OpenCodeRunner, default_model="ollama/qwen2.5-coder:32b")
+
+    def test_pi_contracts_against_help_fixture(self) -> None:
+        self._verify_runner_contract(PiRunner, default_model="anthropic/claude-sonnet-4-6")
+        with open(os.path.join(PiRunner.fixture_dir(), "help.txt"), "r", encoding="utf-8") as f:
+            htext = f.read()
+        runner = PiRunner(
+            repo_root=self.repo,
+            model="anthropic/claude-sonnet-4-6",
+            effort="high",
+            role="implementer",
+        )
+        for token in runner.build_command("Brief for testing"):
+            if token.startswith("-") and token != "-":
+                self.assertIn(token.split("=")[0], htext)
 
     def _verify_runner_contract(self, runner_cls: type, default_model: str) -> None:
         self.assertTrue(hasattr(runner_cls, "cli_version"), f"{runner_cls.__name__} missing cli_version")

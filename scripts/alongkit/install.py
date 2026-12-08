@@ -67,14 +67,14 @@ MCP_SERVER_ENTRY = {"command": "uvx", "args": [MCP_SERVER_PACKAGE]}
 WEBDEV_MCP_SERVER_NAME = "along-webdev"
 WEBDEV_MCP_SERVER_ENTRY = {"command": "along", "args": ["webdev", "mcp"]}
 
-PROVIDERS: Tuple[str, ...] = ("claude", "codex", "opencode", "antigravity", "dsh", "cursor")
+PROVIDERS: Tuple[str, ...] = ("claude", "codex", "opencode", "antigravity", "dsh", "cursor", "pi")
 
 #: Only `along-*` folders are skills; anything else under `skills/` is not installed.
 SKILL_PREFIX = "along-"
 
 #: Providers that take the skill folders verbatim. OpenCode takes flat commands
 #: generated from the same `SKILL.md` bodies and is handled separately.
-FOLDER_PROVIDERS: Tuple[str, ...] = ("claude", "codex", "antigravity", "dsh", "cursor")
+FOLDER_PROVIDERS: Tuple[str, ...] = ("claude", "codex", "antigravity", "dsh", "cursor", "pi")
 
 #: Never copied into an install: compiled caches are interpreter-specific.
 EXCLUDED_DIRS = frozenset({"__pycache__"})
@@ -97,6 +97,7 @@ class Homes:
     antigravity: str
     dsh: str
     cursor: str
+    pi: str
 
     @classmethod
     def defaults(cls, user_home: Optional[str] = None, **overrides) -> "Homes":
@@ -110,6 +111,7 @@ class Homes:
             "antigravity": os.path.join(home, ".gemini", "config"),
             "dsh": os.environ.get("DSH_HOME") or os.path.join(home, ".dsh"),
             "cursor": os.path.join(home, ".cursor"),
+            "pi": os.environ.get("PI_CODING_AGENT_DIR") or os.path.join(home, ".pi", "agent"),
         }
         for key, value in overrides.items():
             if value:
@@ -202,6 +204,14 @@ def mcp_target(provider: str, homes: Homes) -> McpTarget:
             layout="cordis_yaml",
             verified=False,
             contract="DeepSeek Harness reads plugins from cordis.patch.yml in the profile directory.")
+    if provider == "pi":
+        return McpTarget(
+            provider="pi",
+            path=os.path.join(homes.pi, "settings.json"),
+            layout="pi_skills",
+            verified=False,
+            contract="Pi uses skills, CLI tools, and TypeScript extensions rather than "
+                     "a built-in MCP server config; reported rather than written.")
     raise ValueError(f"unknown provider: {provider}")
 
 
@@ -262,6 +272,11 @@ def register_mcp(target: McpTarget, *, include_unverified: bool = False,
             f"{target.provider}: not written. {target.contract}\n"
             f"      path: {target.path}\n"
             f"      add it by hand, or re-run with the unverified targets enabled.")
+
+    if target.layout not in ("mcp_servers_json", "opencode_json", "codex_toml"):
+        return "skipped", (
+            f"{target.provider}: not written. {target.contract}\n"
+            f"      path: {target.path}")
 
     data, refusal = (None, None)
     if target.layout in ("mcp_servers_json", "opencode_json"):
@@ -463,7 +478,7 @@ def engine_files(source_root: str) -> Dict[str, str]:
         if os.path.isfile(path) and (name.endswith(".py") or name in ("along.cmd", "along.ps1", "along")):
             pairs[name] = path
     package = os.path.join(scripts_dir, "alongkit")
-    for path in walk_tree(package, (".py", ".yaml", ".json", ".js")):
+    for path in walk_tree(package, (".py", ".yaml", ".json", ".js", ".ts")):
         pairs[os.path.join("alongkit", repo.safe_relpath(path, package))] = path
     dashboard_dir = os.path.join(source_root, "dashboard")
     if os.path.isdir(dashboard_dir):

@@ -360,6 +360,7 @@ TEST_INERT_GLOBS: Tuple[str, ...] = (
     ".claude/**",
     ".codex/**",
     ".cursor/**",
+    ".pi/**",
 )
 
 

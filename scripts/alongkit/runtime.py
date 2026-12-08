@@ -35,6 +35,7 @@ RUNTIME_MATRIX: Dict[str, Dict[str, Any]] = {
     "cowork": {"skills": "not loaded (account plugins only)", "runtime_hooks": False},
     "opencode": {"skills": "auto (~/.config/opencode)", "runtime_hooks": True},
     "dsh": {"skills": "auto (~/.dsh/skills)", "runtime_hooks": True},
+    "pi": {"skills": "auto (~/.pi/agent/skills)", "runtime_hooks": True},
     "cursor": {
         "skills": "rules (.cursor/rules/along.mdc) + auto (~/.cursor/skills)",
         "runtime_hooks": True,
@@ -145,6 +146,7 @@ HOOK_RUNTIME_NAMES: Dict[str, str] = {
     "claude-code": "claude",
     "deepseek": "dsh",
     "deepseek-harness": "dsh",
+    "pi-coding-agent": "pi",
 }
 
 
@@ -366,12 +368,21 @@ def along_hooks_registered(runtime: str, repo_root: Optional[str] = None) -> boo
         if repo_root:
             candidates.append(os.path.join(repo_root, ".dsh", "cordis.patch.yml"))
             candidates.append(os.path.join(repo_root, "cordis.patch.yml"))
+    elif runtime in ("pi", "pi-coding-agent"):
+        base_pi = os.environ.get("PI_CODING_AGENT_DIR") or os.path.join(home, ".pi", "agent")
+        candidates = [os.path.join(base_pi, "extensions", "along-gates.ts")]
+        if repo_root:
+            candidates.append(os.path.join(repo_root, ".pi", "extensions", "along-gates.ts"))
     for path in candidates:
         try:
             with open(path, "r", encoding="utf-8") as handle:
                 content = handle.read()
                 if runtime in ("dsh", "deepseek", "deepseek-harness"):
                     if "along-hooks-bridge" in content or "dsh-hooks-claude-code" in content:
+                        return True
+                    continue
+                if runtime in ("pi", "pi-coding-agent"):
+                    if "along_hook.py" in content and "tool_call" in content:
                         return True
                     continue
                 if "along_hook" in content:

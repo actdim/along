@@ -1,20 +1,20 @@
-# install.ps1 - install the ALONG skills into Claude Code, Codex, OpenCode, Antigravity, DSH and/or Cursor.
+# install.ps1 - install the ALONG skills into Claude Code, Codex, OpenCode, Antigravity, DSH, Cursor and/or Pi.
 #
-# Claude, Codex, Antigravity, DSH & Cursor use the same ~/.<tool>/skills/<name>/SKILL.md format -> the skill folders are copied verbatim.
+# Claude, Codex, Antigravity, DSH, Cursor & Pi use the same <agent-dir>/skills/<name>/SKILL.md format -> the skill folders are copied verbatim.
 # OpenCode uses flat ~/.config/opencode/commands/<name>.md commands -> generated from the same SKILL.md bodies;
 #   along-init's helper files (protocol.md, along_update.py, migrate_protocol.py) go to ~/.config/opencode/actdim-along/.
 # The ALONG-PROTOCOL itself is picked up natively via each repo's AGENTS.md (and .cursor/rules/along.mdc for Cursor).
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1                  # all (default), copy
-#   powershell ... -File install.ps1 -Target claude    # claude | codex | opencode | antigravity | dsh | cursor | both | all
-#   powershell ... -File install.ps1 -Symlink          # symlink skill folders (claude/codex/antigravity/dsh/cursor)
+#   powershell ... -File install.ps1 -Target claude    # claude | codex | opencode | antigravity | dsh | cursor | pi | both | all
+#   powershell ... -File install.ps1 -Symlink          # symlink skill folders (claude/codex/antigravity/dsh/cursor/pi)
 #   powershell ... -File install.ps1 -Migrate          # also migrate this repository's .along/ structure
 #   powershell ... -File install.ps1 -RegisterMcp      # opt in to code-review-graph MCP registration (default: CLI only)
 #   powershell ... -File install.ps1 -Uninstall        # remove exactly what the install manifest records
 
 param(
-    [ValidateSet('claude', 'codex', 'opencode', 'antigravity', 'dsh', 'cursor', 'both', 'all')][string]$Target = 'all',
+    [ValidateSet('claude', 'codex', 'opencode', 'antigravity', 'dsh', 'cursor', 'pi', 'both', 'all')][string]$Target = 'all',
     [switch]$Symlink,
     [switch]$InstallDeps,
     [switch]$Migrate,
@@ -29,6 +29,7 @@ param(
     [string]$AntigravityHome = (Join-Path $env:USERPROFILE '.gemini\config'),
     [string]$DshHome         = (Join-Path $env:USERPROFILE '.dsh'),
     [string]$CursorHome      = (Join-Path $env:USERPROFILE '.cursor'),
+    [string]$PiHome          = $(if ($env:PI_CODING_AGENT_DIR) { $env:PI_CODING_AGENT_DIR } else { Join-Path $env:USERPROFILE '.pi\agent' }),
     [string]$CacheDir        = (Join-Path (Join-Path $env:USERPROFILE '.cache') 'actdim-along\repo')
 )
 
@@ -224,7 +225,8 @@ $HomeArgs = @(
     '--opencode-home', $OpencodeHome,
     '--antigravity-home', $AntigravityHome,
     '--dsh-home', $DshHome,
-    '--cursor-home', $CursorHome
+    '--cursor-home', $CursorHome,
+    '--pi-home', $PiHome
 )
 
 if ($Uninstall) {
@@ -448,8 +450,9 @@ $targets = switch ($Target) {
     'antigravity' { @('antigravity') }
     'dsh'         { @('dsh') }
     'cursor'      { @('cursor') }
+    'pi'          { @('pi') }
     'both'        { @('claude', 'codex') }
-    'all'         { @('claude', 'codex', 'opencode', 'antigravity', 'dsh', 'cursor') }
+    'all'         { @('claude', 'codex', 'opencode', 'antigravity', 'dsh', 'cursor', 'pi') }
 }
 
 Install-AlongScripts
@@ -476,6 +479,9 @@ foreach ($t in $targets) {
         'cursor' {
             Install-SkillFolders $CursorHome
         }
+        'pi' {
+            Install-SkillFolders $PiHome
+        }
     }
 }
 
@@ -489,7 +495,7 @@ if ($IncludeUnverifiedMcp) { $mcpArgs += '--include-unverified' }
 $mcpArgs += @('--user-home', (Split-Path -Parent $ClaudeHome),
               '--claude-home', $ClaudeHome, '--codex-home', $CodexHome,
               '--opencode-home', $OpencodeHome, '--antigravity-home', $AntigravityHome,
-              '--dsh-home', $DshHome, '--cursor-home', $CursorHome)
+              '--dsh-home', $DshHome, '--cursor-home', $CursorHome, '--pi-home', $PiHome)
 $mcpTool = Get-AlongTool 'configure_mcp.py'
 if ($mcpTool) {
     if ($RegisterMcp) {
@@ -516,6 +522,7 @@ if ($hookTool) {
             'antigravity' { $AntigravityHome }
             'opencode'    { $OpencodeHome }
             'dsh'         { $DshHome }
+            'pi'          { $PiHome }
             default       { $null }
         }
         if ($homeDir) {
@@ -564,6 +571,6 @@ if ($hasState) {
 }
 
 
-Write-Host "Done. Claude/Codex/Antigravity/DSH/Cursor skills register next session as /along-* (/along-init, /along-update, /along-dash, etc.); OpenCode picks up /commands, and all read AGENTS.md natively."
+Write-Host "Done. Claude/Codex/Antigravity/DSH/Cursor/Pi skills register next session as /along-* (/along-init, /along-update, /along-dash, etc.); OpenCode picks up /commands, and all read AGENTS.md natively."
 Write-Host "     MCP cleanup is reported per provider above (CLI execution via uvx is default; -RegisterMcp to opt in)."
 Write-Host "     To remove Along again: install.ps1 -Uninstall  (removes only what the manifest records)."

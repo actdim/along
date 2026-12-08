@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# install.sh - install the ALONG skills into Claude Code, Codex, OpenCode, Antigravity, DSH and/or Cursor.
+# install.sh - install the ALONG skills into Claude Code, Codex, OpenCode, Antigravity, DSH, Cursor and/or Pi.
 # For Linux / macOS (and Git Bash on Windows).
 #
-# Claude, Codex, Antigravity, DSH & Cursor use the same ~/.<tool>/skills/<name>/SKILL.md format -> the skill folders are copied verbatim.
+# Claude, Codex, Antigravity, DSH, Cursor & Pi use the same <agent-dir>/skills/<name>/SKILL.md format -> the skill folders are copied verbatim.
 # OpenCode uses flat ~/.config/opencode/commands/<name>.md commands -> generated from the same SKILL.md bodies;
 #   along-init's helper files (protocol.md, along_update.py, migrate_protocol.py) are placed in ~/.config/opencode/actdim-along/.
 # The ALONG-PROTOCOL itself is picked up natively via each repo's AGENTS.md (and .cursor/rules/along.mdc for Cursor).
 #
 # Usage:
 #   ./install.sh                        # all (default), copy
-#   ./install.sh --target=claude        # claude | codex | opencode | antigravity | dsh | cursor | both (claude+codex) | all
-#   ./install.sh --symlink              # symlink skill folders (claude/codex/antigravity/dsh/cursor); opencode commands are always generated
+#   ./install.sh --target=claude        # claude | codex | opencode | antigravity | dsh | cursor | pi | both (claude+codex) | all
+#   ./install.sh --symlink              # symlink skill folders (claude/codex/antigravity/dsh/cursor/pi); opencode commands are always generated
 #   ./install.sh --migrate              # also migrate this repository's .along/ structure
 #   ./install.sh --register-mcp         # opt in to code-review-graph MCP registration (default: CLI only)
 #   ./install.sh --uninstall            # remove exactly what the install manifest records
-#   ./install.sh --claude-home=DIR --codex-home=DIR --opencode-home=DIR --antigravity-home=DIR --dsh-home=DIR --cursor-home=DIR
+#   ./install.sh --claude-home=DIR --codex-home=DIR --opencode-home=DIR --antigravity-home=DIR --dsh-home=DIR --cursor-home=DIR --pi-home=DIR
 set -euo pipefail
 
 TARGET=all
@@ -31,6 +31,7 @@ OPENCODE_HOME="${OPENCODE_HOME:-$HOME/.config/opencode}"
 ANTIGRAVITY_HOME="${ANTIGRAVITY_HOME:-$HOME/.gemini/config}"
 DSH_HOME="${DSH_HOME:-$HOME/.dsh}"
 CURSOR_HOME="${CURSOR_HOME:-$HOME/.cursor}"
+PI_HOME="${PI_HOME:-${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}}"
 CACHE_DIR="${ALONG_CACHE_DIR:-$HOME/.cache/actdim-along/repo}"
 
 # Un-namespaced OpenCode commands from before the /along-* prefix. Kept at parity with
@@ -52,9 +53,27 @@ LEGACY_SKILLS=(
   "along-init-kb" "along-sync-kb" "along-search-kb" "along-context-sync"
 )
 
+_prev_flag=""
 for arg in "$@"; do
+  if [ -n "$_prev_flag" ]; then
+    case "$_prev_flag" in
+      --target)           TARGET="$arg" ;;
+      --along-home)       ALONG_HOME="$arg" ;;
+      --claude-home)      CLAUDE_HOME="$arg" ;;
+      --codex-home)       CODEX_HOME="$arg" ;;
+      --opencode-home)    OPENCODE_HOME="$arg" ;;
+      --antigravity-home) ANTIGRAVITY_HOME="$arg" ;;
+      --dsh-home)         DSH_HOME="$arg" ;;
+      --cursor-home)      CURSOR_HOME="$arg" ;;
+      --pi-home)          PI_HOME="$arg" ;;
+      --cache-dir)        CACHE_DIR="$arg" ;;
+    esac
+    _prev_flag=""
+    continue
+  fi
   case "$arg" in
     --target=*)           TARGET="${arg#*=}" ;;
+    --target)             _prev_flag="--target" ;;
     --symlink)            SYMLINK=1 ;;
     --install-deps)       INSTALL_DEPS=1 ;;
     --migrate)            MIGRATE=1 ;;
@@ -63,16 +82,30 @@ for arg in "$@"; do
     --include-unverified-mcp) INCLUDE_UNVERIFIED_MCP=1 ;;
     --no-path-update)     NO_PATH_UPDATE=1 ;;
     --along-home=*)       ALONG_HOME="${arg#*=}" ;;
+    --along-home)         _prev_flag="--along-home" ;;
     --claude-home=*)      CLAUDE_HOME="${arg#*=}" ;;
+    --claude-home)        _prev_flag="--claude-home" ;;
     --codex-home=*)       CODEX_HOME="${arg#*=}" ;;
+    --codex-home)         _prev_flag="--codex-home" ;;
     --opencode-home=*)    OPENCODE_HOME="${arg#*=}" ;;
+    --opencode-home)      _prev_flag="--opencode-home" ;;
     --antigravity-home=*) ANTIGRAVITY_HOME="${arg#*=}" ;;
+    --antigravity-home)   _prev_flag="--antigravity-home" ;;
     --dsh-home=*)         DSH_HOME="${arg#*=}" ;;
+    --dsh-home)           _prev_flag="--dsh-home" ;;
     --cursor-home=*)      CURSOR_HOME="${arg#*=}" ;;
+    --cursor-home)        _prev_flag="--cursor-home" ;;
+    --pi-home=*)          PI_HOME="${arg#*=}" ;;
+    --pi-home)            _prev_flag="--pi-home" ;;
     --cache-dir=*)        CACHE_DIR="${arg#*=}" ;;
+    --cache-dir)          _prev_flag="--cache-dir" ;;
     *) echo "unknown arg: $arg" >&2; exit 1 ;;
   esac
 done
+if [ -n "$_prev_flag" ]; then
+  echo "$_prev_flag needs a value" >&2
+  exit 1
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd || echo "")"
 
@@ -153,6 +186,7 @@ HOME_ARGS=(
   --antigravity-home "$ANTIGRAVITY_HOME"
   --dsh-home "$DSH_HOME"
   --cursor-home "$CURSOR_HOME"
+  --pi-home "$PI_HOME"
 )
 
 if [ "$UNINSTALL" -eq 1 ]; then
@@ -183,7 +217,7 @@ fi
 src="$SCRIPT_DIR/skills"
 [ -d "$src" ] || { echo "Source skills folder not found: $src" >&2; exit 1; }
 
-do_claude=0; do_codex=0; do_opencode=0; do_antigravity=0; do_dsh=0; do_cursor=0
+do_claude=0; do_codex=0; do_opencode=0; do_antigravity=0; do_dsh=0; do_cursor=0; do_pi=0
 case "$TARGET" in
   claude)      do_claude=1 ;;
   codex)       do_codex=1 ;;
@@ -191,9 +225,10 @@ case "$TARGET" in
   antigravity) do_antigravity=1 ;;
   dsh)         do_dsh=1 ;;
   cursor)      do_cursor=1 ;;
+  pi)          do_pi=1 ;;
   both)        do_claude=1; do_codex=1 ;;
-  all)         do_claude=1; do_codex=1; do_opencode=1; do_antigravity=1; do_dsh=1; do_cursor=1 ;;
-  *) echo "invalid --target: $TARGET (claude|codex|opencode|antigravity|dsh|cursor|both|all)" >&2; exit 1 ;;
+  all)         do_claude=1; do_codex=1; do_opencode=1; do_antigravity=1; do_dsh=1; do_cursor=1; do_pi=1 ;;
+  *) echo "invalid --target: $TARGET (claude|codex|opencode|antigravity|dsh|cursor|pi|both|all)" >&2; exit 1 ;;
 esac
 
 purge_legacy_skills() {
@@ -348,6 +383,10 @@ if [ "$do_cursor" -eq 1 ]; then
   install_skillfolders "$CURSOR_HOME"
   PROVIDER_ARGS+=(cursor)
 fi
+if [ "$do_pi" -eq 1 ]; then
+  install_skillfolders "$PI_HOME"
+  PROVIDER_ARGS+=(pi)
+fi
 
 # --- MCP cleanup / optional registration ---
 # By default, code-review-graph executes directly as a CLI engine via uvx (ADR-2026-09-27)
@@ -363,14 +402,14 @@ if [ -n "$PYTHON" ]; then
       --user-home "$(dirname "$CLAUDE_HOME")" --claude-home "$CLAUDE_HOME" \
       --codex-home "$CODEX_HOME" --opencode-home "$OPENCODE_HOME" \
       --antigravity-home "$ANTIGRAVITY_HOME" --dsh-home "$DSH_HOME" \
-      --cursor-home "$CURSOR_HOME" || true
+      --cursor-home "$CURSOR_HOME" --pi-home "$PI_HOME" || true
   else
     echo "-> code-review-graph MCP cleanup (CLI is default):"
     "$PYTHON" "$SCRIPT_DIR/scripts/configure_mcp.py" --clean "${mcp_args[@]}" \
       --user-home "$(dirname "$CLAUDE_HOME")" --claude-home "$CLAUDE_HOME" \
       --codex-home "$CODEX_HOME" --opencode-home "$OPENCODE_HOME" \
       --antigravity-home "$ANTIGRAVITY_HOME" --dsh-home "$DSH_HOME" \
-      --cursor-home "$CURSOR_HOME" || true
+      --cursor-home "$CURSOR_HOME" --pi-home "$PI_HOME" || true
   fi
 else
   echo "   (skipped: python3 not found, so no provider configuration was touched)"
@@ -387,6 +426,7 @@ if [ -n "$PYTHON" ] && [ -f "$SCRIPT_DIR/scripts/along_hook.py" ]; then
       opencode)    target_home="$OPENCODE_HOME" ;;
       antigravity) target_home="$ANTIGRAVITY_HOME" ;;
       dsh)         target_home="$DSH_HOME" ;;
+      pi)          target_home="$PI_HOME" ;;
     esac
     if [ -n "$target_home" ]; then
       "$PYTHON" "$SCRIPT_DIR/scripts/along_hook.py" install --runtime "$provider" --global --target-home "$target_home" || true
@@ -429,6 +469,6 @@ if [ -d "$SCRIPT_DIR/.along" ] || [ -d "$SCRIPT_DIR/.agents" ]; then
   fi
 fi
 
-echo "Done. Claude/Codex/Antigravity/DSH/Cursor skills register next session as /along-* (/along-init, /along-update, /along-dash, etc.); OpenCode picks up /commands, and all read AGENTS.md natively."
+echo "Done. Claude/Codex/Antigravity/DSH/Cursor/Pi skills register next session as /along-* (/along-init, /along-update, /along-dash, etc.); OpenCode picks up /commands, and all read AGENTS.md natively."
 echo "     MCP cleanup is reported per provider above (CLI execution via uvx is default; --register-mcp to opt in)."
 echo "     To remove Along again: ./install.sh --uninstall  (removes only what the manifest records)."

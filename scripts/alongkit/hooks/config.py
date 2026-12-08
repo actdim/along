@@ -551,6 +551,15 @@ def _extract_pre_tool_matchers(runtime_name: str, manifest: Any) -> Tuple[bool, 
             return has_before, ["*"] if has_before else []
         return False, []
 
+    if rt == "pi":
+        if isinstance(manifest, str):
+            has_tool_call = bool(re.search(r'pi\.on\(\s*["\']tool_call["\']', manifest))
+            return has_tool_call, ["*"] if has_tool_call else []
+        if isinstance(manifest, dict):
+            has_tool_call = bool(manifest.get("valid", True)) and "tool_call" not in (manifest.get("missing_hooks") or [])
+            return has_tool_call, ["*"] if has_tool_call else []
+        return False, []
+
     if not isinstance(manifest, dict):
         return False, []
 
@@ -607,6 +616,9 @@ def audit_manifest_coverage(
             manifest = get_dsh_hook_manifest(gates_file=gates_file)
         elif rt == "opencode":
             src = os.path.join(os.path.dirname(__file__), "opencode_plugin.js")
+            manifest = textio.read_text(src, strict=False) if os.path.isfile(src) else ""
+        elif rt == "pi":
+            src = os.path.join(os.path.dirname(__file__), "pi_extension.ts")
             manifest = textio.read_text(src, strict=False) if os.path.isfile(src) else ""
 
     required = runtime_gate_tool_union(gates_file=gates_file, event_type=HookEventType.PRE_TOOL_USE)
@@ -676,6 +688,8 @@ def audit_installed_hook_manifests(
                     candidates.append(("dsh", cand, "along hook install --runtime dsh --global"))
         except OSError:
             pass
+    pi_base = os.environ.get("PI_CODING_AGENT_DIR") or os.path.join(home, ".pi", "agent")
+    candidates.append(("pi", os.path.join(pi_base, "extensions", "along-gates.ts"), "along hook install --runtime pi --global"))
     if repo_root:
         candidates.extend([
             ("antigravity", os.path.join(repo_root, ".agents", "hooks.json"), "along hook install --runtime antigravity"),
@@ -684,6 +698,7 @@ def audit_installed_hook_manifests(
             ("codex", os.path.join(repo_root, ".codex", "hooks.json"), "along hook install --runtime codex"),
             ("cursor", os.path.join(repo_root, ".cursor", "hooks.json"), "along hook install --runtime cursor"),
             ("dsh", os.path.join(repo_root, ".dsh", DSH_HOOKS_FILE_NAME), "along hook install --runtime dsh"),
+            ("pi", os.path.join(repo_root, ".pi", "extensions", "along-gates.ts"), "along hook install --runtime pi"),
         ])
 
     results: List[Dict[str, Any]] = []
@@ -697,7 +712,7 @@ def audit_installed_hook_manifests(
             content = textio.read_text(path, strict=False)
             if not content.strip():
                 continue
-            data = json.loads(content)
+            data: Any = content if rt == "pi" else json.loads(content)
         except (OSError, ValueError):
             continue
         audit = audit_manifest_coverage(rt, data, gates_file=gates_file)
@@ -1259,6 +1274,51 @@ def install_opencode_hooks(
         return "failed", f"cannot write {plugin_file}: {exc}"
 
 
+def install_pi_hooks(
+    repo_root: Optional[str] = None,
+    dry_run: bool = False,
+    is_global: bool = False,
+    target_home: Optional[str] = None,
+) -> Tuple[str, str]:
+    """Scaffold or update along-gates.ts extension for Pi Coding Agent globally or in repo_root."""
+    if is_global:
+        base_dir = target_home or os.environ.get("PI_CODING_AGENT_DIR") or os.path.expanduser("~/.pi/agent")
+    else:
+        if not repo_root:
+            return "failed", "repo_root is required for local hook install"
+        base_dir = os.path.join(repo_root, ".pi")
+
+    extensions_dir = os.path.join(base_dir, "extensions")
+    extension_file = os.path.join(extensions_dir, "along-gates.ts")
+
+    src_ext = os.path.join(os.path.dirname(__file__), "pi_extension.ts")
+    if not os.path.isfile(src_ext):
+        return "failed", f"Source extension template not found: {src_ext}"
+
+    try:
+        extension_content = textio.read_text(src_ext, strict=False)
+    except OSError as exc:
+        return "failed", f"cannot read {src_ext}: {exc}"
+
+    if os.path.isfile(extension_file):
+        try:
+            existing = textio.read_text(extension_file, strict=False)
+            if existing.replace("\r\n", "\n") == extension_content.replace("\r\n", "\n"):
+                return "present", f"{extension_file}: already up to date"
+        except OSError:
+            pass
+
+    if dry_run:
+        return "dry-run", f"{extension_file}: would install Pi Along extension"
+
+    try:
+        os.makedirs(extensions_dir, exist_ok=True)
+        textio.write_text(extension_file, extension_content, newline="\n")
+        return "installed", f"{extension_file}: installed Pi Along extension"
+    except OSError as exc:
+        return "failed", f"cannot write {extension_file}: {exc}"
+
+
 #: DeepSeek Harness tool names the PreToolUse gates inspect. The bridge reads a
 #: pipe-separated pattern as literal alternatives matched against the harness tool name, so
 #: these must be the model-facing names (`read`, `write`, `pwsh`, ...) plus the catalogue
@@ -1655,7 +1715,19 @@ def purge_local_along_hooks(repo_root: str, recursive: bool = True, dry_run: boo
             except (OSError, ValueError):
                 pass
 
-        # 5. Purge workaround scripts/along_hook.py or .along/scripts/along_hook.py in consumer repos
+        # 5. Purge .pi/extensions/along-gates.ts
+        pi_ext = os.path.join(ctx, ".pi", "extensions", "along-gates.ts")
+        if os.path.isfile(pi_ext):
+            try:
+                content = textio.read_text(pi_ext, strict=False)
+                if "alongGatesExtension" in content or "along_hook.py" in content:
+                    if not dry_run:
+                        os.remove(pi_ext)
+                    actions.append(f"removed {pi_ext}")
+            except (OSError, ValueError):
+                pass
+
+        # 6. Purge workaround scripts/along_hook.py or .along/scripts/along_hook.py in consumer repos
         if not repo.is_dev_repo(ctx):
             for candidate_script in [
                 os.path.join(ctx, "scripts", "along_hook.py"),

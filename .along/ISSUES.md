@@ -43,7 +43,6 @@
 - [ ] `(feat)` [openclaw-and-hermes-agent-integration](ISSUES/feat--openclaw-and-hermes-agent-integration.md)
 - [ ] `(feat)` [operational-assets-and-playbooks](ISSUES/feat--operational-assets-and-playbooks.md)
 - [ ] `(feat)` [per-model-rework-metrics](ISSUES/feat--per-model-rework-metrics.md)
-- [ ] `(feat)` [pi-harness-support](ISSUES/feat--pi-harness-support.md) - plan approved
 - [ ] `(feat)` [planning-fields-and-ordering-gates](ISSUES/feat--planning-fields-and-ordering-gates.md)
 - [ ] `(feat)` [session-commit-binding](ISSUES/feat--session-commit-binding.md)
 - [ ] `(feat)` [subagent-execution-discipline](ISSUES/feat--subagent-execution-discipline.md)
@@ -61,8 +60,8 @@
 
 ## Done (recent)
 - [x] `(feat)` [webdev-checklist-ps1-workflow](ISSUES/done/feat--webdev-checklist-ps1-workflow.md)
+- [x] `(feat)` [pi-harness-support](ISSUES/done/feat--pi-harness-support.md)
 - [x] `(feat)` [orchestrator-webdev-pipeline](ISSUES/done/feat--orchestrator-webdev-pipeline.md)
 - [x] `(bug)` [dashboard-search-modal-input](ISSUES/done/bug--dashboard-search-modal-input.md)
 - [x] `(feat)` [universal-pipeline-orchestrator](ISSUES/done/feat--universal-pipeline-orchestrator.md)
-- [x] `(feat)` [webdev-dashboard-visual-testing](ISSUES/done/feat--webdev-dashboard-visual-testing.md)
-<!-- 390 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 391 older completed issue(s) archived in .along/ISSUES/done/ -->

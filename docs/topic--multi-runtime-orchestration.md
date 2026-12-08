@@ -5,7 +5,7 @@ title: Multi-Runtime Orchestration, Named Profiles & OpenObserve Observability
 type: architecture
 created: 2026-11-14
 updated: 2026-12-08
-tags: [orchestration, profiles, pipeline, opencode, antigravity, claude, codex, deepseek, envcfg, caching, openobserve, telemetry, worktree]
+tags: [orchestration, profiles, pipeline, opencode, antigravity, claude, codex, deepseek, pi, envcfg, caching, openobserve, telemetry, worktree]
 sources:
   - path: scripts/alongkit/orchestrator.py
   - path: scripts/alongkit/orchestration_profiles.py
@@ -18,6 +18,7 @@ sources:
   - path: scripts/alongkit/runner/codex.py
   - path: scripts/alongkit/runner/deepseek.py
   - path: scripts/alongkit/runner/opencode.py
+  - path: scripts/alongkit/runner/pi.py
   - path: scripts/alongkit/runner/antigravity.py
   - path: scripts/alongkit/telemetry/otlp.py
 ---
@@ -28,7 +29,7 @@ sources:
 
 Engineering tasks vary widely in complexity. A single-file bugfix or typo correction does not warrant multi-agent decomposition, while complex refactorings benefit from specialized models (such as an advanced model for architecture and planning, a cost-efficient or local code model for step implementation, and an independent model for code review).
 
-To prevent operational overhead and excessive token consumption, Along separates task execution into configurable **Orchestration Profiles**. These profiles govern which agent runtime harnesses (Claude Code, OpenAI Codex, OpenCode, Google Antigravity) execute each phase, while streaming real-time OpenTelemetry (OTel) traces to an analytical backend such as **OpenObserve**.
+To prevent operational overhead and excessive token consumption, Along separates task execution into configurable **Orchestration Profiles**. These profiles govern which agent runtime harnesses (Claude Code, OpenAI Codex, OpenCode, Google Antigravity, DeepSeek Harness, Pi Coding Agent) execute each phase, while streaming real-time OpenTelemetry (OTel) traces to an analytical backend such as **OpenObserve**.
 
 ---
 
@@ -196,7 +197,7 @@ along orchestrate pipeline webdev-verify --from-stage verify_browser --set out=s
 
 #### Runner `effort`, `allow_adhoc`, `RunResult.text` & Windows Prompt Transport
 
-- **`effort` mapping**: `ClaudeCodeRunner` emits `--effort <level>`; `OpenCodeRunner` formats `-m <model>#<effort>` when no `#` is present (warning on stderr if `model` is unset); `CodexRunner`, `DeepSeekHarnessRunner`, and `BaseRunner` warn on stderr without failing. Exposed on `along run <runtime> --effort <level>`.
+- **`effort` mapping**: `ClaudeCodeRunner` emits `--effort <level>`; `PiRunner` emits `--thinking <level>` (unless `--thinking` is already in `extra_args`); `OpenCodeRunner` formats `-m <model>#<effort>` when no `#` is present (warning on stderr if `model` is unset); `CodexRunner`, `DeepSeekHarnessRunner`, and `BaseRunner` warn on stderr without failing. Exposed on `along run <runtime> --effort <level>`.
 - **`allow_adhoc` & `RunResult.text`**: Standalone pipeline stages pass `allow_adhoc=True` so `BaseRunner.execute_run()` keeps records in memory without writing `.along/.session/adhoc/`. All adapters populate `RunResult.text` and `record["text"]`.
 - **OpenCode Windows `--file` transport**: On Windows (`os.name == "nt"`), multiline or `>4000` char prompts are written to a temporary `.md` file passed via `--file` and unlinked unconditionally in `finally:` (leaking zero files in `dry_run` or pure `build_command()`).
 
@@ -220,7 +221,7 @@ Recommendations for cache-compatible operation:
 3. Monitor `cache_hit_ratio_pct` via `format_usage_summary` output surfaced by `along run`, `along wrap`, and `along doctor` (computed as `round(cache_read_tokens / (input_tokens + cache_read_tokens) * 100, 1)`). `DeepSeekHarnessRunner` (`scripts/alongkit/runner/deepseek.py`) and `OpenCodeRunner` (`scripts/alongkit/runner/opencode.py`) normalize `cache_read_tokens`, `prompt_cache_hit_tokens`, and `step_finish.part.tokens.cache.read` automatically.
 
 #### Headless Prompt Delivery (`brief_via_stdin`) & Timeout Safety Net
-- **Stdin vs positional CLI delivery**: `BaseRunner`, `ClaudeCodeRunner`, `CodexRunner`, and `DeepSeekHarnessRunner` default to `brief_via_stdin = True` (passing `"-"` and streaming the prompt over `stdin`) to stay below OS command-line limits such as Windows `cmd.exe` 8191-character limits. `OpenCodeRunner` defaults to `brief_via_stdin = False` because OpenCode 2.3.2+ expects the prompt as a positional CLI argument (`opencode run --format json ... <prompt>`). When wrapping custom DSH-compatible binaries that expect a positional argument rather than stdin, instantiate `DeepSeekHarnessRunner(..., brief_via_stdin=False)`.
+- **Stdin vs positional CLI delivery**: `BaseRunner`, `ClaudeCodeRunner`, `CodexRunner`, `DeepSeekHarnessRunner`, and `PiRunner` (`pi -p --mode json --no-session`) default to `brief_via_stdin = True` (passing `"-"` where required and streaming the prompt over `stdin`) to stay below OS command-line limits such as Windows `cmd.exe` 8191-character limits. `OpenCodeRunner` defaults to `brief_via_stdin = False` because OpenCode 2.3.2+ expects the prompt as a positional CLI argument (`opencode run --format json ... <prompt>`). When wrapping custom DSH-compatible binaries that expect a positional argument rather than stdin, instantiate `DeepSeekHarnessRunner(..., brief_via_stdin=False)`.
 - **Timeout safety net**: If a headless CLI expects positional arguments while receiving stdin (or stalls against an unresponsive endpoint), an unbounded `communicate()` call hangs indefinitely. `DeepSeekHarnessRunner` enforces a positive timeout safety net (`DEFAULT_TIMEOUT_SECONDS = 600`, overridable via `timeout` or `timeout_seconds`), terminating the full child process tree via `proc.kill_process_tree` on `subprocess.TimeoutExpired` and returning a structured `outcome: "timeout"`, `exit_code: 124` run record.
 
 ---

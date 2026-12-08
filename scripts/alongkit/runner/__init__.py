@@ -19,6 +19,7 @@ from .codex import CodexRunner
 from .deepseek import DeepSeekHarnessRunner, format_usage_summary
 from .generic import GenericCliRunner
 from .opencode import OpenCodeRunner
+from .pi import PiRunner
 from .stream import ChunkedStreamSupervisor
 
 RUNNER_MAP: Dict[str, Type[BaseRunner]] = {
@@ -29,6 +30,7 @@ RUNNER_MAP: Dict[str, Type[BaseRunner]] = {
     "deepseek-harness": DeepSeekHarnessRunner,
     "dsh": DeepSeekHarnessRunner,
     "opencode": OpenCodeRunner,
+    "pi": PiRunner,
     "generic": GenericCliRunner,
 }
 
@@ -52,6 +54,7 @@ __all__ = [
     "DeepSeekHarnessRunner",
     "GenericCliRunner",
     "OpenCodeRunner",
+    "PiRunner",
     "RunResult",
     "format_usage_summary",
     "get_runner",

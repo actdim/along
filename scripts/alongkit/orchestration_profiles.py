@@ -42,6 +42,7 @@ VALID_RUNTIMES: Tuple[str, ...] = (
     "deepseek-harness",
     "dsh",
     "opencode",
+    "pi",
     "generic",
 )
 

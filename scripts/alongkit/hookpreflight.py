@@ -35,6 +35,7 @@ from . import repo
 #: Read and search tools, by the names the runtimes send (before adapter mapping).
 READ_TOOLS: frozenset = frozenset({
     "Read", "Grep", "Glob", "LS",
+    "read", "grep", "find", "ls",
     "view_file", "read_file", "grep_search", "find_by_name", "list_dir", "list_directory",
 })
 
@@ -73,8 +74,8 @@ def payload_cwd(payload: Dict[str, Any]) -> str:
 
 
 def _tool(payload: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
-    name = payload.get("tool_name")
-    args = payload.get("tool_input")
+    name = payload.get("tool_name") or payload.get("toolName")
+    args = payload.get("tool_input") if payload.get("tool_input") is not None else payload.get("input")
     call = payload.get("toolCall")
     if not name and isinstance(call, dict):
         name, args = call.get("name"), call.get("args")
@@ -86,6 +87,7 @@ def _tool(payload: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
 _SILENT_ALLOW_RUNTIMES = frozenset({
     "claude", "claudecode", "claude-code", "codex", "openaicodex", "openai-codex", "openai",
     "generic", "cli", "generic-cli", "generic_cli", "cursor", "opencode", "open-code",
+    "pi", "pi-coding-agent",
 })
 
 

@@ -130,8 +130,8 @@ def main() -> int:
         parser.add_argument(
             "--runtime",
             default="antigravity",
-            choices=["antigravity", "claude", "codex", "cursor", "opencode", "dsh", "all"],
-            help="Target runtime (antigravity, claude, codex, cursor, opencode, dsh, all)",
+            choices=["antigravity", "claude", "codex", "cursor", "opencode", "dsh", "pi", "all"],
+            help="Target runtime (antigravity, claude, codex, cursor, opencode, dsh, pi, all)",
         )
         parser.add_argument("--global", dest="is_global", action="store_true", help="Install hooks globally in user home")
         parser.add_argument("--target-home", default=None, help="Target home directory for global installation")
@@ -159,6 +159,7 @@ def main() -> int:
             install_cursor_hooks,
             install_dsh_hooks,
             install_opencode_hooks,
+            install_pi_hooks,
         )
 
         statuses = []
@@ -199,6 +200,13 @@ def main() -> int:
 
         if args.runtime in ("dsh", "all"):
             status, msg = install_dsh_hooks(
+                repo_root, dry_run=args.dry_run, is_global=args.is_global, target_home=args.target_home
+            )
+            print(f"-> [Along Hook] {msg}")
+            statuses.append(status)
+
+        if args.runtime in ("pi", "all"):
+            status, msg = install_pi_hooks(
                 repo_root, dry_run=args.dry_run, is_global=args.is_global, target_home=args.target_home
             )
             print(f"-> [Along Hook] {msg}")
@@ -315,7 +323,7 @@ def main() -> int:
         parser.add_argument(
             "--runtime",
             default="generic",
-            help="Target agent runtime (antigravity, claude, codex, cursor, opencode, generic)",
+            help="Target agent runtime (antigravity, claude, codex, cursor, opencode, dsh, pi, generic)",
         )
         parser.add_argument(
             "--mode",
@@ -349,7 +357,7 @@ def main() -> int:
     parser.add_argument(
         "--runtime",
         default="antigravity",
-        help="Target agent runtime (antigravity, claude, codex, cursor, opencode, generic)",
+        help="Target agent runtime (antigravity, claude, codex, cursor, opencode, dsh, pi, generic)",
     )
     parser.add_argument(
         "--event",
