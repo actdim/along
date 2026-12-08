@@ -427,13 +427,20 @@ class TestScenarioValidatorAndTurnkeyFolders(unittest.TestCase):
                 else:
                     os.environ["ALONG_WEBDEV_HERMETIC"] = old_herm
 
-        # Verify pipeline.yaml loads and dry-runs cleanly
+        # Verify pipeline.yaml loads and dry-runs cleanly, omitting -m when ALONG_OPENCODE_MODEL is unset
         pipe_path = os.path.join(smoke_dir, "pipeline.yaml")
-        cfg = orchestration_profiles.load_pipeline_config(pipe_path, repo_root=repo_root)
-        self.assertEqual([s["id"] for s in cfg["stages"]], ["compile-skeleton", "synthesize-scenario"])
-        dry_res = orchestrator.run_pipeline_orchestration(pipe_path, repo_root=repo_root, dry_run=True)
-        self.assertEqual(dry_res["status"], "dry-run")
-        self.assertEqual(len(dry_res["stages"]), 2)
+        isolated_pipe = os.path.join(self.temp_repo, "pipeline.yaml")
+        shutil.copy2(pipe_path, isolated_pipe)
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("ALONG_OPENCODE_MODEL", None)
+            cfg = orchestration_profiles.load_pipeline_config(isolated_pipe, repo_root=self.temp_repo)
+            self.assertEqual([s["id"] for s in cfg["stages"]], ["compile-skeleton", "synthesize-scenario"])
+            self.assertIsNone(cfg["defaults"]["model"])
+            self.assertIsNone(cfg["stages"][1]["model"])
+            dry_res = orchestrator.run_pipeline_orchestration(isolated_pipe, repo_root=self.temp_repo, dry_run=True)
+            self.assertEqual(dry_res["status"], "dry-run")
+            self.assertEqual(len(dry_res["stages"]), 2)
+            self.assertNotIn("-m", dry_res["stages"][1]["command"])
 
 
 if __name__ == "__main__":

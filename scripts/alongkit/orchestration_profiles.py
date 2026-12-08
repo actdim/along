@@ -318,6 +318,14 @@ def substitute_vars(obj: Any, vars_map: Mapping[str, str]) -> Any:
     return _walk(obj)
 
 
+def _normalize_opt_str(value: Any) -> Optional[str]:
+    """Return stripped non-empty string or None when unset/blank."""
+    if value is None:
+        return None
+    cleaned = str(value).strip()
+    return cleaned or None
+
+
 def _normalize_stage_dict(raw_stage: Dict[str, Any], idx: int, defaults: Dict[str, Any]) -> Dict[str, Any]:
     """Normalize a stage entry (run: or agent:) into a flat canonical stage dictionary."""
     stage = copy.deepcopy(raw_stage)
@@ -357,10 +365,10 @@ def _normalize_stage_dict(raw_stage: Dict[str, Any], idx: int, defaults: Dict[st
     else:
         stage["runtime"] = str(stage["runtime"]).strip().lower()
 
-    if stage.get("model") is None and defaults.get("model") is not None:
-        stage["model"] = defaults.get("model")
-    if stage.get("effort") is None and defaults.get("effort") is not None:
-        stage["effort"] = defaults.get("effort")
+    stage_model = _normalize_opt_str(stage.get("model"))
+    stage["model"] = stage_model if stage_model is not None else _normalize_opt_str(defaults.get("model"))
+    stage_effort = _normalize_opt_str(stage.get("effort"))
+    stage["effort"] = stage_effort if stage_effort is not None else _normalize_opt_str(defaults.get("effort"))
     if stage.get("timeout") is None and defaults.get("timeout") is not None:
         stage["timeout"] = defaults.get("timeout")
     if stage.get("working_dir") is None and defaults.get("working_dir") is not None:
@@ -678,6 +686,10 @@ def resolve_pipeline_config(
         raise ValueError(f"Invalid pipeline in '{label}': {'; '.join(errors)}")
 
     defaults = copy.deepcopy(data.get("defaults") or {})
+    if "model" in defaults:
+        defaults["model"] = _normalize_opt_str(defaults.get("model"))
+    if "effort" in defaults:
+        defaults["effort"] = _normalize_opt_str(defaults.get("effort"))
     if overrides:
         if overrides.get("runtime"):
             defaults["runtime"] = str(overrides["runtime"]).strip().lower()
@@ -880,5 +892,14 @@ def resolve_orchestration_profile(
             for r_name, r_cfg in role_overrides.items():
                 if r_name in SUPPORTED_ROLES and isinstance(r_cfg, dict):
                     profile_data.setdefault("roles", {}).setdefault(r_name, {}).update(r_cfg)
+
+    roles_map = profile_data.get("roles")
+    if isinstance(roles_map, dict):
+        for r_cfg in roles_map.values():
+            if isinstance(r_cfg, dict):
+                if "model" in r_cfg:
+                    r_cfg["model"] = _normalize_opt_str(r_cfg.get("model"))
+                if "effort" in r_cfg:
+                    r_cfg["effort"] = _normalize_opt_str(r_cfg.get("effort"))
 
     return profile_data

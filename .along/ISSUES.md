@@ -62,6 +62,6 @@
 - [x] `(feat)` [webdev-checklist-ps1-workflow](ISSUES/done/feat--webdev-checklist-ps1-workflow.md)
 - [x] `(feat)` [pi-harness-support](ISSUES/done/feat--pi-harness-support.md)
 - [x] `(feat)` [orchestrator-webdev-pipeline](ISSUES/done/feat--orchestrator-webdev-pipeline.md)
+- [x] `(bug)` [pipeline-harness-default-model](ISSUES/done/bug--pipeline-harness-default-model.md)
 - [x] `(bug)` [dashboard-search-modal-input](ISSUES/done/bug--dashboard-search-modal-input.md)
-- [x] `(feat)` [universal-pipeline-orchestrator](ISSUES/done/feat--universal-pipeline-orchestrator.md)
-<!-- 391 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 392 older completed issue(s) archived in .along/ISSUES/done/ -->

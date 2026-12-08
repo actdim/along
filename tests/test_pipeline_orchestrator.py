@@ -360,6 +360,22 @@ class TestRunnerUpgrades(unittest.TestCase):
                 inst.build_command("ping")
             self.assertIn("has no unified effort flag", err_buf.getvalue())
 
+    def test_unset_or_blank_model_omits_cli_model_flag_for_all_runners(self) -> None:
+        runners = (ClaudeCodeRunner, CodexRunner, OpenCodeRunner, DeepSeekHarnessRunner, PiRunner)
+        for r_cls in runners:
+            for blank_val in (None, "", "   "):
+                inst = r_cls(
+                    repo_root=self.repo,
+                    allow_adhoc=True,
+                    binary_path="bin-x",
+                    model=blank_val,
+                )
+                self.assertIsNone(inst.model)
+                with mock.patch.object(inst, "validate_runtime_version", return_value=None) if hasattr(inst, "validate_runtime_version") else mock.MagicMock():
+                    cmd = inst.build_command("ping")
+                self.assertNotIn("-m", cmd, f"{r_cls.__name__} emitted -m for {blank_val!r}: {cmd}")
+                self.assertNotIn("--model", cmd, f"{r_cls.__name__} emitted --model for {blank_val!r}: {cmd}")
+
     def test_opencode_windows_multiline_prompt_file_and_cleanup(self) -> None:
         multiline = "Line 1\nLine 2\nLine 3"
         oc = OpenCodeRunner(
@@ -1081,6 +1097,36 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
             finally:
                 if os.path.isfile(pipe_file):
                     os.unlink(pipe_file)
+
+    def test_unset_env_model_normalizes_to_none_and_omits_opencode_flag(self) -> None:
+        isolated_pipe = os.path.join(self.repo, "opencode-two-stage.yaml")
+        shutil.copy2(PIPELINE_FIXTURE_PATH, isolated_pipe)
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("ALONG_OPENCODE_MODEL", None)
+            cfg = orchestration_profiles.load_pipeline_config(isolated_pipe, repo_root=self.repo)
+            self.assertIsNone(cfg["defaults"]["model"])
+            self.assertIsNone(cfg["stages"][0]["model"])
+            dry_res = orchestrator.run_pipeline_orchestration(
+                isolated_pipe,
+                repo_root=self.repo,
+                dry_run=True,
+                runner_factory=lambda runtime, **kw: OpenCodeRunner(binary_path="opencode-bin", **kw),
+            )
+            self.assertEqual(dry_res["status"], "dry-run")
+            self.assertIsNone(dry_res["stages"][0]["model"])
+            self.assertNotIn("-m", dry_res["stages"][0]["command"])
+
+            # Explicit CLI override still applies cleanly
+            dry_override = orchestrator.run_pipeline_orchestration(
+                isolated_pipe,
+                repo_root=self.repo,
+                overrides={"model": "provider/custom-model"},
+                dry_run=True,
+                runner_factory=lambda runtime, **kw: OpenCodeRunner(binary_path="opencode-bin", **kw),
+            )
+            self.assertEqual(dry_override["stages"][0]["model"], "provider/custom-model")
+            self.assertIn("-m", dry_override["stages"][0]["command"])
+            self.assertIn("provider/custom-model", dry_override["stages"][0]["command"])
 
 
 class TestLiveOpenCodePipeline(unittest.TestCase):

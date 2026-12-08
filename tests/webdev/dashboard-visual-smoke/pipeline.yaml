@@ -6,7 +6,7 @@ vars:
   out_scenario: "testing/dashboard-visual-smoke/scenario.yaml"
 defaults:
   runtime: opencode
-  model: "${env:ALONG_OPENCODE_MODEL:-DeepSeek-A}"
+  model: "${env:ALONG_OPENCODE_MODEL}"
   timeout: 300
 stages:
   - id: compile-skeleton

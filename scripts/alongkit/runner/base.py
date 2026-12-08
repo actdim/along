@@ -22,6 +22,14 @@ import uuid
 from .. import entities, envcfg, handoff, proc, repo, session
 
 
+def _normalize_runner_opt(value: Any) -> Optional[str]:
+    """Return stripped non-empty option string or None when unset/blank."""
+    if value is None:
+        return None
+    cleaned = str(value).strip()
+    return cleaned or None
+
+
 def merge_args(base: List[str], extra: List[str], value_flags: Optional[Set[str]] = None) -> List[str]:
     """Merge extra CLI arguments into base, skipping flags already present in base.
 
@@ -137,7 +145,7 @@ class BaseRunner:
         self.repo_root = os.path.abspath(repo_root) if repo_root else (repo.find_repo_root() or os.getcwd())
         self.issue_slug = issue_slug
         self.run_id = str(run_id) if run_id is not None else uuid.uuid4().hex
-        self.model = model
+        self.model = _normalize_runner_opt(model)
         self.timeout = timeout
         self.binary_path = binary_path
         self.dry_run = bool(dry_run)
@@ -146,7 +154,7 @@ class BaseRunner:
         self.role = role
         self.env_passthrough = list(env_passthrough) if env_passthrough is not None else []
         self.allow_adhoc = bool(allow_adhoc)
-        self.effort = effort
+        self.effort = _normalize_runner_opt(effort)
         self.last_result: Optional[RunResult] = None
 
     @classmethod
@@ -320,8 +328,10 @@ class BaseRunner:
         persist_run = not (self.allow_adhoc and not has_explicit_issue)
         effective_run_id = str(run_id) if run_id is not None else self.run_id
         self.run_id = effective_run_id
-        effective_model = model if model is not None else self.model
-        effective_effort = effort if effort is not None else self.effort
+        norm_model = _normalize_runner_opt(model)
+        effective_model = norm_model if norm_model is not None else _normalize_runner_opt(self.model)
+        norm_effort = _normalize_runner_opt(effort)
+        effective_effort = norm_effort if norm_effort is not None else _normalize_runner_opt(self.effort)
         effective_timeout = timeout if timeout is not None else self.timeout
         is_dry_run = self.dry_run if dry_run is None else bool(dry_run)
         start_iso = session._utc_now_iso()

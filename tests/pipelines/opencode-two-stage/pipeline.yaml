@@ -4,7 +4,7 @@ vars:
   out_dir: "testing/opencode-smoke"
 defaults:
   runtime: opencode
-  model: "${env:ALONG_OPENCODE_MODEL:-DeepSeek-A}"
+  model: "${env:ALONG_OPENCODE_MODEL}"
   timeout: 180
 stages:
   - id: summarize

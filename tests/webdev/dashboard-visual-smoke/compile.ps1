@@ -1,7 +1,7 @@
 # compile.ps1 - Compile Dashboard Markdown checklist into a strictly validated WebDev scenario via universal pipeline orchestrator.
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tests/webdev/dashboard-visual-smoke/compile.ps1 -DryRun
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tests/webdev/dashboard-visual-smoke/compile.ps1 -Model DeepSeek-A
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tests/webdev/dashboard-visual-smoke/compile.ps1 -Model provider/model
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tests/webdev/dashboard-visual-smoke/compile.ps1 -OutFile tests/webdev/dashboard-visual-smoke/scenario.yaml -Run
 
 param(
