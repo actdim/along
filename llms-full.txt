@@ -10,7 +10,7 @@
 
 [![Tests](https://github.com/actdim/along/actions/workflows/tests.yml/badge.svg)](https://github.com/actdim/along/actions/workflows/tests.yml) - Python 3.10-3.13 on Linux and Windows.
 
-ActDim Along is a provider-agnostic context and memory protocol for AI coding agents (`ALONG-PROTOCOL v4.9.1`) that provides persistent in-repo task tracking, an evergreen architecture wiki, and quality gates across Claude Code, Google Antigravity, OpenAI Codex, OpenCode, DeepSeek Harness, and Cursor.
+ActDim Along is a provider-agnostic context and memory protocol for AI coding agents (`ALONG-PROTOCOL v4.9.1`) that provides persistent in-repo task tracking, an evergreen architecture wiki, and quality gates across Claude Code, Google Antigravity, OpenAI Codex, OpenCode, DeepSeek Harness, Cursor, and Pi Coding Agent.
 
 ---
 
@@ -28,7 +28,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubus
 curl -fsSL https://raw.githubusercontent.com/actdim/along/main/install.sh | bash
 ```
 
-The installer bootstraps the repository into `~/.cache/actdim-along/repo` (via shallow `git clone` or archive fallback) and configures skills across Claude Code, OpenAI Codex, Google Antigravity, OpenCode, DeepSeek Harness, and Cursor (`~/.cursor/skills/`). Global Cursor hooks remain opt-in (`along hook install --runtime cursor --global`), while `along init` scaffolds a create-only `.cursor/rules/along.mdc` pointer rule at architecture roots.
+The installer bootstraps the repository into `~/.cache/actdim-along/repo` (via shallow `git clone` or archive fallback) and configures skills across Claude Code, OpenAI Codex, Google Antigravity, OpenCode, DeepSeek Harness, Cursor (`~/.cursor/skills/`), and Pi Coding Agent (`~/.pi/agent/skills/` or `$PI_CODING_AGENT_DIR/skills/`). Global Cursor hooks remain opt-in (`along hook install --runtime cursor --global`), while `along init` scaffolds a create-only `.cursor/rules/along.mdc` pointer rule at architecture roots.
 
 ### Python Package Installation (Core vs. Extras)
 
@@ -88,7 +88,7 @@ Along addresses these challenges through a dual-tier structure: an evergreen arc
 | **Persistent In-Repo Memory** | Durable, git-tracked memory (`.along/`): DAG issues (spikes and `risk`-tagged blockers included), append-only ADR logs, milestones, and session records that travel with the codebase. |
 | **Autonomous Multi-Agent Teams** | Sequential living-plan state machine (`along-team`): Supervisor -> Scout -> Architect -> Implementer -> Reviewer with session blackboards, retry limits, and single-agent degradation. |
 | **Runtime Worktree Workspace Isolation** | Ephemeral Git worktree isolation (`along worktree`, `/along-team --worktree`) satisfying the 3-part Environment Readiness Contract: NTFS junctions / symlinks for dependencies (`node_modules`, `.venv`), `.env` configuration copying, real-time session blackboard sharing, and Windows file lock resilient teardown. |
-| **Runtime Mechanical Prose Enforcement** | Active agent lifecycle interception (`PreToolUse`, `Stop`) turning markdown guidelines into hard runtime errors across Claude Code, Antigravity, Codex, OpenCode, DeepSeek Harness, and optionally Cursor (`along hook install --runtime cursor`), with machine-checked bi-directional traceability (`along hook verify`). |
+| **Runtime Mechanical Prose Enforcement** | Active agent lifecycle interception (`PreToolUse`, `Stop`) turning markdown guidelines into hard runtime errors across Claude Code, Antigravity, Codex, OpenCode, DeepSeek Harness, Pi Coding Agent, and optionally Cursor (`along hook install --runtime cursor`), with machine-checked bi-directional traceability (`along hook verify`). |
 | **Token-Efficient LLM-Wiki (`docs/`)** | Modular knowledge base with in-place source provenance, SHA-256 drift detection, deterministic `llms.txt` compilation, and targeted snippet search (`along-kb-search`) avoiding full-file context ingestion. |
 | **Stack-Agnostic Lifecycle & Polyglot Hooks** | Unified agent execution contract (`/along-build`, `/along-test`, `/along-dev`, `/along-version-bump`, `/along-dep-scan`) with zero-config stack auto-detection and polyglot repository hooks (`.along/scripts/` in Python, Bash, PowerShell, Batch). |
 | **Zero-Conflict Git Concurrency** | Single Source of Truth (SSOT) atomic files vs compiled projections (`ISSUES.md`, `INDEX.md`), union merges (`merge=union`), and decentralized date-slug ADRs that avoid collisions in parallel branches. |
@@ -168,9 +168,9 @@ This repository follows the **ActDim Along Protocol** for AI agent context, pers
 - **Dual-Tier Memory**: Evergreen LLM-Wiki in `docs/` and living governance memory in `.along/` survive across all AI sessions.
 - **Zero-Vector Unified Retrieval**: Fast local snippet search across architecture, decisions, and issues returning bounded snippets (<= 150 words) without full-file ingestion or external database dependencies.
 - **Runtime Worktree Isolation**: Autonomous agent tasks execute in isolated Git worktrees with automatic dependency linking, preserving clean developer checkouts.
-- **Mechanical Quality Gates**: Protocol rules, clean typography, and issue bindings are mechanically enforced before tools execute in runtimes where Along's hooks are active (Claude Code, Antigravity, Codex, OpenCode, DeepSeek Harness, and optionally Cursor via `along hook install --runtime cursor`); elsewhere (and in Cursor by default before hooks are installed) they are advisory. The portable baseline for every committer is the CI job `along gates check --ci` plus opt-in git hooks (`along hooks install --git`).
+- **Mechanical Quality Gates**: Protocol rules, clean typography, and issue bindings are mechanically enforced before tools execute in runtimes where Along's hooks are active (Claude Code, Antigravity, Codex, OpenCode, DeepSeek Harness, Pi Coding Agent, and optionally Cursor via `along hook install --runtime cursor`); elsewhere (and in Cursor by default before hooks are installed) they are advisory. The portable baseline for every committer is the CI job `along gates check --ci` plus opt-in git hooks (`along hooks install --git`).
 - **Standardized Lifecycle Contract**: Unified commands for build, test, dev, release, and dependency discovery via pluggable `.along/scripts/` hooks.
-- **Provider-Agnostic**: Compatible out of the box with **Claude Code**, **Google Antigravity**, **OpenAI Codex**, **OpenCode**, **DeepSeek Harness**, and **Cursor** (`.cursor/rules/along.mdc` + `~/.cursor/skills/`).
+- **Provider-Agnostic**: Compatible out of the box with **Claude Code**, **Google Antigravity**, **OpenAI Codex**, **OpenCode**, **DeepSeek Harness**, **Pi Coding Agent** (`~/.pi/agent/skills/`), and **Cursor** (`.cursor/rules/along.mdc` + `~/.cursor/skills/`).
 ````
 
 ---
@@ -186,7 +186,7 @@ The repository's complete technical specification is maintained as a living LLM-
 | **Domain Model & Entities** | Machine-parseable schemas for Issues, ADRs, Milestones, and Sessions. | [Domain Model & Entity Ecosystem](./docs/topic--domain-model.md) |
 | **Setup & Workflows** | Installation matrix, repository onboarding, and session lifecycle. | [Setup, Installation & Workflows](./docs/topic--setup-and-workflow.md) |
 | **LLM-Wiki Architecture** | Andrej Karpathy paradigm, source isolation, and token efficiency. | [LLM-Wiki Architecture & Paradigm](./docs/topic--llm-wiki-architecture.md) |
-| **Runtime Hooks & Gates** | Agent lifecycle interception harness across Antigravity, Claude, Codex, OpenCode, DeepSeek Harness, and optional Cursor hooks, plus the runtime capability matrix: where gates are mechanical and where (Claude Cowork, Cursor by default) they are advisory. | [Runtime Lifecycle Hooks & Mechanical Gates](./docs/topic--runtime-hooks-and-gates.md) |
+| **Runtime Hooks & Gates** | Agent lifecycle interception harness across Antigravity, Claude, Codex, OpenCode, DeepSeek Harness, Pi Coding Agent, and optional Cursor hooks, plus the runtime capability matrix: where gates are mechanical and where (Claude Cowork, Cursor by default) they are advisory. | [Runtime Lifecycle Hooks & Mechanical Gates](./docs/topic--runtime-hooks-and-gates.md) |
 | **Declarative Gates & Traceability** | Extensible YAML gate engine and bi-directional machine-checked matrix. | [Declarative Gate Engine & Traceability Matrix](./docs/topic--declarative-gates-and-traceability.md) |
 
 ## Automation Skills Reference (Grouped by Workflow Phase)
@@ -666,6 +666,7 @@ flowchart TD
         OC["OpenCode (~/.config/opencode)"]
         AG["Antigravity (~/.gemini/config)"]
         CR["Cursor (~/.cursor)"]
+        PI["Pi Coding Agent (~/.pi/agent)"]
     end
 
     subgraph MemoryLayer["Repository Persistent Memory (.along/ & docs/)"]
@@ -692,6 +693,7 @@ flowchart TD
     OC --> AGENTS
     AG --> AGENTS
     CR --> AGENTS
+    PI --> AGENTS
 
     AGENTS --> ALONG_DIR
     AGENTS --> DOCS
@@ -717,6 +719,7 @@ Along avoids vendor lock-in by utilizing standard agent discovery paths without 
 | **OpenCode** | Reads `AGENTS.md` and `CLAUDE.md` natively. | `~/.config/opencode/commands/along-*.md` | Flat markdown command declarations. |
 | **Google Antigravity** | Reads `AGENTS.md` (or `GEMINI.md`) natively. | `~/.gemini/config/skills/along-*/` | Slash commands, `/goal` autonomy, and CLI tools. |
 | **Cursor** | Reads `.cursor/rules/along.mdc` (`alwaysApply: true`, pointing to `AGENTS.md`, `.along/`, and `docs/INDEX.md`) and `AGENTS.md`. | `~/.cursor/skills/along-*/` | Skills, `along` CLI workflows, optional `~/.cursor/mcp.json` (`mcpServers` for `code-review-graph` / `along-webdev`), and optional `.cursor/hooks.json` / `~/.cursor/hooks.json` via `GenericCliAdapter` (advisory by default until hooks are installed). |
+| **Pi Coding Agent** | Reads `AGENTS.md` / `CLAUDE.md` natively in workspace root and ancestors. | `~/.pi/agent/skills/along-*/` (or `$PI_CODING_AGENT_DIR/skills/`) | Headless JSONL execution (`PiRunner`: `pi -p --mode json --no-session`) and lifecycle TypeScript extension hooks (`.pi/extensions/along-gates.ts` via `PiAdapter`). |
 
 ---
 
@@ -3459,7 +3462,7 @@ fails if the engine calls `shutil.move`, `os.remove` or their neighbours directl
 
 Engineering tasks vary widely in complexity. A single-file bugfix or typo correction does not warrant multi-agent decomposition, while complex refactorings benefit from specialized models (such as an advanced model for architecture and planning, a cost-efficient or local code model for step implementation, and an independent model for code review).
 
-To prevent operational overhead and excessive token consumption, Along separates task execution into configurable **Orchestration Profiles**. These profiles govern which agent runtime harnesses (Claude Code, OpenAI Codex, OpenCode, Google Antigravity) execute each phase, while streaming real-time OpenTelemetry (OTel) traces to an analytical backend such as **OpenObserve**.
+To prevent operational overhead and excessive token consumption, Along separates task execution into configurable **Orchestration Profiles**. These profiles govern which agent runtime harnesses (Claude Code, OpenAI Codex, OpenCode, Google Antigravity, DeepSeek Harness, Pi Coding Agent) execute each phase, while streaming real-time OpenTelemetry (OTel) traces to an analytical backend such as **OpenObserve**.
 
 ---
 
@@ -3627,7 +3630,7 @@ along orchestrate pipeline webdev-verify --from-stage verify_browser --set out=s
 
 #### Runner `effort`, `allow_adhoc`, `RunResult.text` & Windows Prompt Transport
 
-- **`effort` mapping**: `ClaudeCodeRunner` emits `--effort <level>`; `OpenCodeRunner` formats `-m <model>#<effort>` when no `#` is present (warning on stderr if `model` is unset); `CodexRunner`, `DeepSeekHarnessRunner`, and `BaseRunner` warn on stderr without failing. Exposed on `along run <runtime> --effort <level>`.
+- **`effort` mapping**: `ClaudeCodeRunner` emits `--effort <level>`; `PiRunner` emits `--thinking <level>` (unless `--thinking` is already in `extra_args`); `OpenCodeRunner` formats `-m <model>#<effort>` when no `#` is present (warning on stderr if `model` is unset); `CodexRunner`, `DeepSeekHarnessRunner`, and `BaseRunner` warn on stderr without failing. Exposed on `along run <runtime> --effort <level>`.
 - **`allow_adhoc` & `RunResult.text`**: Standalone pipeline stages pass `allow_adhoc=True` so `BaseRunner.execute_run()` keeps records in memory without writing `.along/.session/adhoc/`. All adapters populate `RunResult.text` and `record["text"]`.
 - **OpenCode Windows `--file` transport**: On Windows (`os.name == "nt"`), multiline or `>4000` char prompts are written to a temporary `.md` file passed via `--file` and unlinked unconditionally in `finally:` (leaking zero files in `dry_run` or pure `build_command()`).
 
@@ -3651,7 +3654,7 @@ Recommendations for cache-compatible operation:
 3. Monitor `cache_hit_ratio_pct` via `format_usage_summary` output surfaced by `along run`, `along wrap`, and `along doctor` (computed as `round(cache_read_tokens / (input_tokens + cache_read_tokens) * 100, 1)`). `DeepSeekHarnessRunner` (`scripts/alongkit/runner/deepseek.py`) and `OpenCodeRunner` (`scripts/alongkit/runner/opencode.py`) normalize `cache_read_tokens`, `prompt_cache_hit_tokens`, and `step_finish.part.tokens.cache.read` automatically.
 
 #### Headless Prompt Delivery (`brief_via_stdin`) & Timeout Safety Net
-- **Stdin vs positional CLI delivery**: `BaseRunner`, `ClaudeCodeRunner`, `CodexRunner`, and `DeepSeekHarnessRunner` default to `brief_via_stdin = True` (passing `"-"` and streaming the prompt over `stdin`) to stay below OS command-line limits such as Windows `cmd.exe` 8191-character limits. `OpenCodeRunner` defaults to `brief_via_stdin = False` because OpenCode 2.3.2+ expects the prompt as a positional CLI argument (`opencode run --format json ... <prompt>`). When wrapping custom DSH-compatible binaries that expect a positional argument rather than stdin, instantiate `DeepSeekHarnessRunner(..., brief_via_stdin=False)`.
+- **Stdin vs positional CLI delivery**: `BaseRunner`, `ClaudeCodeRunner`, `CodexRunner`, `DeepSeekHarnessRunner`, and `PiRunner` (`pi -p --mode json --no-session`) default to `brief_via_stdin = True` (passing `"-"` where required and streaming the prompt over `stdin`) to stay below OS command-line limits such as Windows `cmd.exe` 8191-character limits. `OpenCodeRunner` defaults to `brief_via_stdin = False` because OpenCode 2.3.2+ expects the prompt as a positional CLI argument (`opencode run --format json ... <prompt>`). When wrapping custom DSH-compatible binaries that expect a positional argument rather than stdin, instantiate `DeepSeekHarnessRunner(..., brief_via_stdin=False)`.
 - **Timeout safety net**: If a headless CLI expects positional arguments while receiving stdin (or stalls against an unresponsive endpoint), an unbounded `communicate()` call hangs indefinitely. `DeepSeekHarnessRunner` enforces a positive timeout safety net (`DEFAULT_TIMEOUT_SECONDS = 600`, overridable via `timeout` or `timeout_seconds`), terminating the full child process tree via `proc.kill_process_tree` on `subprocess.TimeoutExpired` and returning a structured `outcome: "timeout"`, `exit_code: 124` run record.
 
 ---
@@ -4001,7 +4004,7 @@ Along purposefully treats STE-CNL as a **writing convention**, not as a runtime 
 
 Passive prose instructions in `AGENTS.md` and `skills/*/SKILL.md` decay as agent conversation transcripts expand. When context windows fill, probabilistic LLMs cut corners, emit forbidden non-ASCII typography (em-dashes, curly quotes, guillemets), write heredocs over shell tools, or attempt to terminate turns prematurely without executing tests.
 
-The Along Runtime Hook and Gate System establishes deterministic, programmatic interception at the agent harness boundary. Rather than relying on fragile in-process monkey-patching or invasive Git-level hooks (`.git/hooks/*`), Along hooks directly into host agent runtime lifecycle events (`PreToolUse`, `PostToolUse`, `Stop`, `UserPromptSubmit`) supported by Google Antigravity, Claude Code, OpenAI Codex, OpenCode, DeepSeek Harness, and optionally Cursor (`.cursor/hooks.json` / `~/.cursor/hooks.json`).
+The Along Runtime Hook and Gate System establishes deterministic, programmatic interception at the agent harness boundary. Rather than relying on fragile in-process monkey-patching or invasive Git-level hooks (`.git/hooks/*`), Along hooks directly into host agent runtime lifecycle events (`PreToolUse`, `PostToolUse`, `Stop`, `UserPromptSubmit`) supported by Google Antigravity, Claude Code, OpenAI Codex, OpenCode, DeepSeek Harness, Pi Coding Agent (`.pi/extensions/along-gates.ts` / `~/.pi/agent/extensions/along-gates.ts`), and optionally Cursor (`.cursor/hooks.json` / `~/.cursor/hooks.json`).
 
 ```text
 +-------------------------------------------------------------------------+
@@ -4010,6 +4013,7 @@ The Along Runtime Hook and Gate System establishes deterministic, programmatic i
 |       Claude Code (.claude/settings.json)                               |
 |       OpenAI Codex (.codex/hooks.json)                                  |
 |       DeepSeek Harness (.dsh/cordis.patch.yml)                          |
+|       Pi Coding Agent (.pi/extensions/along-gates.ts)                   |
 |       Cursor (.cursor/hooks.json, optional)                             |
 +-------------------------------------------------------------------------+
                                    |
@@ -4038,6 +4042,7 @@ The Along Runtime Hook and Gate System establishes deterministic, programmatic i
 |     - ClaudeCodeAdapter: exit code 0 (allow) / 2 (deny + stderr)        |
 |     - CodexAdapter: exit code 0 (allow) / 2 (deny + stderr)             |
 |     - DeepSeekHarnessAdapter: exit code 0 (allow) / 2 (deny + stderr)   |
+|     - PiAdapter: exit code 0 (allow) / 2 (deny + stderr -> { block })   |
 |     - GenericCliAdapter (Cursor / generic): exit 0 (allow) / 2 (deny)   |
 +-------------------------------------------------------------------------+
 ```
@@ -4088,6 +4093,7 @@ For full specification and architecture, see [Declarative Gate Engine & Traceabi
 - **`DeepSeekHarnessAdapter`**: Translates DeepSeek Harness (DSH) lifecycle events mounted through `@deepseek-ai/dsh-hooks-claude-code`. Normalizes Windows (`tool-pwsh`) and Unix (`tool-bash`) execution to `run_command`, filesystem mutations (`tool-fs`, `fs_write`, `fs_edit`) to `write_to_file` and `replace_file_content`, and search (`tool-fs-search`) to `find_by_name`. Formats exit code 0 for allow, and exit code 2 with the stderr remediation message for gate denials. Configured via `along hook install --runtime dsh` into `cordis.patch.yml`.
 - **`GenericCliAdapter`**: Translates generic CLI tool invocations, terminal proxy wrappers, Cursor (`.cursor/hooks.json` / `~/.cursor/hooks.json`), and OpenCode to `HookEvent`. Normalizes Cursor's lifecycle events (`preToolUse`, `beforeShellExecution`, `beforeFileEdit`, `beforeReadFile`, `postToolUse`, `afterShellExecution`, `afterFileEdit`, `stop`, `beforeSubmitPrompt`), native tool names (`Shell`, `Read`, `Write`, `Edit`, `StrReplace`, `Delete`, `Grep`, `Glob`, `LS`, `Task`, `TodoWrite`, `run_terminal_cmd`, `beforeReadFile`, `workspace_roots`), and arguments across tool types, supports plain command strings as fallback `run_command`, and formats exit code 0 for allow or exit code 2 with stderr remediation message for gate denials. `get_cursor_hook_manifest` emits `preToolUse`, `postToolUse`, `stop`, and `beforeSubmitPrompt` (invoking `--event UserPromptSubmit`). Cursor's remaining platform limits are recorded in `RUNTIME_HOOK_NARROWINGS['cursor']` (`unexpressible_tools`: `view_image`, `send_message`, `spawn_subagent`, plus IDE editor-tab/`@`-mention reads bypassing hooks; `missing_capabilities`: `ask`, `global_installer_hooks`) and reported by `along doctor`. For OpenCode 2.3.2+, read-only tools (`read`, `glob`, `grep`, `webfetch`, `list`) are explicitly allowlisted to canonical read/search tools without `unmapped_tool` audit noise, while non-read-only tools (`skill`, `task`, `todowrite`) map to canonical gated tools (`invoke_subagent`, `Task`, `write_to_file`).
 - **OpenCode V2 Plugin Contract (2.3.2+)**: `along hook install --runtime opencode` installs the V2 plugin (`{ id: "along-gates", setup }`) using `tool.hook("execute.before"|"execute.after")`, `session.hook("experimental.idle"|"prompt")`, and `shell.hook("create.before")`. `experimental.idle` (excluding `background: true`) serves as the Stop-equivalent signal, deduped per session turn. `along doctor` reports `mechanical` for OpenCode only after validating the installed plugin against the 2.3.2 contract and observing a lifecycle heartbeat (`Stop`/`experimental.idle`/`UserPromptSubmit`).
+- **`PiAdapter` & TypeScript Extension Bridge (`pi_extension.ts`)**: `along hook install --runtime pi` writes `along-gates.ts` into `.pi/extensions/along-gates.ts` (local) or `<pi_home>/extensions/along-gates.ts` (global, defaulting to `PI_CODING_AGENT_DIR` or `~/.pi/agent`). The extension subscribes to `before_agent_start` (`UserPromptSubmit`), `tool_call` (`PreToolUse`, returning `{ block: true, reason }` on non-zero exit), `tool_result` (`PostToolUse`), and `agent_end` (`Stop`). `PiAdapter` (`scripts/alongkit/hooks/adapters/pi.py`) normalizes Pi's built-in tools (`bash` -> `bash`, `read` -> `read_file`, `write` -> `write_to_file`, `edit` -> `replace_file_content` mapping `newText` -> `ReplacementContent`/`content`) before gate evaluation so `normalize.fail_closed` avoids `unmapped_tool` entries, and `hookpreflight` fast-allows in-workspace `read` operations outside `docs/` and `.along/`.
 
 ### 2.5 Execution Pipeline & Dispatcher (`alongkit.hooks.engine` & `scripts/along_hook.py`)
 - `HookEngine`: Evaluates incoming events sequentially against all registered gates (both built-in and declarative).
@@ -4100,7 +4106,7 @@ For full specification and architecture, see [Declarative Gate Engine & Traceabi
   ```
 
   State then resolves to `<root>/.along/` (`repo.state_dir`), while gates keep evaluating paths against the declaring directory; paths inside the state directory are matched as `.along/...`.
-- Subcommand `along hook install`: Scaffolds runtime hook configurations (`.agents/hooks.json` for Antigravity, `.claude/settings.json` for Claude Code, `.codex/hooks.json` for OpenAI Codex, `plugins/along-gates.js` for OpenCode, `.dsh/cordis.patch.yml` for DeepSeek Harness, `.cursor/hooks.json` for Cursor). Accepts `--runtime {antigravity,claude,codex,cursor,opencode,dsh,all}`. Also turns off AI commit attribution where the runtime documents a key for it (see 2.7).
+- Subcommand `along hook install`: Scaffolds runtime hook configurations (`.agents/hooks.json` for Antigravity, `.claude/settings.json` for Claude Code, `.codex/hooks.json` for OpenAI Codex, `plugins/along-gates.js` for OpenCode, `.dsh/cordis.patch.yml` for DeepSeek Harness, `.pi/extensions/along-gates.ts` for Pi Coding Agent, `.cursor/hooks.json` for Cursor). Accepts `--runtime {antigravity,claude,codex,cursor,opencode,dsh,pi,all}`. Also turns off AI commit attribution where the runtime documents a key for it (see 2.7).
 - Subcommand `along run <cmd...>` (and `along_hook.py run <cmd...>`): Command proxy wrapper evaluating `run_command` through `HookEngine` prior to execution. Provides mechanical gate enforcement in environments without native PreToolUse lifecycle hooks (CI and external terminals).
 - Subcommand `along hook verify`: Audits bi-directional traceability between prose badges and YAML gates (failing by default on missing badges or dangling references).
 
@@ -4250,8 +4256,8 @@ When an agent emits a tool call, the execution loop flows through the hook harne
    - `~/.along/venv` carries the runtime dependencies only. The repository's own test hook (`.along/scripts/test.py`) first calls `bootstrap.ensure_project_env()`, which re-executes through `uv run --project <repo>` so the suite gets the `dev` group (the dashboard stack); without `uv`, tests that need that stack are skipped with a reason.
    - On Windows, global hook commands use forward slashes only (`python C:/Users/<user>/.along/bin/along_hook.py ...`). Claude Code runs hooks through Git Bash, which strips backslashes; Python then cannot open the script and exits `2`, blocking every tool. Re-running `along update --global` rewrites old entries in place.
 6. **Global Hook Centralization & Recursive Monorepo Purge**:
-   - Since Along v3.9.2, runtime hooks are installed globally in user home configurations (`~/.gemini/config/hooks.json`, `~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.config/opencode/plugins/along-gates.js`, `~/.dsh/profiles/*/cordis.patch.yml`), while global Cursor hooks (`~/.cursor/hooks.json`) stay opt-in (`along hook install --runtime cursor --global`).
-   - Consumer repositories and all nested subprojects are recursively purged of legacy local hooks (`.agents/hooks.json`, `.claude/settings.json`, `.codex/hooks.json`, `.cursor/hooks.json`) during `along update`.
+   - Since Along v3.9.2, runtime hooks are installed globally in user home configurations (`~/.gemini/config/hooks.json`, `~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.config/opencode/plugins/along-gates.js`, `~/.dsh/profiles/*/cordis.patch.yml`, `~/.pi/agent/extensions/along-gates.ts`), while global Cursor hooks (`~/.cursor/hooks.json`) stay opt-in (`along hook install --runtime cursor --global`).
+   - Consumer repositories and all nested subprojects are recursively purged of legacy local hooks (`.agents/hooks.json`, `.claude/settings.json`, `.codex/hooks.json`, `.cursor/hooks.json`, `.pi/extensions/along-gates.ts`) during `along update`.
    - Out-of-band execution via `along update` in an external OS terminal serves as the canonical disaster recovery path if runtime hooks are ever damaged.
 
 ## 4a. Protocol Rule Enforcement Audit
@@ -4326,12 +4332,13 @@ Gates are mechanical only where the runtime loads Along's `PreToolUse`/`Stop` ho
 | Claude Cowork | not loaded (Cowork reads plugins from the claude.ai account, not `~/.claude`) | no (Cowork ignores `settings.json`; plugin hooks are tracked in `feat--cowork-plugin-skill-packaging`) | advisory |
 | OpenCode | commands (`~/.config/opencode/commands`) | yes (`plugins/along-gates.js`, V2 2.3.2+) | mechanical once `along hook install --runtime opencode` ran, hook names match 2.3.2 contract, and a lifecycle heartbeat is recorded |
 | DeepSeek Harness | auto (`~/.dsh/skills`) | yes (`cordis.patch.yml` via bridge) | mechanical once `along hook install --runtime dsh` ran |
+| Pi Coding Agent | auto (`~/.pi/agent/skills` or `$PI_CODING_AGENT_DIR/skills`) | yes (`extensions/along-gates.ts` via `tool_call`, `tool_result`, `agent_end`) | mechanical once `along hook install --runtime pi` ran |
 | Cursor | rules (`.cursor/rules/along.mdc`) + auto (`~/.cursor/skills`) | optional (`.cursor/hooks.json` or `~/.cursor/hooks.json` covering `preToolUse`, `postToolUse`, `stop`, `beforeSubmitPrompt` via `along hook install --runtime cursor [--global]`) | advisory by default (project rules remain advisory until hooks are installed); mechanical on hooked tools once installed; `along doctor` reports `RUNTIME_HOOK_NARROWINGS['cursor']` (`view_image`, `send_message`, `spawn_subagent`, IDE editor-tab/`@`-mention bypass, no native `ASK`, opt-in global installer) |
 | plain shell, human | rules only | no | advisory |
 
 Advisory runtimes are still covered at commit time by the portable layer: `along hooks install --git` (opt-in, local) and the CI job `along gates check --ci` enforce the gates whose catalogue entry lists `git` / `ci` (typography, conflict markers, anti-stub on added lines, issue binding, AI co-author trailers, projection freshness, rule pack integrity), regardless of which agent or human made the commit.
 
-Runtime detection (`entities.detect_agent`) honours `--agent` and `ALONG_AGENT` first; Claude Cowork is recognised by `ALONG_RUNTIME=cowork`, or by `CLAUDE_CODE_HOST_HTTP_PROXY_PORT` together with a `/sessions/` home (markers observed 2026-09-27, heuristic); Cursor is recognised when `CURSOR_AGENT`, `CURSOR_TRACE_ID`, or `CURSOR_CLI` is set in the environment (unless a higher-precedence runtime marker such as `CLAUDECODE` is present).
+Runtime detection (`entities.detect_agent`) honours `--agent` and `ALONG_AGENT` first; Claude Cowork is recognised by `ALONG_RUNTIME=cowork`, or by `CLAUDE_CODE_HOST_HTTP_PROXY_PORT` together with a `/sessions/` home (markers observed 2026-09-27, heuristic); Pi is recognised when `PI_CLI`, `PI_AGENT`, or `PI_SESSION_ID` is set; Cursor is recognised when `CURSOR_AGENT`, `CURSOR_TRACE_ID`, or `CURSOR_CLI` is set in the environment (unless a higher-precedence runtime marker such as `CLAUDECODE` is present).
 
 ### Working from Claude Cowork
 
@@ -4512,7 +4519,7 @@ Complete guide for installing Along, configuring repository lifecycle runners, a
 
 ## 1. Installation & Multi-Platform Setup
 
-Along installs globally and configures provider-agnostic agent discoverability across Claude Code, OpenAI Codex, OpenCode, Google Antigravity, DeepSeek Harness, and Cursor.
+Along installs globally and configures provider-agnostic agent discoverability across Claude Code, OpenAI Codex, OpenCode, Google Antigravity, DeepSeek Harness, Cursor, and Pi Coding Agent.
 
 ### One-Liner Installation (Recommended)
 
@@ -4536,7 +4543,7 @@ When working from a local clone of the repository:
 
 **Windows**:
 ```powershell
-# Install for all supported agent runtimes (Claude, Codex, Antigravity, OpenCode, DSH, Cursor)
+# Install for all supported agent runtimes (Claude, Codex, Antigravity, OpenCode, DSH, Cursor, Pi)
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Target all
 
 # Or run the batch installer, which forwards its arguments to install.ps1
@@ -4551,12 +4558,13 @@ chmod +x install.sh
 ```
 
 ### Supported Installation Targets
-- `-Target all` / `--target=all`: Deploys skills to `~/.claude/skills/`, `~/.codex/skills/`, `~/.gemini/config/skills/`, `~/.dsh/skills/`, `~/.cursor/skills/`, and `~/.config/opencode/commands/`.
+- `-Target all` / `--target=all`: Deploys skills to `~/.claude/skills/`, `~/.codex/skills/`, `~/.gemini/config/skills/`, `~/.dsh/skills/`, `~/.cursor/skills/`, `~/.pi/agent/skills/` (or `$PI_CODING_AGENT_DIR/skills/`), and `~/.config/opencode/commands/`.
 - `-Target claude` / `--target=claude`: Deploys only to Claude Code.
 - `-Target codex` / `--target=codex`: Deploys only to OpenAI Codex.
 - `-Target antigravity` / `--target=antigravity`: Deploys only to Google Antigravity.
 - `-Target dsh` / `--target=dsh`: Deploys only to DeepSeek Harness.
 - `-Target cursor` / `--target=cursor`: Deploys skills to `~/.cursor/skills/` and reconciles Cursor commit attribution (`~/.cursor/cli-config.json` when present). Global Cursor hooks (`~/.cursor/hooks.json`) remain opt-in via `along hook install --runtime cursor --global`.
+- `-Target pi` / `--target=pi`: Deploys skills to `~/.pi/agent/skills/` (overridable via `PI_CODING_AGENT_DIR`, `--pi-home`, or `-PiHome`) and installs the Pi lifecycle extension bridge (`along-gates.ts`) into `<pi-home>/extensions/along-gates.ts`. Pi natively discovers repository `AGENTS.md` and `SKILL.md` skills and can run headless in `stages:` pipelines or via `along run pi` (`pi -p --mode json --no-session` with `--thinking <effort>`).
 - `-Target opencode` / `--target=opencode`: Deploys only to OpenCode.
 
 ### What an Install Writes
@@ -4576,12 +4584,13 @@ in `alongkit.install.planned_files`.
 
 Every root is overridable, which is how the tests run a real installer without touching
 your own home: `--along-home=DIR --claude-home=DIR --codex-home=DIR --opencode-home=DIR
---antigravity-home=DIR --dsh-home=DIR --cursor-home=DIR` (`-AlongHome DIR`, `-ClaudeHome DIR`,
-..., `-CursorHome DIR` in PowerShell).
+--antigravity-home=DIR --dsh-home=DIR --cursor-home=DIR --pi-home=DIR` (`-AlongHome DIR`,
+`-ClaudeHome DIR`, ..., `-CursorHome DIR`, `-PiHome DIR` in PowerShell).
 
 The install also turns off AI commit attribution (`Co-Authored-By:` trailers) in Claude Code
 `settings.json` and, when a Cursor home exists, in Cursor `cli-config.json`. Global hooks are
-registered for Claude Code, Codex, OpenCode, Antigravity, and DeepSeek Harness; global Cursor
+registered for Claude Code, Codex, OpenCode, Antigravity, DeepSeek Harness, and Pi Coding Agent
+(`~/.pi/agent/extensions/along-gates.ts`); global Cursor
 hooks (`~/.cursor/hooks.json`) remain opt-in via `along hook install --runtime cursor --global`,
 so Cursor remains advisory by default unless hooks are explicitly installed.
 `/along-update` repeats attribution reconciliation on every run, including when the install is
@@ -4609,7 +4618,7 @@ Historically, `code-review-graph` was registered as an MCP server. By default th
 ```bash
 python scripts/configure_mcp.py --clean
 ```
-When opting into MCP registration for existing servers (`code-review-graph` via `-RegisterMcp` / `--register-mcp`, or `along-webdev` via `--server along-webdev`), only verified targets (`claude` at `~/.claude.json` and `cursor` at `~/.cursor/mcp.json`, both `verified: True` using the `mcpServers` JSON layout) are written by default; unverified targets (`codex`, `opencode`, `antigravity`, `dsh`) are printed unless `--include-unverified` is passed:
+When opting into MCP registration for existing servers (`code-review-graph` via `-RegisterMcp` / `--register-mcp`, or `along-webdev` via `--server along-webdev`), only verified targets (`claude` at `~/.claude.json` and `cursor` at `~/.cursor/mcp.json`, both `verified: True` using the `mcpServers` JSON layout) are written by default; unverified targets (`codex`, `opencode`, `antigravity`, `dsh`, `pi`) are printed unless `--include-unverified` is passed (and `pi`, which uses skills/CLI/TypeScript extensions rather than built-in MCP config, is always skipped):
 ```bash
 python scripts/configure_mcp.py --provider cursor --cursor-home ~/.cursor --server along-webdev
 ```
