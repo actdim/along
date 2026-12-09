@@ -902,6 +902,43 @@ def _format_commit_paths_cli(paths: Sequence[str]) -> str:
     return " ".join(shlex.quote(p) if (" " in p or "\t" in p) else p for p in paths)
 
 
+def _drop_shared_attributed(
+    repo_root: str,
+    slug: str,
+    issue: Optional[Dict[str, Any]],
+    dirty_attributed: List[str],
+) -> List[str]:
+    """Remove files another open issue also changed from `dirty_attributed`, with a notice.
+
+    [bug--wrap-commits-foreign-state-projections] REQ-3, REQ-4: same rule as
+    `closeout.plan_closeout`; fail-open with a warning.
+    """
+    from . import closeout
+    if not dirty_attributed:
+        return dirty_attributed
+    clean_slug = entities.parse_key(slug)[1] or slug
+    found = issue or entities.find_issue_by_slug(repo_root, slug) or {}
+    key = f"{found.get('type') or 'task'}--{clean_slug}"
+    try:
+        status = closeout.closeout_status(repo_root)
+        items = [i for i in status["items"]
+                 if i["key"] != key and entities.parse_key(i["key"])[1] != clean_slug]
+        items.append({"key": key, "changed_files": list(dirty_attributed)})
+        foreign = closeout.foreign_owners({"items": items}, [key])
+    except (OSError, ValueError, KeyError) as exc:  # fail-open: wrap auxiliaries must not abort the wrap
+        print(f"[Warning] Could not check files shared with other open issues: {exc}", file=sys.stderr)
+        return dirty_attributed
+    kept: List[str] = []
+    for p in dirty_attributed:
+        owners = foreign.get(closeout.path_key(p))
+        if owners:
+            print(f"[Notice] Left '{p}' out of the wrap commit: also attributed to {', '.join(owners)}. "
+                  f"Commit it with: along commit -i {clean_slug} --paths {p}")
+        else:
+            kept.append(p)
+    return kept
+
+
 def _warn_uncommitted_work(
     repo_root: str,
     slug: str,
@@ -922,6 +959,7 @@ def _warn_uncommitted_work(
     dirty_attributed = closeout.resolve_attributed_paths(
         repo_root, top, attributed_map, changed_keys, log_path=log_path,
     )
+    dirty_attributed = _drop_shared_attributed(repo_root, slug, None, dirty_attributed)
     if not dirty_attributed:
         return []
 
@@ -970,6 +1008,7 @@ def _auto_commit_wrapped_work(
     dirty_attributed = closeout.resolve_attributed_paths(
         repo_root, top, attributed_map, changed_keys, log_path=log_path,
     )
+    dirty_attributed = _drop_shared_attributed(repo_root, slug, issue, dirty_attributed)
 
     dirty_entities: List[str] = _issue_folder_changes(dest_file, top, changed_keys)
     for path in (dest_file, log_path):
@@ -980,13 +1019,31 @@ def _auto_commit_wrapped_work(
                 dirty_entities.append(changed_keys[pk])
 
     state_projections: List[str] = []
+    history_rel: Optional[str] = None
+    history_blob: Optional[str] = None
     for proj in closeout.WRAP_STATE_PROJECTION_FILES:
         proj_abs = os.path.join(repo_root, proj)
         if os.path.isfile(proj_abs):
             top_rel = repo.canonical_relpath(proj_abs, top)
             pk = closeout.path_key(top_rel)
             if pk in changed_keys:
-                state_projections.append(changed_keys[pk])
+                cand = changed_keys[pk]
+                if pk.endswith(".along/protocol.md"):
+                    ok, why = closeout.protocol_reference_safe(
+                        repo_root, top, changes, dirty_attributed + dirty_entities)
+                    if not ok:
+                        print(f"[Notice] Excluded '{cand}' from wrap commit: {why}.")
+                        continue
+                if pk.endswith(".along/history.md"):
+                    history_rel = cand
+                    continue
+                state_projections.append(cand)
+    if history_rel:
+        own = [entities.parse_key(slug)[1] or slug]
+        if closeout.stage_own_history(top, history_rel, own, dry_run=dry_run) == history_rel:
+            state_projections.append(history_rel)
+        else:
+            history_blob = history_rel
 
     # Engine-refreshed managed blocks carry no edit events [bug--wrap-misses-engine-writes].
     dirty_managed = closeout.managed_only_agents_changes(repo_root, changes)
@@ -1029,7 +1086,7 @@ def _auto_commit_wrapped_work(
         print(f"[Notice] Excluded '{excl_path}' from wrap commit: {excl_reason}.")
 
     commit_paths = sorted(dict.fromkeys(base_commit_paths + dirty_projections))
-    if not commit_paths:
+    if not commit_paths and not history_blob:
         return 0
 
     commit_keys = {closeout.path_key(p) for p in commit_paths}
@@ -1062,7 +1119,9 @@ def _auto_commit_wrapped_work(
         return 1
 
     abs_paths = [os.path.join(top, *p.split("/")) for p in commit_paths]
-    cmd = [sys.executable, script, commit_msg, "-i", slug, "--paths", *abs_paths]
+    cmd = [sys.executable, script, commit_msg, "-i", slug]
+    if abs_paths:
+        cmd += ["--paths", *abs_paths]
     if no_verify:
         cmd.append("-n")
         cmd.extend(["--reason", bypass_reason or "Automated wrap verification"])
@@ -1076,7 +1135,8 @@ def _auto_commit_wrapped_work(
         print(f"[Error] Auto-commit failed for '{slug}'.", file=sys.stderr)
         # Unstage only the paths that were staged for this commit to prevent leaving them in the index,
         # without affecting any unrelated files already in the index.
-        proc.git(["reset", "HEAD", "--", *abs_paths], cwd=top)
+        reset_paths = abs_paths + ([os.path.join(top, *history_blob.split("/"))] if history_blob else [])
+        proc.git(["reset", "HEAD", "--", *reset_paths], cwd=top)
         err_line = result.stderr.strip() if result.stderr else (result.stdout.strip().splitlines()[-1] if result.stdout else "pre-commit gate failed")
         paths_str = _format_commit_paths_cli(commit_paths)
         print(f"wrap: failed to commit ({err_line}); next: along commit -i {slug} --paths {paths_str}", file=sys.stderr)

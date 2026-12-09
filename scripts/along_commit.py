@@ -233,15 +233,21 @@ def main(argv=None):
     # 5a. Index-scoped projection synchronization: recompile tracked .along/ boards
     # strictly from the Git index so dirty working-tree entities never leak into commits.
     # Intermediate deliverable commits inside `along session close` defer projections to
-    # the final closeout projections commit.
+    # the final closeout projections commit. Runs under -n too: it is a correctness
+    # transform (projection blobs built from the index), not a verification
+    # [bug--wrap-commits-foreign-state-projections] REQ-2.
     defer_projections = os.environ.get("ALONG_CLOSEOUT_DEFER_PROJECTIONS") == "1"
-    if not parsed.skip_tests and not defer_projections:
+    if not defer_projections:
         updated_projs = gitgates.sync_index_projections(repo_root, gitgates.along_roots(staged_files))
         if updated_projs:
             for p in updated_projs:
                 print(f"-> [Pre-Commit Quality Gate] Synced index projection: {p}")
             staged_status = proc.git(["diff", "--cached", "--name-only"], cwd=repo_root)
             staged_files = [f.strip() for f in (staged_status.stdout or "").splitlines() if f.strip()]
+            if not staged_files:
+                # Every staged projection equalled HEAD once compiled from the index.
+                print("[Notice] Nothing left to commit after the projection sync (already at HEAD).")
+                sys.exit(0)
 
     # 5b. Issue stub and completion quality gate on staged .along/ISSUES/ files
     if not parsed.skip_tests:

@@ -519,6 +519,27 @@ def _save_run(repo_root: str, run: Dict[str, Any]) -> None:
     textio.write_text(run_file(repo_root), json.dumps(run, indent=2) + "\n", newline="\n")
 
 
+def foreign_owners(status: Dict[str, Any], keys: Sequence[str]) -> Dict[str, List[str]]:
+    """Changed files of `keys` that another issue (not in `keys`) also has changed.
+
+    Returns `{path_key(path): [other issue keys]}`, from a `closeout_status` snapshot.
+    """
+    chosen = set(keys)
+    owners: Dict[str, List[str]] = {}
+    for item in status["items"]:
+        for path in item["changed_files"]:
+            owners.setdefault(path_key(path), []).append(item["key"])
+    result: Dict[str, List[str]] = {}
+    for item in status["items"]:
+        if item["key"] not in chosen:
+            continue
+        for path in item["changed_files"]:
+            others = sorted({h for h in owners[path_key(path)] if h not in chosen})
+            if others:
+                result[path_key(path)] = others
+    return result
+
+
 def plan_closeout(status: Dict[str, Any], selected: List[str]) -> Dict[str, Any]:
     """Commit groups for the selected issue keys, from a `closeout_status` snapshot.
 
@@ -527,11 +548,12 @@ def plan_closeout(status: Dict[str, Any], selected: List[str]) -> Dict[str, Any]
     to an issue that is not closed now is held back; unattributed changes are never
     committed. Every selected issue gets its own group (for its entity files), even if empty.
     """
+    chosen = set(selected)
+    foreign = foreign_owners(status, selected)
     owners: Dict[str, List[str]] = {}
     for item in status["items"]:
         for path in item["changed_files"]:
             owners.setdefault(path_key(path), []).append(item["key"])
-    chosen = set(selected)
     groups: Dict[Tuple[str, ...], List[str]] = {(k,): [] for k in sorted(chosen)}
     held: List[Dict[str, Any]] = []
     for item in status["items"]:
@@ -539,8 +561,8 @@ def plan_closeout(status: Dict[str, Any], selected: List[str]) -> Dict[str, Any]
             continue
         for path in item["changed_files"]:
             holders = tuple(sorted(set(owners[path_key(path)])))
-            if not set(holders) <= chosen:
-                held.append({"path": path, "with": [h for h in holders if h not in chosen]})
+            if path_key(path) in foreign:
+                held.append({"path": path, "with": foreign[path_key(path)]})
                 continue
             if path not in groups.setdefault(holders, []):
                 groups[holders].append(path)
@@ -572,7 +594,10 @@ def _commit(repo_root: str, top: str, message: str, key: str, files: List[str],
         return 1
     paths = [os.path.join(real_top, *p.split("/")) for p in files]
     env = dict(os.environ, ALONG_CLOSEOUT_DEFER_PROJECTIONS="1") if defer_projections else None
-    result = proc.run_capture([sys.executable, script, message, "-i", key, "--paths", *paths],
+    cmd = [sys.executable, script, message, "-i", key]
+    if paths:
+        cmd += ["--paths", *paths]
+    result = proc.run_capture(cmd,
                               cwd=real_root, env=env, check=False)
     print(result.stdout.rstrip())
     if not result.ok:
@@ -823,6 +848,72 @@ def _entity_files(repo_root: str, top: str, key: str, today: str) -> List[str]:
     return [repo.canonical_relpath(p, real_top) for p in dict.fromkeys(paths)]
 
 
+#: Tracked source the rendered `.along/PROTOCOL.md` is built from in this repo.
+PROTOCOL_REFERENCE_SOURCE: str = "skills/along-init/protocol-reference.md"
+
+
+def protocol_reference_safe(repo_root: str, top: str, changes: Dict[str, str],
+                            commit_set: Sequence[str] = ()) -> Tuple[bool, str]:
+    """May `.along/PROTOCOL.md` ride in this commit? [bug--wrap-commits-foreign-state-projections] REQ-1
+
+    Wrap never writes it (`along init` / `along update` do). Staged while its tracked source
+    is dirty and not in the commit, it lands at HEAD ahead of that source.
+    """
+    abs_src = os.path.join(os.path.realpath(os.path.abspath(repo_root)), *PROTOCOL_REFERENCE_SOURCE.split("/"))
+    src_rel = repo.canonical_relpath(abs_src, top)
+    tracked = _git_text(top, "ls-files", "--", src_rel)
+    if not tracked or not tracked.strip():
+        return True, ""
+    key = path_key(src_rel)
+    if any(path_key(p) == key for p in changes) and key not in {path_key(p) for p in commit_set}:
+        return False, f"its source {src_rel} is uncommitted"
+    return True, ""
+
+
+def _history_slug(line: str) -> str:
+    parts = line.strip().split(" - ")
+    return parts[1].strip() if len(parts) >= 5 else ""
+
+
+def stage_own_history(top: str, rel: str, own_slugs: Sequence[str],
+                      dry_run: bool = False) -> Optional[str]:
+    """Stage `rel` (HISTORY.md) so that only lines of `own_slugs` are added to HEAD's content.
+
+    [bug--wrap-commits-foreign-state-projections] D3. Returns `rel` when nothing foreign was
+    added (the caller stages the file as is), or None when an index blob holding HEAD plus this
+    wrap's lines was staged instead (the caller must not `git add` the working file over it).
+    The working file is never rewritten.
+    """
+    abs_path = os.path.join(top, *rel.split("/"))
+    head = _git_text(top, "show", f"HEAD:{rel}")
+    if head is None or not os.path.isfile(abs_path):
+        return rel
+    head_lines = head.replace("\r\n", "\n").splitlines()
+    work_lines = textio.read_text(abs_path).replace("\r\n", "\n").splitlines()
+    head_set = set(head_lines)
+    added = [l for l in work_lines if l not in head_set]
+    own_set = {s for s in own_slugs}
+    own = [l for l in added if _history_slug(l) in own_set]
+    if len(own) == len(added):
+        return rel
+    merged = list(head_lines)
+    for line in own:
+        slug = _history_slug(line)
+        idx = next((i for i, l in enumerate(merged) if _history_slug(l) == slug), -1)
+        if idx >= 0:
+            merged[idx] = line
+        else:
+            merged.append(line)
+    print(f"[Notice] Staged only this wrap's lines of '{rel}'; other sessions' lines stay unstaged.")
+    if dry_run:
+        return None
+    hashed = proc.run_capture(["git", "hash-object", "-w", "--path", rel, "--stdin"], cwd=top,
+                              stdin_bytes=("\n".join(merged) + "\n").encode("utf-8"), check=True)
+    proc.run_capture(["git", "update-index", "--add", "--cacheinfo",
+                      f"100644,{hashed.out.strip()},{rel}"], cwd=top, check=True)
+    return None
+
+
 def run_closeout(repo_root: str, keys: Optional[List[str]] = None, ready: bool = False,
                  dry_run: bool = False, push: bool = False, session_key: Optional[str] = None) -> int:
     """Close out finished parallel work: tests once, wrap each issue, commit by attribution,
@@ -1051,13 +1142,34 @@ def run_closeout(repo_root: str, keys: Optional[List[str]] = None, ready: bool =
         dirty_managed = managed_only_agents_changes(real_root, current_changes)
         changed_keys = {path_key(p): p for p in current_changes}
         state_candidates = [changed_keys[path_key(p)] for p in state_projs + dirty_managed if path_key(p) in changed_keys]
-        kb_candidates = [changed_keys[path_key(p)] for p in byproducts if path_key(p) in changed_keys]
+        # HISTORY.md and PROTOCOL.md are decided below, not as wrap byproducts.
+        kb_candidates = [changed_keys[path_key(p)] for p in byproducts if path_key(p) in changed_keys
+                         and not path_key(p).endswith((".along/history.md", ".along/protocol.md"))]
+        safe_state: List[str] = []
+        history_rel: Optional[str] = None
+        for cand in state_candidates:
+            ck = path_key(cand)
+            if ck.endswith(".along/protocol.md"):
+                ok, why = protocol_reference_safe(real_root, top, current_changes, committed_base + state_candidates)
+                if not ok:
+                    print(f"[Notice] Excluded '{cand}' from wrap commit: {why}.")
+                    continue
+            if ck.endswith(".along/history.md"):
+                history_rel = cand
+                continue
+            safe_state.append(cand)
+        if history_rel:
+            own_slugs = [entities.parse_key(k)[1] for k in run["keys"]]
+            if stage_own_history(top, history_rel, own_slugs) == history_rel:
+                safe_state.append(history_rel)
+        state_candidates = safe_state
         safe_kb, _excluded = filter_safe_projections(
             top, kb_candidates, committed_base + state_candidates, current_changes,
             allow_decision_index=allow_dec_index,
         )
         projections = list(dict.fromkeys(state_candidates + safe_kb))
-        if projections:
+        history_blob = bool(history_rel) and history_rel not in projections
+        if projections or history_blob:
             code = _commit(real_root, top, _commit_message(run["keys"], run["titles"], projections=True),
                            entities.parse_key(run["keys"][0])[1], projections)
             if code != 0:

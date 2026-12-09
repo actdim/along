@@ -835,6 +835,28 @@ class TestCloseoutScenario(unittest.TestCase):
         changes = closeout.git_changes(self.root)
         self.assertNotIn("src/alpha.py", changes)
 
+    def test_closeout_leaves_foreign_protocol_and_history_lines(self):
+        """[bug--wrap-commits-foreign-state-projections] REQ-1, REQ-4 for `along session close`."""
+        _co_put(self.root, "skills/along-init/protocol-reference.md", "v1\n")
+        _co_put(self.root, ".along/PROTOCOL.md", "p1\n")
+        _co_git(self.root, "add", "-A")
+        _co_git(self.root, "commit", "-q", "-m", "ref")
+        self.base = _co_git(self.root, "rev-parse", "HEAD").strip()
+        _co_put(self.root, "skills/along-init/protocol-reference.md", "v2\n")
+        _co_put(self.root, ".along/PROTOCOL.md", "p2\n")
+        hist = os.path.join(self.root, ".along", "HISTORY.md")
+        with open(hist, "a", encoding="utf-8", newline="\n") as handle:
+            handle.write("2026-12-09 - foreign - agent - Foreign - [x](./x.md)\n")
+        session.record_closeout_approval(self.root, self.closer, ["alpha", "beta"])
+        self.assertEqual(self.close(ready=True), 0)
+        committed = set().union(*(paths for _s, paths in self.commits()))
+        self.assertNotIn(".along/PROTOCOL.md", committed)
+        self.assertNotIn("skills/along-init/protocol-reference.md", committed)
+        head_hist = _co_git(self.root, "show", "HEAD:.along/HISTORY.md")
+        self.assertIn(" - alpha - ", head_hist)
+        self.assertNotIn(" - foreign - ", head_hist)
+        self.assertIn(" - foreign - ", textio.read_text(hist))
+
     def test_closeout_excludes_unrelated_dirty_decision_index_and_adr(self):
         """[bug--wrap-commit-and-antigravity-hooks]: closeout skips unrelated dirty docs/decisions/INDEX.md."""
         from alongkit import closeout
@@ -905,6 +927,47 @@ class TestWrapCommitsPackageIndex(GitFixture):
         last_commit_files = _co_git(self.root, "show", "--name-only", "--format=", "HEAD").strip().splitlines()
         norm_files = [f.replace("\\", "/") for f in last_commit_files]
         self.assertIn("packages/pkg/docs/INDEX.md", norm_files)
+
+
+class TestWrapHoldsBackSharedFiles(CloseoutFixture):
+    """[bug--wrap-commits-foreign-state-projections] REQ-3, REQ-4."""
+
+    def _setup_shared(self):
+        self.start("alpha", "sess-a")
+        self.start("beta", "sess-b")
+        self.edit("src/alpha.py", "sess-a")
+        self.edit("src/shared.py", "sess-a")
+        self.edit("src/shared.py", "sess-b", "y = 2\n")
+
+    def test_wrap_leaves_file_shared_with_open_issue(self):
+        import contextlib
+        import io
+        from alongkit import lifecycle
+        self._setup_shared()
+        attributed = {"src/alpha.py": {}, "src/shared.py": {}}
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = lifecycle._auto_commit_wrapped_work(
+                self.root, "alpha", attributed, issue={"type": "feat"}, dry_run=True)
+        out = buf.getvalue()
+        self.assertEqual(code, 0)
+        self.assertIn("     src/alpha.py", out)
+        self.assertNotIn("     src/shared.py", out)
+        self.assertIn("[Notice] Left 'src/shared.py' out of the wrap commit: also attributed to feat--beta", out)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            uncommitted = lifecycle._warn_uncommitted_work(self.root, "alpha", attributed)
+        self.assertEqual(uncommitted, ["src/alpha.py"])
+
+    def test_foreign_owners_matches_plan_closeout_held(self):
+        from alongkit import closeout
+        self._setup_shared()
+        status = self.status()
+        foreign = closeout.foreign_owners(status, ["feat--alpha"])
+        held = closeout.plan_closeout(status, ["feat--alpha"])["held"]
+        self.assertEqual(foreign, {"src/shared.py": ["feat--beta"]})
+        self.assertEqual([h["path"] for h in held], ["src/shared.py"])
+        self.assertEqual(held[0]["with"], ["feat--beta"])
 
 
 if __name__ == "__main__":

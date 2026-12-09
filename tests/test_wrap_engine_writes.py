@@ -133,6 +133,70 @@ class TestAutoCommitIncludesEngineWrites(_GitRepo):
         self.assertEqual(out, "")
 
 
+class TestForeignStateStaysOut(_GitRepo):
+    """[bug--wrap-commits-foreign-state-projections] REQ-1: PROTOCOL.md and HISTORY.md."""
+
+    SRC = "skills/along-init/protocol-reference.md"
+    HIST_HEAD = "# History\n\n2026-12-01 - old - agent - Old work - [x](./x.md)\n"
+
+    def _plan(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = lifecycle._auto_commit_wrapped_work(self.root, "x", {}, dry_run=True)
+        self.assertEqual(code, 0)
+        return buf.getvalue()
+
+    def _track_source(self):
+        _we_write(self.root, self.SRC, "ref v1\n")
+        _we_git(self.root, "add", "-A")
+        _we_git(self.root, "commit", "-q", "-m", "source")
+
+    def test_protocol_reference_stays_out_when_its_source_is_dirty(self):
+        self._track_source()
+        _we_write(self.root, self.SRC, "ref v2\n")
+        _we_write(self.root, ".along/PROTOCOL.md", REFERENCE.replace("Ref v1", "Ref v2"))
+        out = self._plan()
+        self.assertNotIn("     .along/PROTOCOL.md", out)
+        self.assertIn("[Notice] Excluded '.along/PROTOCOL.md'", out)
+
+    def test_protocol_reference_committed_when_source_clean(self):
+        self._track_source()
+        _we_write(self.root, ".along/PROTOCOL.md", REFERENCE.replace("Ref v1", "Ref v2"))
+        out = self._plan()
+        self.assertIn("     .along/PROTOCOL.md", out)
+
+    def test_protocol_reference_safe_when_source_is_in_the_commit(self):
+        self._track_source()
+        _we_write(self.root, self.SRC, "ref v2\n")
+        changes = closeout.git_changes(self.root)
+        self.assertEqual(closeout.protocol_reference_safe(self.root, self.root, changes, [self.SRC]), (True, ""))
+        self.assertFalse(closeout.protocol_reference_safe(self.root, self.root, changes, [])[0])
+
+    def test_history_keeps_other_sessions_lines_unstaged(self):
+        _we_write(self.root, ".along/HISTORY.md", self.HIST_HEAD)
+        _we_git(self.root, "add", "-A")
+        _we_git(self.root, "commit", "-q", "-m", "history")
+        own = "2026-12-09 - mine - agent - Mine - [x](./x.md)"
+        other = "2026-12-09 - theirs - agent - Theirs - [x](./y.md)"
+        _we_write(self.root, ".along/HISTORY.md", self.HIST_HEAD + own + "\n" + other + "\n")
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rel = closeout.stage_own_history(self.root, ".along/HISTORY.md", ["mine"])
+        self.assertIsNone(rel)
+        self.assertIn("[Notice] Staged only", buf.getvalue())
+        staged = _we_git(self.root, "show", ":.along/HISTORY.md").stdout
+        self.assertIn("- mine -", staged)
+        self.assertNotIn("- theirs -", staged)
+        with open(os.path.join(self.root, ".along", "HISTORY.md"), encoding="utf-8") as handle:
+            self.assertIn("- theirs -", handle.read())
+
+    def test_history_with_only_own_lines_is_staged_as_is(self):
+        _we_write(self.root, ".along/HISTORY.md", self.HIST_HEAD)
+        _we_git(self.root, "add", "-A")
+        _we_git(self.root, "commit", "-q", "-m", "history")
+        _we_write(self.root, ".along/HISTORY.md", self.HIST_HEAD + "2026-12-09 - mine - a - M - [x](./x.md)\n")
+        self.assertEqual(closeout.stage_own_history(self.root, ".along/HISTORY.md", ["mine"]), ".along/HISTORY.md")
+
+
 class TestRetiredGateArtifacts(unittest.TestCase):
 
     RETIRED = (".along/diagnostics/circuit_breaker.json", ".along/diagnostics/syntax_churn.json",

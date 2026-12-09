@@ -100,6 +100,27 @@ class TestCommitBypass(_FrictionFixture):
                               text=True, encoding="utf-8").stdout
         self.assertIn("Along-Bypass: pre-commit; unverified; user accepted: hotfix", body)
 
+    def test_no_verify_commit_still_syncs_the_board_from_the_index(self):
+        """[bug--wrap-commits-foreign-state-projections] REQ-2: -n must not commit a board row
+        for another session's untracked ticket."""
+        def ticket(slug):
+            return ("---\nprotocol: along\nslug: %s\ntype: task\nstatus: open\npriority: medium\n"
+                    "created: 2026-12-09\nupdated: 2026-12-09\ntags: []\nblocked_by: []\nrelated: []\n---\n\n"
+                    "# %s\n\n## Problem\n\nx\n" % (slug, slug))
+        git = lambda *a: subprocess.run(["git", *a], cwd=self.root, check=True, capture_output=True,
+                                        text=True, encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-n", "-m", "base")
+        textio.write_text(os.path.join(self.root, ".along", "ISSUES", "task--mine.md"), ticket("mine"))
+        textio.write_text(os.path.join(self.root, ".along", "ISSUES", "task--theirs.md"), ticket("theirs"))
+        git("add", ".along/ISSUES/task--mine.md")
+        res = subprocess.run([sys.executable, COMMIT, "-m", "chore: mine", "-n", "--reason", "test"],
+                             cwd=self.root, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        board = git("show", "HEAD:.along/ISSUES.md").stdout
+        self.assertIn("task--mine.md", board)
+        self.assertNotIn("task--theirs.md", board)
+
 
 class TestGateTiers(unittest.TestCase):
     def test_invariant_and_advisory_ignore_overrides(self):

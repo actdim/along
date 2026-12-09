@@ -1,11 +1,11 @@
 # Active Issues
 
 ## Active
+- [ ] `(bug)` [wrap-commits-foreign-state-projections](ISSUES/bug--wrap-commits-foreign-state-projections.md) - plan approved
 - [ ] `(feat)` [explicit-runtime-config-and-cli](ISSUES/feat--explicit-runtime-config-and-cli.md) - plan approved
 
 ## Backlog
 - [ ] `(bug)` [orchestration-runner-reliability](ISSUES/bug--orchestration-runner-reliability.md) - plan approved
-- [ ] `(bug)` [wrap-commits-foreign-state-projections](ISSUES/bug--wrap-commits-foreign-state-projections.md)
 - [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
 - [ ] `(debt)` [canonical-path-gate-expansion](ISSUES/debt--canonical-path-gate-expansion.md)
 - [ ] `(debt)` [dashboard-retire-risk-spike-views](ISSUES/debt--dashboard-retire-risk-spike-views.md)
