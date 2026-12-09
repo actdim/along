@@ -327,3 +327,4 @@ _Index of sessions (newest last). One line per session:_
 2026-12-08 - pipeline-harness-default-model - antigravity - Use harness config default model when pipeline model is unset - [Session Log](./SESSIONS/2026/2026-12-08--pipeline-harness-default-model.md)
 2026-12-08 - unified-daemon-dashboard-service - antigravity - Implement unified daemon and dashboard execution service with Telegram live tracking - [Session Log](./SESSIONS/2026/2026-12-08--unified-daemon-dashboard-service.md)
 2026-12-09 - sync-index-projections-windows-crlf - antigravity - Fix Windows CRLF corruption in sync_index_projections via proc.run_capture stdin_bytes and restore LF on .along/ISSUES.md - [Session Log](./SESSIONS/2026/2026-12-09--sync-index-projections-windows-crlf.md)
+2026-12-09 - explicit-runtime-config-and-cli - claude-code - Plan reviewed, revised and approved; implementation deferred - [Session Log](./SESSIONS/2026/2026-12-09--explicit-runtime-config-and-cli.md)
