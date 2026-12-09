@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: wrap-commits-foreign-state-projections
 type: bug
-status: in-progress
+status: done
+completed: 2026-12-09
 priority: medium
 created: 2026-12-09
 updated: 2026-12-09
@@ -72,14 +73,14 @@ no dangling links. Checked against the code on 2026-12-09, three paths remain:
   set the commit would stage.
 
 ## Acceptance Criteria
-- [ ] Hermetic test: a second session dirties `skills/along-init/protocol-reference.md` and
+- [x] Hermetic test: a second session dirties `skills/along-init/protocol-reference.md` and
       `.along/PROTOCOL.md`; the first session wraps; the wrap commit contains neither and HEAD
       passes the protocol drift check.
-- [ ] Hermetic test: a second session creates an untracked issue and the board is resynced; the
+- [x] Hermetic test: a second session creates an untracked issue and the board is resynced; the
       first session's wrap commit has no link to the untracked ticket, also with `--no-verify`.
-- [ ] Hermetic test: both sessions append to `.along/HISTORY.md`; the first session's wrap
+- [x] Hermetic test: both sessions append to `.along/HISTORY.md`; the first session's wrap
       commit carries only its own line, and the working file keeps both.
-- [ ] Hermetic test: both sessions edit one shared doc; the first session's wrap commit carries
+- [x] Hermetic test: both sessions edit one shared doc; the first session's wrap commit carries
       none of the second session's hunks, and a `[Notice]` is printed.
-- [ ] The same cases pass for `along session close`.
-- [ ] `python .along/scripts/test.py` passes.
+- [x] The same cases pass for `along session close`.
+- [x] `python .along/scripts/test.py` passes.
