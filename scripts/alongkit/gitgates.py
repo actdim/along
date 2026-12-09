@@ -283,12 +283,13 @@ def sync_index_projections(repo_root: str, roots: Sequence[str]) -> List[str]:
                 fresh_text = _read_or_empty(os.path.join(sdir, name))
                 if current_idx is None or fresh_text is None:
                     continue
-                if _norm(current_idx) != _norm(fresh_text):
+                idx_has_crlf = _index_has_crlf(repo_root, rel_proj)
+                if _norm(current_idx) != _norm(fresh_text) or idx_has_crlf:
                     lf_text = fresh_text.replace("\r\n", "\n")
                     hashed = proc.run_capture(
-                        ["git", "hash-object", "-w", "--stdin"],
+                        ["git", "hash-object", "-w", "--path", rel_proj, "--stdin"],
                         cwd=repo_root,
-                        stdin_text=lf_text,
+                        stdin_bytes=lf_text.encode("utf-8"),
                         check=True,
                     )
                     blob_sha = hashed.out.strip()
@@ -308,6 +309,23 @@ def _snapshot_from_tree(repo_root: str, roots: Sequence[str], dest: str) -> None
         src = os.path.join(repo_root, root, ".along")
         if os.path.isdir(src):
             shutil.copytree(src, os.path.join(dest, root, ".along"), ignore=_SNAPSHOT_IGNORE)
+
+
+def _index_has_crlf(repo_root: str, rel_path: str) -> bool:
+    """Return True when an LF-policy index entry currently holds a CRLF blob (`i/crlf`)."""
+    from . import textio
+    if textio.newline_for_path(rel_path) != "\n":
+        return False
+    res = proc.run_capture(["git", "ls-files", "--eol", "--", rel_path], cwd=repo_root, check=False)
+    if not res.ok:
+        return False
+    for line in (res.stdout or "").splitlines():
+        if "\t" not in line:
+            continue
+        meta = line.split("\t", 1)[0].split()
+        if meta and meta[0] == "i/crlf":
+            return True
+    return False
 
 
 def _norm(text: str) -> str:

@@ -58,9 +58,9 @@
 - [ ] `(task)` [reconcile-dashboard-ui-core-conventions](ISSUES/task--reconcile-dashboard-ui-core-conventions.md)
 
 ## Done (recent)
+- [x] `(bug)` [sync-index-projections-windows-crlf](ISSUES/done/bug--sync-index-projections-windows-crlf.md)
 - [x] `(feat)` [webdev-checklist-ps1-workflow](ISSUES/done/feat--webdev-checklist-ps1-workflow.md)
 - [x] `(feat)` [unified-daemon-dashboard-service](ISSUES/done/feat--unified-daemon-dashboard-service.md)
 - [x] `(feat)` [pi-harness-support](ISSUES/done/feat--pi-harness-support.md)
 - [x] `(feat)` [orchestrator-webdev-pipeline](ISSUES/done/feat--orchestrator-webdev-pipeline.md)
-- [x] `(bug)` [pipeline-harness-default-model](ISSUES/done/bug--pipeline-harness-default-model.md)
-<!-- 393 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 394 older completed issue(s) archived in .along/ISSUES/done/ -->

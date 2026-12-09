@@ -26,7 +26,7 @@ if SCRIPTS_DIR not in sys.path:
 from alongkit import bootstrap
 bootstrap.ensure_deps()
 
-from alongkit import gitgates
+from alongkit import gitgates, proc
 from alongkit.hooks.declarative import DEFAULT_GATES_FILE, load_gate_definitions, parse_gate_dict
 from alongkit.hooks.traceability import audit_traceability, format_traceability_report
 
@@ -223,6 +223,61 @@ class TestGitHooksEndToEnd(unittest.TestCase):
         _gg_git(self.repo, "commit", "-q", "--no-verify", "-m", "docs: unbound")
         gates = sorted({v.gate for v in gitgates.check_ci(self.repo, "HEAD^..HEAD", links=False)})
         self.assertEqual(gates, ["commit_issue_binding", "typography"])
+
+    def test_run_capture_stdin_bytes_preserves_lf(self):
+        res = proc.run_capture(
+            [sys.executable, "-c", "import sys; print(repr(sys.stdin.buffer.read()))"],
+            stdin_bytes=b"alpha\nbeta\n",
+            check=True,
+        )
+        self.assertEqual(res.stdout.strip(), "b'alpha\\nbeta\\n'")
+        with self.assertRaises(ValueError):
+            proc.run_capture(
+                [sys.executable, "-c", "pass"],
+                stdin_text="a\n",
+                stdin_bytes=b"a\n",
+            )
+
+    def test_sync_index_projections_stores_lf_and_heals_crlf_index(self):
+        _gg_write(os.path.join(self.repo, ".gitattributes"), "*.md text eol=lf\n")
+        _gg_write(os.path.join(self.repo, ".along", "ISSUES", "feat--b.md"), _gg_issue("feat--b"))
+        _gg_git(self.repo, "add", ".gitattributes", ".along/ISSUES/feat--b.md")
+
+        updated = gitgates.sync_index_projections(self.repo, [""])
+        self.assertIn(".along/ISSUES.md", updated)
+
+        raw_blob = subprocess.run(
+            ["git", "cat-file", "-p", ":.along/ISSUES.md"],
+            cwd=self.repo,
+            capture_output=True,
+            check=True,
+        ).stdout
+        self.assertNotIn(b"\r\n", raw_blob)
+        self.assertIn(b"feat--b", raw_blob)
+
+        # Simulate a legacy CRLF index blob with identical text (`i/crlf`) and ensure it heals to `i/lf`.
+        crlf_blob = raw_blob.replace(b"\n", b"\r\n")
+        bad_sha = subprocess.run(
+            ["git", "hash-object", "-w", "--stdin"],
+            cwd=self.repo,
+            input=crlf_blob,
+            capture_output=True,
+            check=True,
+        ).stdout.decode("utf-8").strip()
+        _gg_git(self.repo, "update-index", "--add", "--cacheinfo", f"100644,{bad_sha},.along/ISSUES.md")
+
+        healed = gitgates.sync_index_projections(self.repo, [""])
+        self.assertIn(".along/ISSUES.md", healed)
+
+        fixed_blob = subprocess.run(
+            ["git", "cat-file", "-p", ":.along/ISSUES.md"],
+            cwd=self.repo,
+            capture_output=True,
+            check=True,
+        ).stdout
+        self.assertNotIn(b"\r\n", fixed_blob)
+        eol = _gg_git(self.repo, "ls-files", "--eol", "--", ".along/ISSUES.md").stdout
+        self.assertIn("i/lf", eol)
 
 
 if __name__ == "__main__":

@@ -108,6 +108,7 @@ def run_capture(cmd: Command,
                 check: bool = False,
                 env: Optional[Dict[str, str]] = None,
                 stdin_text: Optional[str] = None,
+                stdin_bytes: Optional[bytes] = None,
                 shell: bool = False,
                 telemetry_span: Optional[Any] = None,
                 tracer: Optional[Any] = None,
@@ -122,10 +123,15 @@ def run_capture(cmd: Command,
     or that exceeds `timeout`, is reported as a Result with a non-zero returncode
     and the reason in `stderr`; only `check=True` turns a failure into an exception.
 
+    Pass `stdin_bytes` instead of `stdin_text` to pipe exact bytes without
+    Windows `text=True` newline translation (`\\n` -> `\\r\\n`).
+
     `distill=True` also fills `Result.observation` with `alongkit.distill.distill()`
     (bounded by `distill_max_lines` / `distill_max_bytes`). A telemetry span then
     records the observation and the raw output goes to an offloaded artifact.
     """
+    if stdin_text is not None and stdin_bytes is not None:
+        raise ValueError("Specify at most one of stdin_text or stdin_bytes.")
     started = time.monotonic()
     active_tracer = tracer
     if active_tracer is None:
@@ -150,24 +156,36 @@ def run_capture(cmd: Command,
     elif creationflags is not None:
         popen_kwargs["creationflags"] = creationflags
 
+    has_stdin = stdin_bytes is not None or stdin_text is not None
+    binary_mode = stdin_bytes is not None
+    io_kwargs: Dict[str, Any] = {"text": False} if binary_mode else {
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+    }
+
     pid: Optional[int] = None
     try:
         proc = subprocess.Popen(
             target_cmd,
             cwd=cwd,
             shell=shell,
-            stdin=subprocess.PIPE if stdin_text is not None else None,
+            stdin=subprocess.PIPE if has_stdin else None,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             env=child_env(base=env) if env is not None else child_env(),
+            **io_kwargs,
             **popen_kwargs,
         )
         pid = proc.pid
-        stdout_data, stderr_data = proc.communicate(input=stdin_text, timeout=timeout)
-        result = Result(cmd, proc.returncode, stdout_data or "", stderr_data or "")
+        comm_input: Union[str, bytes, None] = stdin_bytes if binary_mode else stdin_text
+        stdout_data, stderr_data = proc.communicate(input=comm_input, timeout=timeout)
+        result = Result(
+            cmd,
+            proc.returncode,
+            _as_text(stdout_data, normalize_newlines=binary_mode),
+            _as_text(stderr_data, normalize_newlines=binary_mode),
+        )
     except subprocess.TimeoutExpired as exc:
         if "proc" in locals():
             try:
@@ -175,11 +193,19 @@ def run_capture(cmd: Command,
                 stdout_data, stderr_data = proc.communicate()
             except (OSError, subprocess.SubprocessError):
                 stdout_data, stderr_data = "", ""
-            result = Result(cmd, 124, _as_text(stdout_data),
-                            _as_text(stderr_data) or f"timed out after {timeout}s")
+            result = Result(
+                cmd,
+                124,
+                _as_text(stdout_data, normalize_newlines=binary_mode),
+                _as_text(stderr_data, normalize_newlines=binary_mode) or f"timed out after {timeout}s",
+            )
         else:
-            result = Result(cmd, 124, _as_text(exc.stdout),
-                            _as_text(exc.stderr) or f"timed out after {timeout}s")
+            result = Result(
+                cmd,
+                124,
+                _as_text(exc.stdout, normalize_newlines=binary_mode),
+                _as_text(exc.stderr, normalize_newlines=binary_mode) or f"timed out after {timeout}s",
+            )
     except (OSError, ValueError) as exc:
         # Missing executable, bad arguments: a normal outcome for optional tooling.
         result = Result(cmd, 127, "", str(exc))
@@ -322,12 +348,16 @@ def git(args: Sequence[str], cwd: Optional[str] = None, check: bool = False,
     return result
 
 
-def _as_text(value) -> str:
+def _as_text(value, *, normalize_newlines: bool = False) -> str:
     if value is None:
         return ""
     if isinstance(value, bytes):
-        return value.decode("utf-8", errors="replace")
-    return str(value)
+        text = value.decode("utf-8", errors="replace")
+    else:
+        text = str(value)
+    if normalize_newlines:
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return text
 
 
 def spawn_group_kwargs(hide_window: bool = True) -> Dict[str, Any]:
