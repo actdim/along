@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-<!-- No active issues -->
+- [ ] `(feat)` [explicit-runtime-config-and-cli](ISSUES/feat--explicit-runtime-config-and-cli.md) - plan approved
 
 ## Backlog
 - [ ] `(bug)` [wrap-commits-foreign-state-projections](ISSUES/bug--wrap-commits-foreign-state-projections.md)
