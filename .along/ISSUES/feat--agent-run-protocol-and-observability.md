@@ -62,6 +62,7 @@ Establish Along as an execution control plane and observability layer for autono
 - `[feat--system-invariants-and-health-probes]`: System invariant assertions, health probes, and generalized verification gates.
 - `[feat--cross-runtime-supervisor-orchestrator]`: Cross-runtime supervisor orchestrator dispatching along-team roles across heterogeneous agent CLIs.
 - `[docs--operations-and-autonomous-systems-paradigm]`: Documentation paradigm shift to dual-mode software engineering and autonomous operations.
+- `[feat--run-telemetry-projection]`: Ledger-to-span projection plus runtime-stream run, turn and LLM spans (added 2026-12-09).
 
 ## Re-parenting (2026-10-17)
 
@@ -69,6 +70,16 @@ The runnable path (orchestrator, daemon, Telegram gateway, runtime adapters, std
 under the MVP epic `feat--autonomous-multi-runtime-mvp`, which defers OpenTelemetry export. This
 epic keeps the observability scope: AEP/ARP schema, OTel/OpenInference mapping and OTLP sinks,
 built later on top of the run records from `feat--cross-runtime-handoff-entities`.
+
+## Telemetry Sources (2026-12-09)
+
+Code status: the telemetry core is done, but `Tracer.tool_span`, `Tracer.llm_span` and
+`conventions.ledger_event_attributes` have no callers; only orchestrator phase spans and `proc.py`
+command results are exported. `ADR-2026-12-09--run-telemetry-dual-source` (extends
+`ADR-2026-10-05--session-event-ledger-feeds-telemetry`) assigns tool, file and gate facts to the hook
+ledger and run, turn and LLM spans to the runtime event stream of `feat--acp-runtime-bridge`
+(`ADR-2026-12-09--acp-first-runtime-bridge`). The AEP/ARP event schema criterion below is delivered by the
+run event schema of `feat--acp-runtime-bridge`; the export by `feat--run-telemetry-projection`.
 
 ## Acceptance Criteria
 - [ ] Universal AEP/ARP event schema formalized and validated.

@@ -11,7 +11,7 @@ agent: antigravity
 tags: [telegram, live-card, execution-gate, permission-hook, fail-safe, human-in-the-loop, task-dispatch, multi-room, mini-app, semi-autonomous]
 milestone: v5.0.0-agent-run-protocol-and-observability
 blocked_by: [feat--agent-run-protocol-core, feat--vps-runner-daemon, feat--unified-daemon-dashboard-service]
-related: [feat--agent-runtime-runner-antigravity, feat--agent-chat-adapters-discord-slack-mattermost-matrix, feat--autonomous-gate-profile, feat--cross-runtime-handoff-entities]
+related: [feat--agent-runtime-runner-antigravity, feat--agent-chat-adapters-discord-slack-mattermost-matrix, feat--autonomous-gate-profile, feat--cross-runtime-handoff-entities, feat--acp-runtime-bridge, bug--orchestration-runner-reliability]
 parent: feat--autonomous-multi-runtime-mvp
 plan_status: approved
 ---
@@ -158,3 +158,17 @@ operator roles, multi-operator race resolution.
 - [x] Inbound updates are received by a single daemon per bot token via long polling; an HTTP 409 Conflict from `getUpdates` is reported as "another consumer uses this bot token" instead of an endless backoff.
 - [ ] Outbound notifications and status cards are sent directly via Bot API calls, independent of the receiving daemon.
 - [ ] Clear operational boundary maintained: semi-autonomous orchestration in Telegram; deep interactive development directed to full IDE / Antigravity workspace.
+
+## Coordination with the Runtime Bridge (2026-12-09)
+
+Plan review against `ADR-2026-12-09--acp-first-runtime-bridge` and `feat--acp-runtime-bridge`:
+- The file-based escalation channel of plan Step 2 (`ALONG_ESCALATION_DIR`, `<req_id>.request.json` /
+  `.decision.json`, fail-closed timeout) is transport-independent and stays the single approval path; the
+  bridge writes ACP `session/request_permission` requests into the same directory. Keep the request schema
+  generic (source `hook` or `acp`, tool, redacted detail) so no second channel appears.
+- The ACP bridge launches the agent itself, so `ALONG_ESCALATION_DIR`, `ALONG_ESCALATION_TIMEOUT` and
+  `ALONG_DAEMON_RUN_ID` must also pass through the bridge environment, not only `BaseRunner.ENV_ALLOW`.
+- Live Status Card milestones: today only stage events exist; tool-level progress lines come from the run
+  event stream once the bridge ships. Render the card from the event schema, not from runner internals.
+- Card freshness and resume depend on `bug--orchestration-runner-reliability` (one run id, incremental
+  events, resume from the run's own checkpoint); land those fixes first.

@@ -1,0 +1,73 @@
+---
+protocol: along
+protocol_version: "4.9.1"
+slug: acp-runtime-bridge
+type: feat
+status: open
+priority: high
+created: 2026-12-09
+updated: 2026-12-09
+agent: claude-code
+tags: [acp, runtime, bridge, orchestrator, events, antigravity]
+milestone: v5.0.0-agent-run-protocol-and-observability
+blocked_by: [spike--acp-runtime-hook-parity, bug--orchestration-runner-reliability]
+related: [feat--explicit-runtime-config-and-cli, feat--agent-execution-gate-telegram, feat--run-telemetry-projection, feat--orchestrator-delegated-subagents, feat--autonomous-multi-runtime-mvp]
+---
+
+# ACP runtime bridge and unified run event model (Antigravity first)
+
+## Problem
+
+Every runtime is launched as a one-shot headless CLI whose output is parsed only after exit; each adapter
+re-implements JSONL parsing with inconsistent usage keys, there is no per-message or tool event model, no
+session resume, no live view, and permissions are bypassed by flags. Antigravity has no orchestrator runner
+at all (not in `RUNNER_MAP` / `ORCHESTRATOR_RUNTIMES`; `runner/antigravity.py` launches the IDE binary).
+`ADR-2026-12-09--acp-first-runtime-bridge` decides an ACP-shaped event model and one ACP client bridge as
+the default transport.
+
+Reference design: bb (`get-bb/bb`, MIT) normalizes providers behind a provider bridge protocol
+(`docs/provider-bridge-protocol.md`): capability handshake (fork, session restore, who enforces approvals,
+steer mode), an assembler that mints all turn and item ids, per-thread sequence numbers with
+compare-and-swap state, interaction requests with explicit withdrawal, and recorded NDJSON traffic for
+per-provider conformance tests.
+
+## Requirements
+- REQ-1: A versioned run event schema MUST define run, turn and item events (message, tool call, plan,
+  file change, permission request, question, usage, error) following ACP `session/update` vocabulary, with
+  one run id and a per-run monotonically increasing `seq`; stage events of `PipelineOrchestrator` /
+  `CrossRuntimeOrchestrator` MUST be expressed in it.
+- REQ-2: An ACP client bridge (Python, `agent-client-protocol` SDK, stdio JSON-RPC) MUST implement
+  `initialize`, `session/new` (cwd, MCP servers, appended system prompt for the Along brief),
+  `session/prompt`, `session/cancel`, `session/load` / `resume` when advertised, and map `session/update`
+  to the run event schema; it MUST record the capability handshake in the run record.
+- REQ-3: The bridge MUST persist an append-only transcript per run and stream events to the daemon
+  incrementally, so the dashboard and the Telegram card see progress during a stage.
+- REQ-4: `session/request_permission` and agent questions MUST be routed into the same file-based
+  escalation channel used by hook escalations (`feat--agent-execution-gate-telegram`, `ALONG_ESCALATION_DIR`),
+  fail-closed on timeout; unattended runs MUST NOT rely on bypass flags where the agent offers ACP modes.
+- REQ-5: The bridge MUST set the Along session key and run id in the agent environment before launch, so
+  hook ledger events and stream events of the run correlate (`ADR-2026-12-09--run-telemetry-dual-source`).
+- REQ-6: Rollout order follows the verdict of `spike--acp-runtime-hook-parity`; default order: Antigravity
+  (`agy acp`), OpenCode (`opencode acp`), Kimi, then Claude Code (`claude-agent-acp`) and Codex
+  (`codex-acp`); the one-shot runners stay selectable as a fallback per runtime until that runtime passes
+  conformance.
+- REQ-7: Each bridged runtime MUST have a conformance test that replays recorded ACP traffic (NDJSON) and
+  asserts the produced run events, with no network and no installed agent.
+- REQ-8: Runtime registration MUST be data-driven (runtime name, transport, launch command, preflight
+  check), so `ORCHESTRATOR_RUNTIMES`, the runner map and `along config set --runtime` validation come from
+  one registry.
+
+## Acceptance Criteria
+- [ ] Run event schema documented in `docs/` and validated by tests; one run id across daemon, worker and events.
+- [ ] `along orchestrate` can run an issue role on Antigravity through `agy acp` end to end, with live events in the dashboard and a persisted transcript.
+- [ ] A permission request from an ACP agent appears as an escalation file and is answered through the same channel as hook escalations.
+- [ ] Resume of an interrupted ACP run continues the agent session when the runtime advertises resume.
+- [ ] Conformance replay tests pass for every bridged runtime; one-shot fallback still selectable.
+- [ ] Automated tests passing (`python .along/scripts/test.py -q`).
+
+## Coordination
+- `feat--explicit-runtime-config-and-cli` (in progress) validates `--runtime` against
+  `ORCHESTRATOR_RUNTIMES` and runs preflight through `RUNNER_MAP[runtime].default_binary`. REQ-8 replaces
+  both with the registry; keep that plan's helpers as the single call sites so the switch is local.
+- Native bridges (Claude Agent SDK, `codex app-server`, `pi --mode rpc`) are added only per the gaps
+  listed in the ADR, as separate issues.

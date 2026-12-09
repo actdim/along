@@ -13,7 +13,7 @@ tags: [adr, architecture, decisions, index]
 This directory contains the project's Architectural Decision Records.
 Decisions are authored and maintained in `.along/DECISIONS/` and published here as first-class documentation.
 
-## Active Decisions (54)
+## Active Decisions (57)
 
 - **[along-v200-rebranding-and-namespace-isolation](./ADR-2026-08-27--along-v200-rebranding-and-namespace-isolation.md)** - Along v2.0.0: Rebranding, Isolated .along/ Directory, along-* Skill Prefixes, and protocol: along Metadata
 - **[autonomous-multi-mode-dashboard-and-analytics-engine](./ADR-2026-08-27--autonomous-multi-mode-dashboard-and-analytics-engine.md)** - Autonomous Multi-Mode Repository Dashboard & Analytics Engine
@@ -69,6 +69,9 @@ Decisions are authored and maintained in `.along/DECISIONS/` and published here 
 - **[named-orchestration-profiles-and-openobserve-telemetry](./ADR-2026-11-14--named-orchestration-profiles-and-openobserve-telemetry.md)** - Named Orchestration Profiles and OpenObserve OTLP Telemetry
 - **[stop-gate-session-attribution-and-trace-denials](./ADR-2026-11-14--stop-gate-session-attribution-and-trace-denials.md)** - Stop Gate Session Attribution and Trace-Backed Denials
 - **[drivers-bound-per-clone-merge-protection-committed](./ADR-2026-11-15--drivers-bound-per-clone-merge-protection-committed.md)** - Merge drivers are bound per clone; committed .gitattributes carries only built-in -merge protection
+- **[acp-first-runtime-bridge](./ADR-2026-12-09--acp-first-runtime-bridge.md)** - ACP-shaped run events and ACP client as the default runtime transport
+- **[orchestrator-owned-write-delegation](./ADR-2026-12-09--orchestrator-owned-write-delegation.md)** - Write-capable delegation goes through the orchestrator; native subagents stay read-only
+- **[run-telemetry-dual-source](./ADR-2026-12-09--run-telemetry-dual-source.md)** - Run telemetry combines the hook ledger and the runtime event stream
 
 ## Superseded & Retired Decisions (8)
 

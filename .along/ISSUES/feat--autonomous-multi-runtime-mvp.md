@@ -49,6 +49,16 @@ Related but not on the MVP path: `feat--agent-runtime-adapters-claude-codex-open
 is in scope, OTel mapping is not), `feat--agent-interactive-stdin-bridge` (replaced by the file-based
 question protocol), `feat--byoc-kubernetes-operator-and-private-sandboxes` (v6 vision).
 
+## Runtime Transport Update (2026-12-09)
+
+- Antigravity is back in scope: the `agy` CLI (1.5.x) has a print mode with JSON output and an ACP stdio
+  server (`agy acp`), so the "GUI only" verdict of `spike--headless-runtimes-on-linux` no longer holds.
+- `ADR-2026-12-09--acp-first-runtime-bridge`: runtimes move from one-shot CLI runs to an ACP client bridge
+  (`feat--acp-runtime-bridge`, gated by `spike--acp-runtime-hook-parity`), after the runner defects of
+  `bug--orchestration-runner-reliability` are fixed.
+- `ADR-2026-12-09--orchestrator-owned-write-delegation`: in autonomous runs write-capable delegation goes
+  through the orchestrator (`feat--orchestrator-delegated-subagents`).
+
 ## Out of Scope for the MVP
 
 - OpenTelemetry / OpenInference export, OTLP sinks (the JSONL event log and the Telegram card are enough).
