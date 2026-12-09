@@ -1,0 +1,78 @@
+---
+protocol: along
+protocol_version: "4.9.1"
+slug: wrap-commits-foreign-state-projections
+type: bug
+status: open
+priority: medium
+created: 2026-12-09
+updated: 2026-12-09
+agent: claude-code
+tags: [wrap, closeout, commit, parallel-sessions, projections]
+blocked_by: []
+related: [bug--wrap-commit-and-antigravity-hooks, bug--stop-gate-empty-writes-fallback]
+---
+
+# Wrap commits other sessions' edits through state projections and shared attributed files
+
+## Problem
+
+Observed 2026-11-15 in commit `118ca3a` (wrap of `bug--stop-gate-empty-writes-fallback`) while a
+second session worked on `feat--git-automerge-protection-and-semantic-merge` in the same
+checkout. The wrap auto-commit took that session's uncommitted work: `.along/PROTOCOL.md`
+rendered from its uncommitted `skills/along-init/protocol-reference.md`, `docs/decisions/INDEX.md`
+linking to its untracked ADR, `llms-full.txt`, and two of its hunks in
+`docs/topic--runtime-hooks-and-gates.md`, a file both sessions had edited.
+
+`bug--wrap-commit-and-antigravity-hooks` (2026-11-29, REQ-5) fixed the compiled KB indexes
+(`docs/INDEX.md`, `docs/decisions/INDEX.md`, `llms*.txt`): they now pass
+`closeout.filter_safe_projections` and are committed only when this wrap wrote them and they have
+no dangling links. Checked against the code on 2026-12-09, three paths remain:
+
+1. **State projections are staged unconditionally.** `lifecycle._auto_commit_wrapped_work` and
+   `closeout.run_closeout` stage every dirty file in `closeout.WRAP_STATE_PROJECTION_FILES`
+   (`.along/ISSUES.md`, `.along/HISTORY.md`, `.along/PROTOCOL.md`) without
+   `filter_safe_projections`.
+   - `.along/PROTOCOL.md` is written by `along init` / `along update`, not by wrap. Dirtied by
+     another session, it is committed ahead of its uncommitted source
+     `skills/along-init/protocol-reference.md`, and
+     `tests/test_skills_and_scripts.py::test_03b2_protocol_reference_matches_its_source` fails at
+     HEAD.
+   - `.along/ISSUES.md` links every open issue (`[slug](ISSUES/<key>.md)`). After another
+     session creates an issue (an untracked ticket) and the board is recompiled, the wrap commits
+     a board that links to a file missing at HEAD (broken relative link, the same class as the
+     decisions index REQ-5 fixed).
+   - `.along/HISTORY.md` can carry another session's appended lines.
+2. **Attributed files are staged whole.** `closeout.resolve_attributed_paths` returns whole
+   paths. When another session also edited an attributed file (a shared doc, say), its hunks go
+   into this issue's commit unannounced.
+3. The wrap prints `[OK] Automatically committed N file(s)` with no notice that any of this
+   happened.
+
+## Requirements
+- REQ-1: Wrap and closeout MUST stage `.along/PROTOCOL.md` only when this wrap or closeout wrote
+  it, or when its source (`skills/along-init/protocol-reference.md` in this repo, or the
+  installed reference elsewhere) is committed or in the same commit; otherwise leave it unstaged
+  with a `[Notice]`.
+- REQ-2: Wrap and closeout MUST NOT commit `.along/ISSUES.md` with a relative link to a ticket
+  that is neither tracked at HEAD nor in the commit set: either recompile the board for the
+  commit without those rows, or leave it unstaged with a `[Notice]`.
+- REQ-3: When an attributed file also carries changes this session did not record (its content
+  differs from what the session's last recorded write left, or another session's ledger names
+  it), wrap MUST NOT commit the other session's hunks silently: it stages only this session's
+  changes, or leaves the file unstaged, and prints a `[Notice]` naming the file and the other
+  session.
+- REQ-4: The behaviour MUST match between `lifecycle._auto_commit_wrapped_work` and
+  `closeout.run_closeout`, and the `next: along commit ... --paths ...` hint MUST list the same
+  set the commit would stage.
+
+## Acceptance Criteria
+- [ ] Hermetic test: a second session dirties `skills/along-init/protocol-reference.md` and
+      `.along/PROTOCOL.md`; the first session wraps; the wrap commit contains neither and HEAD
+      passes the protocol drift check.
+- [ ] Hermetic test: a second session creates an untracked issue and the board is resynced; the
+      first session's wrap commit has no link to the untracked ticket.
+- [ ] Hermetic test: both sessions edit one shared doc; the first session's wrap commit carries
+      none of the second session's hunks, and a `[Notice]` is printed.
+- [ ] Same three cases pass for `along session close`.
+- [ ] `python .along/scripts/test.py` passes.
