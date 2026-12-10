@@ -19,7 +19,16 @@ import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 import uuid
 
-from .. import entities, envcfg, handoff, proc, repo, session
+from .. import entities, envcfg, handoff, proc, repo, session, textio
+
+
+def _as_text(value: Any) -> str:
+    """Coerce partial subprocess output (str, bytes or None) to text."""
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return str(value)
 
 
 def _normalize_runner_opt(value: Any) -> Optional[str]:
@@ -112,6 +121,8 @@ class BaseRunner:
     default_binary: str = "bash"
     cli_version: str = ""
     brief_via_stdin: bool = True
+    #: Pipeline stage options (beyond the common ones) this runtime accepts, e.g. `base_url`.
+    SUPPORTED_STAGE_OPTIONS: frozenset = frozenset()
 
     ENV_ALLOW: Set[str] = {
         "PATH", "PATHEXT", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
@@ -277,6 +288,38 @@ class BaseRunner:
             "text": stdout,
         }
 
+    def _write_agent_sidecar(self, pid: Optional[int]) -> Optional[str]:
+        """Record the agent pid and identity token for the daemon when running under it.
+
+        The daemon's stop path reads `<daemon runs dir>/<run_id>.agent.json` to kill the agent
+        tree even when the agent sits in its own session (POSIX) and the worker is already gone.
+        """
+        daemon_run_id = os.environ.get("ALONG_DAEMON_RUN_ID")
+        runs_dir = os.environ.get("ALONG_DAEMON_RUNS_DIR")
+        if not daemon_run_id or not runs_dir or pid is None:
+            return None
+        from .. import daemon
+
+        try:
+            path = os.path.join(runs_dir, f"{daemon._validate_run_id(daemon_run_id)}.agent.json")
+            payload = {"pid": int(pid), "pid_token": daemon.process_identity(int(pid))}
+            textio.write_text(path, json.dumps(payload) + "\n", newline="\n")
+        except (OSError, ValueError) as exc:
+            print(f"[Warning] Could not write agent sidecar: {exc}", file=sys.stderr)
+            return None
+        return path
+
+    @staticmethod
+    def _remove_agent_sidecar(path: Optional[str]) -> None:
+        if not path:
+            return
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            print(f"[Warning] Could not remove agent sidecar '{path}': {exc}", file=sys.stderr)
+
     def _snapshot_git_status(self) -> Dict[str, str]:
         """Capture snapshot of working tree files via git status --porcelain=v1 -z --untracked-files=all."""
         try:
@@ -359,6 +402,20 @@ class BaseRunner:
                 "handoff_note": note,
                 "text": text_val,
             }
+
+        def _persist_transcript(out_txt: str, err_txt: str) -> Optional[str]:
+            if not persist_run:
+                return None
+            try:
+                return handoff.write_transcript(
+                    self.repo_root, slug, effective_run_id, out_txt, err_txt
+                )
+            except OSError as exc:
+                print(
+                    f"[Warning] Could not persist transcript for run '{effective_run_id}': {exc}",
+                    file=sys.stderr,
+                )
+                return None
 
         prev_model = self.model
         prev_effort = self.effort
@@ -463,9 +520,9 @@ class BaseRunner:
                         changed_files=[],
                         usage=None,
                         handoff_note=None,
+                        transcript=_persist_transcript("", str(exc)),
+                        text="",
                     )
-                    if isinstance(record, dict):
-                        record["text"] = ""
                 else:
                     record = _make_memory_record("fail", 127, [], None, None, text_val="")
                 self.last_result = RunResult(
@@ -485,15 +542,20 @@ class BaseRunner:
 
             # 5. Supervise process completion with timeout
             timed_out = False
+            sidecar_path = self._write_agent_sidecar(getattr(proc_obj, "pid", None))
             try:
                 input_text = brief if self.brief_via_stdin else None
                 stdout, stderr = proc_obj.communicate(input=input_text, timeout=effective_timeout)
                 exit_code = proc_obj.returncode
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as timeout_exc:
                 timed_out = True
+                partial_out = _as_text(timeout_exc.stdout)
+                partial_err = _as_text(timeout_exc.stderr)
                 proc.kill_process_tree(proc_obj, grace=5.0)
                 try:
                     stdout, stderr = proc_obj.communicate(timeout=10)
+                    stdout = _as_text(stdout) or partial_out
+                    stderr = _as_text(stderr) or partial_err
                 except (subprocess.TimeoutExpired, OSError):
                     try:
                         if proc_obj.stdout:
@@ -502,8 +564,15 @@ class BaseRunner:
                             proc_obj.stderr.close()
                     except OSError:
                         pass
-                    stdout, stderr = "", ""
+                    stdout, stderr = partial_out, partial_err
                 exit_code = 124
+            except BaseException:
+                # SystemExit (worker SIGTERM handler), KeyboardInterrupt or any error:
+                # never leave the agent tree running behind a dead supervisor.
+                proc.kill_process_tree(proc_obj, grace=3.0)
+                raise
+            finally:
+                self._remove_agent_sidecar(sidecar_path)
 
             duration = time.monotonic() - start_time
 
@@ -545,9 +614,9 @@ class BaseRunner:
                     changed_files=all_changed,
                     usage=parsed.get("usage"),
                     handoff_note=effective_note,
+                    transcript=_persist_transcript(stdout, stderr),
+                    text=text_val,
                 )
-                if isinstance(record, dict):
-                    record["text"] = text_val
             else:
                 record = _make_memory_record(
                     outcome=outcome,

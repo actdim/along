@@ -10,10 +10,19 @@ from typing import Any, AsyncGenerator, Awaitable, Callable, Dict, Optional
 from alongkit import daemon
 
 
+HEARTBEAT_SECONDS = 15.0
+
+
 class RepoWatcher:
     """Watches .along/ and docs/ directories (plus .along/.daemon/runs/) for SSE updates."""
 
-    def __init__(self, root_dir: Path, poll_interval: float = 1.0):
+    def __init__(
+        self,
+        root_dir: Path,
+        poll_interval: float = 1.0,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        self._clock = clock
         self.root_dir = root_dir
         self.along_dir = root_dir / ".along"
         self.docs_dir = root_dir / "docs"
@@ -58,7 +67,7 @@ class RepoWatcher:
         """Yield Server-Sent Events on repo entity/doc or daemon run changes."""
         self._last_doc_mtimes = self._scan_doc_mtimes()
         self._last_run_mtimes = self._scan_run_mtimes()
-        ticks_since_heartbeat = 0
+        last_emit = self._clock()
 
         while True:
             await asyncio.sleep(self.poll_interval)
@@ -68,23 +77,20 @@ class RepoWatcher:
             docs_changed = cur_docs != self._last_doc_mtimes
             runs_changed = cur_runs != self._last_run_mtimes
 
-            emitted = False
             if docs_changed:
                 self._last_doc_mtimes = cur_docs
                 yield f"event: reload\ndata: {json.dumps({'timestamp': time.time()})}\n\n"
-                emitted = True
+                last_emit = self._clock()
 
             if runs_changed:
                 self._last_run_mtimes = cur_runs
                 yield f"event: run_update\ndata: {json.dumps({'timestamp': time.time()})}\n\n"
-                emitted = True
+                last_emit = self._clock()
 
-            if emitted:
-                ticks_since_heartbeat = 0
-            else:
-                ticks_since_heartbeat += 1
-                if ticks_since_heartbeat * self.poll_interval >= 15.0:
-                    ticks_since_heartbeat = 0
+            # Heartbeat only after HEARTBEAT_SECONDS of silence, never every tick.
+            now = self._clock()
+            if now - last_emit >= HEARTBEAT_SECONDS:
+                last_emit = now
                 yield ": heartbeat\n\n"
 
 
@@ -99,6 +105,10 @@ def _read_json_file_safe(path: Path) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _format_stage_event(ev_id: int, ev: Dict[str, Any]) -> str:
+    return f"id: {ev_id}\nevent: stage_event\ndata: {json.dumps(ev)}\n\n"
+
+
 async def tail_run_events_sse(
     *,
     events_file: Path,
@@ -106,12 +116,23 @@ async def tail_run_events_sse(
     is_disconnected: Optional[Callable[[], Awaitable[bool]]] = None,
     poll_interval: float = 0.25,
     max_idle_seconds: float = 1800.0,
+    last_event_id: Optional[int] = None,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> AsyncGenerator[str, None]:
-    """Async SSE generator tailing `<run_id>.events.jsonl` and `<run_id>.json` state."""
+    """Async SSE generator tailing `<run_id>.events.jsonl` and `<run_id>.json` state.
+
+    Every `stage_event` carries `id: <n>` (0-based index of the event in the file).
+    When `last_event_id` is given, only events with a greater id are replayed.
+    The idle timeout is measured from the last emitted event or status change,
+    so an active long run is never cut; heartbeats do not count as activity.
+    """
     offset = 0
+    next_id = 0
+    resume_after = last_event_id if last_event_id is not None else -1
     last_status: Optional[str] = None
-    last_heartbeat = time.monotonic()
-    started = last_heartbeat
+    last_heartbeat = clock()
+    last_activity = last_heartbeat
     terminal_or_paused = set(daemon.TERMINAL_RUN_STATUSES) | {"needs-input"}
 
     while True:
@@ -120,12 +141,18 @@ async def tail_run_events_sse(
 
         new_events, offset = daemon.read_run_events(str(events_file), offset)
         for ev in new_events:
-            yield f"event: stage_event\ndata: {json.dumps(ev)}\n\n"
+            ev_id = next_id
+            next_id += 1
+            if ev_id <= resume_after:
+                continue
+            last_activity = clock()
+            yield _format_stage_event(ev_id, ev)
 
         rec = _read_json_file_safe(record_file)
         cur_status = str(rec.get("status") or "") if rec else None
         if cur_status and cur_status != last_status:
             last_status = cur_status
+            last_activity = clock()
             payload = {
                 "run_id": rec.get("run_id") if rec else None,
                 "status": cur_status,
@@ -139,14 +166,18 @@ async def tail_run_events_sse(
             # Drain any trailing line written right as status finalized
             trailing, offset = daemon.read_run_events(str(events_file), offset)
             for ev in trailing:
-                yield f"event: stage_event\ndata: {json.dumps(ev)}\n\n"
+                ev_id = next_id
+                next_id += 1
+                if ev_id <= resume_after:
+                    continue
+                yield _format_stage_event(ev_id, ev)
             break
 
-        now = time.monotonic()
-        if now - started >= max_idle_seconds:
+        now = clock()
+        if now - last_activity >= max_idle_seconds:
             break
-        if now - last_heartbeat >= 15.0:
+        if now - last_heartbeat >= HEARTBEAT_SECONDS:
             last_heartbeat = now
             yield ": heartbeat\n\n"
 
-        await asyncio.sleep(poll_interval)
+        await sleep(poll_interval)

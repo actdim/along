@@ -25,7 +25,6 @@ from datetime import datetime, timezone, timedelta
 import json
 import os
 import re
-import time
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from . import entities, frontmatter, proc, repo, session, textio
@@ -167,8 +166,14 @@ def finish_run_record(
     usage: Optional[Dict[str, Any]] = None,
     handoff_note: Optional[str] = None,
     end: Optional[str] = None,
+    transcript: Optional[str] = None,
+    text: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Complete a run record with terminal outcome, exit code, changed files, and usage."""
+    """Complete a run record with terminal outcome, exit code, changed files, and usage.
+
+    `transcript` is the repo-relative path of the persisted transcript file and
+    `text` the parsed agent text; both are written in the same save as the outcome.
+    """
     if outcome not in RUN_OUTCOMES:
         raise ValueError(f"Invalid run outcome '{outcome}'. Expected one of: {RUN_OUTCOMES}")
     record = load_run_record(repo_root, slug, run_id)
@@ -183,8 +188,66 @@ def finish_run_record(
         record["usage"] = usage
     if handoff_note is not None:
         record["handoff_note"] = handoff_note
+    if transcript is not None:
+        record["transcript"] = transcript
+    if text is not None:
+        record["text"] = text
     save_run_record(repo_root, slug, record)
     return record
+
+
+TRANSCRIPT_MAX_BYTES = 2 * 1024 * 1024
+
+
+def get_transcript_path(repo_root: str, slug: str, run_id: str) -> str:
+    """Path of the persisted transcript for a run: <runs dir>/<run_id>.transcript.log."""
+    clean_id = _require_safe_id(run_id, "run_id")
+    return os.path.join(get_runs_dir(repo_root, slug), f"{clean_id}.transcript.log")
+
+
+def _cap_head_tail(text: str, max_bytes: int) -> str:
+    """Keep the head and tail of `text` within roughly `max_bytes` UTF-8 bytes."""
+    data = text.encode("utf-8", errors="replace")
+    if len(data) <= max_bytes:
+        return text
+    half = max_bytes // 2
+    head = data[:half].decode("utf-8", errors="ignore")
+    tail = data[-half:].decode("utf-8", errors="ignore")
+    omitted = len(data) - 2 * half
+    return f"{head}\n[... {omitted} bytes truncated ...]\n{tail}"
+
+
+def write_transcript(
+    repo_root: str,
+    slug: str,
+    run_id: str,
+    stdout: str,
+    stderr: str,
+    max_bytes: int = TRANSCRIPT_MAX_BYTES,
+) -> str:
+    """Persist redacted, size-capped agent stdout/stderr; return the repo-relative path."""
+    from .telemetry.redactor import Redactor
+
+    redactor = Redactor()
+    out_txt = redactor.sanitize_text(stdout or "")
+    err_txt = redactor.sanitize_text(stderr or "")
+    budget = max(2, int(max_bytes))
+    if err_txt:
+        out_cap = budget * 3 // 4
+        err_cap = budget - out_cap
+        body = (
+            "=== stdout ===\n"
+            + _cap_head_tail(out_txt, out_cap)
+            + "\n=== stderr ===\n"
+            + _cap_head_tail(err_txt, err_cap)
+            + "\n"
+        )
+    else:
+        body = "=== stdout ===\n" + _cap_head_tail(out_txt, budget) + "\n"
+    path = get_transcript_path(repo_root, slug, run_id)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    textio.write_text(path, body, newline="\n")
+    return repo.canonical_relpath(path, repo_root)
 
 
 def compute_cache_hit_ratio_pct(input_tokens: int, cache_read_tokens: int) -> float:
@@ -562,29 +625,11 @@ def _claim_lock(repo_root: str, slug: str) -> Iterator[None]:
     [bug--orchestrator-review-fail-open] REQ-5
     """
     lock_path = os.path.join(_session_dir(repo_root, slug), CLAIM_LOCK_FILENAME)
-    os.makedirs(os.path.dirname(lock_path), exist_ok=True)
-    deadline = time.monotonic() + CLAIM_LOCK_TIMEOUT_SECONDS
-    while True:
-        try:
-            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            break
-        except FileExistsError:
-            try:
-                if time.time() - os.path.getmtime(lock_path) > CLAIM_LOCK_STALE_SECONDS:
-                    os.remove(lock_path)
-                    continue
-            except OSError:
-                continue
-            if time.monotonic() >= deadline:
-                raise TimeoutError(f"Claim lock for '{slug}' is held by another process: {lock_path}")
-            time.sleep(0.05)
     try:
-        os.write(fd, str(os.getpid()).encode("ascii"))
-        os.close(fd)
-        yield
-    finally:
-        with contextlib.suppress(OSError):
-            os.remove(lock_path)
+        with textio.file_lock(lock_path, CLAIM_LOCK_TIMEOUT_SECONDS, CLAIM_LOCK_STALE_SECONDS):
+            yield
+    except TimeoutError as exc:
+        raise TimeoutError(f"Claim lock for '{slug}' is held by another process: {lock_path}") from exc
 
 
 def acquire_claim(
@@ -601,7 +646,7 @@ def acquire_claim(
         True if claim was acquired or renewed.
         False if currently held by another active run and force is False.
     """
-    with _claim_lock(repo_root, slug):
+    with _claim_lock(repo_root, slug), session.state_lock(repo_root, slug):
         st = session.load_state(repo_root, slug)
         if st is None:
             return False
@@ -627,7 +672,7 @@ def acquire_claim(
 
 def release_claim(repo_root: str, slug: str, run_id: str, force: bool = False) -> bool:
     """Release claim if held by run_id, expired, or force is True."""
-    with _claim_lock(repo_root, slug):
+    with _claim_lock(repo_root, slug), session.state_lock(repo_root, slug):
         st = session.load_state(repo_root, slug)
         if st is None:
             return True

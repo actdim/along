@@ -23,7 +23,7 @@ if __name__ == "__main__":
         "Run: along daemon --help   (or: python scripts/along_exec.py daemon --help)"
     )
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import os
 import random
@@ -41,7 +41,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-from . import auth, entities, handoff, orchestration_profiles, orchestrator, proc, repo, service_config, textio, worktree
+from . import auth, entities, handoff, orchestration_profiles, orchestrator, proc, repo, service_config, session, textio, worktree
 from .proc import is_pid_alive
 from .telegram import (
     API_BASE,
@@ -151,6 +151,101 @@ def get_run_checkpoint_path(repo_root: str, run_id: str) -> str:
     return os.path.join(get_runs_dir(repo_root), f"{_validate_run_id(run_id)}.checkpoint.json")
 
 
+def get_run_agent_path(repo_root: str, run_id: str) -> str:
+    """Return `.along/.daemon/runs/<run_id>.agent.json` (agent pid sidecar written by the runner)."""
+    return os.path.join(get_runs_dir(repo_root), f"{_validate_run_id(run_id)}.agent.json")
+
+
+def kill_agent_from_sidecar(repo_root: str, run_id: str) -> bool:
+    """Kill the agent tree named by the run's sidecar when it is still the same live process.
+
+    The pid is signalled only when its start-time token matches the recorded one. The sidecar
+    is removed afterwards. Returns True when a process tree was killed.
+    """
+    path = get_run_agent_path(repo_root, run_id)
+    if not os.path.isfile(path):
+        return False
+    killed = False
+    try:
+        data = json.loads(textio.read_text(path, strict=False))
+    except (OSError, ValueError):
+        data = None
+    if isinstance(data, dict):
+        pid = data.get("pid")
+        if isinstance(pid, int) and is_daemon_process(pid, data.get("pid_token")):
+            proc.kill_process_tree(pid, grace=3.0)
+            killed = True
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+    return killed
+
+
+def release_run_claim(repo_root: str, rec: Mapping[str, Any]) -> None:
+    """Release the issue claim held by this run (main repo and its worktree); idempotent."""
+    run_id = str(rec.get("run_id") or "")
+    slug = rec.get("slug")
+    if not slug or not run_id:
+        return
+    roots = [repo_root]
+    wt_path = rec.get("worktree_path")
+    if wt_path and os.path.isdir(str(wt_path)):
+        roots.append(str(wt_path))
+    for root in roots:
+        if not os.path.isdir(session.get_session_dir(root, str(slug))):
+            continue
+        try:
+            handoff.release_claim(root, str(slug), run_id)
+        except (TimeoutError, OSError, ValueError) as exc:
+            append_daemon_log(repo_root, f"Could not release claim for '{slug}' ({run_id}): {exc}", level="WARNING")
+
+
+def finalize_cancelled_run(repo_root: str, rec: Mapping[str, Any]) -> None:
+    """Make a cancelled run's durable state consistent after its processes were killed.
+
+    A hard kill (Windows `taskkill /F`) skips the worker's `finally` blocks, so the daemon
+    appends the missing `run_finished` (`cancelled`) event and releases the run's claim itself.
+    Both steps are idempotent.
+    """
+    run_id = str(rec.get("run_id") or "")
+    events_file = rec.get("events_file")
+    if events_file:
+        summary = _summarize_events(str(events_file))
+        if summary.get("terminal_event") is None:
+            payload = {
+                "schema": 1,
+                "ts": _utc_now_iso(),
+                "run_id": run_id,
+                "pipeline": str(rec.get("pipeline") or rec.get("target") or rec.get("slug") or ""),
+                "event": "run_finished",
+                "stage_id": None,
+                "attempt": None,
+                "status": "cancelled",
+                "runtime": None,
+                "model": None,
+                "effort": None,
+                "duration_ms": 0.0,
+                "detail": str(rec.get("reason") or "Cancelled by operator"),
+            }
+            lead = ""
+            try:
+                with open(str(events_file), "rb") as handle:
+                    handle.seek(0, os.SEEK_END)
+                    if handle.tell() > 0:
+                        handle.seek(-1, os.SEEK_END)
+                        if handle.read(1) != b"\n":
+                            lead = "\n"
+            except OSError:
+                lead = ""
+            parent = os.path.dirname(str(events_file))
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(str(events_file), "a", encoding="utf-8", newline="\n") as handle:
+                handle.write(lead + json.dumps(payload, ensure_ascii=True) + "\n")
+    release_run_claim(repo_root, rec)
+
+
 def get_run_log_path(repo_root: str, run_id: str) -> str:
     """Return `.along/.daemon/runs/<run_id>.output.log` path."""
     return os.path.join(get_runs_dir(repo_root), f"{_validate_run_id(run_id)}.output.log")
@@ -249,14 +344,21 @@ def read_run_events(
     return events, new_offset
 
 
-def _summarize_events(events_path: Optional[str]) -> Dict[str, Any]:
-    """Summarize stages, current stage, and terminal outcome from an `.events.jsonl` stream."""
-    events, _ = read_run_events(events_path, 0)
-    stages_map: Dict[str, Dict[str, Any]] = {}
-    stage_order: List[str] = []
-    current_stage: Optional[str] = None
-    terminal_event: Optional[Dict[str, Any]] = None
-    needs_input_event: Optional[Dict[str, Any]] = None
+def _new_fold() -> Dict[str, Any]:
+    """Empty incremental fold state for `_fold_events`."""
+    return {
+        "stages_map": {}, "stage_order": [], "current_stage": None,
+        "terminal_event": None, "needs_input_event": None,
+    }
+
+
+def _fold_events(fold: Dict[str, Any], events: Sequence[Dict[str, Any]]) -> None:
+    """Fold more events into `fold` (stages, current stage, terminal outcome); incremental."""
+    stages_map: Dict[str, Dict[str, Any]] = fold["stages_map"]
+    stage_order: List[str] = fold["stage_order"]
+    current_stage: Optional[str] = fold["current_stage"]
+    terminal_event: Optional[Dict[str, Any]] = fold["terminal_event"]
+    needs_input_event: Optional[Dict[str, Any]] = fold["needs_input_event"]
 
     for ev in events:
         ev_type = str(ev.get("event") or "")
@@ -310,12 +412,31 @@ def _summarize_events(events_path: Optional[str]) -> Dict[str, Any]:
         if ev_type == "run_finished":
             terminal_event = ev
 
+    fold["current_stage"] = current_stage
+    fold["terminal_event"] = terminal_event
+    fold["needs_input_event"] = needs_input_event
+
+
+def _fold_summary(fold: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "stages": [dict(fold["stages_map"][k]) for k in fold["stage_order"]],
+        "current_stage": fold["current_stage"],
+        "terminal_event": fold["terminal_event"],
+        "needs_input_event": fold["needs_input_event"],
+    }
+
+
+def _summarize_events(events_path: Optional[str]) -> Dict[str, Any]:
+    """Summarize stages, current stage, and terminal outcome from an `.events.jsonl` stream."""
+    events, _ = read_run_events(events_path, 0)
+    fold = _new_fold()
+    _fold_events(fold, events)
     return {
         "events": events,
-        "stages": [stages_map[k] for k in stage_order],
-        "current_stage": current_stage,
-        "terminal_event": terminal_event,
-        "needs_input_event": needs_input_event,
+        "stages": [fold["stages_map"][k] for k in fold["stage_order"]],
+        "current_stage": fold["current_stage"],
+        "terminal_event": fold["terminal_event"],
+        "needs_input_event": fold["needs_input_event"],
     }
 
 
@@ -344,6 +465,9 @@ def reconcile_orphaned_runs(
             # Process is genuinely still alive with matching start-time identity
             continue
 
+        # The worker is gone; its agent may not be (own session on POSIX).
+        kill_agent_from_sidecar(repo_root, rid)
+
         summary = _summarize_events(rec.get("events_file"))
         term = summary.get("terminal_event")
         ni = summary.get("needs_input_event")
@@ -366,6 +490,8 @@ def reconcile_orphaned_runs(
         rec["pid"] = None
         rec["pid_token"] = None
         save_run_record(repo_root, rec)
+        if rec["status"] == "interrupted":
+            release_run_claim(repo_root, rec)
         updated.append(rec)
     return updated
 
@@ -838,6 +964,8 @@ class _WorkerHandle:
     worktree_slug: Optional[str] = None
     events_offset: int = 0
     cancel_requested: bool = False
+    events_path: Optional[str] = None
+    fold: Dict[str, Any] = field(default_factory=_new_fold)
 
 
 class RunnerDaemon:
@@ -1248,9 +1376,12 @@ class RunnerDaemon:
         kind = str(rec.get("kind") or "issue")
         overrides = rec.get("overrides") if isinstance(rec.get("overrides"), Mapping) else {}
         events_file = str(rec.get("events_file") or "")
+        run_id = str(rec.get("run_id") or "")
 
         if kind == "issue":
             cmd.append(str(rec["slug"]))
+            if run_id:
+                cmd.extend(["--run-id", run_id])
             if events_file:
                 cmd.extend(["--events-file", events_file])
             if rec.get("resume"):
@@ -1263,6 +1394,8 @@ class RunnerDaemon:
                     cmd.extend([role_flag, str(rt)])
             if overrides.get("model"):
                 cmd.extend(["--model", str(overrides["model"])])
+            if overrides.get("effort"):
+                cmd.extend(["--effort", str(overrides["effort"])])
             if overrides.get("timeout") is not None:
                 cmd.extend(["--timeout", str(int(overrides["timeout"]))])
             return cmd
@@ -1280,6 +1413,8 @@ class RunnerDaemon:
             cmd.extend(["--from-stage", str(rec["from_stage"])])
         if events_file:
             cmd.extend(["--events-file", events_file])
+        if run_id:
+            cmd.extend(["--run-id", run_id])
         if rec.get("slug"):
             cmd.extend(["--issue", str(rec["slug"])])
         if rec.get("dry_run"):
@@ -1303,6 +1438,7 @@ class RunnerDaemon:
         cmd: List[str],
         cwd: str,
         log_file: str,
+        extra_env: Optional[Mapping[str, str]] = None,
     ) -> subprocess.Popen:
         """Spawn isolated worker subprocess in its own process group with log redirection."""
         parent = os.path.dirname(log_file)
@@ -1312,7 +1448,7 @@ class RunnerDaemon:
             return subprocess.Popen(
                 cmd,
                 cwd=cwd,
-                env=proc.child_env(),
+                env=proc.child_env(dict(extra_env) if extra_env else None),
                 stdin=subprocess.DEVNULL,
                 stdout=log_handle,
                 stderr=subprocess.STDOUT,
@@ -1323,14 +1459,14 @@ class RunnerDaemon:
         """Launch queued runs up to `self.concurrency`, enforcing worktree and issue locks."""
         started_ids: List[str] = []
         with self._queue_lock:
-            running_count = sum(
-                1 for r in list_run_records(self.repo_root)
-                if r.get("status") == "running"
-            )
+            records = list_run_records(self.repo_root)
+            running_recs = [r for r in records if r.get("status") == "running"]
+            # A worker that was asked to stop but is not reaped yet still occupies a slot.
+            running_count = len({str(r.get("run_id")) for r in running_recs} | set(self._workers))
             if running_count >= self.concurrency:
                 return started_ids
 
-            queued = [r for r in list_run_records(self.repo_root) if r.get("status") == "queued"]
+            queued = [r for r in records if r.get("status") == "queued"]
             # FIFO order by created_at
             queued.sort(key=lambda r: (str(r.get("created_at") or ""), str(r.get("run_id") or "")))
 
@@ -1341,7 +1477,7 @@ class RunnerDaemon:
                 slug = rec.get("slug")
                 # Check exclusive lock against currently running runs
                 conflict = False
-                for active_rec in list_run_records(self.repo_root, status="running"):
+                for active_rec in running_recs:
                     if slug and (active_rec.get("slug") == slug or active_rec.get("worktree_slug") == slug):
                         conflict = True
                         break
@@ -1363,7 +1499,15 @@ class RunnerDaemon:
                         rec["worktree_branch"] = wt_info.branch
 
                     cmd = self._build_worker_command(rec)
-                    popen_obj = self._spawn_worker_subprocess(cmd, exec_cwd, str(rec["log_file"]))
+                    popen_obj = self._spawn_worker_subprocess(
+                        cmd,
+                        exec_cwd,
+                        str(rec["log_file"]),
+                        extra_env={
+                            "ALONG_DAEMON_RUN_ID": rid,
+                            "ALONG_DAEMON_RUNS_DIR": get_runs_dir(self.repo_root),
+                        },
+                    )
                 except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
                     rec["status"] = "failed"
                     rec["finished_at"] = _utc_now_iso()
@@ -1390,6 +1534,7 @@ class RunnerDaemon:
                     worktree_slug=wt_slug,
                 )
                 running_count += 1
+                running_recs.append(rec)
                 started_ids.append(rid)
                 self.log(f"Started worker subprocess PID {popen_obj.pid} for run '{rid}' ({rec.get('target')})")
                 if rec.get("chat_id"):
@@ -1451,7 +1596,7 @@ class RunnerDaemon:
                     continue
 
                 rec = load_run_record(self.repo_root, rid) or {"run_id": rid}
-                summary = _summarize_events(rec.get("events_file"))
+                summary = _fold_summary(handle.fold)
                 if summary["stages"]:
                     rec["stages"] = summary["stages"]
                 if summary["current_stage"]:
@@ -1491,6 +1636,8 @@ class RunnerDaemon:
                 wt_slug = handle.worktree_slug or rec.get("worktree_slug")
                 wt_path = (handle.worktree_info.path if handle.worktree_info else None) or rec.get("worktree_path")
                 save_run_record(self.repo_root, rec)
+                if final_status == "cancelled":
+                    finalize_cancelled_run(self.repo_root, rec)
                 self._teardown_worker_worktree(rec, wt_slug, wt_path)
                 save_run_record(self.repo_root, rec)
 
@@ -1505,16 +1652,27 @@ class RunnerDaemon:
         return finished
 
     def _poll_worker_events_locked(self, rid: str, handle: _WorkerHandle) -> None:
-        """Read newly appended `.events.jsonl` lines for a running worker and update record/cards."""
-        rec = load_run_record(self.repo_root, rid)
-        if not rec:
+        """Read newly appended `.events.jsonl` lines for a running worker and update record/cards.
+
+        Incremental: reads from the cached byte offset and folds only the new events into the
+        handle's summary; the run record is loaded only when something new arrived.
+        """
+        if handle.events_path is None:
+            first = load_run_record(self.repo_root, rid)
+            if not first:
+                return
+            handle.events_path = str(first.get("events_file") or "")
+        if not handle.events_path:
             return
-        events_path = rec.get("events_file")
-        new_events, new_offset = read_run_events(events_path, handle.events_offset)
+        new_events, new_offset = read_run_events(handle.events_path, handle.events_offset)
         if not new_events:
             return
         handle.events_offset = new_offset
-        summary = _summarize_events(events_path)
+        _fold_events(handle.fold, new_events)
+        rec = load_run_record(self.repo_root, rid)
+        if not rec:
+            return
+        summary = _fold_summary(handle.fold)
         rec["stages"] = summary["stages"]
         if summary["current_stage"]:
             rec["current_stage"] = summary["current_stage"]
@@ -1603,7 +1761,12 @@ class RunnerDaemon:
             return {"started": started, "finished": [r["run_id"] for r in finished]}
 
     def stop_run(self, run_id: str) -> Dict[str, Any]:
-        """Cancel a queued run or kill an active subprocess worker tree cleanly."""
+        """Cancel a queued run or kill an active subprocess worker tree cleanly.
+
+        Flags and snapshots state under `_queue_lock`, kills processes outside it (a kill can
+        block for seconds), then finalizes under the lock: status, the missing `run_finished`
+        event and the issue claim.
+        """
         with self._queue_lock:
             rec = load_run_record(self.repo_root, run_id)
             if rec is None:
@@ -1622,32 +1785,40 @@ class RunnerDaemon:
                 raise RunConflictError(f"Run '{run_id}' is '{cur_status}' and cannot be stopped.")
 
             handle = self._workers.get(run_id)
+            tracked = handle is not None
             if handle is not None:
                 handle.cancel_requested = True
-                target = handle.popen if handle.popen is not None else handle.pid
-                if target:
-                    if handle.popen is not None or is_daemon_process(handle.pid, handle.pid_token):
-                        proc.kill_process_tree(target, grace=3.0)
-                rec["status"] = "cancelled"
-                rec["reason"] = "Cancelled by operator"
+                kill_target: Any = handle.popen if handle.popen is not None else handle.pid
+                verified = handle.popen is not None or is_daemon_process(handle.pid, handle.pid_token)
+            else:
+                kill_target = rec.get("pid")
+                verified = is_daemon_process(rec.get("pid"), rec.get("pid_token"))
+
+        # Kills run outside the lock; only an identity-verified PID is ever signalled.
+        if kill_target and verified:
+            proc.kill_process_tree(kill_target, grace=3.0)
+        kill_agent_from_sidecar(self.repo_root, run_id)
+
+        with self._queue_lock:
+            rec = load_run_record(self.repo_root, run_id) or rec
+            if str(rec.get("status") or "") == "running":
+                if tracked or verified:
+                    rec["status"] = "cancelled"
+                    rec["reason"] = "Cancelled by operator"
+                else:
+                    rec["status"] = "interrupted"
+                    rec["reason"] = "Worker process already exited or PID identity mismatch"
+                rec["pid"] = None
+                rec["pid_token"] = None
+                rec["finished_at"] = rec.get("finished_at") or _utc_now_iso()
                 save_run_record(self.repo_root, rec)
+            if rec.get("status") == "cancelled":
+                finalize_cancelled_run(self.repo_root, rec)
+            else:
+                release_run_claim(self.repo_root, rec)
+            if tracked:
                 self._reap_workers()
                 return load_run_record(self.repo_root, run_id) or rec
-
-            # Post-restart orphan on disk: verify PID identity BEFORE signalling
-            pid = rec.get("pid")
-            pid_token = rec.get("pid_token")
-            if is_daemon_process(pid, pid_token):
-                proc.kill_process_tree(pid, grace=3.0)
-                rec["status"] = "cancelled"
-                rec["reason"] = "Cancelled by operator"
-            else:
-                rec["status"] = "interrupted"
-                rec["reason"] = "Worker process already exited or PID identity mismatch"
-            rec["pid"] = None
-            rec["pid_token"] = None
-            rec["finished_at"] = _utc_now_iso()
-            save_run_record(self.repo_root, rec)
             self._teardown_worker_worktree(rec, rec.get("worktree_slug"), rec.get("worktree_path"))
             save_run_record(self.repo_root, rec)
             self._sync_daemon_summary_state()
@@ -1671,6 +1842,14 @@ class RunnerDaemon:
             cur_status = str(rec.get("status") or "")
             if cur_status not in ("needs-input", "interrupted", "failed"):
                 raise RunConflictError(f"Run '{run_id}' is '{cur_status}' and cannot be resumed.")
+
+            if str(rec.get("kind") or "") == "pipeline" and cur_status in ("interrupted", "failed"):
+                cp_path = str(rec.get("checkpoint_file") or get_run_checkpoint_path(self.repo_root, run_id))
+                if not os.path.isfile(cp_path):
+                    raise RunConflictError(
+                        f"Run '{run_id}' ({cur_status}) cannot be resumed: its checkpoint file '{cp_path}' "
+                        "is missing. Start a new run instead."
+                    )
 
             slug = rec.get("slug")
             conflict = self._active_issue_or_branch_conflicts(slug=slug, exclude_run_id=run_id)
@@ -1736,11 +1915,11 @@ class RunnerDaemon:
         self.request_stop()
         sup = self._supervisor_thread
         if sup is not None and sup.is_alive():
-            sup.join(timeout=max(2.0, min(self.stop_grace_seconds, 5.0)))
+            sup.join(timeout=max(2.0, self.stop_grace_seconds))
         with self._queue_lock:
             active_handles = list(self._workers.items())
         if active_handles:
-            deadline = time.monotonic() + min(self.stop_grace_seconds, 5.0)
+            deadline = time.monotonic() + self.stop_grace_seconds
             while time.monotonic() < deadline:
                 self._reap_workers()
                 with self._queue_lock:
@@ -1754,16 +1933,20 @@ class RunnerDaemon:
                 if target and (handle.popen is not None or is_daemon_process(handle.pid, handle.pid_token)):
                     self.log(f"Terminating active worker for run '{rid}' at shutdown...", level="WARNING")
                     proc.kill_process_tree(target, grace=2.0)
-                rec = load_run_record(self.repo_root, rid)
-                if rec and rec.get("status") == "running":
-                    rec["status"] = "interrupted"
-                    rec["finished_at"] = _utc_now_iso()
-                    rec["pid"] = None
-                    rec["pid_token"] = None
-                    rec["reason"] = "Interrupted during daemon shutdown"
-                    save_run_record(self.repo_root, rec)
-                self._workers.pop(rid, None)
-            self._sync_daemon_summary_state()
+                kill_agent_from_sidecar(self.repo_root, rid)
+                with self._queue_lock:
+                    rec = load_run_record(self.repo_root, rid)
+                    if rec and rec.get("status") == "running":
+                        rec["status"] = "interrupted"
+                        rec["finished_at"] = _utc_now_iso()
+                        rec["pid"] = None
+                        rec["pid_token"] = None
+                        rec["reason"] = "Interrupted during daemon shutdown"
+                        save_run_record(self.repo_root, rec)
+                        release_run_claim(self.repo_root, rec)
+                    self._workers.pop(rid, None)
+            with self._queue_lock:
+                self._sync_daemon_summary_state()
 
     def handle_task_command(self, chat_id: Union[int, str], slug: Optional[str]) -> None:
         """Handle /task or /run command to dispatch execution."""

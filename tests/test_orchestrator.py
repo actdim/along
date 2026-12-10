@@ -337,6 +337,36 @@ class TestPhasedExecutionFlow(unittest.TestCase):
         self.assertEqual(final_st["current_step"], 2)
 
 
+class TestExplicitRunId(unittest.TestCase):
+    """`--run-id` replaces the minted orch-* id; standalone runs keep minting."""
+
+    def setUp(self) -> None:
+        self.repo = hermetic.make_repo_fixture(prefix="along-test-orch-runid-")
+        self.slug = "fixture-sample-task"
+        session.init_session(self.repo, self.slug, title="Fixture Sample Task")
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def test_constructor_uses_given_id_or_mints(self) -> None:
+        minted = orchestrator.CrossRuntimeOrchestrator(repo_root=self.repo, slug=self.slug)
+        self.assertTrue(minted.run_id.startswith("orch-"))
+        fixed = orchestrator.CrossRuntimeOrchestrator(repo_root=self.repo, slug=self.slug, run_id="run-abc123")
+        self.assertEqual(fixed.run_id, "run-abc123")
+
+    def test_cli_passes_run_id_through(self) -> None:
+        with mock.patch.object(orchestrator, "run_orchestration", return_value={"status": "completed"}) as run_fn:
+            rc = handle_orchestrate_command(self.repo, [self.slug, "--run-id", "run-abc123", "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(run_fn.call_args.kwargs["run_id"], "run-abc123")
+
+    def test_cli_rejects_unsafe_run_id(self) -> None:
+        with mock.patch.object(orchestrator, "run_orchestration") as run_fn:
+            rc = handle_orchestrate_command(self.repo, [self.slug, "--run-id", "a/b", "--json"])
+        self.assertEqual(rc, 2)
+        run_fn.assert_not_called()
+
+
 class TestReviewVerdictBranchingAndRetryLoop(unittest.TestCase):
     """Verify reviewer verdict parsing, defects feeding, and fix-retry loop."""
 

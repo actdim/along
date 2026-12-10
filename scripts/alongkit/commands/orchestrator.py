@@ -18,7 +18,11 @@ import json
 import sys
 from typing import Any, Dict, List, Optional
 
+import re
+
 from .. import orchestration_profiles, orchestrator, repo, session
+
+_RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 def _handle_orchestrate_pipeline_command(repo_root: str, args: List[str]) -> int:
@@ -43,6 +47,7 @@ def _handle_orchestrate_pipeline_command(repo_root: str, args: List[str]) -> int
     parser.add_argument("--from-stage", type=str, default=None, help="Resume pipeline execution starting at <stage_id>")
     parser.add_argument("--checkpoint-file", type=str, default=None, help="Path to write/read resumable needs-input checkpoint JSON")
     parser.add_argument("--resume", action="store_true", help="Resume a paused pipeline run from --checkpoint-file")
+    parser.add_argument("--run-id", type=str, default=None, help="Use this run id instead of minting one (set by the daemon)")
     parser.add_argument("--dry-run", action="store_true", help="Preview resolved stages, commands, and briefs without running")
     parser.add_argument("--json", action="store_true", help="Output execution result as JSON")
 
@@ -62,6 +67,10 @@ def _handle_orchestrate_pipeline_command(repo_root: str, args: List[str]) -> int
     if not parsed.config and not (parsed.resume and (parsed.checkpoint_file or parsed.issue)):
         parser.print_usage(file=sys.stderr)
         print("[Error] Missing pipeline config path or template name.", file=sys.stderr)
+        return 2
+
+    if parsed.run_id is not None and not _RUN_ID_RE.match(parsed.run_id):
+        print(f"[Error] Invalid --run-id '{parsed.run_id}'.", file=sys.stderr)
         return 2
 
     set_vars: Dict[str, str] = {}
@@ -99,6 +108,7 @@ def _handle_orchestrate_pipeline_command(repo_root: str, args: List[str]) -> int
             checkpoint_file=parsed.checkpoint_file,
             from_stage=parsed.from_stage,
             resume=parsed.resume,
+            run_id=parsed.run_id,
         )
     except (FileNotFoundError, ValueError, OSError) as exc:
         print(f"[Error] {exc}", file=sys.stderr)
@@ -164,6 +174,7 @@ def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:
     parser.add_argument("--force", action="store_true", help="Force claim acquisition or execution restart")
     parser.add_argument("--events-file", type=str, default=None, help="Append structured JSONL progress events to path")
     parser.add_argument("--resume", action="store_true", help="Resume a paused needs-input issue orchestration from saved blackboard state")
+    parser.add_argument("--run-id", type=str, default=None, help="Use this run id instead of minting one (set by the daemon)")
     parser.add_argument("--json", action="store_true", help="Output execution results as JSON")
 
     if args and args[0] in ("-h", "--help", "help"):
@@ -171,6 +182,10 @@ def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:
         return 0
 
     parsed = parser.parse_args(args)
+
+    if parsed.run_id is not None and not _RUN_ID_RE.match(parsed.run_id):
+        print(f"[Error] Invalid --run-id '{parsed.run_id}'.", file=sys.stderr)
+        return 2
 
     try:
         target_slug = orchestrator.resolve_orchestrator_issue(repo_root, parsed.slug)
@@ -209,6 +224,7 @@ def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:
         profile=parsed.profile,
         events_file=parsed.events_file,
         resume=parsed.resume,
+        run_id=parsed.run_id,
     )
 
     if parsed.json:

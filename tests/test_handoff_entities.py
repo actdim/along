@@ -24,6 +24,7 @@ if not os.environ.get("ALONG_TEST_RUNNER"):
 import hermetic
 from alongkit import frontmatter, handoff, proc, repo, session, textio
 from alongkit.commands.brief import handle_brief_command
+from alongkit.runner import BaseRunner
 
 
 class TestRunRecords(unittest.TestCase):
@@ -97,6 +98,81 @@ class TestRunRecords(unittest.TestCase):
         handoff.create_run_record(self.repo, self.slug, run_id, "implementer", "claude-code")
         with self.assertRaises(ValueError):
             handoff.finish_run_record(self.repo, self.slug, run_id, outcome="invalid-outcome")
+
+
+class _ScriptRunner(BaseRunner):
+    """Runs `python -c <code>` as the agent so BaseRunner.execute_run is exercised for real."""
+
+    runtime = "generic"
+    default_binary = "python"
+    code = "print('hi')"
+
+    def build_command(self, prompt=None):
+        return [sys.executable, "-c", self.code]
+
+
+class TestRunTranscripts(unittest.TestCase):
+    FAKE_TOKEN = "sk-" + "abcdefghijklmnopqrstuvwxyz0123456789ABCD"
+
+    def setUp(self):
+        self.repo = hermetic.make_repo_fixture(prefix="along-handoff-transcript-")
+        self.slug = "sample-task"
+        session.init_session(self.repo, self.slug, title="Sample Task", total_steps=1)
+
+    def tearDown(self):
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def _read(self, rel):
+        return textio.read_text(os.path.join(self.repo, *rel.split("/")))
+
+    def test_write_transcript_redacts_token(self):
+        rel = handoff.write_transcript(
+            self.repo, self.slug, "run-t1", f"key={self.FAKE_TOKEN}\nplain line", "warn"
+        )
+        self.assertEqual(rel, ".along/.session/sample-task/runs/run-t1.transcript.log")
+        body = self._read(rel)
+        self.assertNotIn(self.FAKE_TOKEN, body)
+        self.assertIn("plain line", body)
+        self.assertIn("=== stderr ===", body)
+
+    def test_write_transcript_caps_keeping_head_and_tail(self):
+        big = "HEAD" + ("x" * 5000) + "TAIL"
+        rel = handoff.write_transcript(self.repo, self.slug, "run-t2", big, "", max_bytes=1000)
+        body = self._read(rel)
+        self.assertLess(len(body.encode("utf-8")), 1300)
+        self.assertIn("HEAD", body)
+        self.assertIn("TAIL", body)
+        self.assertIn("truncated", body)
+
+    def test_finish_run_record_stores_transcript_and_text(self):
+        handoff.create_run_record(self.repo, self.slug, "run-t3", "implementer", "generic")
+        handoff.finish_run_record(
+            self.repo, self.slug, "run-t3", outcome="done", transcript="a/b.log", text="answer"
+        )
+        loaded = handoff.load_run_record(self.repo, self.slug, "run-t3")
+        self.assertEqual(loaded["transcript"], "a/b.log")
+        self.assertEqual(loaded["text"], "answer")
+
+    def test_execute_run_persists_redacted_transcript_and_text(self):
+        runner = _ScriptRunner(repo_root=self.repo, issue_slug=self.slug)
+        runner.code = f"import sys; print('out {self.FAKE_TOKEN}'); print('err-line', file=sys.stderr)"
+        record = runner.execute_run("brief", run_id="run-t4")
+        self.assertEqual(record["outcome"], "done")
+        loaded = handoff.load_run_record(self.repo, self.slug, "run-t4")
+        self.assertIn("out", loaded["text"])
+        self.assertTrue(loaded["transcript"].endswith("run-t4.transcript.log"))
+        body = self._read(loaded["transcript"])
+        self.assertNotIn(self.FAKE_TOKEN, body)
+        self.assertIn("err-line", body)
+
+    def test_execute_run_timeout_persists_captured_output(self):
+        runner = _ScriptRunner(repo_root=self.repo, issue_slug=self.slug, timeout=2)
+        runner.code = "import sys,time; print('partial-output', flush=True); time.sleep(60)"
+        record = runner.execute_run("brief", run_id="run-t5")
+        self.assertEqual(record["outcome"], "timeout")
+        loaded = handoff.load_run_record(self.repo, self.slug, "run-t5")
+        self.assertEqual(loaded["outcome"], "timeout")
+        self.assertIn("partial-output", self._read(loaded["transcript"]))
 
 
 class TestReviewVerdicts(unittest.TestCase):

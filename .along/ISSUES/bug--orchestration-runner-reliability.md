@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: orchestration-runner-reliability
 type: bug
-status: open
+status: in-progress
 priority: high
 created: 2026-12-09
 updated: 2026-12-09
@@ -73,14 +73,14 @@ Line numbers are as of commit `0efb4e6`.
   `_queue_lock` during process kills, and read run events incrementally; one run MUST have one run id.
 
 ## Acceptance Criteria
-- [ ] POSIX and Windows tests: cancel kills a long-running fake agent and its children, emits `run_finished` (`cancelled`), and the slug can be re-enqueued immediately.
-- [ ] Run records reference a persisted, redacted transcript file for done, failed and timed-out runs.
-- [ ] Resume tests: failed and interrupted pipeline runs resume from their own checkpoint with retry counters intact; a run without a checkpoint is refused with an actionable message.
-- [ ] Issue runs carry `effort`; an unsupported stage option fails validation with a `run_finished` event.
-- [ ] SSE: a 45-minute active stream is not cut; reconnect with `Last-Event-ID` resumes without duplicates; idle repo watcher heartbeats are 15 s apart.
-- [ ] Concurrent `state.json` writers (hook + daemon) lose no update in a stress test.
-- [ ] Event `run_id` equals the daemon run id.
-- [ ] Automated tests passing (`python .along/scripts/test.py -q`).
+- [x] POSIX and Windows tests: cancel kills a long-running fake agent and its children, emits `run_finished` (`cancelled`), and the slug can be re-enqueued immediately.
+- [x] Run records reference a persisted, redacted transcript file for done, failed and timed-out runs.
+- [x] Resume tests: failed and interrupted pipeline runs resume from their own checkpoint with retry counters intact; a run without a checkpoint is refused with an actionable message.
+- [x] Issue runs carry `effort`; an unsupported stage option fails validation with a `run_finished` event.
+- [x] SSE: a 45-minute active stream is not cut; reconnect with `Last-Event-ID` resumes without duplicates; idle repo watcher heartbeats are 15 s apart.
+- [x] Concurrent `state.json` writers (hook + daemon) lose no update in a stress test.
+- [x] Event `run_id` equals the daemon run id.
+- [x] Automated tests passing (`python .along/scripts/test.py -q`).
 
 ## Coordination
 - `feat--explicit-runtime-config-and-cli` (in progress) rewires runtime/model/effort resolution in

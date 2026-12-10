@@ -24,11 +24,14 @@ if __name__ == "__main__":
     )
 
 
+import contextlib
 import os
 import tempfile
+import threading
 import time
+import uuid
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Iterator, Optional, Set, Tuple
 
 BOM = "\ufeff"
 UTF8_BOM: bytes = b"\xef\xbb\xbf"
@@ -166,3 +169,72 @@ def update_text_file(path: str, transform) -> Tuple[bool, str]:
         return False, original
     write_text(path, updated)
     return True, updated
+
+
+_LOCK_POLL_SECONDS = 0.02
+_lock_local = threading.local()
+
+
+def _held_locks() -> Set[str]:
+    held = getattr(_lock_local, "held", None)
+    if held is None:
+        held = set()
+        _lock_local.held = held
+    return held
+
+
+@contextlib.contextmanager
+def file_lock(path: str, timeout: float = 5.0, stale_after: float = 30.0) -> Iterator[None]:
+    """Hold an exclusive cross-process lock file at `path` (created with O_EXCL).
+
+    - Re-entrant within one thread: a nested acquire of the same path is a no-op.
+    - A lock file older than `stale_after` seconds (mtime) was left by a process that died
+      inside the critical section; it is removed and acquisition retried.
+    - On `timeout` seconds without acquiring, raises `TimeoutError` (never proceeds unlocked).
+    - Release removes the file only if it still carries this holder's token, so a lock
+      that was reclaimed as stale is never deleted out from under its new owner.
+    """
+    key = os.path.abspath(path)
+    held = _held_locks()
+    if key in held:
+        yield
+        return
+    os.makedirs(os.path.dirname(key), exist_ok=True)
+    token = f"{os.getpid()}:{uuid.uuid4().hex}"
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            fd = os.open(key, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(key) > stale_after:
+                    # Rename first so only one waiter reclaims the stale file.
+                    reclaimed = f"{key}.stale-{uuid.uuid4().hex}"
+                    os.replace(key, reclaimed)
+                    with contextlib.suppress(OSError):
+                        os.remove(reclaimed)
+                    continue
+            except FileNotFoundError:
+                continue
+            except OSError:
+                pass
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Lock {key} is held by another process (waited {timeout:.1f}s)")
+            time.sleep(_LOCK_POLL_SECONDS)
+    try:
+        os.write(fd, token.encode("ascii"))
+    finally:
+        os.close(fd)
+    held.add(key)
+    try:
+        yield
+    finally:
+        held.discard(key)
+        # A release failure leaves a lock that stale detection recovers; it must not mask
+        # the critical section's own outcome.
+        with contextlib.suppress(OSError):
+            with open(key, "r", encoding="ascii", errors="replace") as handle:
+                owner = handle.read()
+            if owner == token:
+                os.remove(key)

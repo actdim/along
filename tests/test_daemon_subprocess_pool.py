@@ -405,5 +405,305 @@ class TestDaemonSubprocessPool(unittest.TestCase):
         self.assertEqual(executed, [("implementer", 2), ("reviewer", 2)], "Step 1 must not re-run after resume")
 
 
+class _AgentScriptRunner(BaseRunner):
+    """Runs `python -c <code>` as a real agent process so execute_run supervision is exercised."""
+
+    runtime = "generic"
+    default_binary = "python"
+    code = "pass"
+
+    def build_command(self, prompt=None):
+        return [sys.executable, "-c", self.code]
+
+
+def _spawn_sleeper() -> subprocess.Popen:
+    return subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(120)"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        **proc.spawn_group_kwargs(),
+    )
+
+
+def _is_gone(popen_or_pid) -> bool:
+    if hasattr(popen_or_pid, "poll"):
+        popen_or_pid.poll()
+        return not proc.is_pid_alive(popen_or_pid.pid)
+    return not proc.is_pid_alive(popen_or_pid)
+
+
+class TestCancelKillsWholeTree(unittest.TestCase):
+    """Cancel must end the agent tree and leave consistent run state (bug--orchestration-runner-reliability REQ-1)."""
+
+    SLUG = "task--cancel-fixture"
+
+    def setUp(self) -> None:
+        self.repo = hermetic.make_repo_fixture(prefix="along-test-cancel-tree-")
+        iso_home = hermetic.isolated_home()
+        self._env_patch = patch.dict(
+            os.environ,
+            {"HOME": iso_home, "USERPROFILE": iso_home, "ALONG_HOME": os.path.join(iso_home, ".along")},
+            clear=False,
+        )
+        self._env_patch.start()
+        self._procs: list = []
+
+    def tearDown(self) -> None:
+        for p in self._procs:
+            if p.poll() is None:
+                proc.kill_process_tree(p, grace=1.0)
+        self._env_patch.stop()
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def _sleeper(self) -> subprocess.Popen:
+        p = _spawn_sleeper()
+        self._procs.append(p)
+        return p
+
+    def _agent_code(self, pid_file: str) -> str:
+        return "; ".join([
+            "import os, subprocess, sys, time",
+            "kid = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])",
+            f"open({pid_file!r}, 'w').write(f'{{os.getpid()}} {{kid.pid}}')",
+            "time.sleep(120)",
+        ])
+
+    def test_runner_kills_agent_tree_on_interrupt(self) -> None:
+        session.init_session(self.repo, self.SLUG, title="Cancel fixture")
+        pid_file = os.path.join(self.repo, "agent.pids")
+        runner = _AgentScriptRunner(repo_root=self.repo, issue_slug=self.SLUG)
+        runner.code = self._agent_code(pid_file)
+        real_communicate = subprocess.Popen.communicate
+
+        def interrupting(self_popen, *args, **kwargs):
+            if runner.code not in [str(a) for a in (self_popen.args or [])]:
+                return real_communicate(self_popen, *args, **kwargs)  # git snapshots etc.
+            self.assertTrue(_wait_until(
+                lambda: os.path.isfile(pid_file) and len(textio.read_text(pid_file).split()) == 2))
+            raise KeyboardInterrupt()
+
+        with patch.object(subprocess.Popen, "communicate", interrupting):
+            with self.assertRaises(KeyboardInterrupt):
+                runner.execute_run("brief", run_id="run-int-1")
+        agent_pid, kid_pid = (int(x) for x in textio.read_text(pid_file).split())
+        self.assertTrue(_wait_until(lambda: _is_gone(agent_pid) and _is_gone(kid_pid), timeout=15.0))
+
+    def test_sidecar_written_and_kills_agent_tree_without_worker(self) -> None:
+        import threading
+
+        session.init_session(self.repo, self.SLUG, title="Cancel fixture")
+        pid_file = os.path.join(self.repo, "agent.pids")
+        runs_dir = daemon.get_runs_dir(self.repo)
+        os.makedirs(runs_dir, exist_ok=True)
+        runner = _AgentScriptRunner(repo_root=self.repo, issue_slug=self.SLUG)
+        runner.code = self._agent_code(pid_file)
+        result: dict = {}
+
+        def work() -> None:
+            with patch.dict(os.environ, {"ALONG_DAEMON_RUN_ID": "run-side-1", "ALONG_DAEMON_RUNS_DIR": runs_dir}):
+                result["record"] = runner.execute_run("brief", run_id="run-side-1")
+
+        thread = threading.Thread(target=work, daemon=True)
+        thread.start()
+        sidecar = daemon.get_run_agent_path(self.repo, "run-side-1")
+        self.assertTrue(_wait_until(lambda: os.path.isfile(sidecar) and os.path.isfile(pid_file), timeout=20.0))
+        self.assertTrue(_wait_until(lambda: len(textio.read_text(pid_file).split()) == 2))
+        data = json.loads(textio.read_text(sidecar))
+        agent_pid, kid_pid = (int(x) for x in textio.read_text(pid_file).split())
+        # On Windows a venv python is a launcher stub, so the sidecar pid may be the launcher's.
+        self.assertTrue(proc.is_pid_alive(int(data["pid"])))
+
+        self.assertTrue(daemon.kill_agent_from_sidecar(self.repo, "run-side-1"))
+        self.assertTrue(_wait_until(lambda: _is_gone(agent_pid) and _is_gone(kid_pid), timeout=15.0))
+        thread.join(timeout=20.0)
+        self.assertFalse(thread.is_alive())
+        self.assertFalse(os.path.exists(sidecar))
+        self.assertEqual(result["record"]["outcome"], "fail")
+
+    def test_stop_run_kills_worker_and_agent_finalizes_event_and_claim(self) -> None:
+        session.init_session(self.repo, self.SLUG, title="Cancel fixture")
+        run_id = "run-cancel-fin1"
+        worker = self._sleeper()
+        agent = self._sleeper()
+        events_file = daemon.get_run_events_path(self.repo, run_id)
+        os.makedirs(os.path.dirname(events_file), exist_ok=True)
+        textio.write_text(
+            events_file,
+            json.dumps({"schema": 1, "run_id": run_id, "pipeline": "p", "event": "run_started", "status": "running"}) + "\n",
+            newline="\n",
+        )
+        self.assertTrue(handoff.acquire_claim(self.repo, self.SLUG, run_id=run_id, runtime="generic", ttl_seconds=3600))
+        daemon.save_run_record(self.repo, {
+            "schema": 1,
+            "run_id": run_id,
+            "kind": "issue",
+            "target": self.SLUG,
+            "slug": self.SLUG,
+            "status": "running",
+            "pid": worker.pid,
+            "pid_token": daemon.process_identity(worker.pid),
+            "events_file": events_file,
+            "created_at": "2026-12-08T00:00:00Z",
+        })
+        textio.write_text(
+            daemon.get_run_agent_path(self.repo, run_id),
+            json.dumps({"pid": agent.pid, "pid_token": daemon.process_identity(agent.pid)}) + "\n",
+            newline="\n",
+        )
+
+        d = daemon.RunnerDaemon(repo_root=self.repo, log_to_stdout=False)
+        stopped = d.stop_run(run_id)
+        self.assertEqual(stopped["status"], "cancelled")
+        self.assertTrue(_wait_until(lambda: _is_gone(worker) and _is_gone(agent), timeout=15.0))
+        events = [json.loads(line) for line in textio.read_text(events_file).splitlines() if line.strip()]
+        self.assertEqual(events[-1]["event"], "run_finished")
+        self.assertEqual(events[-1]["status"], "cancelled")
+        self.assertIsNone(handoff.get_claim(self.repo, self.SLUG))
+        self.assertTrue(handoff.acquire_claim(self.repo, self.SLUG, run_id="run-next", runtime="generic"))
+        self.assertFalse(os.path.exists(daemon.get_run_agent_path(self.repo, run_id)))
+
+        # Idempotent: a second finalize adds no second terminal event
+        daemon.finalize_cancelled_run(self.repo, stopped)
+        events2 = [json.loads(line) for line in textio.read_text(events_file).splitlines() if line.strip()]
+        self.assertEqual(sum(1 for e in events2 if e["event"] == "run_finished"), 1)
+
+    def test_orphan_reconciliation_kills_agent_from_sidecar(self) -> None:
+        run_id = "run-orphan-agent"
+        agent = self._sleeper()
+        daemon.save_run_record(self.repo, {
+            "schema": 1,
+            "run_id": run_id,
+            "kind": "pipeline",
+            "target": "p",
+            "status": "running",
+            "pid": None,
+            "pid_token": None,
+            "events_file": daemon.get_run_events_path(self.repo, run_id),
+            "created_at": "2026-12-08T00:00:00Z",
+        })
+        textio.write_text(
+            daemon.get_run_agent_path(self.repo, run_id),
+            json.dumps({"pid": agent.pid, "pid_token": daemon.process_identity(agent.pid)}) + "\n",
+            newline="\n",
+        )
+        reconciled = daemon.reconcile_orphaned_runs(self.repo)
+        self.assertEqual(len(reconciled), 1)
+        self.assertEqual(reconciled[0]["status"], "interrupted")
+        self.assertTrue(_wait_until(lambda: _is_gone(agent), timeout=15.0))
+
+    def test_sidecar_with_wrong_token_is_never_signalled(self) -> None:
+        run_id = "run-sidecar-wrong"
+        agent = self._sleeper()
+        textio.write_text(
+            daemon.get_run_agent_path(self.repo, run_id),
+            json.dumps({"pid": agent.pid, "pid_token": "not-the-token"}) + "\n",
+            newline="\n",
+        )
+        self.assertFalse(daemon.kill_agent_from_sidecar(self.repo, run_id))
+        self.assertIsNone(agent.poll())
+
+
+class TestDaemonHousekeeping(unittest.TestCase):
+    """[bug--orchestration-runner-reliability] REQ-7."""
+
+    def setUp(self) -> None:
+        self.repo = hermetic.make_repo_fixture(prefix="along-test-housekeeping-")
+        self._procs: list = []
+
+    def tearDown(self) -> None:
+        for p in self._procs:
+            if p.poll() is None:
+                proc.kill_process_tree(p, grace=1.0)
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def _popen(self, seconds: int) -> subprocess.Popen:
+        p = subprocess.Popen(
+            [sys.executable, "-c", f"import time; time.sleep({seconds})"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            **proc.spawn_group_kwargs(),
+        )
+        self._procs.append(p)
+        return p
+
+    def _event(self, run_id: str, event: str, **extra) -> str:
+        return json.dumps({"schema": 1, "run_id": run_id, "pipeline": "p", "event": event, **extra}) + "\n"
+
+    def test_incremental_fold_equals_full_summary(self) -> None:
+        events = [
+            {"event": "run_started", "status": "running"},
+            {"event": "stage_started", "stage_id": "a", "attempt": 1, "status": "running"},
+            {"event": "stage_finished", "stage_id": "a", "status": "passed"},
+            {"event": "stage_started", "stage_id": "b", "attempt": 1, "status": "running"},
+            {"event": "run_finished", "status": "completed"},
+        ]
+        path = os.path.join(self.repo, "ev.jsonl")
+        textio.write_text(path, "".join(json.dumps(e) + "\n" for e in events), newline="\n")
+        fold = daemon._new_fold()
+        daemon._fold_events(fold, events[:2])
+        daemon._fold_events(fold, events[2:])
+        full = daemon._summarize_events(path)
+        inc = daemon._fold_summary(fold)
+        for key in ("stages", "current_stage", "terminal_event", "needs_input_event"):
+            self.assertEqual(inc[key], full[key], key)
+
+    def test_poll_reads_only_new_events_and_does_not_reparse(self) -> None:
+        run_id = "run-poll-inc"
+        events_file = daemon.get_run_events_path(self.repo, run_id)
+        os.makedirs(os.path.dirname(events_file), exist_ok=True)
+        textio.write_text(events_file, self._event(run_id, "run_started", status="running"), newline="\n")
+        daemon.save_run_record(self.repo, {
+            "schema": 1, "run_id": run_id, "kind": "pipeline", "target": "p", "status": "running",
+            "events_file": events_file, "created_at": "2026-12-08T00:00:00Z",
+        })
+        d = daemon.RunnerDaemon(repo_root=self.repo, log_to_stdout=False)
+        handle = daemon._WorkerHandle(run_id=run_id, popen=None, pid=None, pid_token=None)
+        with patch.object(daemon, "_summarize_events", side_effect=AssertionError("full re-parse")):
+            with d._queue_lock:
+                d._poll_worker_events_locked(run_id, handle)
+            first_offset = handle.events_offset
+            self.assertGreater(first_offset, 0)
+            with open(events_file, "a", encoding="utf-8", newline="\n") as fh:
+                fh.write(self._event(run_id, "stage_started", stage_id="s1", attempt=1, status="running"))
+            with d._queue_lock:
+                d._poll_worker_events_locked(run_id, handle)
+        self.assertGreater(handle.events_offset, first_offset)
+        rec = daemon.load_run_record(self.repo, run_id)
+        self.assertEqual([s["id"] for s in rec["stages"]], ["s1"])
+        self.assertEqual(rec["current_stage"], "s1")
+
+    def test_stopping_worker_still_counts_toward_concurrency(self) -> None:
+        sleeper = self._popen(120)
+        d = daemon.RunnerDaemon(repo_root=self.repo, concurrency=1, log_to_stdout=False)
+        daemon.save_run_record(self.repo, {
+            "schema": 1, "run_id": "run-stopping", "kind": "pipeline", "target": "p", "status": "cancelled",
+            "created_at": "2026-12-08T00:00:00Z",
+        })
+        daemon.save_run_record(self.repo, {
+            "schema": 1, "run_id": "run-waiting", "kind": "pipeline", "target": "p", "pipeline": "p",
+            "status": "queued", "created_at": "2026-12-08T00:00:01Z",
+        })
+        d._workers["run-stopping"] = daemon._WorkerHandle(
+            run_id="run-stopping", popen=sleeper, pid=sleeper.pid, pid_token=None, cancel_requested=True,
+        )
+        self.assertEqual(d._dispatch_queued_runs(), [])
+        self.assertEqual(daemon.load_run_record(self.repo, "run-waiting")["status"], "queued")
+
+    def test_shutdown_honours_stop_grace_seconds(self) -> None:
+        worker = self._popen(7)
+        d = daemon.RunnerDaemon(repo_root=self.repo, stop_grace_seconds=20.0, log_to_stdout=False)
+        daemon.save_run_record(self.repo, {
+            "schema": 1, "run_id": "run-grace", "kind": "pipeline", "target": "p", "status": "running",
+            "pid": worker.pid, "created_at": "2026-12-08T00:00:00Z",
+        })
+        d._workers["run-grace"] = daemon._WorkerHandle(
+            run_id="run-grace", popen=worker, pid=worker.pid, pid_token=None,
+        )
+        d.stop_supervisor()
+        # A worker finishing inside the grace window (7 s > the old 5 s cap) is not killed.
+        self.assertEqual(worker.returncode, 0)
+        self.assertEqual(daemon.load_run_record(self.repo, "run-grace")["status"], "completed")
+
+
 if __name__ == "__main__":
     unittest.main()

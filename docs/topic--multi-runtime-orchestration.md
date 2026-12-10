@@ -4,7 +4,7 @@ slug: multi-runtime-orchestration
 title: Multi-Runtime Orchestration, Named Profiles & OpenObserve Observability
 type: architecture
 created: 2026-11-14
-updated: 2026-12-08
+updated: 2026-12-10
 tags: [orchestration, profiles, pipeline, opencode, antigravity, claude, codex, deepseek, pi, envcfg, caching, openobserve, telemetry, worktree]
 sources:
   - path: scripts/alongkit/orchestrator.py
@@ -204,6 +204,16 @@ along orchestrate pipeline webdev-verify --from-stage verify_browser --set out=s
 #### Structured JSONL Progress Events & Thread Safety
 
 `PipelineOrchestrator` emits schema-1 events (`run_started`, `stage_started`, `stage_skipped`, `stage_retry`, `stage_finished`, `needs_input`, `run_finished`) to `on_event` callbacks and append-only UTF-8 JSONL when `--events-file` (or `--issue <slug>`, writing `.along/.session/<slug>/runs/<run_id>.events.jsonl`) is set. `session.unrecorded_files()` permits `runs/*.events.jsonl` and `runs/*.checkpoint.json` during `along wrap`. Both `CrossRuntimeOrchestrator` and `PipelineOrchestrator` guard `signal.signal()` registration with `threading.current_thread() is threading.main_thread()`.
+
+#### Run Identity, Transcripts, Cancel, Resume & SSE Reconnect
+
+- **One run, one id**: `along orchestrate` and `along orchestrate pipeline` accept `--run-id` (safe-id regex, exit 2 otherwise). The daemon passes its record's `run-*` id, so events, claims, checkpoints and the daemon record share it; standalone CLI runs still mint `orch-*` / `pipe-*` ids. Each stage runner keeps its own per-runner id for its run record.
+- **Transcripts**: `BaseRunner.execute_run` writes the agent stdout/stderr (also for failed, spawn-failed and timed-out runs) to `<runs dir>/<run_id>.transcript.log`, redacted with `telemetry.redactor` and capped at 2 MiB (head and tail kept, atomic write). The run record carries the repo-relative path in `transcript`, and `text` is set before the record is written.
+- **Cancel**: `BaseRunner` kills the agent tree on `SystemExit` / `KeyboardInterrupt` / any error while waiting. Under the daemon it writes `<daemon runs dir>/<run_id>.agent.json` (pid plus identity token); `RunnerDaemon.stop_run` kills the worker tree and, when the token still matches, the agent tree (POSIX agents live in their own session). Kills run outside `_queue_lock`; afterwards the daemon appends the missing `run_finished` (`cancelled`) event and releases the run's claim, so a hard kill (Windows `taskkill /F`) leaves no stale state and the slug can be re-enqueued at once. Orphan reconciliation after a daemon restart uses the same sidecar.
+- **Resume**: `PipelineOrchestrator` writes its checkpoint after every finished stage and on failure (`status`: `running` / `failed` / `completed` / `needs-input`) including `attempt_counts`, `retry_counts` and `pending_feedback`, and restores all three on `--resume`, so the retry budget survives. Resume loads only the run's own checkpoint (`--checkpoint-file`, or `<run_id>.checkpoint.json` with `--run-id`); the old "newest checkpoint of the issue" fallback is gone. `RunnerDaemon.resume_run` refuses a `failed` / `interrupted` pipeline run whose checkpoint file is missing (`RunConflictError` naming the file).
+- **Stage options**: runners declare `SUPPORTED_STAGE_OPTIONS` (`OpenCodeRunner`: `base_url`). A pipeline stage using an option its runtime does not support fails at the start of the run with `run_finished` (`failed`); a runner construction error inside `run()` becomes a failed stage the same way. Issue-run `effort` overrides are passed to the worker.
+- **State locking and daemon housekeeping**: `textio.file_lock` (O_EXCL lock file, stale recovery) guards every `state.json` / `blackboard.json` read-modify-write (`session.state_lock`); a lock timeout raises instead of dropping the update. The daemon honours `stop_grace_seconds` at shutdown, counts stopping workers toward `concurrency`, and folds run events incrementally from a cached byte offset.
+- **SSE**: `GET /api/runs/{id}/events` ends a stream after `max_idle_seconds` without a new event (not total age), tags every `stage_event` with `id: <index>` and replays only later events for `Last-Event-ID`; the repo watcher heartbeats every 15 s. The dashboard keeps the `EventSource` on transient errors (the browser resends `Last-Event-ID`) and reconnects with backoff when it is closed, dropping replayed ids.
 
 ### 3.4 OpenAI-Compatible Proxy Prompt Caching & Headless Prompt Delivery
 

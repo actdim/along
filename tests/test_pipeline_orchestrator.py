@@ -615,6 +615,122 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
             self.assertEqual(res_fail["status"], "failed")
             self.assertIn("exceeded max_retries (1)", res_fail["reason"])
 
+    def test_explicit_run_id_replaces_minted_id(self) -> None:
+        spec = {"name": "rid-check", "stages": [{"id": "c", "run": f'"{sys.executable}" -c "print(1)"'}]}
+        minted = orchestrator.PipelineOrchestrator(pipeline=spec, repo_root=self.repo)
+        self.assertTrue(minted.run_id.startswith("pipe-"))
+        fixed = orchestrator.PipelineOrchestrator(pipeline=spec, repo_root=self.repo, run_id="run-fixed42")
+        self.assertEqual(fixed.run_id, "run-fixed42")
+        res = fixed.run()
+        self.assertEqual(res["run_id"], "run-fixed42")
+        self.assertTrue(all(ev["run_id"] == "run-fixed42" for ev in res["events"]))
+
+    def _flaky_spec(self, marker: str) -> dict:
+        marker_py = marker.replace("\\", "/")
+        check = f'"{sys.executable}" -c "import os,sys; sys.exit(0 if os.path.exists(r\'{marker_py}\') else 1)"'
+        return {
+            "name": "resume-budget",
+            "stages": [
+                {"id": "prep", "run": f'"{sys.executable}" -c "print(1)"'},
+                {"id": "check", "run": check, "on_fail": "prep", "max_retries": 2},
+            ],
+        }
+
+    def test_failed_run_resumes_from_own_checkpoint_with_retry_budget(self) -> None:
+        """[bug--orchestration-runner-reliability] REQ-3."""
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = os.path.join(tmp, "ok.flag")
+            cp = os.path.join(tmp, "run.checkpoint.json")
+            first = orchestrator.PipelineOrchestrator(
+                pipeline=self._flaky_spec(marker), repo_root=self.repo, checkpoint_file=cp,
+            ).run()
+            self.assertEqual(first["status"], "failed")
+            saved = json.loads(textio.read_text(cp))
+            self.assertEqual(saved["status"], "failed")
+            self.assertEqual(saved["paused_stage"], "check")
+            self.assertEqual(saved["retry_counts"], {"check": 3})
+            self.assertIn("prep", saved["completed_stages"])
+
+            # Still failing: the exhausted budget is restored, so there is no new rework loop.
+            again = orchestrator.PipelineOrchestrator(
+                pipeline=self._flaky_spec(marker), repo_root=self.repo, checkpoint_file=cp, resume=True,
+            ).run()
+            self.assertEqual(again["status"], "failed")
+            self.assertEqual([s["id"] for s in again["stages"]], ["check"])
+            self.assertIn("exceeded max_retries", again["reason"])
+
+            # Once the cause is fixed the run completes from the failed stage only.
+            textio.write_text(marker, "ok\n", newline="\n")
+            done = orchestrator.PipelineOrchestrator(
+                pipeline=self._flaky_spec(marker), repo_root=self.repo, checkpoint_file=cp, resume=True,
+            ).run()
+            self.assertEqual(done["status"], "completed")
+            self.assertEqual([s["id"] for s in done["stages"]], ["check"])
+
+    def test_checkpoint_written_after_each_finished_stage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = os.path.join(tmp, "ok.flag")
+            textio.write_text(marker, "ok\n", newline="\n")
+            cp = os.path.join(tmp, "run.checkpoint.json")
+            res = orchestrator.PipelineOrchestrator(
+                pipeline=self._flaky_spec(marker), repo_root=self.repo, checkpoint_file=cp,
+            ).run()
+            self.assertEqual(res["status"], "completed")
+            saved = json.loads(textio.read_text(cp))
+            self.assertEqual(saved["status"], "completed")
+            self.assertEqual(saved["completed_stages"], ["prep", "check"])
+
+    def test_resume_never_loads_another_runs_checkpoint(self) -> None:
+        from alongkit import handoff
+        slug = "task--ckpt-owner"
+        runs_dir = handoff.get_runs_dir(self.repo, slug)
+        os.makedirs(runs_dir, exist_ok=True)
+        textio.write_text(os.path.join(runs_dir, "run-other.checkpoint.json"), "{}\n", newline="\n")
+        spec = {"name": "p", "stages": [{"id": "s", "run": f'"{sys.executable}" -c "print(1)"'}]}
+        with self.assertRaises(FileNotFoundError) as ctx:
+            orchestrator.PipelineOrchestrator(
+                pipeline=spec, repo_root=self.repo, issue_slug=slug, resume=True, run_id="run-mine",
+            )
+        self.assertIn("run-mine.checkpoint.json", str(ctx.exception))
+        with self.assertRaises(FileNotFoundError):
+            orchestrator.PipelineOrchestrator(
+                pipeline=spec, repo_root=self.repo, issue_slug=slug, resume=True,
+            )
+
+    def test_unsupported_stage_option_fails_with_run_finished(self) -> None:
+        """[bug--orchestration-runner-reliability] REQ-4."""
+        spec = {
+            "name": "opts",
+            "stages": [{"id": "a", "runtime": "claude", "prompt": "hi", "base_url": "http://localhost:1/v1"}],
+        }
+        res = orchestrator.PipelineOrchestrator(pipeline=spec, repo_root=self.repo, dry_run=True).run()
+        self.assertEqual(res["status"], "failed")
+        self.assertIn("base_url", res["reason"])
+        self.assertEqual(res["events"][-1]["event"], "run_finished")
+        self.assertEqual(res["events"][-1]["status"], "failed")
+
+    def test_runner_construction_error_becomes_run_finished(self) -> None:
+        spec = {"name": "ctor", "stages": [{"id": "a", "runtime": "claude", "prompt": "hi"}]}
+
+        def broken_factory(runtime, **kw):
+            raise TypeError("unexpected keyword argument 'zzz'")
+
+        res = orchestrator.PipelineOrchestrator(
+            pipeline=spec, repo_root=self.repo, runner_factory=broken_factory,
+        ).run()
+        self.assertEqual(res["status"], "failed")
+        self.assertIn("Cannot start runtime", res["reason"])
+        self.assertEqual(res["events"][-1]["event"], "run_finished")
+
+    def test_cli_rejects_unsafe_run_id(self) -> None:
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()):
+            rc = handle_orchestrate_command(
+                self.repo, ["pipeline", "team-loop", "--run-id", "../evil", "--dry-run"]
+            )
+        self.assertEqual(rc, 2)
+        self.assertIn("--run-id", err.getvalue())
+
     def test_events_file_jsonl_and_no_session_pollution(self) -> None:
         session_root = os.path.join(self.repo, ".along", ".session")
         if os.path.isdir(session_root):

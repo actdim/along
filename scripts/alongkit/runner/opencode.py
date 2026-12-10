@@ -39,6 +39,7 @@ class OpenCodeRunner(BaseRunner):
     cli_version: str = along_runtime.OPENCODE_MIN_VERSION
     brief_via_stdin: bool = False
     supports_base_url: bool = True
+    SUPPORTED_STAGE_OPTIONS = frozenset({"base_url"})
 
     RUNTIME_ENV_ALLOW: Set[str] = {
         "OPENAI_API_KEY",

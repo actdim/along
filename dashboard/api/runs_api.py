@@ -2,7 +2,7 @@
 
 from pathlib import Path
 from typing import Any, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from alongkit import daemon, orchestration_profiles
@@ -189,7 +189,16 @@ async def stream_supervisor_run_events(
     run_id: str,
     request: Request,
     collector: EntityCollector = Depends(get_collector),
+    last_event_id: Optional[str] = Header(None, alias="Last-Event-ID"),
 ) -> StreamingResponse:
+    resume_id: Optional[int] = None
+    if last_event_id is not None and last_event_id.strip():
+        try:
+            resume_id = int(last_event_id.strip())
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Last-Event-ID must be an integer") from None
+        if resume_id < -1:
+            raise HTTPException(status_code=400, detail="Last-Event-ID must be >= -1")
     supervisor = getattr(request.app.state, "supervisor", None)
     if supervisor is not None:
         rec = supervisor.get_run(run_id)
@@ -209,6 +218,7 @@ async def stream_supervisor_run_events(
             events_file=events_file,
             record_file=record_file,
             is_disconnected=request.is_disconnected,
+            last_event_id=resume_id,
         ),
         media_type="text/event-stream",
         headers={

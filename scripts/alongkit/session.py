@@ -18,13 +18,14 @@ if __name__ == "__main__":
     )
 
 import copy
+import contextlib
 import json
 import os
 import re
 import shutil
 import sys
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from . import repo, textio
 
@@ -36,6 +37,10 @@ EDIT_PHASES: tuple = ("execution",)
 DEFAULT_PHASE: str = "inquiry"
 STATE_FILENAME: str = "state.json"
 BLACKBOARD_FILENAME: str = "blackboard.json"
+STATE_LOCK_FILENAME: str = "state.lock"
+#: Wait this long for the per-session lock before failing loudly (never write unlocked).
+STATE_LOCK_TIMEOUT_SECONDS: float = 10.0
+STATE_LOCK_STALE_SECONDS: float = 30.0
 
 ALLOWED_BLACKBOARD_KEYS: tuple = (
     "active_hypotheses",
@@ -177,6 +182,23 @@ def get_blackboard_file(repo_root: str, slug: str) -> str:
     return os.path.join(get_session_dir(repo_root, slug), BLACKBOARD_FILENAME)
 
 
+@contextlib.contextmanager
+def state_lock(repo_root: str, slug: str) -> Iterator[None]:
+    """Per-session lock around every state.json / blackboard.json read-modify-write.
+
+    Re-entrant within a thread. Raises `TimeoutError` (naming the lock file) when another
+    process holds it too long; the update is never dropped silently or applied unlocked.
+    """
+    lock_path = os.path.join(get_session_dir(repo_root, slug), STATE_LOCK_FILENAME)
+    try:
+        with textio.file_lock(lock_path, STATE_LOCK_TIMEOUT_SECONDS, STATE_LOCK_STALE_SECONDS):
+            yield
+    except TimeoutError as exc:
+        raise TimeoutError(
+            f"Session state for '{slug}' is locked by another process; update not applied: {lock_path}"
+        ) from exc
+
+
 def load_state(repo_root: str, slug: str) -> Optional[Dict[str, Any]]:
     """Read and parse state.json from session blackboard, or None if absent."""
     state_file = os.path.join(get_session_dir(repo_root, slug), "state.json")
@@ -229,13 +251,14 @@ def patch_blackboard(repo_root: str, slug: str, delta: Dict[str, Any],
     semantics, writes atomically to blackboard.json, and appends trace and event entries.
     """
     validate_blackboard_patch(delta)
-    if not load_state(repo_root, slug):
-        init_session(repo_root, slug)
-    current = load_blackboard(repo_root, slug)
-    if current is None:
-        current = make_default_blackboard()
-    updated = merge_patch(current, delta)
-    save_blackboard(repo_root, slug, updated)
+    with state_lock(repo_root, slug):
+        if not load_state(repo_root, slug):
+            init_session(repo_root, slug)
+        current = load_blackboard(repo_root, slug)
+        if current is None:
+            current = make_default_blackboard()
+        updated = merge_patch(current, delta)
+        save_blackboard(repo_root, slug, updated)
     keys_summary = ", ".join(sorted(delta.keys()))
     append_trace(repo_root, slug, f"blackboard patched: {keys_summary}")
     append_event(repo_root, slug, key or current_session_key(), "blackboard_patch", ok=True)
@@ -974,11 +997,12 @@ def set_session_phase(
     now = _utc_now_iso()
 
     if effective_slug:
-        st = load_state(repo_root, effective_slug) or init_session(repo_root, effective_slug)
-        st["phase"] = phase
-        if plan_approved is not None:
-            st["plan_approved"] = plan_approved
-        save_state(repo_root, effective_slug, st)
+        with state_lock(repo_root, effective_slug):
+            st = load_state(repo_root, effective_slug) or init_session(repo_root, effective_slug)
+            st["phase"] = phase
+            if plan_approved is not None:
+                st["plan_approved"] = plan_approved
+            save_state(repo_root, effective_slug, st)
         # Only this session's binding learns about the approval, never a repo-wide pointer.
         if key and plan_approved is not None:
             bind_session(repo_root, effective_slug, key=key, approved=plan_approved)
@@ -1937,6 +1961,8 @@ def unrecorded_files(repo_root: str, slug: str) -> List[str]:
         TRACE_FILENAME,
         "notes.md",
         "handoff.md",
+        STATE_LOCK_FILENAME,
+        "claim.lock",
     }
     for root, dirs, files in os.walk(sdir):
         dirs.sort()
@@ -1967,14 +1993,34 @@ def unrecorded_files(repo_root: str, slug: str) -> List[str]:
 
 def record_fallback(repo_root: str, slug: str, reason: str) -> Dict[str, Any]:
     """Switch a blackboard to single-agent execution, keeping the reason in the trace."""
-    st = load_state(repo_root, slug) or init_session(repo_root, slug)
-    st["execution_mode"] = "direct"
-    save_state(repo_root, slug, st)
+    with state_lock(repo_root, slug):
+        st = load_state(repo_root, slug) or init_session(repo_root, slug)
+        st["execution_mode"] = "direct"
+        save_state(repo_root, slug, st)
     append_trace(repo_root, slug, f"Single-agent fallback: {reason}")
     return st
 
 
 def init_session(
+    repo_root: str,
+    slug: str,
+    title: Optional[str] = None,
+    total_steps: Optional[int] = None,
+    step_titles: Optional[List[str]] = None,
+    retry_limit: int = DEFAULT_RETRY_LIMIT,
+    force_restart: bool = False,
+    execution_mode: str = "direct",
+    profile: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Initialize or load session blackboard with plan.md, research.md, reviews/, and state.json."""
+    with state_lock(repo_root, slug):
+        return _init_session_unlocked(
+            repo_root, slug, title, total_steps, step_titles, retry_limit,
+            force_restart, execution_mode, profile,
+        )
+
+
+def _init_session_unlocked(
     repo_root: str,
     slug: str,
     title: Optional[str] = None,
@@ -2081,6 +2127,27 @@ def init_session(
 
 
 def update_state(
+    repo_root: str,
+    slug: str,
+    current_step: Optional[int] = None,
+    step_status: Optional[str] = None,
+    status: Optional[str] = None,
+    phase: Optional[str] = None,
+    plan_approved: Optional[bool] = None,
+    plan_revision: Optional[int] = None,
+    increment_retry: bool = False,
+    max_retries: Optional[int] = None,
+    profile: Optional[str] = None,
+) -> Tuple[Dict[str, Any], bool]:
+    """Update session state under the per-session lock. Returns (updated_state, retry_exhausted)."""
+    with state_lock(repo_root, slug):
+        return _update_state_unlocked(
+            repo_root, slug, current_step, step_status, status, phase, plan_approved,
+            plan_revision, increment_retry, max_retries, profile,
+        )
+
+
+def _update_state_unlocked(
     repo_root: str,
     slug: str,
     current_step: Optional[int] = None,

@@ -7,6 +7,7 @@ import type { MsgBus, MsgStructBase } from '@actdim/msgmesh/contracts';
 import { ApiException, DashboardApiClient } from '../api/client';
 import { dashboardBus, type DashboardChannelPrefix } from '../bus';
 import type { FullDashboardData } from '../types';
+import { nextBackoffMs } from './sseReconnect';
 
 export interface StartServiceOptions {
   deferSse?: boolean;
@@ -44,6 +45,8 @@ export function extractApiErrorMessage(err: unknown, fallback = 'Request failed'
 export class DashboardApiService {
   private static instance: DashboardApiService | null = null;
   private sseSource: EventSource | null = null;
+  private sseReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private sseReconnectAttempt = 0;
   private client: DashboardApiClient;
   private csrfToken: string | null = null;
 
@@ -132,6 +135,10 @@ export class DashboardApiService {
   }
 
   private closeSSE() {
+    if (this.sseReconnectTimer !== null) {
+      clearTimeout(this.sseReconnectTimer);
+      this.sseReconnectTimer = null;
+    }
     if (this.sseSource) {
       this.sseSource.close();
       this.sseSource = null;
@@ -150,6 +157,7 @@ export class DashboardApiService {
       this.sseSource = new EventSource('/api/events');
 
       this.sseSource.onopen = () => {
+        this.sseReconnectAttempt = 0;
         dashboardBus.send({
           channel: 'APP.SSE.STATUS',
           payload: { connected: true },
@@ -175,20 +183,37 @@ export class DashboardApiService {
       });
 
       this.sseSource.onerror = () => {
-        if (this.sseSource) {
-          this.sseSource.close();
-          this.sseSource = null;
-        }
         dashboardBus.send({
           channel: 'APP.SSE.STATUS',
           payload: { connected: false },
         });
+        const source = this.sseSource;
+        // CONNECTING: the browser reconnects itself and resends Last-Event-ID.
+        // CLOSED: connection refused; reconnect manually with backoff.
+        if (source && source.readyState === EventSource.CLOSED) {
+          source.close();
+          this.sseSource = null;
+          this.scheduleSseReconnect();
+        }
       };
     } catch {
       dashboardBus.send({
         channel: 'APP.SSE.STATUS',
         payload: { connected: false },
       });
+      this.scheduleSseReconnect();
     }
+  }
+
+  private scheduleSseReconnect() {
+    if (this.sseReconnectTimer !== null) {
+      return;
+    }
+    const delay = nextBackoffMs(this.sseReconnectAttempt);
+    this.sseReconnectAttempt += 1;
+    this.sseReconnectTimer = setTimeout(() => {
+      this.sseReconnectTimer = null;
+      this.connectSSE();
+    }, delay);
   }
 }

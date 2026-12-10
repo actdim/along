@@ -533,5 +533,146 @@ class TestDashboardRunsAndAuthApi(unittest.TestCase):
         validate_service_bind_config(cfg_proxy)
 
 
+class _FakeClock:
+    """Deterministic clock: `sleep` advances time and runs an optional per-tick hook."""
+
+    def __init__(self, on_tick: Any = None) -> None:
+        self.now = 0.0
+        self.on_tick = on_tick
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        if self.on_tick is not None:
+            self.on_tick(self.now)
+
+
+class TestRunEventsSseResume(unittest.TestCase):
+    """SSE tail: ids, Last-Event-ID resume, idle timeout from last event, heartbeat spacing."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp(prefix="along-test-sse-")
+        self.events_file = Path(self.tmp) / "r.events.jsonl"
+        self.record_file = Path(self.tmp) / "r.json"
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _append(self, n: int) -> None:
+        with open(self.events_file, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"event": "tick", "detail": f"e{n}"}) + "\n")
+
+    def _set_status(self, status: str) -> None:
+        self.record_file.write_text(json.dumps({"run_id": "r", "status": status}), encoding="utf-8")
+
+    def _collect(self, **kwargs: Any) -> str:
+        from dashboard.core.watcher import tail_run_events_sse
+
+        async def run() -> str:
+            chunks: List[str] = []
+            async for chunk in tail_run_events_sse(
+                events_file=self.events_file, record_file=self.record_file, **kwargs
+            ):
+                chunks.append(chunk)
+            return "".join(chunks)
+
+        return asyncio.run(run())
+
+    def test_long_active_stream_is_not_cut_by_idle_timeout(self) -> None:
+        self._set_status("running")
+        self._append(0)
+        emitted = {"n": 1}
+
+        def on_tick(now: float) -> None:
+            # One event every 50s for 500s total: far beyond max_idle_seconds=100 overall.
+            if now % 50 == 0 and emitted["n"] < 10:
+                self._append(emitted["n"])
+                emitted["n"] += 1
+            elif now >= 500:
+                self._set_status("completed")
+
+        clock = _FakeClock(on_tick)
+        out = self._collect(poll_interval=1.0, max_idle_seconds=100.0, clock=clock, sleep=clock.sleep)
+        self.assertEqual(out.count("event: stage_event"), 10)
+        self.assertIn('"status": "completed"', out)
+
+    def test_idle_timeout_measured_from_last_event(self) -> None:
+        self._set_status("running")
+        self._append(0)
+        clock = _FakeClock()
+        out = self._collect(poll_interval=1.0, max_idle_seconds=100.0, clock=clock, sleep=clock.sleep)
+        self.assertEqual(out.count("event: stage_event"), 1)
+        self.assertLess(clock.now, 105.0)
+
+    def test_stage_events_carry_ids_and_resume_replays_only_later(self) -> None:
+        for n in range(4):
+            self._append(n)
+        self._set_status("completed")
+
+        full = self._collect()
+        self.assertEqual([ln for ln in full.splitlines() if ln.startswith("id: ")], ["id: 0", "id: 1", "id: 2", "id: 3"])
+
+        resumed = self._collect(last_event_id=1)
+        ids = [ln for ln in resumed.splitlines() if ln.startswith("id: ")]
+        self.assertEqual(ids, ["id: 2", "id: 3"])
+        self.assertNotIn('"e0"', resumed)
+        self.assertNotIn('"e1"', resumed)
+        self.assertEqual(resumed.count("event: stage_event"), 2)
+
+    def test_heartbeat_spacing_with_fake_clock(self) -> None:
+        self._set_status("running")
+        clock = _FakeClock()
+        out = self._collect(poll_interval=1.0, max_idle_seconds=100.0, clock=clock, sleep=clock.sleep)
+        # Heartbeats at t=15,30,45,60,75,90 only (not every tick).
+        self.assertEqual(out.count(": heartbeat"), 6)
+
+    def test_repo_watcher_heartbeat_only_every_15_seconds(self) -> None:
+        from dashboard.core.watcher import RepoWatcher
+
+        clock = _FakeClock()
+        watcher = RepoWatcher(Path(self.tmp), poll_interval=1.0, clock=clock)
+
+        async def run() -> int:
+            beats = 0
+            gen = watcher.event_generator()
+            with patch("dashboard.core.watcher.asyncio.sleep", clock.sleep):
+                async for chunk in gen:
+                    if chunk.startswith(": heartbeat"):
+                        beats += 1
+                        if beats == 3:
+                            break
+            await gen.aclose()
+            return beats
+
+        self.assertEqual(asyncio.run(run()), 3)
+        self.assertEqual(clock.now, 45.0)
+
+    def test_events_endpoint_honours_last_event_id_header(self) -> None:
+        from dashboard.app import create_app
+
+        repo = hermetic.make_repo_fixture(prefix="along-test-sse-api-")
+        self.addCleanup(shutil.rmtree, repo, True)
+        run_id = "run-resume-01"
+        events_path = daemon.get_run_events_path(repo, run_id)
+        os.makedirs(os.path.dirname(events_path), exist_ok=True)
+        with open(events_path, "w", encoding="utf-8") as fh:
+            for n in range(3):
+                fh.write(json.dumps({"event": "tick", "detail": f"e{n}"}) + "\n")
+        daemon.save_run_record(
+            repo,
+            {"run_id": run_id, "kind": "issue", "target": "t", "slug": "t", "status": "needs-input",
+             "events_file": events_path, "stages": []},
+        )
+        client = _AsgiClient(create_app(Path(repo) / ".along"))
+        res = client.get(f"/api/runs/{run_id}/events", headers={"Last-Event-ID": "0"})
+        self.assertEqual(res.status_code, 200, res.text)
+        ids = [ln for ln in res.text.splitlines() if ln.startswith("id: ")]
+        self.assertEqual(ids, ["id: 1", "id: 2"])
+        bad = client.get(f"/api/runs/{run_id}/events", headers={"Last-Event-ID": "abc"})
+        self.assertEqual(bad.status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()

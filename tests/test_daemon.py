@@ -763,5 +763,87 @@ class TestDaemonLifecycleSafety(unittest.TestCase):
         self.assertIn("after rotation", textio.read_text(daemon.get_log_file(self.repo)))
 
 
+class TestWorkerCommandRunId(unittest.TestCase):
+    """The worker is launched with the daemon record's run id (one run, one id)."""
+
+    def setUp(self) -> None:
+        self.repo = hermetic.make_repo_fixture(prefix="along-test-daemon-runid-")
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def _daemon(self) -> "daemon.RunnerDaemon":
+        return daemon.RunnerDaemon(repo_root=self.repo, log_to_stdout=False)
+
+    def test_issue_worker_command_carries_run_id(self) -> None:
+        cmd = self._daemon()._build_worker_command({"kind": "issue", "slug": "some-task", "run_id": "run-abc123"})
+        self.assertIn("--run-id", cmd)
+        self.assertEqual(cmd[cmd.index("--run-id") + 1], "run-abc123")
+
+    def test_pipeline_worker_command_carries_run_id(self) -> None:
+        cmd = self._daemon()._build_worker_command(
+            {"kind": "pipeline", "pipeline": "team-loop", "slug": "some-task", "run_id": "run-def456"}
+        )
+        self.assertEqual(cmd[cmd.index("--run-id") + 1], "run-def456")
+
+    def test_pipeline_event_run_id_equals_daemon_run_id(self) -> None:
+        from alongkit import orchestrator
+
+        events: list = []
+        res = orchestrator.run_pipeline_orchestration(
+            pipeline={"name": "rid", "stages": [{"id": "s", "run": f'"{sys.executable}" -c "print(1)"'}]},
+            repo_root=self.repo,
+            on_event=events.append,
+            run_id="run-daemon01",
+        )
+        self.assertEqual(res["status"], "completed")
+        self.assertEqual(res["run_id"], "run-daemon01")
+        self.assertTrue(events)
+        self.assertEqual({ev["run_id"] for ev in events}, {"run-daemon01"})
+
+    def test_issue_worker_command_passes_effort(self) -> None:
+        cmd = self._daemon()._build_worker_command(
+            {"kind": "issue", "slug": "some-task", "run_id": "run-e1", "overrides": {"effort": "high"}}
+        )
+        self.assertEqual(cmd[cmd.index("--effort") + 1], "high")
+
+
+class TestResumeRefusal(unittest.TestCase):
+    """[bug--orchestration-runner-reliability] REQ-3: no checkpoint, no resume."""
+
+    def setUp(self) -> None:
+        self.repo = hermetic.make_repo_fixture(prefix="along-test-daemon-resume-")
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def _record(self, status: str, with_checkpoint: bool) -> str:
+        run_id = f"run-resume-{status}-{int(with_checkpoint)}"
+        cp = daemon.get_run_checkpoint_path(self.repo, run_id)
+        if with_checkpoint:
+            os.makedirs(os.path.dirname(cp), exist_ok=True)
+            textio.write_text(cp, "{}\n", newline="\n")
+        daemon.save_run_record(self.repo, {
+            "schema": 1, "run_id": run_id, "kind": "pipeline", "target": "p", "pipeline": "p",
+            "status": status, "checkpoint_file": cp, "created_at": "2026-12-08T00:00:00Z",
+        })
+        return run_id
+
+    def test_failed_pipeline_without_checkpoint_is_refused(self) -> None:
+        d = daemon.RunnerDaemon(repo_root=self.repo, log_to_stdout=False)
+        for status in ("failed", "interrupted"):
+            run_id = self._record(status, with_checkpoint=False)
+            with self.assertRaises(daemon.RunConflictError) as ctx:
+                d.resume_run(run_id, dispatch_now=False)
+            self.assertIn("checkpoint", str(ctx.exception))
+            self.assertIn(".checkpoint.json", str(ctx.exception))
+
+    def test_failed_pipeline_with_checkpoint_is_queued(self) -> None:
+        d = daemon.RunnerDaemon(repo_root=self.repo, log_to_stdout=False)
+        run_id = self._record("failed", with_checkpoint=True)
+        rec = d.resume_run(run_id, dispatch_now=False)
+        self.assertEqual(rec["status"], "queued")
+
+
 if __name__ == "__main__":
     unittest.main()

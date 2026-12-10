@@ -16,6 +16,7 @@ import type {
 } from '../types';
 import { DashboardAppMsgStruct, DashboardMsgChannels } from '../bus';
 import { extractApiErrorMessage } from '../services/apiService';
+import { isNewEvent, nextBackoffMs, parseEventId } from '../services/sseReconnect';
 
 function statusBadgeClasses(status: string): string {
   switch (status) {
@@ -75,8 +76,19 @@ export const useActiveRunsPanel = (
   let c: Component<ActiveRunsPanelStruct>;
   let m: ComponentModel<ActiveRunsPanelStruct>;
   let runSse: EventSource | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectAttempt = 0;
+  let lastSeenEventId: number | null = null;
+
+  const clearReconnectTimer = () => {
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  };
 
   const closeRunSse = () => {
+    clearReconnectTimer();
     if (runSse) {
       runSse.close();
       runSse = null;
@@ -88,17 +100,35 @@ export const useActiveRunsPanel = (
     closeRunSse();
     m.liveEvents = [];
     m.liveRunOverride = null;
+    reconnectAttempt = 0;
+    lastSeenEventId = null;
+    connectRunSse(runId);
+  };
+
+  const connectRunSse = (runId: string) => {
     try {
       const source = new EventSource(`/api/runs/${encodeURIComponent(runId)}/events`);
       runSse = source;
       m.sseActiveRunId = runId;
 
+      source.onopen = () => {
+        reconnectAttempt = 0;
+      };
+
       source.addEventListener('stage_event', (ev: Event) => {
         if (!(ev instanceof MessageEvent) || typeof ev.data !== 'string') {
           return;
         }
+        // A manual reconnect replays from the start: drop already-seen ids.
+        const eventId = parseEventId(ev.lastEventId);
+        if (!isNewEvent(eventId, lastSeenEventId)) {
+          return;
+        }
         try {
           const parsed: RunStageEventPayload = JSON.parse(ev.data);
+          if (eventId !== null) {
+            lastSeenEventId = eventId;
+          }
           m.liveEvents = [...m.liveEvents.slice(-199), parsed];
         } catch {
           // Ignore malformed SSE line
@@ -132,11 +162,32 @@ export const useActiveRunsPanel = (
       });
 
       source.onerror = () => {
-        closeRunSse();
+        if (runSse !== source) {
+          return;
+        }
+        // CONNECTING: the browser retries on its own and sends Last-Event-ID.
+        // CLOSED: the connection was refused (e.g. HTTP error); retry with backoff.
+        if (source.readyState === EventSource.CLOSED) {
+          scheduleReconnect(runId, source);
+        }
       };
     } catch {
-      closeRunSse();
+      scheduleReconnect(runId, null);
     }
+  };
+
+  const scheduleReconnect = (runId: string, source: EventSource | null) => {
+    if (source) {
+      source.close();
+    }
+    runSse = null;
+    clearReconnectTimer();
+    const delay = nextBackoffMs(reconnectAttempt);
+    reconnectAttempt += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connectRunSse(runId);
+    }, delay);
   };
 
   const def: ComponentDef<ActiveRunsPanelStruct> = {

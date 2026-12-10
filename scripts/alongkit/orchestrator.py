@@ -166,6 +166,7 @@ class CrossRuntimeOrchestrator:
         profile: Optional[str] = None,
         events_file: Optional[str] = None,
         resume: bool = False,
+        run_id: Optional[str] = None,
     ) -> None:
         self.repo_root = os.path.abspath(repo_root) if repo_root else (repo.find_repo_root() or os.getcwd())
         self.slug = resolve_orchestrator_issue(self.repo_root, slug)
@@ -183,7 +184,7 @@ class CrossRuntimeOrchestrator:
         self.dry_run = bool(dry_run)
         self.force = bool(force)
         self.runner_factory = runner_factory
-        self.run_id = f"orch-{uuid.uuid4().hex[:12]}"
+        self.run_id = str(run_id).strip() if run_id and str(run_id).strip() else f"orch-{uuid.uuid4().hex[:12]}"
         self.active_runner: Optional[BaseRunner] = None
         self.execution_log: List[Dict[str, Any]] = []
         self.events_file: Optional[str] = os.path.abspath(events_file) if events_file else None
@@ -412,11 +413,12 @@ class CrossRuntimeOrchestrator:
             plan_text = textio.read_text(plan_file, strict=False)
             extracted = extract_steps_from_plan(plan_text)
             if extracted:
-                st = session.load_state(self.repo_root, self.slug)
-                if st:
-                    st["steps"] = extracted
-                    st["total_steps"] = len(extracted)
-                    session.save_state(self.repo_root, self.slug, st)
+                with session.state_lock(self.repo_root, self.slug):
+                    st = session.load_state(self.repo_root, self.slug)
+                    if st:
+                        st["steps"] = extracted
+                        st["total_steps"] = len(extracted)
+                        session.save_state(self.repo_root, self.slug, st)
 
         # Architect self-approval requires operator opt-in [bug--autonomous-gate-residual-holes] REQ-7
         self_approve = os.environ.get("ALONG_ARCHITECT_SELF_APPROVAL", "").strip().lower() in ("1", "true", "yes")
@@ -431,12 +433,13 @@ class CrossRuntimeOrchestrator:
 
         # Mark plan approved in state.json
         session.approve_plan(self.repo_root, slug=self.slug)
-        st = session.load_state(self.repo_root, self.slug)
-        if st:
-            st["approved_by"] = "architect"
-            st["plan_approved"] = True
-            st["phase"] = "execution"
-            session.save_state(self.repo_root, self.slug, st)
+        with session.state_lock(self.repo_root, self.slug):
+            st = session.load_state(self.repo_root, self.slug)
+            if st:
+                st["approved_by"] = "architect"
+                st["plan_approved"] = True
+                st["phase"] = "execution"
+                session.save_state(self.repo_root, self.slug, st)
 
         return {"phase": "architect", "status": "done", "outcome": "done"}
 
@@ -465,12 +468,13 @@ class CrossRuntimeOrchestrator:
         if self.dry_run:
             return {"phase": "plan", "status": "done", "outcome": "done"}
         extracted = extract_steps_from_plan(session.read_plan(self.repo_root, self.slug))
-        st = session.load_state(self.repo_root, self.slug) or {}
-        if extracted:
-            st["steps"] = extracted
-            st["total_steps"] = len(extracted)
-        st["approved_by"] = "user (issue plan)"
-        session.save_state(self.repo_root, self.slug, st)
+        with session.state_lock(self.repo_root, self.slug):
+            st = session.load_state(self.repo_root, self.slug) or {}
+            if extracted:
+                st["steps"] = extracted
+                st["total_steps"] = len(extracted)
+            st["approved_by"] = "user (issue plan)"
+            session.save_state(self.repo_root, self.slug, st)
         session.approve_plan(self.repo_root, slug=self.slug)
         session.append_trace(self.repo_root, self.slug,
                              f"plan approved (approved issue plan; approved_via: {session.APPROVED_VIA_ISSUE_PLAN})")
@@ -1064,6 +1068,7 @@ class PipelineOrchestrator:
         checkpoint_file: Optional[str] = None,
         from_stage: Optional[str] = None,
         resume: bool = False,
+        run_id: Optional[str] = None,
     ) -> None:
         self.repo_root = repo.canonical_path(repo_root) if repo_root else (repo.find_repo_root() or os.getcwd())
         merged_overrides = dict(overrides) if overrides else {}
@@ -1078,23 +1083,17 @@ class PipelineOrchestrator:
 
         resolved_cp_path: Optional[str] = os.path.abspath(checkpoint_file) if checkpoint_file else None
         if self.resume:
-            if not resolved_cp_path and self.issue_slug:
-                runs_dir = handoff.get_runs_dir(self.repo_root, self.issue_slug)
-                if os.path.isdir(runs_dir):
-                    cp_files = sorted(
-                        (
-                            os.path.join(runs_dir, f)
-                            for f in os.listdir(runs_dir)
-                            if f.endswith(".checkpoint.json")
-                        ),
-                        key=lambda p: os.path.getmtime(p),
-                        reverse=True,
-                    )
-                    if cp_files:
-                        resolved_cp_path = cp_files[0]
+            if not resolved_cp_path and self.issue_slug and run_id and str(run_id).strip():
+                # Only this run's own checkpoint; never the newest one of the issue, which
+                # may belong to another run [bug--orchestration-runner-reliability] REQ-3.
+                resolved_cp_path = os.path.join(
+                    handoff.get_runs_dir(self.repo_root, self.issue_slug),
+                    f"{str(run_id).strip()}.checkpoint.json",
+                )
             if not resolved_cp_path or not os.path.isfile(resolved_cp_path):
                 raise FileNotFoundError(
-                    f"Pipeline checkpoint file not found for --resume: '{checkpoint_file or ''}'"
+                    f"Pipeline checkpoint file not found for --resume: '{resolved_cp_path or checkpoint_file or ''}'. "
+                    "Pass --checkpoint-file, or --run-id of the run to resume."
                 )
             raw_cp = textio.read_text(resolved_cp_path, strict=True)
             loaded_cp = json.loads(raw_cp)
@@ -1133,11 +1132,12 @@ class PipelineOrchestrator:
         if not self.issue_slug and self._checkpoint_data and self._checkpoint_data.get("issue_slug"):
             self.issue_slug = str(self._checkpoint_data["issue_slug"]).strip() or None
 
-        self.run_id = (
-            str(self._checkpoint_data["run_id"])
-            if self._checkpoint_data and self._checkpoint_data.get("run_id")
-            else f"pipe-{uuid.uuid4().hex[:12]}"
-        )
+        if run_id and str(run_id).strip():
+            self.run_id = str(run_id).strip()
+        elif self._checkpoint_data and self._checkpoint_data.get("run_id"):
+            self.run_id = str(self._checkpoint_data["run_id"])
+        else:
+            self.run_id = f"pipe-{uuid.uuid4().hex[:12]}"
         self.on_event = on_event
         self.runner_factory = runner_factory
         self.events: List[Dict[str, Any]] = []
@@ -1516,6 +1516,31 @@ class PipelineOrchestrator:
         factory = self.runner_factory or get_runner
         return factory(runtime=runtime, **runner_kwargs)
 
+    def _unsupported_stage_option(self) -> Optional[str]:
+        """First agent-stage option its runtime does not support, as an error message.
+
+        Skipped when a custom `runner_factory` is injected (it owns construction).
+        [bug--orchestration-runner-reliability] REQ-4.
+        """
+        if self.runner_factory:
+            return None
+        from .runner import RUNNER_MAP
+        from .runner.antigravity import AntigravityRunner
+        for stage in self.config.get("stages") or []:
+            if str(stage.get("kind")) != "agent":
+                continue
+            runtime = str(stage.get("runtime") or "claude-code").strip().lower()
+            runner_cls = AntigravityRunner if runtime in ("antigravity", "agy") else RUNNER_MAP.get(runtime)
+            if runner_cls is None:
+                continue
+            for option in ("base_url",):
+                if stage.get(option) and option not in runner_cls.SUPPORTED_STAGE_OPTIONS:
+                    return (
+                        f"Stage '{stage.get('id')}': option '{option}' is not supported by runtime "
+                        f"'{runtime}'"
+                    )
+        return None
+
     def _detect_run_needs_input(self, rc: int, out_txt: str, err_txt: str) -> Tuple[bool, str]:
         """Detect structured needs-input exit code 3 or JSON status='needs-input' from a run stage."""
         parsed: Optional[Dict[str, Any]] = None
@@ -1553,11 +1578,18 @@ class PipelineOrchestrator:
         attempt_counts: Dict[str, int],
         retry_counts: Dict[str, int],
         pending_feedback: Dict[str, str],
+        status: str = "needs-input",
     ) -> Optional[str]:
-        """Write a resumable checkpoint JSON when a checkpoint target is configured."""
+        """Write a resumable checkpoint JSON when a checkpoint target is configured.
+
+        Written after every finished stage and on failure, not only on `needs-input`, so
+        `failed` / `interrupted` runs can resume with their retry budget intact.
+        """
         if not self.checkpoint_file:
             return None
-        completed: List[str] = []
+        completed: List[str] = [
+            str(c) for c in ((self._checkpoint_data or {}).get("completed_stages") or [])
+        ]
         for s_rec in stage_results:
             sid = str(s_rec.get("id") or "")
             if s_rec.get("status") == "passed" and sid and sid not in completed:
@@ -1569,7 +1601,7 @@ class PipelineOrchestrator:
             "pipeline": self.pipeline_name,
             "pipeline_source": self._pipeline_source_spec,
             "issue_slug": self.issue_slug,
-            "status": "needs-input",
+            "status": status,
             "paused_stage": paused_stage,
             "paused_stage_index": paused_stage_index,
             "reason": reason,
@@ -1596,6 +1628,19 @@ class PipelineOrchestrator:
         retry_counts: Dict[str, int] = {}
         pending_feedback: Dict[str, str] = {}
         stage_results: List[Dict[str, Any]] = []
+
+        if self._checkpoint_data:
+            # The retry budget and routed feedback survive a resume.
+            cp_data = self._checkpoint_data
+            for src, dst in (("attempt_counts", attempt_counts), ("retry_counts", retry_counts)):
+                raw_map = cp_data.get(src)
+                if isinstance(raw_map, dict):
+                    for k, v in raw_map.items():
+                        if isinstance(v, int) and not isinstance(v, bool):
+                            dst[str(k)] = v
+            raw_fb = cp_data.get("pending_feedback")
+            if isinstance(raw_fb, dict):
+                pending_feedback.update({str(k): str(v) for k, v in raw_fb.items()})
 
         effective_from = self.from_stage
         if not effective_from and self._checkpoint_data:
@@ -1644,6 +1689,23 @@ class PipelineOrchestrator:
         )
 
         try:
+            option_error = self._unsupported_stage_option()
+            if option_error:
+                self._emit_event(
+                    "run_finished",
+                    status="failed",
+                    duration_ms=(time.monotonic() - run_start) * 1000.0,
+                    detail=option_error,
+                )
+                return {
+                    "status": "failed",
+                    "run_id": self.run_id,
+                    "pipeline": self.pipeline_name,
+                    "reason": option_error,
+                    "stages": [],
+                    "events": list(self.events),
+                }
+
             for skipped in stages[:start_idx]:
                 skipped_id = str(skipped["id"])
                 skipped_stages.append(skipped_id)
@@ -1739,8 +1801,14 @@ class PipelineOrchestrator:
                         brief = ""
                         missing_dry = []
 
+                    runner: Optional[BaseRunner] = None
                     if not stage_failed:
-                        runner = self._instantiate_stage_runner(stage, working_dir)
+                        try:
+                            runner = self._instantiate_stage_runner(stage, working_dir)
+                        except (TypeError, ValueError, OSError) as exc:
+                            stage_failed = True
+                            failure_reason = f"Cannot start runtime for stage '{stage_id}': {exc}"
+                    if not stage_failed and runner is not None:
                         record = runner.execute_run(
                             brief=brief,
                             role=str(stage.get("role") or stage_id),
@@ -1935,6 +2003,16 @@ class PipelineOrchestrator:
                         )
 
                     final_status = "timeout" if stage_timed_out and not on_fail_target else "failed"
+                    self._write_checkpoint(
+                        paused_stage=stage_id,
+                        paused_stage_index=idx,
+                        reason=failure_reason,
+                        stage_results=stage_results,
+                        attempt_counts=attempt_counts,
+                        retry_counts=retry_counts,
+                        pending_feedback=pending_feedback,
+                        status="failed",
+                    )
                     total_dur_ms = (time.monotonic() - run_start) * 1000.0
                     self._emit_event(
                         "run_finished",
@@ -1958,6 +2036,18 @@ class PipelineOrchestrator:
 
                 stage_entry["status"] = "dry-run" if self.dry_run else "passed"
                 stage_results.append(stage_entry)
+                if not self.dry_run:
+                    next_stage_id = str(stages[idx + 1]["id"]) if idx + 1 < len(stages) else ""
+                    self._write_checkpoint(
+                        paused_stage=next_stage_id,
+                        paused_stage_index=idx + 1,
+                        reason="",
+                        stage_results=stage_results,
+                        attempt_counts=attempt_counts,
+                        retry_counts=retry_counts,
+                        pending_feedback=pending_feedback,
+                        status="running" if next_stage_id else "completed",
+                    )
                 self._emit_event(
                     "stage_finished",
                     stage_id=stage_id,
@@ -2012,6 +2102,7 @@ def run_pipeline_orchestration(
     checkpoint_file: Optional[str] = None,
     from_stage: Optional[str] = None,
     resume: bool = False,
+    run_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Convenience helper to validate and execute a declarative stages: pipeline."""
     orch = PipelineOrchestrator(
@@ -2028,6 +2119,7 @@ def run_pipeline_orchestration(
         checkpoint_file=checkpoint_file,
         from_stage=from_stage,
         resume=resume,
+        run_id=run_id,
     )
     return orch.run()
 
@@ -2046,6 +2138,7 @@ def run_orchestration(
     profile: Optional[str] = None,
     events_file: Optional[str] = None,
     resume: bool = False,
+    run_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Convenience function to configure and execute orchestration."""
     role_cfg = load_role_config(repo_root, overrides=overrides, profile=profile)
@@ -2061,6 +2154,7 @@ def run_orchestration(
         profile=profile,
         events_file=events_file,
         resume=resume,
+        run_id=run_id,
     )
     return orch.orchestrate(skip_scout=skip_scout, skip_architect=skip_architect)
 
