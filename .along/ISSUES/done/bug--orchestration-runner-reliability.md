@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: orchestration-runner-reliability
 type: bug
-status: in-progress
+status: done
+completed: 2026-12-10
 priority: high
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-10
 agent: claude-code
 tags: [orchestrator, daemon, runner, reliability, windows]
 milestone: v5.0.0-agent-run-protocol-and-observability

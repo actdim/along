@@ -1,7 +1,6 @@
 # Active Issues
 
 ## Active
-- [ ] `(bug)` [orchestration-runner-reliability](ISSUES/bug--orchestration-runner-reliability.md) - plan approved
 - [ ] `(feat)` [explicit-runtime-config-and-cli](ISSUES/feat--explicit-runtime-config-and-cli.md) - plan approved
 
 ## Backlog
@@ -65,9 +64,9 @@
 - [ ] `(task)` [reconcile-dashboard-ui-core-conventions](ISSUES/task--reconcile-dashboard-ui-core-conventions.md)
 
 ## Done (recent)
+- [x] `(bug)` [orchestration-runner-reliability](ISSUES/done/bug--orchestration-runner-reliability.md)
 - [x] `(bug)` [wrap-commits-foreign-state-projections](ISSUES/done/bug--wrap-commits-foreign-state-projections.md)
 - [x] `(bug)` [sync-index-projections-windows-crlf](ISSUES/done/bug--sync-index-projections-windows-crlf.md)
 - [x] `(feat)` [webdev-checklist-ps1-workflow](ISSUES/done/feat--webdev-checklist-ps1-workflow.md)
 - [x] `(feat)` [unified-daemon-dashboard-service](ISSUES/done/feat--unified-daemon-dashboard-service.md)
-- [x] `(feat)` [pi-harness-support](ISSUES/done/feat--pi-harness-support.md)
-<!-- 395 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 396 older completed issue(s) archived in .along/ISSUES/done/ -->
