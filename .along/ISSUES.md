@@ -57,6 +57,7 @@
 - [ ] `(feat)` [team-worktree-concurrency-rules](ISSUES/feat--team-worktree-concurrency-rules.md)
 - [ ] `(feat)` [team-worktree-lifecycle](ISSUES/feat--team-worktree-lifecycle.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
+- [ ] `(feat)` [unified-along-gitignore](ISSUES/feat--unified-along-gitignore.md) - plan approved
 - [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
 - [ ] `(feat)` [zero-step-state-recovery-and-drift-detection](ISSUES/feat--zero-step-state-recovery-and-drift-detection.md)
 - [ ] `(spike)` [acp-runtime-hook-parity](ISSUES/spike--acp-runtime-hook-parity.md) - plan approved
