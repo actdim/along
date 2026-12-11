@@ -804,6 +804,67 @@ class TestApprovalRecordShellGuardAndRevocation(unittest.TestCase):
         self.assertFalse(st_after.get("plan_approved", False))
         self.assertEqual(st_after.get("phase"), "planning")
 
+    def test_stop_time_revocation_under_held_state_lock(self):
+        # [task--orchestration-runner-reliability-followup] REQ-1: another writer holds the
+        # blackboard state lock; the Stop must still revoke the binding approval, record the
+        # denial, stay blocked with a message naming the lock, and finish on the next Stop.
+        slug = "forge-lock-test"
+        issues_dir = os.path.join(self.root, ".along", "ISSUES")
+        textio.write_text(os.path.join(issues_dir, f"feat--{slug}.md"),
+                          f"---\nprotocol: along\nslug: {slug}\ntype: feat\npriority: medium\nstatus: in-progress\n---\n")
+        session.init_session(self.root, slug)
+        session.bind_session(self.root, slug, key=self.key, approved=False)
+        engine = HookEngine(config=hook_config.HooksConfig(profile="standard"), repo_root=self.root)
+        engine.evaluate(HookEvent(
+            event_type=HookEventType.USER_PROMPT_SUBMIT,
+            workspace_root=self.root,
+            conversation_id="sess-shell-guard",
+        ))
+
+        # Forged approval in both records.
+        st = session.load_state(self.root, slug)
+        st["plan_approved"] = True
+        session.save_state(self.root, slug, st)
+        binding = session.load_binding(self.root, self.key)
+        binding["plan_approved"] = True
+        session.save_binding(self.root, self.key, binding)
+
+        # Another process holds the state lock (fresh lock file, not stale).
+        lock_path = os.path.join(session.get_session_dir(self.root, slug), session.STATE_LOCK_FILENAME)
+        textio.write_text(lock_path, "4242")
+        stop_event = HookEvent(
+            event_type=HookEventType.STOP,
+            workspace_root=self.root,
+            conversation_id="sess-shell-guard",
+        )
+        with mock.patch.object(session, "STATE_LOCK_TIMEOUT_SECONDS", 0.2):
+            res_locked = engine.evaluate(stop_event)
+        self.assertFalse(res_locked.is_allowed)
+        self.assertIn("PLAN_REQUIRED", res_locked.reason or "")
+        self.assertIn("binding approval was revoked", res_locked.reason or "")
+        self.assertIn(session.STATE_LOCK_FILENAME, res_locked.reason or "")
+        self.assertFalse(session.load_binding(self.root, self.key).get("plan_approved", False))
+        denies = [e for e in session.load_events(self.root, slug)
+                  if e.get("kind") == "deny" and e.get("reason") == "forged plan approval revoked"]
+        self.assertEqual(len(denies), 1)
+        self.assertTrue(session.load_state(self.root, slug).get("plan_approved"))
+
+        # The lock is released and the agent acknowledges the Stop denial (the unresolved-denial
+        # gate requires it); the next Stop finishes the revocation.
+        os.remove(lock_path)
+        from alongkit.hooks import predicates
+        trace = predicates.load_activity_trace(self.root, self.key)
+        open_ids = [d["id"] for d in trace.get("stop_denials") or [] if d.get("state") != "acked"]
+        self.assertTrue(open_ids)
+        predicates.ack_stop_denials(self.root, self.key, open_ids, "lock released, retrying")
+        res_next = engine.evaluate(stop_event)
+        self.assertFalse(res_next.is_allowed)
+        self.assertIn("the approval was revoked", res_next.reason or "")
+        st_after = session.load_state(self.root, slug)
+        self.assertFalse(st_after.get("plan_approved", False))
+        self.assertEqual(st_after.get("phase"), "planning")
+        self.assertFalse(session.is_plan_approved(self.root, slug=slug, key=self.key))
+
     def test_stop_time_legitimate_approval_passes(self):
         slug = "legit-test"
         issues_dir = os.path.join(self.root, ".along", "ISSUES")

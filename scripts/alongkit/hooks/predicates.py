@@ -1708,7 +1708,8 @@ def check_mutation_authorization(event: HookEvent, repo_root: str, options: Opti
 
             if (binding_forged or state_forged) and not ledger_grew:
                 # Revoke forged approval [bug--autonomous-gate-residual-holes] REQ-2
-                session.update_state(repo_root, bl_slug, phase="planning", plan_approved=False)
+                # The parts that need no state lock go first, so a lock timeout cannot leave the
+                # binding approved or the denial unrecorded. [task--orchestration-runner-reliability-followup] REQ-1
                 if binding:
                     binding["plan_approved"] = False
                     binding["approved_slug"] = None
@@ -1720,11 +1721,21 @@ def check_mutation_authorization(event: HookEvent, repo_root: str, options: Opti
                     "deny",
                     extra={"gate": "require_plan_approval", "reason": "forged plan approval revoked"},
                 )
-                return (
+                forged_msg = (
                     f"PLAN_REQUIRED [gate: require-plan-approval]: the plan for '{bl_slug}' was marked "
                     "approved this turn without 'along plan approve' or the user's plan-mode approval; "
-                    "the approval was revoked. Ask the user to approve the plan."
                 )
+                try:
+                    session.update_state(repo_root, bl_slug, phase="planning", plan_approved=False)
+                except TimeoutError as exc:
+                    # Stop stays blocked: the next Stop re-runs this check and finishes the revocation.
+                    return (
+                        forged_msg
+                        + "the session binding approval was revoked, but the blackboard state could not "
+                        f"be updated yet ({exc}). The revocation is retried on the next stop. "
+                        "Ask the user to approve the plan."
+                    )
+                return forged_msg + "the approval was revoked. Ask the user to approve the plan."
 
         baseline = trace.get("turn_baseline")
         if not isinstance(baseline, dict):
