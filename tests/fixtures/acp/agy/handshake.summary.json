@@ -1,0 +1,72 @@
+{
+  "runtime": "agy",
+  "scenario": "handshake",
+  "permission": "allow",
+  "command": "agy acp",
+  "started": "2026-12-12T00:11:59+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "Antigravity ACP Server",
+    "version": "1.5.27"
+  },
+  "agent_capabilities": {
+    "loadSession": true,
+    "load_session": true,
+    "promptCapabilities": {
+      "image": true,
+      "audio": true,
+      "embeddedContext": true
+    },
+    "sessionCapabilities": {
+      "resume": {},
+      "close": {},
+      "load": {},
+      "list": {},
+      "additionalDirectories": {},
+      "fork": {}
+    },
+    "session_capabilities": {
+      "resume": {},
+      "close": {},
+      "load": {},
+      "list": {},
+      "additionalDirectories": {},
+      "fork": {}
+    },
+    "mcpCapabilities": {
+      "http": true
+    },
+    "mcp_capabilities": {
+      "http": true
+    },
+    "auth": {
+      "logout": {}
+    },
+    "_meta": {
+      "antigravity": {
+        "tier": true,
+        "systemPrompt": {
+          "append": true
+        },
+        "autoReview": true
+      }
+    }
+  },
+  "auth_methods": [
+    "oauth-personal",
+    "oauth-business",
+    "gemini-api-key",
+    "agent-platform"
+  ],
+  "update_kinds": {},
+  "tool_calls": [],
+  "agent_text": "",
+  "update_usage": [],
+  "permission_requests": [],
+  "unhandled_agent_requests": [],
+  "hook_events": [],
+  "effects": {
+    "probe_file_created": false,
+    "projection_changed": false
+  }
+}

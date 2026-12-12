@@ -1,0 +1,48 @@
+{
+  "runtime": "opencode",
+  "scenario": "handshake",
+  "permission": "allow",
+  "command": "opencode acp",
+  "started": "2026-12-12T00:11:58+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "OpenCode",
+    "version": "2.4.2"
+  },
+  "agent_capabilities": {
+    "loadSession": true,
+    "mcpCapabilities": {
+      "http": true,
+      "sse": false
+    },
+    "promptCapabilities": {
+      "embeddedContext": true,
+      "image": true
+    },
+    "sessionCapabilities": {
+      "additionalDirectories": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "list": {},
+      "resume": {}
+    },
+    "_meta": {
+      "opencode/child-session-updates": true
+    }
+  },
+  "auth_methods": [
+    "opencode-login"
+  ],
+  "update_kinds": {},
+  "tool_calls": [],
+  "agent_text": "",
+  "update_usage": [],
+  "permission_requests": [],
+  "unhandled_agent_requests": [],
+  "hook_events": [],
+  "effects": {
+    "probe_file_created": false,
+    "projection_changed": false
+  }
+}

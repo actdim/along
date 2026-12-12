@@ -3,16 +3,17 @@ protocol: along
 protocol_version: "4.9.1"
 slug: acp-runtime-hook-parity
 type: spike
-status: open
+status: in-progress
 priority: high
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-12
 agent: claude-code
 tags: [acp, runtime, hooks, spike]
 milestone: v5.0.0-agent-run-protocol-and-observability
 blocked_by: []
 related: [feat--acp-runtime-bridge, spike--headless-runtimes-on-linux]
 plan_status: approved
+verify: {tests: affected, reason: Spike changes only the hand-run ACP probe and its hermetic test; run tests for the touched files}
 ---
 
 # ACP adapters: do native hooks, permissions and usage survive (agy, claude-agent-acp, codex-acp, opencode)
@@ -41,6 +42,35 @@ contradicts the 2026-10 verdict of `spike--headless-runtimes-on-linux` that Anti
   `feat--isolated-environment-docker`), including headless auth for `agy`.
 - REQ-4: The spike MUST end with a per-runtime verdict (ACP adapter / native bridge / one-shot fallback)
   that `feat--acp-runtime-bridge` uses as its rollout order.
+
+## Results: Windows (2026-12-12)
+
+Probe: `tests/conformance/acp_probe.py`, throwaway repo from `acp_probe.py setup` (no project hooks; the
+runtimes use the global hooks of the Along install). Redacted traffic in `tests/fixtures/acp/<runtime>/`.
+
+| Dimension | agy 1.5.27 | opencode 2.4.2 | codex-acp 2.14.0 | claude-agent-acp 0.117.1 |
+| :--- | :--- | :--- | :--- | :--- |
+| Hooks fire over ACP | yes (`edit` events) | yes (`edit` events) | no events (also none natively) | yes (project `UserPromptSubmit` ran) |
+| Session key in ledger | `antigravity--<ACP sessionId>` | `opencode--<ACP sessionId>` | n/a | not measured |
+| PreToolUse deny (`deny`) | denied (`projection_protection`) | denied | not denied, projection edited | not measured |
+| Stop gates | not seen | surface as JSON-RPC `-32603` on `session/prompt` | n/a | not measured |
+| `session/request_permission` | shell calls (`allow_once`/`reject_once`), also from subagent | none | none (mode `agent`) | not measured |
+| Modes | default, accept-edits, auto, plan | via config option `mode` | read-only, workspace-write, agent, agent-full-access | default, acceptEdits, plan, auto, bypassPermissions |
+| Token usage | `usage_update` + prompt result | yes | `usage_update` + prompt result | prompt result fields present |
+| Cancel | `cancelled` | `cancelled` | `cancelled` | not measured |
+| Resume after restart | `session/resume`, context kept | same | same | not measured |
+| Subagent visible | `invoke_subagent` + its tool calls | `think: subagent` + its tool calls | start/wait/complete only | not measured |
+| Auth | cached login | provider per model; default `llamacpp/local` needs a running llama.cpp server, set `--model` | ChatGPT login; adapter sends account e-mail in `_auth/status_update` | `authMethods: []`; prompt failed with `Authentication required` |
+
+Findings outside the ACP question, filed separately:
+- `bug--codex-hooks-not-enforced`: no Along gate is enforced in Codex, natively or over ACP.
+- `bug--init-relative-hook-command`: `along init` writes project hooks calling `scripts/along_hook.py`, which
+  blocks every prompt in a consumer repo.
+- `bug--gate-issue-prefix-missing-spike` (fixed in `3e3205d5`): gates ignored spike issues.
+- Agents follow `AGENTS.md` over ACP: Codex and agy refused to edit while the probe issue had
+  `plan_status: needs-approval`, although the session binding was approved.
+
+Open: Claude Code runs (login), Linux runs (Step 3), verdict (Step 4).
 
 ## Acceptance Criteria
 - [ ] A result table per runtime and OS covering hooks, deny, permission requests, modes, usage, resume and auth.

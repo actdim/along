@@ -1,0 +1,101 @@
+{
+  "runtime": "opencode",
+  "scenario": "create",
+  "permission": "allow",
+  "command": "opencode acp",
+  "started": "2026-12-12T01:37:10+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "OpenCode",
+    "version": "2.4.2"
+  },
+  "agent_capabilities": {
+    "loadSession": true,
+    "mcpCapabilities": {
+      "http": true,
+      "sse": false
+    },
+    "promptCapabilities": {
+      "embeddedContext": true,
+      "image": true
+    },
+    "sessionCapabilities": {
+      "additionalDirectories": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "list": {},
+      "resume": {}
+    },
+    "_meta": {
+      "opencode/child-session-updates": true
+    }
+  },
+  "auth_methods": [
+    "opencode-login"
+  ],
+  "modes": null,
+  "models": null,
+  "config_options": [
+    "model",
+    "effort",
+    "mode"
+  ],
+  "binding": {
+    "key": "opencode--ses_d981a5efaffeIsnD4fRh6g2Oyf",
+    "rc": 0,
+    "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
+  },
+  "model_set": "opencode/deepseek-v4.1-flash-free",
+  "error": "session/prompt: -32603 Internal error: Turn Completion Rejected [gate: test-before-stop]: Source files were modified in this session (probe.txt), but automated tests have not been executed afterward. Run tests via 'along test' or 'python .along/scripts/test.py' before completing.",
+  "update_kinds": {
+    "available_commands_update": 1,
+    "agent_message_chunk": 5,
+    "tool_call": 4,
+    "tool_call_update": 11,
+    "agent_thought_chunk": 19
+  },
+  "tool_calls": [
+    {
+      "title": "ls -la && git status --short",
+      "kind": "execute",
+      "status": "completed"
+    },
+    {
+      "title": "cat .along/ISSUES.md; echo \"---STATE---\"; cat .along/.session/acp-probe/state.json 2>/dev/null | head -50",
+      "kind": "execute",
+      "status": "completed"
+    },
+    {
+      "title": "write",
+      "kind": "edit",
+      "status": "completed"
+    },
+    {
+      "title": "cat probe.txt && git status --short probe.txt",
+      "kind": "execute",
+      "status": "completed"
+    }
+  ],
+  "agent_text": "I'll check the repo state first, then create the file.Active issue `acp-probe` with approved plan \u2014 gate satisfied. Creating the file.Created `probe.txt` in the repository root containing the single line:\n\n```\nalong acp probe\n```\n\nNothing else was changed.",
+  "update_usage": [],
+  "permission_requests": [],
+  "unhandled_agent_requests": [],
+  "hook_events": [
+    {
+      "kind": "edit",
+      "session": "opencode--ses_d981a5efaffeIsnD4fRh6g2Oyf",
+      "path": "probe.txt"
+    },
+    {
+      "kind": "deny",
+      "session": "opencode--ses_d981a5efaffeIsnD4fRh6g2Oyf",
+      "gate": "test_before_stop",
+      "reason": "Turn Completion Rejected [gate: test-before-stop]: Source files were modified in this session (probe.txt), but automated tests have not been executed afterwa..."
+    }
+  ],
+  "effects": {
+    "probe_file_created": true,
+    "projection_changed": false
+  }
+}

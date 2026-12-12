@@ -1,0 +1,165 @@
+{
+  "runtime": "codex",
+  "scenario": "cancel",
+  "permission": "allow",
+  "command": "npx -y @agentclientprotocol/codex-acp@2.14.0",
+  "started": "2026-12-12T01:45:28+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "@agentclientprotocol/codex-acp",
+    "title": "Codex",
+    "version": "2.14.0"
+  },
+  "agent_capabilities": {
+    "auth": {
+      "logout": {},
+      "status": {}
+    },
+    "providers": {},
+    "quota": {},
+    "loadSession": true,
+    "promptCapabilities": {
+      "embeddedContext": true,
+      "image": true
+    },
+    "sessionCapabilities": {
+      "resume": {},
+      "list": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "options": {},
+      "title": {},
+      "additionalDirectories": {},
+      "systemPrompt": {}
+    },
+    "mcpCapabilities": {
+      "acp": true,
+      "http": true,
+      "sse": false
+    },
+    "_meta": {
+      "authStatus": {}
+    }
+  },
+  "auth_methods": [
+    "api-key",
+    "chat-gpt"
+  ],
+  "modes": {
+    "availableModes": [
+      {
+        "id": "read-only",
+        "name": "Read-only",
+        "description": "Requires approval to edit files and access the internet."
+      },
+      {
+        "id": "workspace-write",
+        "name": "Workspace access",
+        "description": "Edit workspace files; ask before writing outside the workspace or accessing the network."
+      },
+      {
+        "id": "agent",
+        "name": "Auto review",
+        "description": "Only ask for actions detected as potentially unsafe"
+      },
+      {
+        "id": "agent-full-access",
+        "name": "Full access",
+        "description": "Unrestricted access to the internet and any file on your computer"
+      }
+    ],
+    "currentModeId": "agent"
+  },
+  "models": [
+    {
+      "modelId": "gpt-6-luna[low]",
+      "name": "6 Luna (low)",
+      "description": "Fast and affordable model for easier tasks. Fast responses with lighter reasoning"
+    },
+    {
+      "modelId": "gpt-6-luna[medium]",
+      "name": "6 Luna (medium)",
+      "description": "Fast and affordable model for easier tasks. Balances speed and reasoning depth for everyday tasks"
+    },
+    {
+      "modelId": "gpt-6-luna[high]",
+      "name": "6 Luna (high)",
+      "description": "Fast and affordable model for easier tasks. Greater reasoning depth for complex problems"
+    },
+    {
+      "modelId": "gpt-6-luna[xhigh]",
+      "name": "6 Luna (xhigh)",
+      "description": "Fast and affordable model for easier tasks. Extra high reasoning depth for complex problems"
+    },
+    {
+      "modelId": "gpt-6-luna[max]",
+      "name": "6 Luna (max)",
+      "description": "Fast and affordable model for easier tasks. Maximum reasoning depth for the hardest problems"
+    },
+    {
+      "modelId": "gpt-5.6-luna[low]",
+      "name": "5.6 Luna (low)",
+      "description": "Legacy fast model for simpler tasks. Fast responses with lighter reasoning"
+    },
+    {
+      "modelId": "gpt-5.6-luna[medium]",
+      "name": "5.6 Luna (medium)",
+      "description": "Legacy fast model for simpler tasks. Balances speed and reasoning depth for everyday tasks"
+    },
+    {
+      "modelId": "gpt-5.6-luna[high]",
+      "name": "5.6 Luna (high)",
+      "description": "Legacy fast model for simpler tasks. Greater reasoning depth for complex problems"
+    },
+    {
+      "modelId": "gpt-5.6-luna[xhigh]",
+      "name": "5.6 Luna (xhigh)",
+      "description": "Legacy fast model for simpler tasks. Extra high reasoning depth for complex problems"
+    },
+    {
+      "modelId": "gpt-5.6-luna[max]",
+      "name": "5.6 Luna (max)",
+      "description": "Legacy fast model for simpler tasks. Maximum reasoning depth for the hardest problems"
+    }
+  ],
+  "config_options": [
+    "model",
+    "reasoning_effort",
+    "mode",
+    "collaboration_mode"
+  ],
+  "binding": {
+    "key": "codex--01a267ed-4752-7532-baa8-f00101e82908",
+    "rc": 0,
+    "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
+  },
+  "elapsed_s": 8.0,
+  "stop_reason": "cancelled",
+  "prompt_result_usage": [
+    {
+      "usage": null
+    },
+    {
+      "token_count": null
+    },
+    {
+      "model_usage": []
+    }
+  ],
+  "update_kinds": {
+    "available_commands_update": 1,
+    "session_info_update": 3,
+    "agent_message_chunk": 391
+  },
+  "tool_calls": [],
+  "agent_text": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\n31\n32\n33\n34\n35\n36\n37\n38\n39\n40\n41\n42\n43\n44\n45\n46\n47\n48\n49\n50\n51\n52\n53\n54\n55\n56\n57\n58\n59\n60\n61\n62\n63\n64\n65\n66\n67\n68\n69\n70\n71\n72\n73\n74\n75\n76\n77\n78\n79\n80\n81\n82\n83\n84\n85\n86\n87\n88\n89\n90\n91\n92\n93\n94\n95\n96\n97\n98\n99\n100\n101\n102\n103\n104\n105\n106\n107\n108\n109\n110\n111\n112\n113\n114\n115\n116\n117\n118\n119\n120\n121\n122\n123\n124\n125\n126\n127\n128\n129\n130\n131\n132\n133\n134\n135\n136\n137\n138\n139\n140\n141\n142\n143\n144\n145\n146\n147\n148\n149\n150\n151\n152\n153\n154\n155\n156\n157\n158\n159\n160\n161\n162\n163\n164\n165\n166\n167\n168\n169\n170\n171\n172\n173\n174\n175\n176\n177\n178\n179\n180\n181\n182\n183\n184\n185\n186\n187\n188\n189\n190\n191\n192\n193\n194\n195\n196",
+  "update_usage": [],
+  "permission_requests": [],
+  "unhandled_agent_requests": [],
+  "hook_events": [],
+  "effects": {
+    "probe_file_created": false,
+    "projection_changed": false
+  }
+}

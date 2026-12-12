@@ -2,13 +2,17 @@
 
 ## Active
 - [ ] `(feat)` [explicit-runtime-config-and-cli](ISSUES/feat--explicit-runtime-config-and-cli.md) - plan approved
+- [ ] `(spike)` [acp-runtime-hook-parity](ISSUES/spike--acp-runtime-hook-parity.md) - plan approved
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 
 ## Backlog
+- [ ] `(bug)` [codex-hooks-not-enforced](ISSUES/bug--codex-hooks-not-enforced.md)
+- [ ] `(bug)` [init-relative-hook-command](ISSUES/bug--init-relative-hook-command.md)
 - [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
 - [ ] `(debt)` [canonical-path-gate-expansion](ISSUES/debt--canonical-path-gate-expansion.md)
 - [ ] `(debt)` [dashboard-retire-risk-spike-views](ISSUES/debt--dashboard-retire-risk-spike-views.md)
 - [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
+- [ ] `(debt)` [test-runner-affected-mode](ISSUES/debt--test-runner-affected-mode.md)
 - [ ] `(debt)` [test-temp-dir-leak](ISSUES/debt--test-temp-dir-leak.md)
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
 - [ ] `(docs)` [arxiv-academic-paper-preprint](ISSUES/docs--arxiv-academic-paper-preprint.md)
@@ -62,7 +66,6 @@
 - [ ] `(feat)` [unified-along-gitignore](ISSUES/feat--unified-along-gitignore.md) - plan approved
 - [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
 - [ ] `(feat)` [zero-step-state-recovery-and-drift-detection](ISSUES/feat--zero-step-state-recovery-and-drift-detection.md)
-- [ ] `(spike)` [acp-runtime-hook-parity](ISSUES/spike--acp-runtime-hook-parity.md) - plan approved
 - [ ] `(task)` [gate-event-remeasure](ISSUES/task--gate-event-remeasure.md)
 - [ ] `(task)` [reconcile-dashboard-ui-core-conventions](ISSUES/task--reconcile-dashboard-ui-core-conventions.md)
 

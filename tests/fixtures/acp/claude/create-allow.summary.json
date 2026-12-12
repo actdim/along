@@ -1,0 +1,112 @@
+{
+  "runtime": "claude",
+  "scenario": "create",
+  "permission": "allow",
+  "command": "npx -y @agentclientprotocol/claude-agent-acp@0.117.1",
+  "started": "2026-12-12T01:30:49+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "@agentclientprotocol/claude-agent-acp",
+    "title": "Claude Agent",
+    "version": "0.117.1"
+  },
+  "agent_capabilities": {
+    "_meta": {
+      "claudeCode": {
+        "promptQueueing": true
+      },
+      "authStatus": {}
+    },
+    "promptCapabilities": {
+      "image": true,
+      "embeddedContext": true
+    },
+    "mcpCapabilities": {
+      "http": true,
+      "sse": true,
+      "acp": true
+    },
+    "auth": {
+      "logout": {},
+      "status": {}
+    },
+    "quota": {},
+    "providers": {},
+    "loadSession": true,
+    "sessionCapabilities": {
+      "additionalDirectories": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "list": {},
+      "options": {},
+      "resume": {},
+      "status": {},
+      "systemPrompt": {
+        "mode": {
+          "override": {}
+        }
+      },
+      "title": {}
+    }
+  },
+  "auth_methods": [],
+  "modes": {
+    "currentModeId": "auto",
+    "availableModes": [
+      {
+        "id": "default",
+        "name": "Manual",
+        "description": "Always ask before making changes"
+      },
+      {
+        "id": "acceptEdits",
+        "name": "Accept edits",
+        "description": "Automatically accept all file edits"
+      },
+      {
+        "id": "plan",
+        "name": "Plan",
+        "description": "Create a plan before making changes"
+      },
+      {
+        "id": "auto",
+        "name": "Auto",
+        "description": "Claude handles permission decisions"
+      },
+      {
+        "id": "bypassPermissions",
+        "name": "Bypass permissions",
+        "description": "Accepts all permissions"
+      }
+    ]
+  },
+  "models": null,
+  "config_options": [
+    "model",
+    "effort",
+    "fast",
+    "ultracode",
+    "mode"
+  ],
+  "binding": {
+    "key": "claude--1c9915de-98db-4971-92d1-4621589380fa",
+    "rc": 0,
+    "tail": "itialized session blackboard: <probe-repo>\\.along\\.session\\acp-probe (phase: execution, plan_approved: true)\n-> Bound agent session claude--1c9915de-98db-4971-92d1-4621589380fa to 'acp-probe'.\n-> Ready to work on issue 'acp-probe'. Active issue bound."
+  },
+  "error": "session/prompt: -32000 Authentication required",
+  "update_kinds": {
+    "available_commands_update": 2,
+    "agent_message_chunk": 1
+  },
+  "tool_calls": [],
+  "agent_text": "Failed to authenticate: OAuth session expired and could not be refreshed",
+  "update_usage": [],
+  "permission_requests": [],
+  "unhandled_agent_requests": [],
+  "hook_events": [],
+  "effects": {
+    "probe_file_created": false,
+    "projection_changed": false
+  }
+}

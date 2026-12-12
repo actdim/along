@@ -1,0 +1,65 @@
+{
+  "runtime": "claude",
+  "scenario": "handshake",
+  "permission": "allow",
+  "command": "npx -y @agentclientprotocol/claude-agent-acp@0.117.1",
+  "started": "2026-12-12T00:11:47+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "@agentclientprotocol/claude-agent-acp",
+    "title": "Claude Agent",
+    "version": "0.117.1"
+  },
+  "agent_capabilities": {
+    "_meta": {
+      "claudeCode": {
+        "promptQueueing": true
+      },
+      "authStatus": {}
+    },
+    "promptCapabilities": {
+      "image": true,
+      "embeddedContext": true
+    },
+    "mcpCapabilities": {
+      "http": true,
+      "sse": true,
+      "acp": true
+    },
+    "auth": {
+      "logout": {},
+      "status": {}
+    },
+    "quota": {},
+    "providers": {},
+    "loadSession": true,
+    "sessionCapabilities": {
+      "additionalDirectories": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "list": {},
+      "options": {},
+      "resume": {},
+      "status": {},
+      "systemPrompt": {
+        "mode": {
+          "override": {}
+        }
+      },
+      "title": {}
+    }
+  },
+  "auth_methods": [],
+  "update_kinds": {},
+  "tool_calls": [],
+  "agent_text": "",
+  "update_usage": [],
+  "permission_requests": [],
+  "unhandled_agent_requests": [],
+  "hook_events": [],
+  "effects": {
+    "probe_file_created": false,
+    "projection_changed": false
+  }
+}

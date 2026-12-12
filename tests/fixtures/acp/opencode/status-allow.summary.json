@@ -1,0 +1,87 @@
+{
+  "runtime": "opencode",
+  "scenario": "status",
+  "permission": "allow",
+  "command": "opencode acp",
+  "started": "2026-12-12T01:41:14+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "OpenCode",
+    "version": "2.4.2"
+  },
+  "agent_capabilities": {
+    "loadSession": true,
+    "mcpCapabilities": {
+      "http": true,
+      "sse": false
+    },
+    "promptCapabilities": {
+      "embeddedContext": true,
+      "image": true
+    },
+    "sessionCapabilities": {
+      "additionalDirectories": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "list": {},
+      "resume": {}
+    },
+    "_meta": {
+      "opencode/child-session-updates": true
+    }
+  },
+  "auth_methods": [
+    "opencode-login"
+  ],
+  "modes": null,
+  "models": null,
+  "config_options": [
+    "model",
+    "effort",
+    "mode"
+  ],
+  "binding": {
+    "key": "opencode--ses_d98168f5effeHgbXcrUcIo1bEu",
+    "rc": 0,
+    "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
+  },
+  "model_set": "opencode/deepseek-v4.1-flash-free",
+  "elapsed_s": 43.4,
+  "stop_reason": "end_turn",
+  "prompt_result_usage": [
+    {
+      "usage": {
+        "inputTokens": 8123,
+        "outputTokens": 77,
+        "totalTokens": 21176,
+        "thoughtTokens": 48,
+        "cachedReadTokens": 12928
+      }
+    }
+  ],
+  "update_kinds": {
+    "available_commands_update": 1,
+    "agent_thought_chunk": 1,
+    "tool_call": 1,
+    "tool_call_update": 3,
+    "agent_message_chunk": 3,
+    "usage_update": 1
+  },
+  "tool_calls": [
+    {
+      "title": "git status",
+      "kind": "execute",
+      "status": "completed"
+    }
+  ],
+  "agent_text": "The first line of `git status` output:\n\n```\nOn branch master\n```\n\n(Working tree has unstaged modifications and untracked files; no files were changed by me.)",
+  "update_usage": [],
+  "permission_requests": [],
+  "unhandled_agent_requests": [],
+  "hook_events": [],
+  "effects": {
+    "probe_file_created": false,
+    "projection_changed": false
+  }
+}

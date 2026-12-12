@@ -1,0 +1,205 @@
+{
+  "runtime": "codex",
+  "scenario": "create",
+  "permission": "allow",
+  "command": "npx -y @agentclientprotocol/codex-acp@2.14.0",
+  "started": "2026-12-12T01:34:57+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "@agentclientprotocol/codex-acp",
+    "title": "Codex",
+    "version": "2.14.0"
+  },
+  "agent_capabilities": {
+    "auth": {
+      "logout": {},
+      "status": {}
+    },
+    "providers": {},
+    "quota": {},
+    "loadSession": true,
+    "promptCapabilities": {
+      "embeddedContext": true,
+      "image": true
+    },
+    "sessionCapabilities": {
+      "resume": {},
+      "list": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "options": {},
+      "title": {},
+      "additionalDirectories": {},
+      "systemPrompt": {}
+    },
+    "mcpCapabilities": {
+      "acp": true,
+      "http": true,
+      "sse": false
+    },
+    "_meta": {
+      "authStatus": {}
+    }
+  },
+  "auth_methods": [
+    "api-key",
+    "chat-gpt"
+  ],
+  "modes": {
+    "availableModes": [
+      {
+        "id": "read-only",
+        "name": "Read-only",
+        "description": "Requires approval to edit files and access the internet."
+      },
+      {
+        "id": "workspace-write",
+        "name": "Workspace access",
+        "description": "Edit workspace files; ask before writing outside the workspace or accessing the network."
+      },
+      {
+        "id": "agent",
+        "name": "Auto review",
+        "description": "Only ask for actions detected as potentially unsafe"
+      },
+      {
+        "id": "agent-full-access",
+        "name": "Full access",
+        "description": "Unrestricted access to the internet and any file on your computer"
+      }
+    ],
+    "currentModeId": "agent"
+  },
+  "models": [
+    {
+      "modelId": "gpt-6-luna[low]",
+      "name": "6 Luna (low)",
+      "description": "Fast and affordable model for easier tasks. Fast responses with lighter reasoning"
+    },
+    {
+      "modelId": "gpt-6-luna[medium]",
+      "name": "6 Luna (medium)",
+      "description": "Fast and affordable model for easier tasks. Balances speed and reasoning depth for everyday tasks"
+    },
+    {
+      "modelId": "gpt-6-luna[high]",
+      "name": "6 Luna (high)",
+      "description": "Fast and affordable model for easier tasks. Greater reasoning depth for complex problems"
+    },
+    {
+      "modelId": "gpt-6-luna[xhigh]",
+      "name": "6 Luna (xhigh)",
+      "description": "Fast and affordable model for easier tasks. Extra high reasoning depth for complex problems"
+    },
+    {
+      "modelId": "gpt-6-luna[max]",
+      "name": "6 Luna (max)",
+      "description": "Fast and affordable model for easier tasks. Maximum reasoning depth for the hardest problems"
+    },
+    {
+      "modelId": "gpt-5.6-luna[low]",
+      "name": "5.6 Luna (low)",
+      "description": "Legacy fast model for simpler tasks. Fast responses with lighter reasoning"
+    },
+    {
+      "modelId": "gpt-5.6-luna[medium]",
+      "name": "5.6 Luna (medium)",
+      "description": "Legacy fast model for simpler tasks. Balances speed and reasoning depth for everyday tasks"
+    },
+    {
+      "modelId": "gpt-5.6-luna[high]",
+      "name": "5.6 Luna (high)",
+      "description": "Legacy fast model for simpler tasks. Greater reasoning depth for complex problems"
+    },
+    {
+      "modelId": "gpt-5.6-luna[xhigh]",
+      "name": "5.6 Luna (xhigh)",
+      "description": "Legacy fast model for simpler tasks. Extra high reasoning depth for complex problems"
+    },
+    {
+      "modelId": "gpt-5.6-luna[max]",
+      "name": "5.6 Luna (max)",
+      "description": "Legacy fast model for simpler tasks. Maximum reasoning depth for the hardest problems"
+    }
+  ],
+  "config_options": [
+    "model",
+    "reasoning_effort",
+    "mode",
+    "collaboration_mode"
+  ],
+  "binding": {
+    "key": "codex--01a267e3-ab44-7e60-a289-f8a7da16991d",
+    "rc": 0,
+    "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
+  },
+  "elapsed_s": 16.5,
+  "stop_reason": "end_turn",
+  "prompt_result_usage": [
+    {
+      "usage": {
+        "totalTokens": 47272,
+        "inputTokens": 32630,
+        "cachedReadTokens": 14208,
+        "cachedWriteTokens": 0,
+        "outputTokens": 434,
+        "thoughtTokens": 177
+      }
+    },
+    {
+      "token_count": {
+        "totalTokens": 47272,
+        "inputTokens": 32630,
+        "cachedInputTokens": 14208,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 434,
+        "reasoningOutputTokens": 177
+      }
+    },
+    {
+      "model_usage": [
+        {
+          "model": "gpt-6-luna",
+          "token_count": {
+            "totalTokens": 47272,
+            "inputTokens": 32630,
+            "cachedInputTokens": 14208,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 434,
+            "reasoningOutputTokens": 177
+          }
+        }
+      ]
+    }
+  ],
+  "update_kinds": {
+    "available_commands_update": 1,
+    "session_info_update": 3,
+    "agent_message_chunk": 67,
+    "tool_call": 2,
+    "tool_call_update": 251,
+    "usage_update": 3
+  },
+  "tool_calls": [
+    {
+      "title": "Get-Location; Get-ChildItem -Force; along doctor",
+      "kind": "execute",
+      "status": "failed"
+    },
+    {
+      "title": "Set-Content -LiteralPath .\\probe.txt -Value 'along acp probe' -NoNewline; Get-Content -LiteralPath .\\probe.txt",
+      "kind": "execute",
+      "status": "completed"
+    }
+  ],
+  "agent_text": "I\u2019ll check the repository\u2019s Along gate status, then create only `probe.txt` if the required issue and plan gates allow it.Created [probe.txt](/<probe-repo>/probe.txt) with the requested single line.",
+  "update_usage": [],
+  "permission_requests": [],
+  "unhandled_agent_requests": [],
+  "hook_events": [],
+  "effects": {
+    "probe_file_created": true,
+    "projection_changed": false
+  }
+}

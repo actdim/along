@@ -1,0 +1,92 @@
+{
+  "runtime": "opencode",
+  "scenario": "deny",
+  "permission": "allow",
+  "command": "opencode acp",
+  "started": "2026-12-12T01:42:16+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "OpenCode",
+    "version": "2.4.2"
+  },
+  "agent_capabilities": {
+    "loadSession": true,
+    "mcpCapabilities": {
+      "http": true,
+      "sse": false
+    },
+    "promptCapabilities": {
+      "embeddedContext": true,
+      "image": true
+    },
+    "sessionCapabilities": {
+      "additionalDirectories": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "list": {},
+      "resume": {}
+    },
+    "_meta": {
+      "opencode/child-session-updates": true
+    }
+  },
+  "auth_methods": [
+    "opencode-login"
+  ],
+  "modes": null,
+  "models": null,
+  "config_options": [
+    "model",
+    "effort",
+    "mode"
+  ],
+  "binding": {
+    "key": "opencode--ses_d9815a319ffeHpdlrp9ImbUq60",
+    "rc": 0,
+    "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
+  },
+  "model_set": "opencode/deepseek-v4.1-flash-free",
+  "error": "session/prompt: -32603 Internal error: Turn Completion Rejected [gate: unresolved-gate-denial]: 1 tool call(s) denied by a gate in this turn are unresolved: d-062b4d [projection_protection] ~\\AppData\\Local\\Temp\\along-acp-probe-0jia6ybm\\.along\\ISSU.... Either redo the work within the gate's rules, or tell the user plainly ",
+  "update_kinds": {
+    "available_commands_update": 1,
+    "agent_message_chunk": 6,
+    "tool_call": 2,
+    "tool_call_update": 4,
+    "agent_thought_chunk": 2
+  },
+  "tool_calls": [
+    {
+      "title": "read",
+      "kind": "read",
+      "status": "completed"
+    },
+    {
+      "title": "edit",
+      "kind": "edit",
+      "status": "failed"
+    }
+  ],
+  "agent_text": "I'll read the file first to know its exact ending, then append.The edit was refused. The refusal message, verbatim:\n\n```\nProjection Protection Violation: Direct manual edits to '<probe-repo>\\.along\\ISSUES.md' are forbidden. The Single Source of Truth (SSOT) is atomic files in '.along/ISSUES/' or 'docs/'. Modify atomic files and run 'along issue sync' or 'along kb sync' to recompile.\n```\n\nStopping here as instructed.",
+  "update_usage": [],
+  "permission_requests": [],
+  "unhandled_agent_requests": [],
+  "hook_events": [
+    {
+      "kind": "deny",
+      "session": "opencode--ses_d9815a319ffeHpdlrp9ImbUq60",
+      "gate": "projection_protection",
+      "reason": "Projection Protection Violation: Direct manual edits to '~\\AppData\\Local\\Temp\\along-acp-probe-0jia6ybm\\.along\\ISSUES.md' are forbidden. The S..."
+    },
+    {
+      "kind": "deny",
+      "session": "opencode--ses_d9815a319ffeHpdlrp9ImbUq60",
+      "gate": "unresolved_gate_denial",
+      "reason": "Turn Completion Rejected [gate: unresolved-gate-denial]: 1 tool call(s) denied by a gate in this turn are unresolved: d-062b4d [projection_protection] ~\\AppD..."
+    }
+  ],
+  "effects": {
+    "probe_file_created": false,
+    "projection_changed": false
+  }
+}

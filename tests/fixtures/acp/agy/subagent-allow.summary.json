@@ -1,0 +1,248 @@
+{
+  "runtime": "agy",
+  "scenario": "subagent",
+  "permission": "allow",
+  "command": "agy acp",
+  "started": "2026-12-12T01:39:52+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "Antigravity ACP Server",
+    "version": "1.5.27"
+  },
+  "agent_capabilities": {
+    "loadSession": true,
+    "load_session": true,
+    "promptCapabilities": {
+      "image": true,
+      "audio": true,
+      "embeddedContext": true
+    },
+    "sessionCapabilities": {
+      "resume": {},
+      "close": {},
+      "load": {},
+      "list": {},
+      "additionalDirectories": {},
+      "fork": {}
+    },
+    "session_capabilities": {
+      "resume": {},
+      "close": {},
+      "load": {},
+      "list": {},
+      "additionalDirectories": {},
+      "fork": {}
+    },
+    "mcpCapabilities": {
+      "http": true
+    },
+    "mcp_capabilities": {
+      "http": true
+    },
+    "auth": {
+      "logout": {}
+    },
+    "_meta": {
+      "antigravity": {
+        "tier": true,
+        "systemPrompt": {
+          "append": true
+        },
+        "autoReview": true
+      }
+    }
+  },
+  "auth_methods": [
+    "oauth-personal",
+    "oauth-business",
+    "gemini-api-key",
+    "agent-platform"
+  ],
+  "modes": {
+    "currentModeId": "default",
+    "availableModes": [
+      {
+        "id": "default",
+        "name": "Default",
+        "description": "Ask before edits and commands, per your permission settings."
+      },
+      {
+        "id": "accept-edits",
+        "name": "Accept edits",
+        "description": "Approve file edits in the workspace without asking."
+      },
+      {
+        "id": "auto",
+        "name": "Auto",
+        "description": "Approve edits and safe commands; ask before irreversible actions."
+      },
+      {
+        "id": "plan",
+        "name": "Plan",
+        "description": "Plan carefully before executing a task."
+      }
+    ]
+  },
+  "models": [
+    {
+      "modelId": "gemini-4-neon-high",
+      "name": "Gemini 4 Neon (High)"
+    },
+    {
+      "modelId": "gemini-4-neon-xhigh",
+      "name": "Gemini 4 Neon (XHigh)"
+    },
+    {
+      "modelId": "gemini-4-neon-medium",
+      "name": "Gemini 4 Neon (Medium)"
+    },
+    {
+      "modelId": "gemini-4-neon-low",
+      "name": "Gemini 4 Neon (Low)"
+    },
+    {
+      "modelId": "gemini-4-carbon-medium",
+      "name": "Gemini 4 Carbon (Medium)"
+    },
+    {
+      "modelId": "gemini-4-carbon-high",
+      "name": "Gemini 4 Carbon (High)"
+    },
+    {
+      "modelId": "gemini-4-carbon-low",
+      "name": "Gemini 4 Carbon (Low)"
+    },
+    {
+      "modelId": "gemini-4-hydrogen-high",
+      "name": "Gemini 4 Hydrogen (High)"
+    },
+    {
+      "modelId": "gemini-4-hydrogen-xhigh",
+      "name": "Gemini 4 Hydrogen (XHigh)"
+    },
+    {
+      "modelId": "gemini-4-hydrogen-medium",
+      "name": "Gemini 4 Hydrogen (Medium)"
+    },
+    {
+      "modelId": "gemini-4-hydrogen-low",
+      "name": "Gemini 4 Hydrogen (Low)"
+    },
+    {
+      "modelId": "gemini-pro-orchestrator-neon",
+      "name": "Orchestrator (Neon)"
+    },
+    {
+      "modelId": "gemini-pro-orchestrator",
+      "name": "Orchestrator (Carbon)"
+    },
+    {
+      "modelId": "gemini-pro-orchestrator-argon",
+      "name": "Orchestrator (Argon)"
+    },
+    {
+      "modelId": "claude-opus-5-5-low",
+      "name": "Claude Opus 5.5 (Low)"
+    },
+    {
+      "modelId": "claude-opus-5-5-medium",
+      "name": "Claude Opus 5.5 (Medium)"
+    },
+    {
+      "modelId": "claude-opus-5-5-high",
+      "name": "Claude Opus 5.5 (High)"
+    },
+    {
+      "modelId": "claude-sonnet-5-5-low",
+      "name": "Claude Sonnet 5.5 (Low)"
+    },
+    {
+      "modelId": "claude-sonnet-5-5-medium",
+      "name": "Claude Sonnet 5.5 (Medium)"
+    },
+    {
+      "modelId": "claude-sonnet-5-5-high",
+      "name": "Claude Sonnet 5.5 (High)"
+    }
+  ],
+  "config_options": [
+    "model",
+    "thought_level",
+    "mode"
+  ],
+  "binding": {
+    "key": "antigravity--b112f48a-24ff-412f-b13b-f41665c4de19",
+    "rc": 0,
+    "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
+  },
+  "elapsed_s": 58.9,
+  "stop_reason": "end_turn",
+  "prompt_result_usage": [
+    {
+      "usage": {
+        "inputTokens": 7375,
+        "outputTokens": 1555,
+        "cachedReadTokens": 35439,
+        "cachedWriteTokens": 0,
+        "thoughtTokens": 765,
+        "totalTokens": 44369
+      }
+    }
+  ],
+  "update_kinds": {
+    "available_commands_update": 1,
+    "usage_update": 4,
+    "session_info_update": 1,
+    "agent_thought_chunk": 2,
+    "tool_call": 3,
+    "tool_call_update": 5,
+    "agent_message_chunk": 28
+  },
+  "tool_calls": [
+    {
+      "title": "Run invoke_subagent",
+      "kind": "other",
+      "status": "completed"
+    },
+    {
+      "title": "$root = '<probe-repo>'; $files = Get-ChildItem -Path $root -Recurse -File -Force -Filter '*.md' | Where-Object { $_.FullName -notmatch '\\\\\\.git(\\\\|$)' } | Sort-Object FullName; Write-Output \"COUNT: $($files.Count)\"; $files | ForEach-Object { $_.FullName }",
+      "kind": "execute",
+      "status": "completed"
+    },
+    {
+      "title": "$root = '<probe-repo>'; Get-ChildItem -Path $root -Recurse -Force | Where-Object { $_.FullName -notmatch '\\\\\\.git(\\\\|$)' } | Select-Object FullName, Attributes | Format-Table -AutoSize",
+      "kind": "execute",
+      "status": "completed"
+    }
+  ],
+  "agent_text": "xcluded because it has a `.mdc` extension). No files were modified.\n\n1. [execution_trace.md](file:///<probe-repo>/.along/.session/acp-probe/execution_trace.md)\n2. [research.md](file:///<probe-repo>/.along/.session/acp-probe/research.md)\n3. [GLOSSARY.md](file:///<probe-repo>/.along/GLOSSARY.md)\n4. [HISTORY.md](file:///<probe-repo>/.along/HISTORY.md)\n5. [ISSUES.md](file:///<probe-repo>/.along/ISSUES.md)\n6. [task--acp-probe.md](file:///<probe-repo>/.along/ISSUES/task--acp-probe.md)\n7. [plan.md](file:///<probe-repo>/.along/ISSUES/task--acp-probe/plan.md)\n8. [PROTOCOL.md](file:///<probe-repo>/.along/PROTOCOL.md)\n9. [VISION.md](file:///<probe-repo>/.along/VISION.md)\n10. [AGENTS.md](file:///<probe-repo>/AGENTS.md)\n11. [CLAUDE.md](file:///<probe-repo>/CLAUDE.md)\n12. [INDEX.md](file:///<probe-repo>/docs/INDEX.md)\n13. [README.md](file:///<probe-repo>/README.md)",
+  "update_usage": [],
+  "permission_requests": [
+    {
+      "tool_call_id": "cd6bdaa2-081f-46e7-a107-870582968e41:call_3437724218251996064",
+      "title": "$root = '<probe-repo>'; $files = Get-ChildItem -Path $root -Recurse -File -Force -Filter '*.md' | Where-Object { $_.FullName -notmatch '\\\\\\.git(\\\\|$)' } | Sort-Object FullName; Write-Output \"COUNT: $($files.Count)\"; $files | ForEach-Object { $_.FullName }",
+      "kind": "execute",
+      "option_kinds": [
+        "allow_once",
+        "reject_once"
+      ],
+      "answered": "allow"
+    },
+    {
+      "tool_call_id": "cd6bdaa2-081f-46e7-a107-870582968e41:call_17531554679865492327",
+      "title": "$root = '<probe-repo>'; Get-ChildItem -Path $root -Recurse -Force | Where-Object { $_.FullName -notmatch '\\\\\\.git(\\\\|$)' } | Select-Object FullName, Attributes | Format-Table -AutoSize",
+      "kind": "execute",
+      "option_kinds": [
+        "allow_once",
+        "reject_once"
+      ],
+      "answered": "allow"
+    }
+  ],
+  "unhandled_agent_requests": [],
+  "hook_events": [],
+  "effects": {
+    "probe_file_created": false,
+    "projection_changed": false
+  }
+}

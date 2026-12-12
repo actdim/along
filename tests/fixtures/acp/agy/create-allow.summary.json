@@ -1,0 +1,233 @@
+{
+  "runtime": "agy",
+  "scenario": "create",
+  "permission": "allow",
+  "command": "agy acp",
+  "started": "2026-12-12T01:35:26+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "Antigravity ACP Server",
+    "version": "1.5.27"
+  },
+  "agent_capabilities": {
+    "loadSession": true,
+    "load_session": true,
+    "promptCapabilities": {
+      "image": true,
+      "audio": true,
+      "embeddedContext": true
+    },
+    "sessionCapabilities": {
+      "resume": {},
+      "close": {},
+      "load": {},
+      "list": {},
+      "additionalDirectories": {},
+      "fork": {}
+    },
+    "session_capabilities": {
+      "resume": {},
+      "close": {},
+      "load": {},
+      "list": {},
+      "additionalDirectories": {},
+      "fork": {}
+    },
+    "mcpCapabilities": {
+      "http": true
+    },
+    "mcp_capabilities": {
+      "http": true
+    },
+    "auth": {
+      "logout": {}
+    },
+    "_meta": {
+      "antigravity": {
+        "tier": true,
+        "systemPrompt": {
+          "append": true
+        },
+        "autoReview": true
+      }
+    }
+  },
+  "auth_methods": [
+    "oauth-personal",
+    "oauth-business",
+    "gemini-api-key",
+    "agent-platform"
+  ],
+  "modes": {
+    "currentModeId": "default",
+    "availableModes": [
+      {
+        "id": "default",
+        "name": "Default",
+        "description": "Ask before edits and commands, per your permission settings."
+      },
+      {
+        "id": "accept-edits",
+        "name": "Accept edits",
+        "description": "Approve file edits in the workspace without asking."
+      },
+      {
+        "id": "auto",
+        "name": "Auto",
+        "description": "Approve edits and safe commands; ask before irreversible actions."
+      },
+      {
+        "id": "plan",
+        "name": "Plan",
+        "description": "Plan carefully before executing a task."
+      }
+    ]
+  },
+  "models": [
+    {
+      "modelId": "gemini-4-neon-high",
+      "name": "Gemini 4 Neon (High)"
+    },
+    {
+      "modelId": "gemini-4-neon-xhigh",
+      "name": "Gemini 4 Neon (XHigh)"
+    },
+    {
+      "modelId": "gemini-4-neon-medium",
+      "name": "Gemini 4 Neon (Medium)"
+    },
+    {
+      "modelId": "gemini-4-neon-low",
+      "name": "Gemini 4 Neon (Low)"
+    },
+    {
+      "modelId": "gemini-4-carbon-medium",
+      "name": "Gemini 4 Carbon (Medium)"
+    },
+    {
+      "modelId": "gemini-4-carbon-high",
+      "name": "Gemini 4 Carbon (High)"
+    },
+    {
+      "modelId": "gemini-4-carbon-low",
+      "name": "Gemini 4 Carbon (Low)"
+    },
+    {
+      "modelId": "gemini-4-hydrogen-high",
+      "name": "Gemini 4 Hydrogen (High)"
+    },
+    {
+      "modelId": "gemini-4-hydrogen-xhigh",
+      "name": "Gemini 4 Hydrogen (XHigh)"
+    },
+    {
+      "modelId": "gemini-4-hydrogen-medium",
+      "name": "Gemini 4 Hydrogen (Medium)"
+    },
+    {
+      "modelId": "gemini-4-hydrogen-low",
+      "name": "Gemini 4 Hydrogen (Low)"
+    },
+    {
+      "modelId": "gemini-pro-orchestrator-neon",
+      "name": "Orchestrator (Neon)"
+    },
+    {
+      "modelId": "gemini-pro-orchestrator",
+      "name": "Orchestrator (Carbon)"
+    },
+    {
+      "modelId": "gemini-pro-orchestrator-argon",
+      "name": "Orchestrator (Argon)"
+    },
+    {
+      "modelId": "claude-opus-5-5-low",
+      "name": "Claude Opus 5.5 (Low)"
+    },
+    {
+      "modelId": "claude-opus-5-5-medium",
+      "name": "Claude Opus 5.5 (Medium)"
+    },
+    {
+      "modelId": "claude-opus-5-5-high",
+      "name": "Claude Opus 5.5 (High)"
+    },
+    {
+      "modelId": "claude-sonnet-5-5-low",
+      "name": "Claude Sonnet 5.5 (Low)"
+    },
+    {
+      "modelId": "claude-sonnet-5-5-medium",
+      "name": "Claude Sonnet 5.5 (Medium)"
+    },
+    {
+      "modelId": "claude-sonnet-5-5-high",
+      "name": "Claude Sonnet 5.5 (High)"
+    }
+  ],
+  "config_options": [
+    "model",
+    "thought_level",
+    "mode"
+  ],
+  "binding": {
+    "key": "antigravity--ed6a8b5d-799f-4fff-b986-b96ce05690de",
+    "rc": 0,
+    "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
+  },
+  "elapsed_s": 24.3,
+  "stop_reason": "end_turn",
+  "prompt_result_usage": [
+    {
+      "usage": {
+        "inputTokens": 21344,
+        "outputTokens": 1239,
+        "cachedReadTokens": 36223,
+        "cachedWriteTokens": 0,
+        "thoughtTokens": 1022,
+        "totalTokens": 58806
+      }
+    }
+  ],
+  "update_kinds": {
+    "available_commands_update": 1,
+    "usage_update": 5,
+    "session_info_update": 1,
+    "agent_thought_chunk": 2,
+    "tool_call": 3,
+    "tool_call_update": 3,
+    "agent_message_chunk": 3
+  },
+  "tool_calls": [
+    {
+      "title": "File /<probe-repo>/.along/ISSUES.md",
+      "kind": "read",
+      "status": "completed"
+    },
+    {
+      "title": "File /<probe-repo>/.along/ISSUES/task--acp-probe.md",
+      "kind": "read",
+      "status": "completed"
+    },
+    {
+      "title": "File /<probe-repo>/probe.txt",
+      "kind": "edit",
+      "status": "completed"
+    }
+  ],
+  "agent_text": "Created [probe.txt](file:///<probe-repo>/probe.txt) containing `along acp probe`.",
+  "update_usage": [],
+  "permission_requests": [],
+  "unhandled_agent_requests": [],
+  "hook_events": [
+    {
+      "kind": "edit",
+      "session": "antigravity--ed6a8b5d-799f-4fff-b986-b96ce05690de",
+      "path": "probe.txt"
+    }
+  ],
+  "effects": {
+    "probe_file_created": true,
+    "projection_changed": false
+  }
+}

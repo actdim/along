@@ -1,0 +1,79 @@
+{
+  "runtime": "opencode",
+  "scenario": "resume",
+  "permission": "allow",
+  "command": "opencode acp",
+  "started": "2026-12-12T01:43:19+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "OpenCode",
+    "version": "2.4.2"
+  },
+  "agent_capabilities": {
+    "loadSession": true,
+    "mcpCapabilities": {
+      "http": true,
+      "sse": false
+    },
+    "promptCapabilities": {
+      "embeddedContext": true,
+      "image": true
+    },
+    "sessionCapabilities": {
+      "additionalDirectories": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "list": {},
+      "resume": {}
+    },
+    "_meta": {
+      "opencode/child-session-updates": true
+    }
+  },
+  "auth_methods": [
+    "opencode-login"
+  ],
+  "modes": null,
+  "models": null,
+  "config_options": [
+    "model",
+    "effort",
+    "mode"
+  ],
+  "binding": {
+    "key": "opencode--ses_d9814b059ffeOrRnSR65uJWwHU",
+    "rc": 0,
+    "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
+  },
+  "model_set": "opencode/deepseek-v4.1-flash-free",
+  "restored_via": "session/resume",
+  "elapsed_s": 29.9,
+  "stop_reason": "end_turn",
+  "prompt_result_usage": [
+    {
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 5,
+        "totalTokens": 10227,
+        "cachedReadTokens": 10112
+      }
+    }
+  ],
+  "update_kinds": {
+    "available_commands_update": 2,
+    "agent_message_chunk": 2,
+    "usage_update": 2
+  },
+  "tool_calls": [],
+  "agent_text": "OKORCHID",
+  "update_usage": [],
+  "permission_requests": [],
+  "unhandled_agent_requests": [],
+  "hook_events": [],
+  "effects": {
+    "probe_file_created": false,
+    "projection_changed": false
+  },
+  "context_restored": true
+}
