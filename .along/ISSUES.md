@@ -1,6 +1,7 @@
 # Active Issues
 
 ## Active
+- [ ] `(bug)` [gate-issue-prefix-missing-spike](ISSUES/bug--gate-issue-prefix-missing-spike.md) - plan approved
 - [ ] `(feat)` [explicit-runtime-config-and-cli](ISSUES/feat--explicit-runtime-config-and-cli.md) - plan approved
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 

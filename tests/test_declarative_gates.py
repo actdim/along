@@ -197,6 +197,34 @@ class TestStatefulPredicates(unittest.TestCase):
         err = check_active_issue(event, repo_root=self.tmp)
         self.assertIsNone(err)
 
+    def test_check_active_issue_accepts_bound_spike(self):
+        # [bug--gate-issue-prefix-missing-spike] REQ-2: a session bound to a spike issue is
+        # anchored by it like any other issue type; only its status decides.
+        from unittest import mock
+
+        from alongkit import session
+
+        issue_path = os.path.join(self.issues_dir, "spike--probe.md")
+        key = session.session_key("claude", "sess-spike")
+        session.init_session(self.tmp, "probe")
+        session.bind_session(self.tmp, "probe", key=key)
+        event = HookEvent(
+            event_type=HookEventType.PRE_TOOL_USE,
+            tool_name="write_to_file",
+            tool_args={"TargetFile": "src/app.py", "CodeContent": "x = 1"},
+            workspace_root=self.tmp,
+        )
+        with mock.patch.dict(os.environ, {"ALONG_SESSION_KEY": key}):
+            with open(issue_path, "w", encoding="utf-8") as f:
+                f.write("---\ntype: spike\nstatus: open\nslug: probe\n---\n# Probe\n")
+            err = check_active_issue(event, repo_root=self.tmp)
+            self.assertIsNotNone(err)
+            self.assertIn("require-active-issue", err or "")
+
+            with open(issue_path, "w", encoding="utf-8") as f:
+                f.write("---\ntype: spike\nstatus: in-progress\nslug: probe\n---\n# Probe\n")
+            self.assertIsNone(check_active_issue(event, repo_root=self.tmp))
+
     def test_check_test_before_stop(self):
         # Record file edit
         edit_event = HookEvent(

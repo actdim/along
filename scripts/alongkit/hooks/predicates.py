@@ -41,6 +41,10 @@ PROTECTED_PROJECTIONS: Tuple[str, ...] = (
     "docs/index.md",
 )
 
+#: File-name prefixes an issue file may carry, from the canonical issue type vocabulary, plus
+#: the bare `<slug>.md` form. [bug--gate-issue-prefix-missing-spike]
+ISSUE_FILE_PREFIXES: Tuple[str, ...] = tuple(f"{t}--" for t in entities.ISSUE_TYPES) + ("",)
+
 #: Managed rule packs copied by `along rules attach`; `.along/rules/gates.yaml` is not one.
 RULE_PACK_PATH_RE = re.compile(r"(?:^|/)\.along/rules/(?:[^/]+/)*[^/]+\.md$", re.IGNORECASE)
 
@@ -1956,7 +1960,7 @@ def check_active_issue(event: HookEvent, repo_root: str, exclude_paths: Optional
     if active_slug:
         has_active = False
         try:
-            for prefix in ("feat--", "bug--", "debt--", "task--", "docs--", ""):
+            for prefix in ISSUE_FILE_PREFIXES:
                 candidate = os.path.join(issues_dir, f"{prefix}{active_slug}.md")
                 if os.path.isfile(candidate):
                     content = textio.read_text(candidate, strict=False)
@@ -2392,7 +2396,7 @@ def _issue_frontmatter(context_root: str, slug: str, include_done: bool = False)
     issues_dir = _issues_dir(context_root)
     dirs = [issues_dir] + ([os.path.join(issues_dir, "done")] if include_done else [])
     for d in dirs:
-        for prefix in ("feat--", "bug--", "debt--", "task--", "docs--", ""):
+        for prefix in ISSUE_FILE_PREFIXES:
             path = os.path.join(d, f"{prefix}{slug}.md")
             if os.path.isfile(path):
                 try:
