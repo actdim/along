@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: gate-issue-prefix-missing-spike
 type: bug
-status: in-progress
+status: done
+completed: 2026-12-12
 priority: high
 created: 2026-12-12
 updated: 2026-12-12
@@ -33,7 +34,7 @@ and `along start <slug>` does not help. `_issue_frontmatter` callers likewise se
   file, and that the same session bound to an `open` spike is still denied.
 
 ## Acceptance Criteria
-- [ ] No hardcoded issue-prefix tuple remains in `scripts/alongkit/hooks/`.
-- [ ] Regression test for REQ-2 passes.
-- [ ] `python .along/scripts/test.py -q` passes.
-- [ ] Installed hooks refreshed (`along hook install`) so the fix takes effect for runtime sessions.
+- [x] No hardcoded issue-prefix tuple remains in `scripts/alongkit/hooks/`.
+- [x] Regression test for REQ-2 passes.
+- [x] `python .along/scripts/test.py -q` passes (2254 passed).
+- [x] Installed hooks refreshed (`install.ps1 -Target all`) so the fix takes effect for runtime sessions.

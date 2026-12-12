@@ -1,7 +1,6 @@
 # Active Issues
 
 ## Active
-- [ ] `(bug)` [gate-issue-prefix-missing-spike](ISSUES/bug--gate-issue-prefix-missing-spike.md) - plan approved
 - [ ] `(feat)` [explicit-runtime-config-and-cli](ISSUES/feat--explicit-runtime-config-and-cli.md) - plan approved
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 
@@ -68,9 +67,9 @@
 - [ ] `(task)` [reconcile-dashboard-ui-core-conventions](ISSUES/task--reconcile-dashboard-ui-core-conventions.md)
 
 ## Done (recent)
+- [x] `(bug)` [gate-issue-prefix-missing-spike](ISSUES/done/bug--gate-issue-prefix-missing-spike.md)
 - [x] `(bug)` [orchestration-runner-reliability](ISSUES/done/bug--orchestration-runner-reliability.md)
 - [x] `(bug)` [wrap-commits-foreign-state-projections](ISSUES/done/bug--wrap-commits-foreign-state-projections.md)
 - [x] `(bug)` [sync-index-projections-windows-crlf](ISSUES/done/bug--sync-index-projections-windows-crlf.md)
 - [x] `(feat)` [webdev-checklist-ps1-workflow](ISSUES/done/feat--webdev-checklist-ps1-workflow.md)
-- [x] `(feat)` [unified-daemon-dashboard-service](ISSUES/done/feat--unified-daemon-dashboard-service.md)
-<!-- 396 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 397 older completed issue(s) archived in .along/ISSUES/done/ -->
