@@ -168,12 +168,48 @@ class ProbeRedactor:
         return value
 
 
+_CHUNK_KINDS: frozenset[str] = frozenset({"agent_thought_chunk", "agent_message_chunk", "user_message_chunk"})
+
+
+def _text_chunk(record: dict[str, Any]) -> tuple[str, str, str] | None:
+    """(session id, update kind, message id) of a plain text chunk notification, else None."""
+    msg = record.get("msg")
+    if not isinstance(msg, dict) or msg.get("method") != "session/update":
+        return None
+    params = msg.get("params") or {}
+    update = params.get("update") or {}
+    content = update.get("content") or {}
+    if update.get("sessionUpdate") not in _CHUNK_KINDS or content.get("type") != "text":
+        return None
+    return (str(params.get("sessionId")), str(update["sessionUpdate"]), str(update.get("messageId")))
+
+
+def compact_chunks(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge runs of consecutive text chunks of one kind and message into a single record.
+
+    Streaming models emit one notification per token; a merged record keeps the first chunk's
+    time and shape, the concatenated text and a `chunks` count, so the fixture stays readable.
+    """
+    out: list[dict[str, Any]] = []
+    run_key: tuple[str, str, str] | None = None
+    for record in records:
+        key = _text_chunk(record)
+        if key is not None and key == run_key:
+            last_update = out[-1]["msg"]["params"]["update"]
+            last_update["content"]["text"] += record["msg"]["params"]["update"]["content"]["text"]
+            out[-1]["chunks"] = out[-1].get("chunks", 1) + record.get("chunks", 1)
+            continue
+        out.append(json.loads(json.dumps(record)) if key is not None else record)
+        run_key = key
+    return out
+
+
 def redact_fixture(path: Path, redactor: ProbeRedactor) -> bool:
-    """Re-redact an NDJSON or JSON fixture in place; True when the file changed."""
+    """Re-redact (and, for NDJSON, compact) a fixture in place; True when the file changed."""
     original = path.read_text(encoding="utf-8")
     if path.suffix == ".ndjson":
-        lines = [json.dumps(redactor.value(json.loads(line)), ensure_ascii=True)
-                 for line in original.splitlines() if line.strip()]
+        records = compact_chunks([json.loads(line) for line in original.splitlines() if line.strip()])
+        lines = [json.dumps(redactor.value(r), ensure_ascii=True) for r in records]
         updated = "\n".join(lines) + "\n"
     else:
         updated = json.dumps(redactor.value(json.loads(original)), indent=2, ensure_ascii=True) + "\n"
@@ -221,11 +257,39 @@ def choose_permission_option(options: list[dict[str, Any]], policy: str) -> str 
     return None
 
 
-#: Prefixes of variables a host agent (Claude Code CLI or desktop app) sets for its own child
-#: processes: session ids, host auth refresh, messaging sockets. A probed runtime must start as
-#: from a plain terminal, so none of them may leak into it.
-_HOST_AGENT_VAR_PREFIXES: tuple[str, ...] = ("CLAUDE_CODE_", "CLAUDE_AGENT_SDK_", "CLAUDE_PREVIEW_")
-_HOST_AGENT_VARS: tuple[str, ...] = ("CLAUDE_PID", "CLAUDE_EFFORT")
+#: Variables a host agent (Claude Code CLI or desktop app) sets for its own child processes:
+#: session ids, host auth refresh, messaging sockets. A probed runtime must start as from a
+#: plain terminal, so none of them may leak into it. User settings such as
+#: CLAUDE_CODE_SUBAGENT_MODEL or CLAUDE_CODE_MAX_CONTEXT_TOKENS are not listed and pass through.
+_HOST_AGENT_VAR_PREFIXES: tuple[str, ...] = (
+    "CLAUDE_AGENT_SDK_",
+    "CLAUDE_PREVIEW_",
+    "CLAUDE_CODE_HOST_",
+    "CLAUDE_CODE_CHILD_",
+    "CLAUDE_CODE_MESSAGING_",
+    "CLAUDE_CODE_SESSION_",
+    "CLAUDE_CODE_STARTUP_",
+    "CLAUDE_CODE_EMIT_",
+    "CLAUDE_CODE_ENABLE_",
+)
+_HOST_AGENT_VARS: tuple[str, ...] = (
+    "CLAUDE_PID",
+    "CLAUDE_EFFORT",
+    "CLAUDE_CODE_ACCOUNT_UUID",
+    "CLAUDE_CODE_ORGANIZATION_UUID",
+    "CLAUDE_CODE_USER_EMAIL",
+    "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH",
+    "CLAUDE_CODE_EAGER_FLUSH",
+    "CLAUDE_CODE_REPORT_FINDINGS",
+    "CLAUDE_CODE_SIMPLE",
+    "CLAUDE_CODE_DISABLE_CRON",
+    "CLAUDE_CODE_DISABLE_TERMINAL_TITLE",
+    "CLAUDE_CODE_TERMINAL_MCP_TOOLS",
+    "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+    "CLAUDE_CODE_DESKTOP_APP_VERSION",
+    "CLAUDE_CODE_EXECPATH",
+)
+_PROVIDER_KEY_VARS: tuple[str, ...] = ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
 
 
 def _is_host_agent_var(name: str, env: dict[str, str]) -> bool:
@@ -233,8 +297,9 @@ def _is_host_agent_var(name: str, env: dict[str, str]) -> bool:
         return True
     if name.startswith(_HOST_AGENT_VAR_PREFIXES):
         return True
-    # The desktop app points its children at a local auth proxy; a user's own base URL stays.
-    return name == "ANTHROPIC_BASE_URL" and "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH" in env
+    # The desktop app points its children at a local auth proxy with no key of its own; a
+    # provider configured by the user (local llama.cpp, DeepSeek) comes with a key and stays.
+    return name == "ANTHROPIC_BASE_URL" and not any(k in env for k in _PROVIDER_KEY_VARS)
 
 
 def _child_env(extra: dict[str, str] | None = None) -> dict[str, str]:

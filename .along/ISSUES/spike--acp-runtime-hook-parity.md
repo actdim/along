@@ -50,17 +50,17 @@ runtimes use the global hooks of the Along install). Redacted traffic in `tests/
 
 | Dimension | agy 1.5.27 | opencode 2.4.2 | codex-acp 2.14.0 | claude-agent-acp 0.117.1 |
 | :--- | :--- | :--- | :--- | :--- |
-| Hooks fire over ACP | yes (`edit` events) | yes (`edit` events) | no events (also none natively) | yes (project `UserPromptSubmit` ran) |
-| Session key in ledger | `antigravity--<ACP sessionId>` | `opencode--<ACP sessionId>` | n/a | not measured |
-| PreToolUse deny (`deny`) | denied (`projection_protection`) | denied | not denied, projection edited | not measured |
-| Stop gates | not seen | surface as JSON-RPC `-32603` on `session/prompt` | n/a | not measured |
-| `session/request_permission` | shell calls (`allow_once`/`reject_once`), also from subagent | none | none (mode `agent`) | not measured |
+| Hooks fire over ACP | yes (`edit` events) | yes (`edit` events) | no events (also none natively) | yes (`edit` events) |
+| Session key in ledger | `antigravity--<ACP sessionId>` | `opencode--<ACP sessionId>` | n/a | `claude--<ACP sessionId>` |
+| PreToolUse deny (`deny`) | denied (`projection_protection`) | denied | not denied, projection edited | denied (`projection_protection`); agent ran `along gates ack` |
+| Stop gates | not seen | surface as JSON-RPC `-32603` on `session/prompt` | n/a | `test_before_stop` and `unresolved_gate_denial` fed back to the agent, which ran `along test` / `along gates ack` and ended `end_turn` |
+| `session/request_permission` | shell calls (`allow_once`/`reject_once`), also from subagent | none | none (mode `agent`) | shell calls (`allow_once`/`reject_once`), also from subagent; edits auto-allowed in mode `auto` |
 | Modes | default, accept-edits, auto, plan | via config option `mode` | read-only, workspace-write, agent, agent-full-access | default, acceptEdits, plan, auto, bypassPermissions |
-| Token usage | `usage_update` + prompt result | yes | `usage_update` + prompt result | prompt result fields present |
-| Cancel | `cancelled` | `cancelled` | `cancelled` | not measured |
-| Resume after restart | `session/resume`, context kept | same | same | not measured |
-| Subagent visible | `invoke_subagent` + its tool calls | `think: subagent` + its tool calls | start/wait/complete only | not measured |
-| Auth | cached login | provider per model; default `llamacpp/local` needs a running llama.cpp server, set `--model` | ChatGPT login; adapter sends account e-mail in `_auth/status_update` | `authMethods: []`; prompt failed with `Authentication required` |
+| Token usage | `usage_update` + prompt result | yes | `usage_update` + prompt result | `usage_update` + prompt result, per-model breakdown |
+| Cancel | `cancelled` | `cancelled` | `cancelled` | `cancelled` |
+| Resume after restart | `session/resume`, context kept | same | same | same |
+| Subagent visible | `invoke_subagent` + its tool calls | `think: subagent` + its tool calls | start/wait/complete only | `think` + its tool calls; run then broke on a llama.cpp chat-template error (`Unexpected item type in content`), a local-model limit, not ACP |
+| Auth | cached login | provider per model; default `llamacpp/local` needs a running llama.cpp server, set `--model` | ChatGPT login; adapter sends account e-mail in `_auth/status_update` | no login needed: `ANTHROPIC_BASE_URL` + token to the local llama.cpp server (Anthropic Messages API, model `local` = Qwen3.8-27B); the subscription login only fails because the host agent's environment leaked into the adapter (fixed in the probe) |
 
 Findings outside the ACP question, filed separately:
 - `bug--codex-hooks-not-enforced`: no Along gate is enforced in Codex, natively or over ACP.
@@ -70,7 +70,9 @@ Findings outside the ACP question, filed separately:
 - Agents follow `AGENTS.md` over ACP: Codex and agy refused to edit while the probe issue had
   `plan_status: needs-approval`, although the session binding was approved.
 
-Open: Claude Code runs (login), Linux runs (Step 3), verdict (Step 4).
+Claude column measured on the local llama.cpp model (`D:\Tools\LlamaCPP` profile `qwen38`, `Set-ClaudeEnv`), so the runtime works without any vendor login. Fixtures are compacted: runs of text chunks of one kind merge into one line with a `chunks` count.
+
+Open: Linux runs (Step 3), verdict (Step 4).
 
 ## Acceptance Criteria
 - [ ] A result table per runtime and OS covering hooks, deny, permission requests, modes, usage, resume and auth.

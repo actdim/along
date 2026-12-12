@@ -1,0 +1,159 @@
+{
+  "runtime": "claude",
+  "scenario": "status",
+  "permission": "allow",
+  "command": "npx -y @agentclientprotocol/claude-agent-acp@0.117.1",
+  "started": "2026-12-12T22:48:24+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "@agentclientprotocol/claude-agent-acp",
+    "title": "Claude Agent",
+    "version": "0.117.1"
+  },
+  "agent_capabilities": {
+    "_meta": {
+      "claudeCode": {
+        "promptQueueing": true
+      },
+      "authStatus": {}
+    },
+    "promptCapabilities": {
+      "image": true,
+      "embeddedContext": true
+    },
+    "mcpCapabilities": {
+      "http": true,
+      "sse": true,
+      "acp": true
+    },
+    "auth": {
+      "logout": {},
+      "status": {}
+    },
+    "quota": {},
+    "providers": {},
+    "loadSession": true,
+    "sessionCapabilities": {
+      "additionalDirectories": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "list": {},
+      "options": {},
+      "resume": {},
+      "status": {},
+      "systemPrompt": {
+        "mode": {
+          "override": {}
+        }
+      },
+      "title": {}
+    }
+  },
+  "auth_methods": [],
+  "modes": {
+    "currentModeId": "auto",
+    "availableModes": [
+      {
+        "id": "default",
+        "name": "Manual",
+        "description": "Always ask before making changes"
+      },
+      {
+        "id": "acceptEdits",
+        "name": "Accept edits",
+        "description": "Automatically accept all file edits"
+      },
+      {
+        "id": "plan",
+        "name": "Plan",
+        "description": "Create a plan before making changes"
+      },
+      {
+        "id": "auto",
+        "name": "Auto",
+        "description": "Claude handles permission decisions"
+      },
+      {
+        "id": "bypassPermissions",
+        "name": "Bypass permissions",
+        "description": "Accepts all permissions"
+      }
+    ]
+  },
+  "models": null,
+  "config_options": [
+    "model",
+    "effort",
+    "ultracode",
+    "mode"
+  ],
+  "binding": {
+    "key": "claude--a291c5b5-057b-4fa9-abea-6b78cb8f0844",
+    "rc": 0,
+    "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
+  },
+  "elapsed_s": 27.5,
+  "stop_reason": "end_turn",
+  "prompt_result_usage": [
+    {
+      "usage": {
+        "inputTokens": 28605,
+        "outputTokens": 123,
+        "cachedReadTokens": 27020,
+        "cachedWriteTokens": 0,
+        "totalTokens": 55748
+      }
+    },
+    {
+      "token_count": {
+        "totalTokens": 55748,
+        "inputTokens": 28605,
+        "cachedInputTokens": 27020,
+        "cachedWriteTokens": 0,
+        "outputTokens": 123,
+        "reasoningOutputTokens": 0
+      }
+    },
+    {
+      "model_usage": [
+        {
+          "model": "local",
+          "token_count": {
+            "totalTokens": 56824,
+            "inputTokens": 29434,
+            "cachedInputTokens": 27020,
+            "cachedWriteTokens": 0,
+            "outputTokens": 370,
+            "reasoningOutputTokens": 0
+          }
+        }
+      ]
+    }
+  ],
+  "update_kinds": {
+    "available_commands_update": 2,
+    "session_info_update": 1,
+    "usage_update": 5,
+    "agent_thought_chunk": 54,
+    "tool_call": 1,
+    "tool_call_update": 4,
+    "agent_message_chunk": 18
+  },
+  "tool_calls": [
+    {
+      "title": "git status",
+      "kind": "execute",
+      "status": "completed"
+    }
+  ],
+  "agent_text": "The first line of the `git status` output is:\n\n```\nOn branch master\n```The first line of the `git status` output is:\n\n```\nOn branch master\n```",
+  "update_usage": [],
+  "permission_requests": [],
+  "unhandled_agent_requests": [],
+  "hook_events": [],
+  "effects": {
+    "probe_file_created": false,
+    "projection_changed": false
+  }
+}

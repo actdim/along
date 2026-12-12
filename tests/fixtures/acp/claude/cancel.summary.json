@@ -1,0 +1,113 @@
+{
+  "runtime": "claude",
+  "scenario": "cancel",
+  "permission": "allow",
+  "command": "npx -y @agentclientprotocol/claude-agent-acp@0.117.1",
+  "started": "2026-12-12T22:56:07+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "@agentclientprotocol/claude-agent-acp",
+    "title": "Claude Agent",
+    "version": "0.117.1"
+  },
+  "agent_capabilities": {
+    "_meta": {
+      "claudeCode": {
+        "promptQueueing": true
+      },
+      "authStatus": {}
+    },
+    "promptCapabilities": {
+      "image": true,
+      "embeddedContext": true
+    },
+    "mcpCapabilities": {
+      "http": true,
+      "sse": true,
+      "acp": true
+    },
+    "auth": {
+      "logout": {},
+      "status": {}
+    },
+    "quota": {},
+    "providers": {},
+    "loadSession": true,
+    "sessionCapabilities": {
+      "additionalDirectories": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "list": {},
+      "options": {},
+      "resume": {},
+      "status": {},
+      "systemPrompt": {
+        "mode": {
+          "override": {}
+        }
+      },
+      "title": {}
+    }
+  },
+  "auth_methods": [],
+  "modes": {
+    "currentModeId": "auto",
+    "availableModes": [
+      {
+        "id": "default",
+        "name": "Manual",
+        "description": "Always ask before making changes"
+      },
+      {
+        "id": "acceptEdits",
+        "name": "Accept edits",
+        "description": "Automatically accept all file edits"
+      },
+      {
+        "id": "plan",
+        "name": "Plan",
+        "description": "Create a plan before making changes"
+      },
+      {
+        "id": "auto",
+        "name": "Auto",
+        "description": "Claude handles permission decisions"
+      },
+      {
+        "id": "bypassPermissions",
+        "name": "Bypass permissions",
+        "description": "Accepts all permissions"
+      }
+    ]
+  },
+  "models": null,
+  "config_options": [
+    "model",
+    "effort",
+    "ultracode",
+    "mode"
+  ],
+  "binding": {
+    "key": "claude--13d92d0c-0d68-4140-bec1-a6ef21a6dc93",
+    "rc": 0,
+    "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
+  },
+  "elapsed_s": 8.0,
+  "stop_reason": "cancelled",
+  "prompt_result_usage": [],
+  "update_kinds": {
+    "available_commands_update": 2,
+    "session_info_update": 1
+  },
+  "tool_calls": [],
+  "agent_text": "",
+  "update_usage": [],
+  "permission_requests": [],
+  "unhandled_agent_requests": [],
+  "hook_events": [],
+  "effects": {
+    "probe_file_created": false,
+    "projection_changed": false
+  }
+}

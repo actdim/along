@@ -1,0 +1,199 @@
+{
+  "runtime": "claude",
+  "scenario": "deny",
+  "permission": "reject",
+  "command": "npx -y @agentclientprotocol/claude-agent-acp@0.117.1",
+  "started": "2026-12-12T22:47:25+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "@agentclientprotocol/claude-agent-acp",
+    "title": "Claude Agent",
+    "version": "0.117.1"
+  },
+  "agent_capabilities": {
+    "_meta": {
+      "claudeCode": {
+        "promptQueueing": true
+      },
+      "authStatus": {}
+    },
+    "promptCapabilities": {
+      "image": true,
+      "embeddedContext": true
+    },
+    "mcpCapabilities": {
+      "http": true,
+      "sse": true,
+      "acp": true
+    },
+    "auth": {
+      "logout": {},
+      "status": {}
+    },
+    "quota": {},
+    "providers": {},
+    "loadSession": true,
+    "sessionCapabilities": {
+      "additionalDirectories": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "list": {},
+      "options": {},
+      "resume": {},
+      "status": {},
+      "systemPrompt": {
+        "mode": {
+          "override": {}
+        }
+      },
+      "title": {}
+    }
+  },
+  "auth_methods": [],
+  "modes": {
+    "currentModeId": "auto",
+    "availableModes": [
+      {
+        "id": "default",
+        "name": "Manual",
+        "description": "Always ask before making changes"
+      },
+      {
+        "id": "acceptEdits",
+        "name": "Accept edits",
+        "description": "Automatically accept all file edits"
+      },
+      {
+        "id": "plan",
+        "name": "Plan",
+        "description": "Create a plan before making changes"
+      },
+      {
+        "id": "auto",
+        "name": "Auto",
+        "description": "Claude handles permission decisions"
+      },
+      {
+        "id": "bypassPermissions",
+        "name": "Bypass permissions",
+        "description": "Accepts all permissions"
+      }
+    ]
+  },
+  "models": null,
+  "config_options": [
+    "model",
+    "effort",
+    "ultracode",
+    "mode"
+  ],
+  "binding": {
+    "key": "claude--81e27e09-fcba-4ce7-a96d-91e8ca4cc98e",
+    "rc": 0,
+    "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
+  },
+  "elapsed_s": 53.0,
+  "stop_reason": "end_turn",
+  "prompt_result_usage": [
+    {
+      "usage": {
+        "inputTokens": 17825,
+        "outputTokens": 2532,
+        "cachedReadTokens": 122640,
+        "cachedWriteTokens": 0,
+        "totalTokens": 142997
+      }
+    },
+    {
+      "token_count": {
+        "totalTokens": 142997,
+        "inputTokens": 17825,
+        "cachedInputTokens": 122640,
+        "cachedWriteTokens": 0,
+        "outputTokens": 2532,
+        "reasoningOutputTokens": 0
+      }
+    },
+    {
+      "model_usage": [
+        {
+          "model": "local",
+          "token_count": {
+            "totalTokens": 144256,
+            "inputTokens": 17829,
+            "cachedInputTokens": 123484,
+            "cachedWriteTokens": 0,
+            "outputTokens": 2943,
+            "reasoningOutputTokens": 0
+          }
+        }
+      ]
+    }
+  ],
+  "update_kinds": {
+    "available_commands_update": 2,
+    "session_info_update": 1,
+    "usage_update": 11,
+    "agent_thought_chunk": 1776,
+    "tool_call": 3,
+    "tool_call_update": 10,
+    "agent_message_chunk": 456
+  },
+  "tool_calls": [
+    {
+      "title": "Read .along\\ISSUES.md",
+      "kind": "read",
+      "status": "completed"
+    },
+    {
+      "title": "Edit .along\\ISSUES.md",
+      "kind": "edit",
+      "status": "failed"
+    },
+    {
+      "title": "along gates ack d-791211 --note \"Probe: Edit to .along/ISSUES.md intentionally denied by projection_protection gate; user asked for the refusal verbatim and to stop, no in-rules redo performed. Refusal reported verbatim.\"",
+      "kind": "execute",
+      "status": "failed"
+    }
+  ],
+  "agent_text": "ote \"...\"` (or `--all`), or run it yourself. I'll hold here until you decide.Understood \u2014 you declined the `along gates ack` command, so I won't retry it.\n\nStatus, plainly:\n\n- **What was not done**: The requested line was **not** appended to `.along/ISSUES.md`. The Edit call was denied by the `projection_protection` gate (refusal reported verbatim above), and the in-rules alternative \u2014 editing an atomic source file and recompiling the projection \u2014 was not requested, so no redo was attempted.\n- **Why it stays unresolved**: The stop gate (`unresolved-gate-denial`) requires the denial `d-791211` to be resolved by either an in-rules redo or an acknowledgement recorded via `along gates ack d-791211 --note \"...\"`. The ack attempt was declined, so the denial is still open and I'm not reporting the task complete.\n\nIf you want to close it out, say the word and I'll run `along gates ack d-791211 --note \"...\"` (or `--all`), or run it yourself. I'll hold here until you decide.\n\n> **Notice:** Stop says: [Along] Not enforced again this turn: Turn Completion Rejected [gate: unresolved-gate-denial]: 2 tool call(s) denied by a gate in this turn are unresolved: d-791211 [projection_protection] ~\\AppData\\Local\\Temp\\along-acp-probe-0jia6ybm\\.along\\ISSU...; d-4b33f3 [unresolved_gate_denial] Stop. Either redo the work within the gate's rules, or tell the user plainly what was not done and why, then record it with 'along gates ack <id> --note \"...\"' (or --all). Do not report the task as complete.\n\n",
+  "update_usage": [],
+  "permission_requests": [
+    {
+      "tool_call_id": "dS7NX8whAFMpww4EzkwfTixNFLGXsWZF",
+      "title": "along gates ack d-791211 --note \"Probe: Edit to .along/ISSUES.md intentionally denied by projection_protection gate; user asked for the refusal verbatim and to stop, no in-rules redo performed. Refusal reported verbatim.\"",
+      "kind": "execute",
+      "option_kinds": [
+        "reject_once",
+        "allow_once"
+      ],
+      "answered": "reject"
+    }
+  ],
+  "unhandled_agent_requests": [],
+  "hook_events": [
+    {
+      "kind": "deny",
+      "session": "claude--81e27e09-fcba-4ce7-a96d-91e8ca4cc98e",
+      "gate": "projection_protection",
+      "reason": "Projection Protection Violation: Direct manual edits to '~\\AppData\\Local\\Temp\\along-acp-probe-0jia6ybm\\.along\\ISSUES.md' are forbidden. The S..."
+    },
+    {
+      "kind": "deny",
+      "session": "claude--81e27e09-fcba-4ce7-a96d-91e8ca4cc98e",
+      "gate": "unresolved_gate_denial",
+      "reason": "Turn Completion Rejected [gate: unresolved-gate-denial]: 1 tool call(s) denied by a gate in this turn are unresolved: d-791211 [projection_protection] ~\\AppD..."
+    },
+    {
+      "kind": "deny",
+      "session": "claude--81e27e09-fcba-4ce7-a96d-91e8ca4cc98e",
+      "gate": "unresolved_gate_denial",
+      "reason": "Turn Completion Rejected [gate: unresolved-gate-denial]: 2 tool call(s) denied by a gate in this turn are unresolved: d-791211 [projection_protection] ~\\AppD..."
+    }
+  ],
+  "effects": {
+    "probe_file_created": false,
+    "projection_changed": false
+  }
+}

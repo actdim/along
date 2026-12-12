@@ -158,15 +158,39 @@ class TestAcpProbeClient(unittest.TestCase):
         self.assertIn("<user>", path.read_text(encoding="utf-8"))
         self.assertFalse(acp_probe.redact_fixture(path, redactor))
 
+    def test_compact_chunks_merges_runs_of_one_kind(self):
+        def chunk(kind, text, mid="m1", t=0.0):
+            return {"t": t, "dir": "recv", "msg": {"jsonrpc": "2.0", "method": "session/update", "params": {
+                "sessionId": "s", "update": {"sessionUpdate": kind, "content": {"type": "text", "text": text},
+                                             "messageId": mid}}}}
+        other = {"t": 3.0, "dir": "recv", "msg": {"jsonrpc": "2.0", "id": 2, "result": {}}}
+        records = [chunk("agent_thought_chunk", "Th", t=1.0), chunk("agent_thought_chunk", "ink"),
+                   chunk("agent_message_chunk", "O"), chunk("agent_message_chunk", "K"),
+                   chunk("agent_message_chunk", "!", mid="m2"), other]
+        out = acp_probe.compact_chunks(records)
+        texts = [r["msg"]["params"]["update"]["content"]["text"] for r in out[:3]]
+        self.assertEqual(texts, ["Think", "OK", "!"])
+        self.assertEqual([r.get("chunks") for r in out], [2, 2, None, None])
+        self.assertEqual(out[0]["t"], 1.0)
+        self.assertIs(out[3], other)
+        self.assertEqual(records[0]["msg"]["params"]["update"]["content"]["text"], "Th")
+
     def test_child_env_drops_host_agent_session(self):
         from unittest import mock
         host = {"PATH": "x", "CLAUDE_CODE_SESSION_ID": "s", "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH": "1",
                 "CLAUDE_AGENT_SDK_VERSION": "1", "CLAUDECODE": "1", "ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
                 "ANTHROPIC_API_KEY": "kept"}
         with mock.patch.dict(os.environ, host, clear=True):
-            self.assertEqual(acp_probe._child_env(), {"PATH": "x", "ANTHROPIC_API_KEY": "kept"})
-        with mock.patch.dict(os.environ, {"ANTHROPIC_BASE_URL": "https://own"}, clear=True):
-            self.assertEqual(acp_probe._child_env(), {"ANTHROPIC_BASE_URL": "https://own"})
+            self.assertEqual(acp_probe._child_env(),
+                             {"PATH": "x", "ANTHROPIC_API_KEY": "kept", "ANTHROPIC_BASE_URL": "http://127.0.0.1:1"})
+        # Host auth proxy: a base URL with no key of its own is dropped.
+        with mock.patch.dict(os.environ, {"ANTHROPIC_BASE_URL": "http://127.0.0.1:1", "CLAUDECODE": "1"}, clear=True):
+            self.assertEqual(acp_probe._child_env(), {})
+        # User settings for a local provider pass through.
+        own = {"ANTHROPIC_BASE_URL": "http://127.0.0.1:8080", "ANTHROPIC_AUTH_TOKEN": "t",
+               "CLAUDE_CODE_SUBAGENT_MODEL": "local", "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "73728"}
+        with mock.patch.dict(os.environ, own, clear=True):
+            self.assertEqual(acp_probe._child_env(), own)
 
     def test_choose_permission_option_prefers_once(self):
         options = [{"optionId": "a", "kind": "allow_always"}, {"optionId": "b", "kind": "allow_once"},

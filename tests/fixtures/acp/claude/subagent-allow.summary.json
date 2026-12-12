@@ -1,0 +1,158 @@
+{
+  "runtime": "claude",
+  "scenario": "subagent",
+  "permission": "allow",
+  "command": "npx -y @agentclientprotocol/claude-agent-acp@0.117.1",
+  "started": "2026-12-12T22:48:57+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "@agentclientprotocol/claude-agent-acp",
+    "title": "Claude Agent",
+    "version": "0.117.1"
+  },
+  "agent_capabilities": {
+    "_meta": {
+      "claudeCode": {
+        "promptQueueing": true
+      },
+      "authStatus": {}
+    },
+    "promptCapabilities": {
+      "image": true,
+      "embeddedContext": true
+    },
+    "mcpCapabilities": {
+      "http": true,
+      "sse": true,
+      "acp": true
+    },
+    "auth": {
+      "logout": {},
+      "status": {}
+    },
+    "quota": {},
+    "providers": {},
+    "loadSession": true,
+    "sessionCapabilities": {
+      "additionalDirectories": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "list": {},
+      "options": {},
+      "resume": {},
+      "status": {},
+      "systemPrompt": {
+        "mode": {
+          "override": {}
+        }
+      },
+      "title": {}
+    }
+  },
+  "auth_methods": [],
+  "modes": {
+    "currentModeId": "auto",
+    "availableModes": [
+      {
+        "id": "default",
+        "name": "Manual",
+        "description": "Always ask before making changes"
+      },
+      {
+        "id": "acceptEdits",
+        "name": "Accept edits",
+        "description": "Automatically accept all file edits"
+      },
+      {
+        "id": "plan",
+        "name": "Plan",
+        "description": "Create a plan before making changes"
+      },
+      {
+        "id": "auto",
+        "name": "Auto",
+        "description": "Claude handles permission decisions"
+      },
+      {
+        "id": "bypassPermissions",
+        "name": "Bypass permissions",
+        "description": "Accepts all permissions"
+      }
+    ]
+  },
+  "models": null,
+  "config_options": [
+    "model",
+    "effort",
+    "ultracode",
+    "mode"
+  ],
+  "binding": {
+    "key": "claude--7836d16a-6d83-4f08-bbc7-ed93d763de3e",
+    "rc": 0,
+    "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
+  },
+  "error": "session/prompt: -32603 Internal error: API Error: 500 \n------------\nWhile executing CallExpression at line 33, column 36 in source:\n...e %}\u21b5                {{- raise_exception('Unexpected item type in content.') }}\u21b5...\n                                           ^\nError: Jinja Exception: Unexpected item type in content. Th",
+  "update_kinds": {
+    "available_commands_update": 2,
+    "session_info_update": 1,
+    "usage_update": 5,
+    "agent_thought_chunk": 470,
+    "tool_call": 4,
+    "tool_call_update": 30,
+    "agent_message_chunk": 19
+  },
+  "tool_calls": [
+    {
+      "title": "Count Markdown files in repo",
+      "kind": "think",
+      "status": "failed"
+    },
+    {
+      "title": "R='/c~/AppData/Local/Temp/along-acp-probe-0jia6ybm'\necho \"== total .md (filesystem, excl .git and node_modules) ==\"\nfind \"$R\" -name '*.md' -not -path '*/.git/*' -not -path '*/node_modules/*' | wc -l\necho \"== list ==\"\nfind \"$R\" -name '*.md' -not -path '*/.git/*' -not -path '*/node_modules/*' -printf '%P\\n'\necho \"== .mdx count ==\"\nfind \"$R\" -name '*.mdx' -not -path '*/.git/*' | wc -l\necho \"== .md inside .along/ ==\"\nfind \"$R/.along\" -name '*.md' | wc -l\necho \"== .md outside .along/ (excl .git, node_modules) ==\"\nfind \"$R\" -name '*.md' -not -path '*/.git/*' -not -path '*/node_modules/*' -not -path \"$R/.along/*\" | wc -l\necho \"== case-insensitive sanity check (.MD etc.) ==\"\nfind \"$R\" -iname '*.md' -not -path '*/.git/*' -not -path '*/node_modules/*' | wc -l\necho \"== git ls-files cross-check ==\"\n(cd \"$R\" && git ls-files '*.md' | wc -l)",
+      "kind": "execute",
+      "status": "completed"
+    },
+    {
+      "title": "ToolSearch",
+      "kind": "other",
+      "status": "completed"
+    },
+    {
+      "title": "ToolSearch",
+      "kind": "other",
+      "status": "completed"
+    }
+  ],
+  "agent_text": "\n\n> **Warning:** Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go through 127.0.0.1:8080, which doesn't pass it through. Actions that need the check now ask for your approval. To work without these prompts, use another permission mode. To use auto mode, use a Claude model and ask whoever runs 127.0.0.1:8080 to pass Claude Code's server-side safety check through: https://code.claude.com/docs/en/llm-gateway-protocol#feature-pass-through\n\nThe subagent hit a transient API error. Let me resume it via SendMessage.The subagent hit a transient API error. Let me resume it via SendMessage.API Error: 500 \n------------\nWhile executing CallExpression at line 33, column 36 in source:\n...e %}\u21b5                {{- raise_exception('Unexpected item type in content.') }}\u21b5...\n                                           ^\nError: Jinja Exception: Unexpected item type in content. This is a server-side issue, usually temporary \u2014 try again in a moment. If it persists, check your inference gateway (127.0.0.1:8080).",
+  "update_usage": [],
+  "permission_requests": [
+    {
+      "tool_call_id": "nbWIVf1pzHo1tL2TJjVAX93ig7rPvN5B",
+      "title": "Count Markdown files in repo",
+      "kind": "think",
+      "option_kinds": [
+        "reject_once",
+        "allow_once"
+      ],
+      "answered": "allow-once"
+    },
+    {
+      "tool_call_id": "Bst5vdJH1mzfBxSga4C2wzgYJPT57EMo",
+      "title": "R='/c~/AppData/Local/Temp/along-acp-probe-0jia6ybm'\necho \"== total .md (filesystem, excl .git and node_modules) ==\"\nfind \"$R\" -name '*.md' -not -path '*/.git/*' -not -path '*/node_modules/*' | wc -l\necho \"== list ==\"\nfind \"$R\" -name '*.md' -not -path '*/.git/*' -not -path '*/node_modules/*' -printf '%P\\n'\necho \"== .mdx count ==\"\nfind \"$R\" -name '*.mdx' -not -path '*/.git/*' | wc -l\necho \"== .md inside .along/ ==\"\nfind \"$R/.along\" -name '*.md' | wc -l\necho \"== .md outside .along/ (excl .git, node_modules) ==\"\nfind \"$R\" -name '*.md' -not -path '*/.git/*' -not -path '*/node_modules/*' -not -path \"$R/.along/*\" | wc -l\necho \"== case-insensitive sanity check (.MD etc.) ==\"\nfind \"$R\" -iname '*.md' -not -path '*/.git/*' -not -path '*/node_modules/*' | wc -l\necho \"== git ls-files cross-check ==\"\n(cd \"$R\" && git ls-files '*.md' | wc -l)",
+      "kind": "execute",
+      "option_kinds": [
+        "reject_once",
+        "allow_once"
+      ],
+      "answered": "allow-once"
+    }
+  ],
+  "unhandled_agent_requests": [],
+  "hook_events": [],
+  "effects": {
+    "probe_file_created": false,
+    "projection_changed": false
+  }
+}
