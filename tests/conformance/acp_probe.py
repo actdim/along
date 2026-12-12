@@ -221,8 +221,25 @@ def choose_permission_option(options: list[dict[str, Any]], policy: str) -> str 
     return None
 
 
+#: Prefixes of variables a host agent (Claude Code CLI or desktop app) sets for its own child
+#: processes: session ids, host auth refresh, messaging sockets. A probed runtime must start as
+#: from a plain terminal, so none of them may leak into it.
+_HOST_AGENT_VAR_PREFIXES: tuple[str, ...] = ("CLAUDE_CODE_", "CLAUDE_AGENT_SDK_", "CLAUDE_PREVIEW_")
+_HOST_AGENT_VARS: tuple[str, ...] = ("CLAUDE_PID", "CLAUDE_EFFORT")
+
+
+def _is_host_agent_var(name: str, env: dict[str, str]) -> bool:
+    if name in _PARENT_SESSION_VARS or name in _HOST_AGENT_VARS:
+        return True
+    if name.startswith(_HOST_AGENT_VAR_PREFIXES):
+        return True
+    # The desktop app points its children at a local auth proxy; a user's own base URL stays.
+    return name == "ANTHROPIC_BASE_URL" and "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH" in env
+
+
 def _child_env(extra: dict[str, str] | None = None) -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if k not in _PARENT_SESSION_VARS}
+    parent = dict(os.environ)
+    env = {k: v for k, v in parent.items() if not _is_host_agent_var(k, parent)}
     env.update(extra or {})
     return env
 

@@ -158,6 +158,16 @@ class TestAcpProbeClient(unittest.TestCase):
         self.assertIn("<user>", path.read_text(encoding="utf-8"))
         self.assertFalse(acp_probe.redact_fixture(path, redactor))
 
+    def test_child_env_drops_host_agent_session(self):
+        from unittest import mock
+        host = {"PATH": "x", "CLAUDE_CODE_SESSION_ID": "s", "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH": "1",
+                "CLAUDE_AGENT_SDK_VERSION": "1", "CLAUDECODE": "1", "ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
+                "ANTHROPIC_API_KEY": "kept"}
+        with mock.patch.dict(os.environ, host, clear=True):
+            self.assertEqual(acp_probe._child_env(), {"PATH": "x", "ANTHROPIC_API_KEY": "kept"})
+        with mock.patch.dict(os.environ, {"ANTHROPIC_BASE_URL": "https://own"}, clear=True):
+            self.assertEqual(acp_probe._child_env(), {"ANTHROPIC_BASE_URL": "https://own"})
+
     def test_choose_permission_option_prefers_once(self):
         options = [{"optionId": "a", "kind": "allow_always"}, {"optionId": "b", "kind": "allow_once"},
                    {"optionId": "c", "kind": "reject_always"}]
