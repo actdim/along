@@ -97,7 +97,7 @@ roles:
     timeout: 600
 ```
 
-For a simple single-agent profile (`.along/orchestration/direct.yaml`):
+For a simple single-agent profile (`.along/orchestration/direct.yaml`), omit `runner.runtime` to inherit the configured operational default (or set `runtime` explicitly):
 
 ```yaml
 name: "direct"
@@ -105,7 +105,6 @@ description: "Default single-agent fast path"
 mode: "direct"
 workspace: "inherit"
 runner:
-  runtime: "claude-code"
   model: "claude-3-7-sonnet"
   timeout: 1200
 ```
@@ -114,32 +113,24 @@ runner:
 
 ## 3. Data Flow & Execution Workflows
 
-### 3.1 Parameter Resolution Cascade
+### 3.1 Parameter Resolution Cascade & Operational Precedence
 
-Orchestration parameters resolve in strict order of precedence:
+Operational settings (`runtime`, `model`, `effort`, and per-role `roles.<role>.*`) resolve through `service_config.resolve_operational_defaults()` in strict low-to-high precedence:
 
-1. **CLI Overrides (Highest Precedence)**:
-   Flags passed directly to `along orchestrate <slug>`:
-   ```bash
-   along orchestrate <slug> --profile cross-tiered --model "claude-3-7-sonnet" --timeout 2400
-   ```
-2. **Issue Front-Matter**:
-   Specified in `.along/ISSUES/<slug>.md`:
-   ```yaml
-   ---
-   slug: core-compiler-refactor
-   orchestration: cross-tiered
-   ---
-   ```
-3. **Repository Profiles Directory**:
-   Matching `.along/orchestration/<name>.yaml` file.
-4. **Repository Default Configuration**:
-   Default profile specified in `along.yaml` or `.along/config.yaml`:
-   ```yaml
-   orchestration: "direct"
-   ```
-5. **Built-in Fallback (Lowest Precedence)**:
-   In-memory `direct` mode using the currently active agent runtime.
+1. **`~/.along/config.json`** (`host-config`): Host-wide defaults managed by `along config set --scope host`, applied once.
+2. **`~/.along/service.yaml` top-level / `--config` / `ALONG_SERVICE_CONFIG`** (`host-service`): Host-wide operator defaults.
+3. **Repository Configs** (`repo:<relpath>`): `along.json`, `along.yaml`, `.along/config.json`, `.along/config.yaml`, `.along/config.yml` (later file wins).
+4. **Host Per-Repo Block** (`host-repo`): `repos.<repo_key>` in `~/.along/service.yaml`, allowing a VPS operator to pin settings per repository.
+5. **Environment Variables** (`env`): `ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT` from the merged env map (process env > host `.env` > repo `.env`). `ALONG_RUNTIME` is never used for execution selection; it identifies the host harness.
+6. **CLI / UI / API Overrides** (`cli`): Explicit flags (`--runtime`, `--model`, `--effort`, `--scout`, etc.) or `POST /api/runs` body overrides.
+
+Profile and role rules:
+- **No silent runtime fallback**: `DEFAULT_RUNTIME` is `None`. Unconfigured hosts/repos resolve `runtime: None` (`unset`). Implicit profiles (`direct`, `team-native`) and built-in pipeline templates (`webdev-verify`, `team-loop`) inherit the resolved default; explicitly selected multi-runtime profiles (such as `cross-tiered`) keep their declared per-role runtimes.
+- **Role resolution**: Effective `roles.<role>.{runtime,model,effort}` takes the highest-ranked role-specific setting across config layers (1-4), falling back to the resolved top-level value, with `env` (5) and `cli` (6) overrides on top.
+- **Fail-fast preflight**: Before creating claims, worktrees, or running preceding stages, `CrossRuntimeOrchestrator` (when `dry_run=False` and `runner_factory is None`), `PipelineOrchestrator` (for `kind == "agent"` stages), `RunnerDaemon` / `POST /api/runs` (HTTP `422`), and `along run <adapter>` verify that `runtime` is configured and its CLI binary exists (honoring `--binary`). Read-only Dashboard/KB/git commands and shell-only (`run:`) pipelines succeed without an LLM runtime.
+- **Migration for existing installs**: Restore the previous host-wide default on an existing VPS or workstation with `along config set --scope host --runtime claude-code`.
+
+Named orchestration profiles resolve in cascade order: CLI overrides -> Issue front-matter (`orchestration:`) -> `.along/orchestration/<name>.yaml` -> `along.yaml` / `.along/config.yaml` (`orchestration:`) -> built-in `direct` profile.
 
 ### 3.2 Phased Execution Lifecycle
 

@@ -27,7 +27,8 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 import hermetic
-from alongkit import envcfg, handoff, lifecycle, orchestration_profiles, orchestrator, session, textio
+from alongkit import envcfg, handoff, lifecycle, orchestration_profiles, orchestrator, service_config, session, textio
+from alongkit.commands.ops import handle_run_command
 from alongkit.commands.orchestrator import handle_orchestrate_command
 from alongkit.runner import (
     BaseRunner,
@@ -1243,6 +1244,90 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
             self.assertEqual(dry_override["stages"][0]["model"], "provider/custom-model")
             self.assertIn("-m", dry_override["stages"][0]["command"])
             self.assertIn("provider/custom-model", dry_override["stages"][0]["command"])
+
+
+class TestPipelineAndRunPreflight(unittest.TestCase):
+    """Verify fail-fast preflight on agent pipelines and along run, while shell pipelines pass."""
+
+    def setUp(self) -> None:
+        self.repo = hermetic.make_repo_fixture(prefix="along-test-pipe-preflight-")
+        self.iso_home = tempfile.mkdtemp(prefix="along-test-pipe-home-")
+        self.env = {
+            "HOME": self.iso_home,
+            "USERPROFILE": self.iso_home,
+            "ALONG_HOME": os.path.join(self.iso_home, ".along"),
+        }
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.repo, ignore_errors=True)
+        shutil.rmtree(self.iso_home, ignore_errors=True)
+
+    def test_agent_pipeline_fails_fast_before_preceding_run_stage_and_events(self) -> None:
+        marker = os.path.join(self.repo, "ran_stage_1.txt")
+        events_file = os.path.join(self.repo, "events.jsonl")
+        spec = {
+            "name": "mixed-pipe",
+            "stages": [
+                {"id": "prep", "run": f'"{sys.executable}" -c "open({marker!r}, \'w\').write(\'1\')"'},
+                {"id": "agent_step", "prompt": "Do work"},
+            ],
+        }
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch("shutil.which", return_value=None):
+            orch = orchestrator.PipelineOrchestrator(
+                pipeline=spec,
+                repo_root=self.repo,
+                events_file=events_file,
+                dry_run=False,
+            )
+            with self.assertRaises(service_config.RuntimeNotConfiguredError) as ctx:
+                orch.run()
+        self.assertIn("along config set --runtime", str(ctx.exception))
+        self.assertFalse(os.path.exists(marker))
+        self.assertFalse(os.path.exists(events_file))
+
+    def test_shell_only_pipeline_succeeds_without_runtime(self) -> None:
+        spec = {
+            "name": "shell-only",
+            "stages": [
+                {"id": "s1", "run": f'"{sys.executable}" -c "print(\'ok\')"'},
+            ],
+        }
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch("shutil.which", return_value=None):
+            res = orchestrator.run_pipeline_orchestration(pipeline=spec, repo_root=self.repo, dry_run=False)
+        self.assertEqual(res["status"], "completed")
+
+    def test_dry_run_pipeline_with_unset_runtime_shows_unset(self) -> None:
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch("shutil.which", return_value=None):
+            res = orchestrator.run_pipeline_orchestration(pipeline="team-loop", repo_root=self.repo, dry_run=True)
+        self.assertEqual(res["status"], "dry-run")
+        self.assertEqual(res["stages"][0]["runtime"], "unset")
+
+    def test_along_run_preflight_checks_binary_and_honors_override(self) -> None:
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch("shutil.which", return_value=None):
+            err_buf = io.StringIO()
+            with redirect_stderr(err_buf):
+                rc = handle_run_command(self.repo, ["codex", "--adhoc", "--brief", "hi"])
+            self.assertEqual(rc, 1)
+            self.assertIn("codex", err_buf.getvalue())
+            self.assertIn("along config set --runtime", err_buf.getvalue())
+
+            # --dry-run skips binary preflight
+            out_buf = io.StringIO()
+            with redirect_stdout(out_buf):
+                rc_dry = handle_run_command(self.repo, ["codex", "--adhoc", "--dry-run", "--brief", "hi"])
+            self.assertEqual(rc_dry, 0)
+
+        # --binary pointing to existing executable file passes preflight
+        fake_bin = os.path.join(self.iso_home, "fake-codex.cmd")
+        textio.write_text(fake_bin, "@echo off\n", newline="\n")
+        with mock.patch("shutil.which", return_value=None):
+            with mock.patch("alongkit.runner.codex.CodexRunner.execute_run", return_value={"outcome": "done", "exit_code": 0}):
+                out_buf2 = io.StringIO()
+                with redirect_stdout(out_buf2):
+                    rc_bin = handle_run_command(
+                        self.repo, ["codex", "--adhoc", "--binary", fake_bin, "--brief", "hi"]
+                    )
+                self.assertEqual(rc_bin, 0)
 
 
 class TestLiveOpenCodePipeline(unittest.TestCase):

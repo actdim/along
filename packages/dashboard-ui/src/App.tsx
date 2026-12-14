@@ -490,6 +490,7 @@ export const useDashboardApp = (
         isOpen: bindProp(() => m, 'launchModalOpen'),
         issues: bind(() => m.data?.issues || []),
         pipelines: bindProp(() => m, 'pipelines'),
+        defaultRuntime: bind(() => m.authStatus?.default_runtime),
         onLaunched: (run: RunSummarySchema) => {
           m.runs = [run, ...m.runs.filter((r) => r.run_id !== run.run_id)];
           m.activeTab = 'runs';

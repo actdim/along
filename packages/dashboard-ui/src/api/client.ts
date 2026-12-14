@@ -1403,6 +1403,8 @@ export interface AuthStatusResponse {
     public_url: string | undefined;
     /** True if at least one operator allowlist entry is configured */
     operators_configured: boolean;
+    /** Resolved default LLM execution runtime if configured */
+    default_runtime?: string | undefined;
 
     [key: string]: any;
 }

@@ -2,6 +2,13 @@
 
 All notable changes to this project, newest first.
 
+## Unreleased
+
+### Breaking Changes
+- **Explicit LLM runtime configuration (no silent `claude-code` / `opencode` fallback)**: `service_config.DEFAULT_RUNTIME` is now `None`, implicit profiles (`direct`, `team-native`) and built-in pipelines (`webdev-verify`, `team-loop`) inherit the resolved default instead of falling back to `claude-code`, and `tests/webdev/dashboard-visual-smoke/pipeline.yaml` uses `${env:ALONG_PIPELINE_RUNTIME:-}`. Real LLM runs (`CrossRuntimeOrchestrator`, `PipelineOrchestrator` agent stages, `RunnerDaemon` / `POST /api/runs` HTTP `422`, `along run <adapter>`) fail fast before creating claims or worktrees when `runtime` is unset or its binary is missing. Read-only Dashboard/KB/git commands and `run:`-only shell pipelines continue working without a runtime.
+  - **Migration**: run `along config set --scope host --runtime claude-code` (or set `--scope repo` per project) to restore the previous default.
+- **Repo-over-host operational precedence & `along config` CLI**: Fixed double application of `~/.along/config.json` and unified operational resolution (`runtime`, `model`, `effort`, `roles.<role>.*`) with low-to-high precedence: `~/.along/config.json` < `~/.along/service.yaml` top-level < repo `along.*` / `.along/config.*` < host `service.yaml` `repos.<repo_key>` < `ALONG_PIPELINE_{RUNTIME,MODEL,EFFORT}` < CLI/UI/API overrides. Security keys (`REPO_FORBIDDEN_SECURITY_KEYS`) remain strictly host-only. Added `along config [show|set|unset]` and `along doctor` Execution runtime diagnostics.
+
 ## v4.9.5 - 2026-12-04
 
 - feat: Add minimal workspace root hygiene guards in hermetic tests, doctor, and wrap (refs #workspace-root-hygiene-guards)

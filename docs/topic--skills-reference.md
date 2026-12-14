@@ -8,7 +8,7 @@ updated: 2026-11-25
 tags: [skills, commands, reference, runners, lifecycle, automation, multi-agent, cursor]
 sources:
   - path: skills/along-init/SKILL.md
-    hash: "cf622144202aa3911359e5f1a7ea866003073f4441f272426298d61201c346bd"
+    hash: "5733c112a7f841f9375ac2dcbcf310a2887844313bab618ee98b9e405dc202db"
   - path: skills/along-kb-sync/SKILL.md
     hash: "de21b4bfb49f9c19ee803123814309bf476f64272aca45dd790e76b13b8407c3"
   - path: skills/along-update/SKILL.md
@@ -84,7 +84,7 @@ flowchart TD
   - *Idempotent Managed Block*: Never overwrites custom human developer instructions in `AGENTS.md`; only refreshes the block between `<!-- BEGIN ALONG-PROTOCOL ... -->` and `<!-- END ALONG-PROTOCOL -->`.
   - *Core + On-Demand Reference*: the block is a small always-loaded core; situational procedure lives in the managed `.along/PROTOCOL.md` (rendered from `skills/along-init/protocol-reference.md` at FULL roots, refreshed only while it carries the managed marker), pulled via `/along-kb-search`. Both are rendered for the active gate strictness profile.
   - *Non-Destructive Initialization*: Creates directories and template files only if missing, preserving existing project history as well as existing `.cursor/rules/along.mdc` edits and unrelated files under `.cursor/`.
-  - *Deterministic Engine, Judgment by the Agent*: `along init` performs every mechanical step (FULL/REF protocol block bounded by the git working tree, hand-written `AGENTS.md` adoption under `## Project specifics`, create-only `.cursor/rules/along.mdc` at architecture roots, root `VISION.md` moved into `.along/VISION.md`, rule packs, merge drivers, hooks, migration). The agent then decomposes an imported VISION section, routes root notes (`ROADMAP.md`, `ARCHITECTURE.md`, ...) and runs the re-run dialog.
+  - *Deterministic Engine, Judgment by the Agent*: `along init` performs every mechanical step (FULL/REF protocol block bounded by the git working tree, hand-written `AGENTS.md` adoption under `## Project specifics`, create-only `.cursor/rules/along.mdc` at architecture roots, root `VISION.md` moved into `.along/VISION.md`, rule packs, merge drivers, hooks, migration). The agent then decomposes an imported VISION section, routes root notes (`ROADMAP.md`, `ARCHITECTURE.md`, ...), optionally configures execution runtime via `along config set` after asking the user, and runs the re-run dialog.
 - **Invocation Triggers**:
   - *Explicit*: `/along-init`, `install.ps1`, `install.sh`.
   - *Semantic / Automatic*: Triggered when an agent detects an uninitialized repository, missing `AGENTS.md`, or a user prompt like *"Set up Along in this repo"*, *"Initialize agent instructions"*.

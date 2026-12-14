@@ -19,6 +19,7 @@ class AuthStatusResponse(BaseModel):
     bot_username: Optional[str] = Field(None, description="Configured Telegram bot username (without @)")
     public_url: Optional[str] = Field(None, description="Configured public HTTPS base URL if any")
     operators_configured: bool = Field(default=False, description="True if at least one operator allowlist entry is configured")
+    default_runtime: Optional[str] = Field(default=None, description="Resolved default LLM execution runtime if configured")
 
 
 class AuthChallengeCreateResponse(BaseModel):

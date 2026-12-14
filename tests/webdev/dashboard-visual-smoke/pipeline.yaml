@@ -5,7 +5,7 @@ vars:
   skeleton_file: "testing/dashboard-visual-smoke/compiled-skeleton.yaml"
   out_scenario: "testing/dashboard-visual-smoke/scenario.yaml"
 defaults:
-  runtime: opencode
+  runtime: "${env:ALONG_PIPELINE_RUNTIME:-}"
   model: "${env:ALONG_OPENCODE_MODEL}"
   timeout: 300
 stages:

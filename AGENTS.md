@@ -62,4 +62,5 @@ This repository is **ActDim Along** (`actdim-along`) - the provider-agnostic age
 - **Migration**: `migrate_protocol.py` keeps destinations, union-merges append-only files, backs up to `.along/.migration-backup/`.
 - **Install**: `install.ps1 -Target all` / `install.bat` (Windows), `bash install.sh` (Unix); `-Uninstall` / `--uninstall`; manifest `~/.along/install-manifest.json`.
 - **Lifecycle**: Tests: `python .along/scripts/test.py`. Dev: `npm run dev`. Build: `npm run build`.
+- **Execution Runtime**: No implicit LLM fallback; configure explicitly via `along config set --runtime <name>` (`along config show` inspects repo/host provenance).
 - **Frontend** (`packages/dashboard-ui/`): Internal dashboard. Governed exclusively by `@actdim/ui-core` (`packages/dashboard-ui/node_modules/@actdim/ui-core/docs/INDEX.md`). Application-specific architecture: `[packages/dashboard-ui/docs/topic--architecture.md](./packages/dashboard-ui/docs/topic--architecture.md)`. NSwag client via `@actdim/msgmesh/adapters`, 100% typed (zero `any`/`as`).

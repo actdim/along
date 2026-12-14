@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import time
 import unittest
+from unittest import mock
 
 if not os.environ.get("ALONG_TEST_RUNNER"):
     raise SystemExit(
@@ -315,6 +316,172 @@ class TestOperatorAuthProvider(unittest.TestCase):
         self.assertTrue(auth.is_allowed_origin("https://ops.example.com:8443", "https://ops.example.com:8443/app"))
         self.assertFalse(auth.is_allowed_origin("https://evil.example.com", "https://ops.example.com:8443"))
         self.assertFalse(auth.is_allowed_origin("null"))
+
+
+class TestOperationalPrecedenceAndPreflight(unittest.TestCase):
+    """Verify operational defaults resolution, provenance, precedence, and preflight."""
+
+    def setUp(self) -> None:
+        self.repo = hermetic.make_repo_fixture(prefix="along-test-opdef-repo-")
+        self.host_dir = tempfile.mkdtemp(prefix="along-test-opdef-host-")
+        self.global_along = os.path.join(self.host_dir, ".along")
+        os.makedirs(self.global_along, exist_ok=True)
+        self.env = {
+            "HOME": self.host_dir,
+            "USERPROFILE": self.host_dir,
+            "ALONG_HOME": self.global_along,
+        }
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.repo, ignore_errors=True)
+        shutil.rmtree(self.host_dir, ignore_errors=True)
+
+    def test_unconfigured_defaults_are_none_with_unset_provenance(self) -> None:
+        with mock.patch("shutil.which", return_value=None):
+            cfg = service_config.load_service_config(self.repo, environ=self.env)
+            resolved = service_config.resolve_operational_defaults(self.repo, environ=self.env)
+        self.assertIsNone(service_config.DEFAULT_RUNTIME)
+        self.assertIsNone(cfg.runtime)
+        self.assertIsNone(resolved.runtime)
+        self.assertIsNone(resolved.model)
+        self.assertIsNone(resolved.effort)
+        self.assertIsNone(resolved.binary)
+        self.assertEqual(resolved.runtime_source, "unset")
+        self.assertEqual(resolved.model_source, "unset")
+        self.assertEqual(resolved.effort_source, "unset")
+
+    def test_precedence_and_single_application_of_host_config_json(self) -> None:
+        repo_name = os.path.basename(os.path.realpath(self.repo))
+        # Rank 1: ~/.along/config.json
+        textio.write_text(
+            os.path.join(self.global_along, "config.json"),
+            '{"runtime": "claude-code", "model": "m-host-cfg", "effort": "low"}\n',
+        )
+        # Rank 2: ~/.along/service.yaml top-level
+        textio.write_text(
+            os.path.join(self.global_along, "service.yaml"),
+            "runtime: codex\nmodel: m-host-svc\n",
+        )
+        # Rank 3: Repo .along/config.yaml overrides Rank 1 and Rank 2
+        textio.write_text(
+            os.path.join(self.repo, ".along", "config.yaml"),
+            "runtime: opencode\n",
+        )
+
+        with mock.patch("shutil.which", return_value="/usr/bin/opencode"):
+            cfg = service_config.load_service_config(self.repo, environ=self.env)
+            resolved = service_config.resolve_operational_defaults(self.repo, environ=self.env)
+
+        self.assertEqual(cfg.runtime, "opencode")
+        self.assertEqual(cfg.model, "m-host-svc")
+        self.assertEqual(cfg.effort, "low")
+        self.assertEqual(resolved.runtime, "opencode")
+        self.assertEqual(resolved.runtime_source, "repo:.along/config.yaml")
+        self.assertEqual(resolved.model, "m-host-svc")
+        self.assertEqual(resolved.model_source, "host-service")
+        self.assertEqual(resolved.effort, "low")
+        self.assertEqual(resolved.effort_source, "host-config")
+        self.assertEqual(resolved.binary, "/usr/bin/opencode")
+
+        # Rank 4: host service.yaml repos.<repo_key> overrides repo
+        textio.write_text(
+            os.path.join(self.global_along, "service.yaml"),
+            "\n".join([
+                "runtime: codex",
+                "model: m-host-svc",
+                "repos:",
+                f"  {repo_name}:",
+                "    runtime: pi",
+            ]) + "\n",
+        )
+        with mock.patch("shutil.which", return_value="/usr/bin/pi"):
+            cfg4 = service_config.load_service_config(self.repo, environ=self.env)
+            res4 = service_config.resolve_operational_defaults(self.repo, environ=self.env)
+        self.assertEqual(cfg4.runtime, "pi")
+        self.assertEqual(res4.runtime, "pi")
+        self.assertEqual(res4.runtime_source, "host-repo")
+
+        # Rank 5: ALONG_PIPELINE_* overrides host-repo; ALONG_RUNTIME is ignored
+        env5 = dict(self.env)
+        env5["ALONG_RUNTIME"] = "codex"
+        env5["ALONG_PIPELINE_RUNTIME"] = "deepseek"
+        env5["ALONG_PIPELINE_MODEL"] = "deepseek-reasoner"
+        env5["ALONG_PIPELINE_EFFORT"] = "high"
+        with mock.patch("shutil.which", return_value="/usr/bin/dsh"):
+            cfg5 = service_config.load_service_config(self.repo, environ=env5)
+            res5 = service_config.resolve_operational_defaults(self.repo, environ=env5)
+        self.assertEqual(cfg5.runtime, "deepseek")
+        self.assertEqual(cfg5.model, "deepseek-reasoner")
+        self.assertEqual(cfg5.effort, "high")
+        self.assertEqual(res5.runtime_source, "env")
+        self.assertEqual(res5.model_source, "env")
+        self.assertEqual(res5.effort_source, "env")
+
+        # Rank 6: CLI overrides env
+        with mock.patch("shutil.which", return_value="/usr/bin/claude"):
+            cfg6 = service_config.load_service_config(
+                self.repo, environ=env5, cli_overrides={"runtime": "claude-code"}
+            )
+            res6 = service_config.resolve_operational_defaults(
+                self.repo, environ=env5, cli_overrides={"runtime": "claude-code"}
+            )
+        self.assertEqual(cfg6.runtime, "claude-code")
+        self.assertEqual(res6.runtime, "claude-code")
+        self.assertEqual(res6.runtime_source, "cli")
+
+    def test_role_resolution_inherits_and_overrides(self) -> None:
+        textio.write_text(
+            os.path.join(self.global_along, "config.json"),
+            '{"roles": {"reviewer": {"runtime": "claude-code", "effort": "max"}}}\n',
+        )
+        textio.write_text(
+            os.path.join(self.repo, ".along", "config.yaml"),
+            "\n".join([
+                "runtime: opencode",
+                "model: qwen-coder",
+                "roles:",
+                "  implementer:",
+                "    runtime: codex",
+                "    model: gpt-5",
+            ]) + "\n",
+        )
+        with mock.patch("shutil.which", return_value="/usr/bin/bin"):
+            scout = service_config.resolve_operational_defaults(self.repo, role="scout", environ=self.env)
+            impl = service_config.resolve_operational_defaults(self.repo, role="implementer", environ=self.env)
+            rev = service_config.resolve_operational_defaults(self.repo, role="reviewer", environ=self.env)
+
+        self.assertEqual(scout.runtime, "opencode")
+        self.assertEqual(scout.runtime_source, "repo:.along/config.yaml")
+        self.assertEqual(impl.runtime, "codex")
+        self.assertEqual(impl.model, "gpt-5")
+        self.assertEqual(impl.runtime_source, "repo:.along/config.yaml")
+        self.assertEqual(rev.runtime, "claude-code")
+        self.assertEqual(rev.runtime_source, "host-config")
+        self.assertEqual(rev.effort, "max")
+        self.assertEqual(rev.model, "qwen-coder")
+
+    def test_preflight_runtime_errors_and_binary_override(self) -> None:
+        with mock.patch("shutil.which", return_value=None):
+            unset_res = service_config.resolve_operational_defaults(self.repo, environ=self.env)
+            with self.assertRaises(service_config.RuntimeNotConfiguredError) as ctx_unset:
+                service_config.preflight_runtime(unset_res)
+            self.assertIn("along config set --runtime", str(ctx_unset.exception))
+
+            textio.write_text(os.path.join(self.repo, ".along", "config.yaml"), "runtime: codex\n")
+            missing_bin_res = service_config.resolve_operational_defaults(self.repo, environ=self.env)
+            with self.assertRaises(service_config.RuntimeNotConfiguredError) as ctx_bin:
+                service_config.preflight_runtime(missing_bin_res)
+            self.assertIn("codex", str(ctx_bin.exception))
+            self.assertIn("along config set --runtime", str(ctx_bin.exception))
+
+        # Explicit --binary override succeeds when found on PATH or as file
+        with mock.patch("shutil.which", side_effect=lambda name: f"/custom/{name}" if name == "my-codex" else None):
+            resolved = service_config.resolve_operational_defaults(self.repo, environ=self.env)
+            self.assertIsNone(resolved.binary)
+            self.assertEqual(
+                service_config.preflight_runtime(resolved, binary_override="my-codex"),
+                "/custom/my-codex",
+            )
 
 
 if __name__ == "__main__":

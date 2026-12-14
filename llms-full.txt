@@ -320,6 +320,7 @@ This repository is **ActDim Along** (`actdim-along`) - the provider-agnostic age
 - **Migration**: `migrate_protocol.py` keeps destinations, union-merges append-only files, backs up to `.along/.migration-backup/`.
 - **Install**: `install.ps1 -Target all` / `install.bat` (Windows), `bash install.sh` (Unix); `-Uninstall` / `--uninstall`; manifest `~/.along/install-manifest.json`.
 - **Lifecycle**: Tests: `python .along/scripts/test.py`. Dev: `npm run dev`. Build: `npm run build`.
+- **Execution Runtime**: No implicit LLM fallback; configure explicitly via `along config set --runtime <name>` (`along config show` inspects repo/host provenance).
 - **Frontend** (`packages/dashboard-ui/`): Internal dashboard. Governed exclusively by `@actdim/ui-core` (`packages/dashboard-ui/node_modules/@actdim/ui-core/docs/INDEX.md`). Application-specific architecture: `[packages/dashboard-ui/docs/topic--architecture.md](./packages/dashboard-ui/docs/topic--architecture.md)`. NSwag client via `@actdim/msgmesh/adapters`, 100% typed (zero `any`/`as`).
 
 ---
@@ -1543,9 +1544,33 @@ Displays an instant terminal summary of repository health, active in-flight issu
   along status
   ```
 
+### `along config`
+Inspects and configures operational execution defaults (`runtime`, `model`, `effort`, and per-role `roles.<role>.*`) across repository and host scopes (`scripts/alongkit/commands/config.py`). Security keys (`REPO_FORBIDDEN_SECURITY_KEYS`) and `profile` are refused with exit code `2` (security policy lives in `~/.along/service.yaml`; `autonomous` profile is environment-only).
+- **Operational Precedence (low to high)**:
+  1. `~/.along/config.json` (host-wide operational defaults, applied once; provenance `host-config`)
+  2. `~/.along/service.yaml` top-level / `--config` / `ALONG_SERVICE_CONFIG` (`host-service`)
+  3. Repo `along.json`, `along.yaml`, `.along/config.json`, `.along/config.yaml`, `.along/config.yml` (`repo:<relpath>`)
+  4. Host `service.yaml` `repos.<repo_key>` (`host-repo`)
+  5. Environment: `ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT` (`env`; `ALONG_RUNTIME` stays host-harness identity)
+  6. Explicit CLI / UI / API run overrides (`cli`)
+- **Subcommands**:
+  - `show [--role <role>] [--json]`: Print resolved `runtime`, `model`, `effort`, binary path, per-field provenance, and all contributing sources; warns when multiple repo files set the same key.
+  - `set [--scope repo|host] [--role <role>] [--runtime <name>] [--model <model>] [--effort <level>] [--json]`: Write `.along/config.yaml` (`--scope repo`, default, round-trip comment-preserving) or `~/.along/config.json` (`--scope host`, atomic write; never touches `~/.along/service.yaml`). Warns if the runtime binary is missing on `PATH` or if a higher-ranked source shadows the written key.
+  - `unset [--scope repo|host] [--role <role>] [--runtime] [--model] [--effort] [--json]`: Remove the specified operational keys from the target scope.
+- **Usage**:
+  ```bash
+  along config show
+  along config show --json
+  along config set --runtime claude-code
+  along config set --scope host --runtime codex --effort high
+  along config set --role implementer --runtime opencode --model deepseek-chat
+  along config unset --model
+  ```
+
 ### `along doctor`
 Validates repository compliance with the Along protocol. Audits `.along/` directory layout, `.gitattributes` merge drivers, and ADR header formatting.
 - **Runtime section**: names the runtime (`claude-code`, `cowork`, `antigravity`, `codex`, `cursor`, `dsh`, `opencode`, ...), the gate enforcement level (`mechanical` only when Along hooks are registered for that runtime, otherwise `advisory`), installed hook manifest coverage audits and explicit runtime narrowings (such as `RUNTIME_HOOK_NARROWINGS['cursor']`), the Python floor (3.10), a stale `.git/index.lock`, and a cross-OS or VM-mounted repository (worktrees unsafe). See the capability matrix in [Runtime Lifecycle Hooks & Mechanical Gates](./topic--runtime-hooks-and-gates.md).
+- **Execution runtime section**: reports the resolved execution `runtime`, `model`, `effort` with provenance and CLI binary availability; emits `[WARN]` with an `along config set` hint when unset or when the binary is missing on `PATH` (read-only repos remain green with exit code `0`).
 - **Vision & root notes**: warns about a root `VISION.md` next to `.along/`, an unresolved `along:imported-vision needs-restructure` section in `.along/VISION.md`, and root notes (`ROADMAP.md`, `ARCHITECTURE.md`, `SPEC.md`, `TODO.md`, `DESIGN.md`) that the agent must route into the Knowledge Base.
 - **Tracked diagnostics**: warns when files under any `.along/diagnostics/` are still tracked in git (committed before the directory ignored itself) and names `along migrate --apply` (or `git rm --cached`) as the fix.
 - **Nested installs**: warns about nested `.along/` contexts that sit in no nested git repository (possibly created per manifest folder by older versions) and lists them. It changes nothing: consolidating them into the root is a manual per-repository task. A deliberate nested context is silenced with `"subproject": {"intentional": true}` in its `.along/config.json`. See ADR `subproject-boundary-is-git-or-explicit-init`.
@@ -2130,21 +2155,22 @@ along run npm test
 ```
 
 ### `along orchestrate`
-Cross-runtime multi-agent supervisor orchestrator for tiered model workflows. Executes sequential multi-agent loops across heterogeneous CLI runtimes (claude, claude-code, codex, deepseek, dsh, opencode, generic).
+Cross-runtime multi-agent supervisor orchestrator for tiered model workflows. Executes sequential multi-agent loops across heterogeneous CLI runtimes (`claude`, `claude-code`, `codex`, `deepseek`, `deepseek-harness`, `dsh`, `opencode`, `pi`, `generic`). Non-dry runs fail fast in preflight before creating claims or worktrees if the effective runtime is unset or its binary is missing on `PATH` (configure via `along config set --runtime <name>`).
 
 - **Usage**:
   ```bash
   along orchestrate <slug> [options]
   ```
 - **Options**:
-  - `--dry-run`: Preview prompt payloads and simulated runs without launching processes.
+  - `--dry-run`: Preview prompt payloads and simulated runs without launching processes (succeeds even when runtime is `unset`).
   - `--max-retries <N>`: Maximum retry attempts per step (default: 3).
   - `--timeout <sec>`: Process timeout per role execution in seconds.
-  - `--scout <runtime>`: Runtime adapter for scout role (choices: claude, claude-code, codex, deepseek, dsh, opencode, generic).
+  - `--scout <runtime>`: Runtime adapter for scout role.
   - `--architect <runtime>`: Runtime adapter for architect role.
   - `--implementer <runtime>`: Runtime adapter for implementer role.
   - `--reviewer <runtime>`: Runtime adapter for reviewer role.
   - `--model <model>`: Default model override across roles.
+  - `--effort <level>`: Default reasoning effort override across roles.
   - `--skip-scout`: Skip scout research phase.
   - `--skip-architect`: Skip architect living plan phase.
   - `--force`: Force claim acquisition or execution restart.
@@ -3553,7 +3579,7 @@ roles:
     timeout: 600
 ```
 
-For a simple single-agent profile (`.along/orchestration/direct.yaml`):
+For a simple single-agent profile (`.along/orchestration/direct.yaml`), omit `runner.runtime` to inherit the configured operational default (or set `runtime` explicitly):
 
 ```yaml
 name: "direct"
@@ -3561,7 +3587,6 @@ description: "Default single-agent fast path"
 mode: "direct"
 workspace: "inherit"
 runner:
-  runtime: "claude-code"
   model: "claude-3-7-sonnet"
   timeout: 1200
 ```
@@ -3570,32 +3595,24 @@ runner:
 
 ## 3. Data Flow & Execution Workflows
 
-### 3.1 Parameter Resolution Cascade
+### 3.1 Parameter Resolution Cascade & Operational Precedence
 
-Orchestration parameters resolve in strict order of precedence:
+Operational settings (`runtime`, `model`, `effort`, and per-role `roles.<role>.*`) resolve through `service_config.resolve_operational_defaults()` in strict low-to-high precedence:
 
-1. **CLI Overrides (Highest Precedence)**:
-   Flags passed directly to `along orchestrate <slug>`:
-   ```bash
-   along orchestrate <slug> --profile cross-tiered --model "claude-3-7-sonnet" --timeout 2400
-   ```
-2. **Issue Front-Matter**:
-   Specified in `.along/ISSUES/<slug>.md`:
-   ```yaml
-   ---
-   slug: core-compiler-refactor
-   orchestration: cross-tiered
-   ---
-   ```
-3. **Repository Profiles Directory**:
-   Matching `.along/orchestration/<name>.yaml` file.
-4. **Repository Default Configuration**:
-   Default profile specified in `along.yaml` or `.along/config.yaml`:
-   ```yaml
-   orchestration: "direct"
-   ```
-5. **Built-in Fallback (Lowest Precedence)**:
-   In-memory `direct` mode using the currently active agent runtime.
+1. **`~/.along/config.json`** (`host-config`): Host-wide defaults managed by `along config set --scope host`, applied once.
+2. **`~/.along/service.yaml` top-level / `--config` / `ALONG_SERVICE_CONFIG`** (`host-service`): Host-wide operator defaults.
+3. **Repository Configs** (`repo:<relpath>`): `along.json`, `along.yaml`, `.along/config.json`, `.along/config.yaml`, `.along/config.yml` (later file wins).
+4. **Host Per-Repo Block** (`host-repo`): `repos.<repo_key>` in `~/.along/service.yaml`, allowing a VPS operator to pin settings per repository.
+5. **Environment Variables** (`env`): `ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT` from the merged env map (process env > host `.env` > repo `.env`). `ALONG_RUNTIME` is never used for execution selection; it identifies the host harness.
+6. **CLI / UI / API Overrides** (`cli`): Explicit flags (`--runtime`, `--model`, `--effort`, `--scout`, etc.) or `POST /api/runs` body overrides.
+
+Profile and role rules:
+- **No silent runtime fallback**: `DEFAULT_RUNTIME` is `None`. Unconfigured hosts/repos resolve `runtime: None` (`unset`). Implicit profiles (`direct`, `team-native`) and built-in pipeline templates (`webdev-verify`, `team-loop`) inherit the resolved default; explicitly selected multi-runtime profiles (such as `cross-tiered`) keep their declared per-role runtimes.
+- **Role resolution**: Effective `roles.<role>.{runtime,model,effort}` takes the highest-ranked role-specific setting across config layers (1-4), falling back to the resolved top-level value, with `env` (5) and `cli` (6) overrides on top.
+- **Fail-fast preflight**: Before creating claims, worktrees, or running preceding stages, `CrossRuntimeOrchestrator` (when `dry_run=False` and `runner_factory is None`), `PipelineOrchestrator` (for `kind == "agent"` stages), `RunnerDaemon` / `POST /api/runs` (HTTP `422`), and `along run <adapter>` verify that `runtime` is configured and its CLI binary exists (honoring `--binary`). Read-only Dashboard/KB/git commands and shell-only (`run:`) pipelines succeed without an LLM runtime.
+- **Migration for existing installs**: Restore the previous host-wide default on an existing VPS or workstation with `along config set --scope host --runtime claude-code`.
+
+Named orchestration profiles resolve in cascade order: CLI overrides -> Issue front-matter (`orchestration:`) -> `.along/orchestration/<name>.yaml` -> `along.yaml` / `.along/config.yaml` (`orchestration:`) -> built-in `direct` profile.
 
 ### 3.2 Phased Execution Lifecycle
 
@@ -5210,7 +5227,7 @@ flowchart TD
   - *Idempotent Managed Block*: Never overwrites custom human developer instructions in `AGENTS.md`; only refreshes the block between `<!-- BEGIN ALONG-PROTOCOL ... -->` and `<!-- END ALONG-PROTOCOL -->`.
   - *Core + On-Demand Reference*: the block is a small always-loaded core; situational procedure lives in the managed `.along/PROTOCOL.md` (rendered from `skills/along-init/protocol-reference.md` at FULL roots, refreshed only while it carries the managed marker), pulled via `/along-kb-search`. Both are rendered for the active gate strictness profile.
   - *Non-Destructive Initialization*: Creates directories and template files only if missing, preserving existing project history as well as existing `.cursor/rules/along.mdc` edits and unrelated files under `.cursor/`.
-  - *Deterministic Engine, Judgment by the Agent*: `along init` performs every mechanical step (FULL/REF protocol block bounded by the git working tree, hand-written `AGENTS.md` adoption under `## Project specifics`, create-only `.cursor/rules/along.mdc` at architecture roots, root `VISION.md` moved into `.along/VISION.md`, rule packs, merge drivers, hooks, migration). The agent then decomposes an imported VISION section, routes root notes (`ROADMAP.md`, `ARCHITECTURE.md`, ...) and runs the re-run dialog.
+  - *Deterministic Engine, Judgment by the Agent*: `along init` performs every mechanical step (FULL/REF protocol block bounded by the git working tree, hand-written `AGENTS.md` adoption under `## Project specifics`, create-only `.cursor/rules/along.mdc` at architecture roots, root `VISION.md` moved into `.along/VISION.md`, rule packs, merge drivers, hooks, migration). The agent then decomposes an imported VISION section, routes root notes (`ROADMAP.md`, `ARCHITECTURE.md`, ...), optionally configures execution runtime via `along config set` after asking the user, and runs the re-run dialog.
 - **Invocation Triggers**:
   - *Explicit*: `/along-init`, `install.ps1`, `install.sh`.
   - *Semantic / Automatic*: Triggered when an agent detects an uninitialized repository, missing `AGENTS.md`, or a user prompt like *"Set up Along in this repo"*, *"Initialize agent instructions"*.
@@ -5911,12 +5928,14 @@ All run state is persisted outside git history in `.along/.daemon/`:
 Security policy and secrets MUST NEVER reside in git-tracked repository files. Along strictly splits configuration into two isolated layers (`scripts/alongkit/service_config.py`):
 
 1. **Layer 1 - Repository Operational Defaults (`.along/config.yaml` / `.along/config.json`)**:
-   - Permitted keys: `runtime`, `model`, `effort`, `concurrency`, `worktree`, `poll_interval`, `max_command_age`, `conflict_window`, `profile` (plus `${env:...}` interpolation via `alongkit.envcfg`).
+   - Permitted keys: `runtime`, `model`, `effort`, `roles.<role>.{runtime,model,effort}`, `concurrency`, `worktree`, `poll_interval`, `max_command_age`, `conflict_window` (plus `${env:...}` interpolation via `alongkit.envcfg`). Manage safely via `along config set --runtime <name>`.
+   - Precedence: repo operational defaults override host-wide top-level settings in `~/.along/config.json` and `~/.along/service.yaml`, while host `service.yaml` `repos.<repo_key>` overrides repo defaults so a VPS operator can pin a repo runtime without modifying git-tracked files. Env vars (`ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT`) and explicit CLI/UI/API overrides rank highest.
    - Hard defense: security keys (`operators`, `cookie_secret`, `session_secret`, `bot_token`, `allowed_chats`, `allowed_users`, `chat_id`, `chat_ids`, `telegram_id`, `public_url`, `trusted_proxy`, `allow_insecure_bind`, `host`, `port`) found in repo-tracked files are **always ignored** and logged as warnings.
 
-2. **Layer 2 - Host-External Service Policy (`~/.along/service.yaml`, `~/.along/.env`, or `--config <path>`)**:
-   - Template reference: copy `.along/service.example.yaml` to `~/.along/service.yaml` (Linux/macOS) or `%USERPROFILE%\.along\service.yaml` (Windows) and apply restrictive permissions (`chmod 0600`).
+2. **Layer 2 - Host-External Service Policy (`~/.along/service.yaml`, `~/.along/config.json`, `~/.along/.env`, or `--config <path>`)**:
+   - Template reference: copy `.along/service.example.yaml` to `~/.along/service.yaml` (Linux/macOS) or `%USERPROFILE%\.along\service.yaml` (Windows) and apply restrictive permissions (`chmod 0600`). For host-wide operational defaults without editing `service.yaml`, run `along config set --scope host --runtime <name>`.
    - Defines `operators` allowlist (strict immutable numeric `telegram_id` entries; Telegram group `chat_id` alone NEVER grants command access), `bot_token`, `bot_username`, `cookie_secret`, `host` (default `127.0.0.1`), `port` (default `8787`), `public_url`, `trusted_proxy`, and per-repo concurrency/runtime overrides (`repos:`).
+   - **Explicit runtime preflight**: Along no longer falls back to `claude-code` silently. `along serve` / `along daemon start` emits a `[Warning]` on startup if no runtime is resolved or its binary is missing (read-only Dashboard/KB/git routes and `run:`-only pipelines remain operational); `POST /api/runs` returns HTTP `422` when an issue or agent-stage pipeline run has an unset runtime or missing binary. Existing VPS installs migrating from implicit defaults can run `along config set --scope host --runtime claude-code`.
 
 ```yaml
 # ~/.along/service.yaml (host-external, chmod 0600)

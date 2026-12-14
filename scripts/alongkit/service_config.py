@@ -26,6 +26,7 @@ if __name__ == "__main__":
 from dataclasses import dataclass, field
 import json
 import os
+import shutil
 import sys
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
@@ -37,7 +38,7 @@ DEFAULT_CONCURRENCY: int = 1
 DEFAULT_POLL_INTERVAL: float = 5.0
 DEFAULT_MAX_COMMAND_AGE: float = 600.0
 DEFAULT_CONFLICT_WINDOW: float = 60.0
-DEFAULT_RUNTIME: str = "claude-code"
+DEFAULT_RUNTIME: Optional[str] = None
 
 #: Security-sensitive keys that MUST NEVER be honored from repo-tracked config files.
 REPO_FORBIDDEN_SECURITY_KEYS: frozenset[str] = frozenset({
@@ -74,6 +75,45 @@ REPO_OPERATIONAL_KEYS: frozenset[str] = frozenset({
 })
 
 
+class RuntimeNotConfiguredError(ValueError):
+    """Raised when LLM execution is attempted without a configured runtime or CLI binary."""
+
+
+@dataclass(frozen=True)
+class OperationalSource:
+    """Configuration source inspected during operational default resolution."""
+
+    rank: int
+    provenance: str
+    path: Optional[str] = None
+    values: Tuple[Tuple[str, str], ...] = ()
+    role_values: Tuple[Tuple[str, Tuple[Tuple[str, str], ...]], ...] = ()
+
+
+@dataclass(frozen=True)
+class OperationalDefaults:
+    """Resolved operational runtime, model, effort, binary path, and per-field provenance."""
+
+    runtime: Optional[str] = None
+    model: Optional[str] = None
+    effort: Optional[str] = None
+    binary: Optional[str] = None
+    runtime_source: str = "unset"
+    model_source: str = "unset"
+    effort_source: str = "unset"
+    role: Optional[str] = None
+    sources: Tuple[OperationalSource, ...] = ()
+
+    @property
+    def provenance(self) -> Dict[str, str]:
+        """Return mapping of field name to provenance label."""
+        return {
+            "runtime": self.runtime_source,
+            "model": self.model_source,
+            "effort": self.effort_source,
+        }
+
+
 @dataclass(frozen=True)
 class OperatorEntry:
     """Authorized operator identity with immutable numeric platform IDs."""
@@ -88,7 +128,7 @@ class ServiceConfig:
     """Resolved two-layer daemon and dashboard host service configuration."""
 
     repo_root: str
-    runtime: str = DEFAULT_RUNTIME
+    runtime: Optional[str] = DEFAULT_RUNTIME
     model: Optional[str] = None
     effort: Optional[str] = None
     concurrency: int = DEFAULT_CONCURRENCY
@@ -290,14 +330,18 @@ def _coerce_port(value: Any) -> int:
 
 
 def _apply_operational(cfg: ServiceConfig, op_data: Mapping[str, Any]) -> None:
-    if "runtime" in op_data and str(op_data["runtime"]).strip():
-        cfg.runtime = str(op_data["runtime"]).strip().lower()
-    if "model" in op_data:
-        m = str(op_data["model"]).strip() if op_data["model"] is not None else ""
-        cfg.model = m or None
-    if "effort" in op_data:
-        e = str(op_data["effort"]).strip() if op_data["effort"] is not None else ""
-        cfg.effort = e or None
+    if "runtime" in op_data and op_data["runtime"] is not None:
+        rt = str(op_data["runtime"]).strip().lower()
+        if rt:
+            cfg.runtime = rt
+    if "model" in op_data and op_data["model"] is not None:
+        m = str(op_data["model"]).strip()
+        if m:
+            cfg.model = m
+    if "effort" in op_data and op_data["effort"] is not None:
+        e = str(op_data["effort"]).strip()
+        if e:
+            cfg.effort = e
     if "concurrency" in op_data and op_data["concurrency"] is not None:
         cfg.concurrency = _coerce_concurrency(op_data["concurrency"])
     if "worktree" in op_data and op_data["worktree"] is not None:
@@ -311,6 +355,81 @@ def _apply_operational(cfg: ServiceConfig, op_data: Mapping[str, Any]) -> None:
         cfg.max_command_age = float(op_data["max_command_age"])
     if "conflict_window" in op_data and op_data["conflict_window"] is not None:
         cfg.conflict_window = float(op_data["conflict_window"])
+
+
+def _extract_role_map(data: Mapping[str, Any]) -> Dict[str, Dict[str, str]]:
+    """Extract normalized per-role {runtime, model, effort} mappings from a config dict."""
+    out: Dict[str, Dict[str, str]] = {}
+
+    def _merge_role_entry(role_name: str, raw_entry: Any) -> None:
+        r_key = str(role_name).strip().lower()
+        if not r_key:
+            return
+        entry = out.setdefault(r_key, {})
+        if isinstance(raw_entry, str):
+            rt = raw_entry.strip().lower()
+            if rt:
+                entry["runtime"] = rt
+            return
+        if not isinstance(raw_entry, Mapping):
+            return
+        if raw_entry.get("runtime") is not None:
+            rt = str(raw_entry["runtime"]).strip().lower()
+            if rt:
+                entry["runtime"] = rt
+        if raw_entry.get("model") is not None:
+            m = str(raw_entry["model"]).strip()
+            if m:
+                entry["model"] = m
+        if raw_entry.get("effort") is not None:
+            e = str(raw_entry["effort"]).strip()
+            if e:
+                entry["effort"] = e
+
+    # Legacy `orchestration:` / `orchestrator:` inline role mappings (lowest within same file)
+    for orch_key in ("orchestrator", "orchestration"):
+        orch = data.get(orch_key)
+        if isinstance(orch, Mapping):
+            for k, v in orch.items():
+                if k == "roles" and isinstance(v, Mapping):
+                    for rn, rv in v.items():
+                        _merge_role_entry(str(rn), rv)
+                elif k not in REPO_OPERATIONAL_KEYS:
+                    _merge_role_entry(str(k), v)
+
+    # Nested section `roles:` (`service.roles`, `daemon.roles`)
+    for sec_name in ("daemon", "service"):
+        sec = data.get(sec_name)
+        if isinstance(sec, Mapping) and isinstance(sec.get("roles"), Mapping):
+            for rn, rv in sec["roles"].items():
+                _merge_role_entry(str(rn), rv)
+
+    # Canonical top-level `roles:` mapping (highest within same file)
+    roles_blk = data.get("roles")
+    if isinstance(roles_blk, Mapping):
+        for rn, rv in roles_blk.items():
+            _merge_role_entry(str(rn), rv)
+
+    return out
+
+
+def _extract_top_rme(data: Mapping[str, Any]) -> Dict[str, str]:
+    """Extract normalized top-level runtime, model, and effort values from operational blocks."""
+    op_data = _extract_operational_overrides(data)
+    out: Dict[str, str] = {}
+    if op_data.get("runtime") is not None:
+        rt = str(op_data["runtime"]).strip().lower()
+        if rt:
+            out["runtime"] = rt
+    if op_data.get("model") is not None:
+        m = str(op_data["model"]).strip()
+        if m:
+            out["model"] = m
+    if op_data.get("effort") is not None:
+        e = str(op_data["effort"]).strip()
+        if e:
+            out["effort"] = e
+    return out
 
 
 def parse_operators(raw_ops: Any, warnings: Optional[List[str]] = None) -> List[OperatorEntry]:
@@ -488,15 +607,103 @@ def _discover_host_config_files(
     return files
 
 
-def load_service_config(
+def _get_runner_class(runtime: str) -> Optional[Any]:
+    """Return BaseRunner subclass for runtime name, or None if unknown."""
+    rt = str(runtime or "").strip().lower()
+    if not rt:
+        return None
+    from .runner import AntigravityRunner, RUNNER_MAP
+
+    if rt in RUNNER_MAP:
+        return RUNNER_MAP[rt]
+    if rt in ("antigravity", "agy"):
+        return AntigravityRunner
+    return None
+
+
+def _is_explicit_executable_file(candidate: str) -> bool:
+    """Return True when candidate includes a path separator/drive and points to an existing file."""
+    if not candidate:
+        return False
+    has_sep = os.path.isabs(candidate) or os.path.sep in candidate or (bool(os.altsep) and os.altsep in candidate)
+    return has_sep and os.path.isfile(candidate)
+
+
+def resolve_runner_binary(
+    runtime: Optional[str],
+    *,
+    binary_override: Optional[str] = None,
+) -> Optional[str]:
+    """Resolve executable path for a runtime via its runner class, or None if not found."""
+    override = str(binary_override).strip() if binary_override is not None else ""
+    if override:
+        if _is_explicit_executable_file(override):
+            return os.path.abspath(override)
+        return shutil.which(override)
+
+    if not runtime:
+        return None
+    runner_cls = _get_runner_class(runtime)
+    if runner_cls is None:
+        return None
+
+    candidate = runner_cls(binary_path=None).resolve_binary()
+    if not candidate:
+        return None
+    found = shutil.which(candidate)
+    if found:
+        return found
+    if _is_explicit_executable_file(candidate):
+        return os.path.abspath(candidate)
+    return None
+
+
+def preflight_runtime(
+    resolved: OperationalDefaults,
+    *,
+    binary_override: Optional[str] = None,
+) -> str:
+    """Fail fast with RuntimeNotConfiguredError when runtime is unset or binary is missing."""
+    rt = (resolved.runtime or "").strip().lower()
+    if not rt:
+        raise RuntimeNotConfiguredError(
+            "No execution runtime is configured (runtime is unset). "
+            "Configure one with: along config set --runtime <name> [--scope repo|host] "
+            "(e.g. claude-code, codex, opencode, pi, deepseek), or pass --runtime <name>."
+        )
+    runner_cls = _get_runner_class(rt)
+    if runner_cls is None:
+        raise RuntimeNotConfiguredError(
+            f"Unsupported execution runtime '{rt}'. "
+            "Configure a valid runtime with: along config set --runtime <name> [--scope repo|host]."
+        )
+    override = str(binary_override).strip() if binary_override is not None else ""
+    binary = resolve_runner_binary(rt, binary_override=override) if override else resolved.binary
+    if not binary:
+        target_desc = override or runner_cls.default_binary
+        raise RuntimeNotConfiguredError(
+            f"Execution runtime '{rt}' binary '{target_desc}' was not found on PATH. "
+            f"Install '{target_desc}' or switch runtime with: along config set --runtime <name> [--scope repo|host]."
+        )
+    return binary
+
+
+def _collect_config_layers(
     repo_root: Optional[str] = None,
     *,
     service_config_path: Optional[str] = None,
     global_dir: Optional[str] = None,
     environ: Optional[Mapping[str, str]] = None,
-    cli_overrides: Optional[Mapping[str, Any]] = None,
-) -> ServiceConfig:
-    """Resolve complete two-layer ServiceConfig with strict repo/host security separation."""
+) -> Tuple[
+    str,
+    Optional[str],
+    Dict[str, str],
+    List[Tuple[str, Dict[str, Any]]],
+    List[Tuple[str, Dict[str, Any]]],
+    List[Tuple[str, str, Dict[str, Any]]],
+    List[str],
+]:
+    """Load env map, host config.json, host service files, and repo config files."""
     root = repo.canonical_path(repo_root) if repo_root else (repo.find_repo_root() or os.getcwd())
     resolved_global = resolve_global_dir(environ=environ, global_dir=global_dir)
 
@@ -510,25 +717,27 @@ def load_service_config(
         extra_dirs=extra_dirs,
     )
 
-    cfg = ServiceConfig(repo_root=root)
-
-    # 1. Host global config.json base operational layer (lowest precedence)
+    warnings: List[str] = []
     host_files = _discover_host_config_files(
         resolved_global=resolved_global,
         service_config_path=service_config_path,
         env_map=env_map,
     )
-    parsed_hosts: List[Tuple[str, Dict[str, Any]]] = []
+    host_config_norm = (
+        os.path.normcase(os.path.abspath(os.path.join(resolved_global, "config.json")))
+        if resolved_global
+        else None
+    )
+    host_config_entries: List[Tuple[str, Dict[str, Any]]] = []
+    host_service_entries: List[Tuple[str, Dict[str, Any]]] = []
     for hpath in host_files:
         raw_data = _parse_config_file(hpath)
         interp = envcfg.interpolate_data(raw_data, env_map)
-        parsed_hosts.append((hpath, interp))
+        if host_config_norm and os.path.normcase(os.path.abspath(hpath)) == host_config_norm:
+            host_config_entries.append((hpath, interp))
+        else:
+            host_service_entries.append((hpath, interp))
 
-    # Apply global ~/.along/config.json operational defaults first if present
-    if parsed_hosts and os.path.basename(parsed_hosts[0][0]) == "config.json" and resolved_global and os.path.dirname(parsed_hosts[0][0]) == resolved_global:
-        _apply_operational(cfg, _extract_operational_overrides(parsed_hosts[0][1]))
-
-    # 2. Layer 1: Repo-tracked operational defaults (.along/config.*) - NEVER security keys
     state_dir = repo.state_dir(root)
     repo_candidates = [
         os.path.join(root, "along.json"),
@@ -537,27 +746,264 @@ def load_service_config(
         os.path.join(state_dir, "config.yaml"),
         os.path.join(state_dir, "config.yml"),
     ]
+    repo_entries: List[Tuple[str, str, Dict[str, Any]]] = []
     for rpath in repo_candidates:
         if not os.path.isfile(rpath):
             continue
         try:
             raw_repo = _parse_config_file(rpath)
         except ValueError as exc:
-            cfg.warnings.append(str(exc))
+            warnings.append(str(exc))
             continue
         interp_repo = envcfg.interpolate_data(raw_repo, env_map)
-        rel_label = repo.canonical_relpath(rpath, root)
-        _scan_repo_security_keys(interp_repo, rel_label, cfg.warnings)
+        rel_label = repo.canonical_relpath(rpath, root).replace("\\", "/")
+        _scan_repo_security_keys(interp_repo, rel_label, warnings)
+        repo_entries.append((rpath, rel_label, interp_repo))
+
+    return root, resolved_global, env_map, host_config_entries, host_service_entries, repo_entries, warnings
+
+
+def resolve_operational_defaults(
+    repo_root: Optional[str] = None,
+    *,
+    role: Optional[str] = None,
+    environ: Optional[Mapping[str, str]] = None,
+    global_dir: Optional[str] = None,
+    cli_overrides: Optional[Mapping[str, Any]] = None,
+    service_config_path: Optional[str] = None,
+) -> OperationalDefaults:
+    """Resolve effective operational runtime, model, effort, binary, and provenance.
+
+    Precedence (low -> high):
+      1. ~/.along/config.json (applied once)                 -> provenance 'host-config'
+      2. ~/.along/service.yaml top-level / --config / env    -> provenance 'host-service'
+      3. Repo along.* / .along/config.*                      -> provenance 'repo:<relpath>'
+      4. Host service.yaml repos.<repo_key>                  -> provenance 'host-repo'
+      5. Env: ALONG_PIPELINE_{RUNTIME,MODEL,EFFORT}          -> provenance 'env'
+      6. Explicit cli_overrides                              -> provenance 'cli'
+    """
+    root, _resolved_global, env_map, host_config_entries, host_service_entries, repo_entries, _warnings = (
+        _collect_config_layers(
+            repo_root=repo_root,
+            service_config_path=service_config_path,
+            global_dir=global_dir,
+            environ=environ,
+        )
+    )
+
+    role_key = str(role).strip().lower() if role is not None and str(role).strip() else None
+    sources: List[OperationalSource] = []
+
+    top_values: Dict[str, Optional[str]] = {"runtime": None, "model": None, "effort": None}
+    top_sources: Dict[str, str] = {"runtime": "unset", "model": "unset", "effort": "unset"}
+    role_values: Dict[str, Optional[str]] = {"runtime": None, "model": None, "effort": None}
+    role_sources: Dict[str, str] = {"runtime": "unset", "model": "unset", "effort": "unset"}
+
+    def _record_layer(rank: int, prov: str, path: Optional[str], data: Mapping[str, Any]) -> None:
+        top_rme = _extract_top_rme(data)
+        roles_rme = _extract_role_map(data)
+        for field_name, val in top_rme.items():
+            top_values[field_name] = val
+            top_sources[field_name] = prov
+        if role_key and role_key in roles_rme:
+            for field_name, val in roles_rme[role_key].items():
+                role_values[field_name] = val
+                role_sources[field_name] = prov
+        if top_rme or roles_rme:
+            role_tuple = tuple(
+                (rk, tuple(sorted(rv.items()))) for rk, rv in sorted(roles_rme.items())
+            )
+            sources.append(
+                OperationalSource(
+                    rank=rank,
+                    provenance=prov,
+                    path=path,
+                    values=tuple(sorted(top_rme.items())),
+                    role_values=role_tuple,
+                )
+            )
+
+    # Rank 1: ~/.along/config.json (applied once)
+    for hpath, hdata in host_config_entries:
+        _record_layer(1, "host-config", hpath, hdata)
+
+    # Rank 2: ~/.along/service.yaml top-level / ALONG_SERVICE_CONFIG / --config
+    for hpath, hdata in host_service_entries:
+        _record_layer(2, "host-service", hpath, hdata)
+
+    # Rank 3: Repo configs in ascending priority order
+    for rpath, rel_label, rdata in repo_entries:
+        _record_layer(3, f"repo:{rel_label}", rpath, rdata)
+
+    # Rank 4: Host repos.<repo_key> overrides
+    for hpath, hdata in host_config_entries + host_service_entries:
+        repo_match = _match_repo_entry(hdata.get("repos"), root)
+        if repo_match is not None:
+            _record_layer(4, "host-repo", hpath, repo_match)
+
+    # Combine config file layers (Ranks 1..4): role-specific value > top-level config value
+    eff_values: Dict[str, Optional[str]] = {}
+    eff_sources: Dict[str, str] = {}
+    for field_name in ("runtime", "model", "effort"):
+        if role_key and role_values[field_name] is not None:
+            eff_values[field_name] = role_values[field_name]
+            eff_sources[field_name] = role_sources[field_name]
+        else:
+            eff_values[field_name] = top_values[field_name]
+            eff_sources[field_name] = top_sources[field_name]
+
+    # Rank 5: Env ALONG_PIPELINE_{RUNTIME,MODEL,EFFORT}
+    env_vals: Dict[str, str] = {}
+    env_rt = (env_map.get("ALONG_PIPELINE_RUNTIME") or "").strip().lower()
+    if env_rt:
+        env_vals["runtime"] = env_rt
+    env_model = (env_map.get("ALONG_PIPELINE_MODEL") or "").strip()
+    if env_model:
+        env_vals["model"] = env_model
+    env_effort = (env_map.get("ALONG_PIPELINE_EFFORT") or "").strip()
+    if env_effort:
+        env_vals["effort"] = env_effort
+    for field_name, val in env_vals.items():
+        eff_values[field_name] = val
+        eff_sources[field_name] = "env"
+    if env_vals:
+        sources.append(
+            OperationalSource(
+                rank=5,
+                provenance="env",
+                path=None,
+                values=tuple(sorted(env_vals.items())),
+            )
+        )
+
+    # Rank 6: Explicit CLI / UI / API overrides
+    if cli_overrides:
+        cli_top: Dict[str, str] = {}
+        if cli_overrides.get("runtime"):
+            rt = str(cli_overrides["runtime"]).strip().lower()
+            if rt:
+                cli_top["runtime"] = rt
+        if cli_overrides.get("model"):
+            m = str(cli_overrides["model"]).strip()
+            if m:
+                cli_top["model"] = m
+        if cli_overrides.get("effort"):
+            e = str(cli_overrides["effort"]).strip()
+            if e:
+                cli_top["effort"] = e
+
+        for field_name, val in cli_top.items():
+            eff_values[field_name] = val
+            eff_sources[field_name] = "cli"
+
+        cli_role_vals: Dict[str, str] = {}
+        if role_key:
+            roles_ovr = cli_overrides.get("roles")
+            role_entry = roles_ovr.get(role_key) if isinstance(roles_ovr, Mapping) else None
+            if role_entry is None and role_key in cli_overrides:
+                role_entry = cli_overrides.get(role_key)
+            if isinstance(role_entry, str):
+                rt = role_entry.strip().lower()
+                if rt:
+                    cli_role_vals["runtime"] = rt
+            elif isinstance(role_entry, Mapping):
+                if role_entry.get("runtime"):
+                    rt = str(role_entry["runtime"]).strip().lower()
+                    if rt:
+                        cli_role_vals["runtime"] = rt
+                if role_entry.get("model"):
+                    m = str(role_entry["model"]).strip()
+                    if m:
+                        cli_role_vals["model"] = m
+                if role_entry.get("effort"):
+                    e = str(role_entry["effort"]).strip()
+                    if e:
+                        cli_role_vals["effort"] = e
+            for field_name, val in cli_role_vals.items():
+                eff_values[field_name] = val
+                eff_sources[field_name] = "cli"
+
+        if cli_top or cli_role_vals:
+            role_tuple = (
+                ((role_key, tuple(sorted(cli_role_vals.items()))),)
+                if role_key and cli_role_vals
+                else ()
+            )
+            sources.append(
+                OperationalSource(
+                    rank=6,
+                    provenance="cli",
+                    path=None,
+                    values=tuple(sorted(cli_top.items())),
+                    role_values=role_tuple,
+                )
+            )
+
+    binary = resolve_runner_binary(eff_values["runtime"])
+    return OperationalDefaults(
+        runtime=eff_values["runtime"],
+        model=eff_values["model"],
+        effort=eff_values["effort"],
+        binary=binary,
+        runtime_source=eff_sources["runtime"],
+        model_source=eff_sources["model"],
+        effort_source=eff_sources["effort"],
+        role=role_key,
+        sources=tuple(sources),
+    )
+
+
+def load_service_config(
+    repo_root: Optional[str] = None,
+    *,
+    service_config_path: Optional[str] = None,
+    global_dir: Optional[str] = None,
+    environ: Optional[Mapping[str, str]] = None,
+    cli_overrides: Optional[Mapping[str, Any]] = None,
+) -> ServiceConfig:
+    """Resolve complete two-layer ServiceConfig with strict repo/host security separation."""
+    root, _resolved_global, env_map, host_config_entries, host_service_entries, repo_entries, warnings = (
+        _collect_config_layers(
+            repo_root=repo_root,
+            service_config_path=service_config_path,
+            global_dir=global_dir,
+            environ=environ,
+        )
+    )
+
+    cfg = ServiceConfig(repo_root=root, warnings=list(warnings))
+
+    # Rank 1: Host global ~/.along/config.json (applied ONCE)
+    for _hpath, hdata in host_config_entries:
+        _apply_host_section(cfg, hdata)
+
+    # Rank 2: Host service files top-level (~/.along/service.yaml, ALONG_SERVICE_CONFIG, --config)
+    for _hpath, hdata in host_service_entries:
+        _apply_host_section(cfg, hdata)
+
+    # Rank 3: Repo-tracked operational defaults (.along/config.*) - NEVER security keys
+    for _rpath, _rel_label, interp_repo in repo_entries:
         _apply_operational(cfg, _extract_operational_overrides(interp_repo))
 
-    # 3. Layer 2: Host-external config files (top-level + matching repos.<repo_key>)
-    for _hpath, hdata in parsed_hosts:
-        _apply_host_section(cfg, hdata)
+    # Rank 4: Host per-repo overrides (repos.<repo_key>)
+    for _hpath, hdata in host_config_entries + host_service_entries:
         repo_match = _match_repo_entry(hdata.get("repos"), root)
         if repo_match is not None:
             _apply_host_section(cfg, repo_match)
 
-    # 4. Authoritative host/repo .env + process environment overrides
+    # Rank 5: Authoritative host/repo .env + process environment overrides
+    env_rt = (env_map.get("ALONG_PIPELINE_RUNTIME") or "").strip().lower()
+    if env_rt:
+        cfg.runtime = env_rt
+
+    env_model = (env_map.get("ALONG_PIPELINE_MODEL") or "").strip()
+    if env_model:
+        cfg.model = env_model
+
+    env_effort = (env_map.get("ALONG_PIPELINE_EFFORT") or "").strip()
+    if env_effort:
+        cfg.effort = env_effort
+
     env_tok = (env_map.get("TELEGRAM_BOT_TOKEN") or env_map.get("ALONG_TELEGRAM_BOT_TOKEN") or "").strip()
     if env_tok:
         cfg.bot_token = env_tok
@@ -620,7 +1066,7 @@ def load_service_config(
         except (ValueError, TypeError):
             pass
 
-    # 5. CLI / explicit programmatic overrides (highest precedence)
+    # Rank 6: CLI / explicit programmatic overrides (highest precedence)
     if cli_overrides:
         if cli_overrides.get("runtime"):
             cfg.runtime = str(cli_overrides["runtime"]).strip().lower()
@@ -674,14 +1120,20 @@ __all__ = [
     "DEFAULT_POLL_INTERVAL",
     "DEFAULT_PORT",
     "DEFAULT_RUNTIME",
+    "OperationalDefaults",
+    "OperationalSource",
     "OperatorEntry",
     "REPO_FORBIDDEN_SECURITY_KEYS",
     "REPO_OPERATIONAL_KEYS",
+    "RuntimeNotConfiguredError",
     "ServiceConfig",
     "load_service_config",
     "load_service_env",
     "log_config_warnings",
     "normalize_numeric_id",
     "parse_operators",
+    "preflight_runtime",
     "resolve_global_dir",
+    "resolve_operational_defaults",
+    "resolve_runner_binary",
 ]

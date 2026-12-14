@@ -36,7 +36,7 @@ import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 import uuid
 
-from . import entities, envcfg, frontmatter, handoff, orchestration_profiles, proc, profiles, repo, session, textio
+from . import entities, envcfg, frontmatter, handoff, orchestration_profiles, proc, profiles, repo, service_config, session, textio
 from .runner import BaseRunner, RunResult, get_runner
 from .webdev import steps as webdev_steps
 
@@ -60,18 +60,10 @@ DEFAULT_TIMEOUT: int = 1800
 CLAIM_TTL_MARGIN_SECONDS: int = 300
 
 DEFAULT_ROLES: Dict[str, Dict[str, Any]] = {
-    "scout": {
-        "runtime": "claude-code",
-    },
-    "architect": {
-        "runtime": "claude-code",
-    },
-    "implementer": {
-        "runtime": "claude-code",
-    },
-    "reviewer": {
-        "runtime": "claude-code",
-    },
+    "scout": {},
+    "architect": {},
+    "implementer": {},
+    "reviewer": {},
 }
 
 
@@ -81,8 +73,6 @@ def load_role_config(
     profile: Optional[str] = None,
 ) -> Dict[str, Dict[str, Any]]:
     """Load role-to-runtime configuration from repo config, named profile, or defaults with overrides."""
-    from . import orchestration_profiles
-
     root = repo_root or repo.find_repo_root()
     profile_data = orchestration_profiles.resolve_orchestration_profile(
         name=profile,
@@ -95,6 +85,19 @@ def load_role_config(
         for r_name in SUPPORTED_ROLES:
             if r_name in roles and isinstance(roles[r_name], dict):
                 config[r_name] = dict(roles[r_name])
+    for r_name in SUPPORTED_ROLES:
+        r_cfg = config.setdefault(r_name, {})
+        if not r_cfg.get("runtime"):
+            resolved = service_config.resolve_operational_defaults(
+                root,
+                role=r_name,
+                cli_overrides=overrides,
+            )
+            r_cfg["runtime"] = resolved.runtime
+            if r_cfg.get("model") is None and resolved.model is not None:
+                r_cfg["model"] = resolved.model
+            if r_cfg.get("effort") is None and resolved.effort is not None:
+                r_cfg["effort"] = resolved.effort
     return config
 
 
@@ -269,10 +272,33 @@ class CrossRuntimeOrchestrator:
             result["step"] = step
         return result
 
+    def _preflight_roles(self, roles: List[str]) -> None:
+        """Fail fast before side effects when dry_run=False and runner_factory is None."""
+        if self.dry_run or self.runner_factory is not None:
+            return
+        for role in roles:
+            r_cfg = self.role_config.get(role, {})
+            rt = r_cfg.get("runtime")
+            resolved = service_config.OperationalDefaults(
+                runtime=rt,
+                model=r_cfg.get("model"),
+                effort=r_cfg.get("effort"),
+                binary=service_config.resolve_runner_binary(rt),
+                role=role,
+            )
+            service_config.preflight_runtime(resolved)
+
     def _instantiate_runner(self, role: str) -> BaseRunner:
         """Instantiate configured runner adapter for a given role."""
         r_cfg = self.role_config.get(role, {})
-        runtime = r_cfg.get("runtime", "claude-code")
+        runtime = r_cfg.get("runtime")
+        if not runtime:
+            if self.runner_factory is not None:
+                runtime = "generic"
+            else:
+                service_config.preflight_runtime(
+                    service_config.OperationalDefaults(runtime=None, role=role)
+                )
         model = r_cfg.get("model")
         extra_args = r_cfg.get("args") or []
         r_timeout = self._role_timeout(role)
@@ -307,6 +333,7 @@ class CrossRuntimeOrchestrator:
 
     def run_scout_phase(self) -> Dict[str, Any]:
         """Execute Phase 1: Scout / Research."""
+        self._preflight_roles(["scout"])
         st = session.load_state(self.repo_root, self.slug)
         if not st:
             st = session.init_session(self.repo_root, self.slug, execution_mode="role-based")
@@ -368,6 +395,7 @@ class CrossRuntimeOrchestrator:
 
     def run_architect_phase(self) -> Dict[str, Any]:
         """Execute Phase 2: Architect / Living Plan."""
+        self._preflight_roles(["architect"])
         session.set_session_phase(self.repo_root, phase="planning", slug=self.slug)
         brief = handoff.generate_brief(self.repo_root, self.slug, role="architect")
         if not self._renew_claim("architect"):
@@ -579,7 +607,7 @@ class CrossRuntimeOrchestrator:
             entry: Dict[str, Any] = {
                 "phase": phase,
                 "role": role,
-                "runtime": r_cfg.get("runtime", "claude-code"),
+                "runtime": r_cfg.get("runtime"),
                 "model": r_cfg.get("model"),
                 "timeout": self._role_timeout(role),
             }
@@ -612,6 +640,7 @@ class CrossRuntimeOrchestrator:
 
     def run_step_loop(self) -> Dict[str, Any]:
         """Execute Phase 3 & 4: Implementer & Reviewer Step Loop."""
+        self._preflight_roles(["implementer", "reviewer"])
         st = session.load_state(self.repo_root, self.slug)
         if not st:
             st = session.init_session(self.repo_root, self.slug, execution_mode="role-based")
@@ -921,6 +950,25 @@ class CrossRuntimeOrchestrator:
                 detail=f"Dry-run issue '{self.slug}' completed",
             )
             return preview_res
+
+        eff_skip_scout = skip_scout
+        eff_skip_arch = skip_architect
+        if self.resume:
+            st_cur = session.load_state(self.repo_root, self.slug) or {}
+            research_file = os.path.join(session.get_session_dir(self.repo_root, self.slug), "research.md")
+            if st_cur.get("phase") in ("planning", "execution") or (
+                os.path.isfile(research_file) and not session.is_scaffold_research(textio.read_text(research_file, strict=False))
+            ):
+                eff_skip_scout = True
+            if st_cur.get("plan_approved") or session.issue_plan_state(self.repo_root, self.slug) == session.PLAN_READY:
+                eff_skip_arch = True
+        roles_to_run: List[str] = []
+        if not eff_skip_scout:
+            roles_to_run.append("scout")
+        if not eff_skip_arch and session.issue_plan_state(self.repo_root, self.slug) != session.PLAN_READY:
+            roles_to_run.append("architect")
+        roles_to_run.extend(["implementer", "reviewer"])
+        self._preflight_roles(roles_to_run)
 
         # An issue run straight from the daemon has no blackboard yet; the claim lives in it.
         if session.load_state(self.repo_root, self.slug) is None and session.issue_file(self.repo_root, self.slug):
@@ -1480,7 +1528,15 @@ class PipelineOrchestrator:
         stage: Dict[str, Any],
         working_dir: str,
     ) -> BaseRunner:
-        runtime = str(stage.get("runtime") or "claude-code").strip().lower()
+        raw_rt = stage.get("runtime")
+        runtime = str(raw_rt).strip().lower() if raw_rt else ""
+        if not runtime:
+            if self.runner_factory is not None:
+                runtime = "generic"
+            else:
+                service_config.preflight_runtime(
+                    service_config.OperationalDefaults(runtime=None, role=stage.get("role"))
+                )
         model = stage.get("model")
         effort = stage.get("effort")
         extra_args = list(stage.get("args") or [])
@@ -1529,7 +1585,10 @@ class PipelineOrchestrator:
         for stage in self.config.get("stages") or []:
             if str(stage.get("kind")) != "agent":
                 continue
-            runtime = str(stage.get("runtime") or "claude-code").strip().lower()
+            raw_rt = stage.get("runtime")
+            runtime = str(raw_rt).strip().lower() if raw_rt else ""
+            if not runtime:
+                continue
             runner_cls = AntigravityRunner if runtime in ("antigravity", "agy") else RUNNER_MAP.get(runtime)
             if runner_cls is None:
                 continue
@@ -1658,6 +1717,20 @@ class PipelineOrchestrator:
                 )
             start_idx = id_to_index[effective_from]
 
+        if not self.dry_run and self.runner_factory is None:
+            for stage in stages[start_idx:]:
+                if str(stage.get("kind")) != "agent":
+                    continue
+                rt = stage.get("runtime")
+                resolved = service_config.OperationalDefaults(
+                    runtime=rt,
+                    model=stage.get("model"),
+                    effort=stage.get("effort"),
+                    binary=service_config.resolve_runner_binary(rt),
+                    role=stage.get("role"),
+                )
+                service_config.preflight_runtime(resolved)
+
         can_handle_signals = threading.current_thread() is threading.main_thread()
         old_sigint = None
         old_sigterm = None
@@ -1725,7 +1798,11 @@ class PipelineOrchestrator:
                 attempt_counts[stage_id] = attempt
                 working_dir = self._resolve_working_dir(stage)
                 stage_timeout = int(stage.get("timeout") or orchestration_profiles.DEFAULT_TIMEOUT)
-                rt_name = "shell" if kind == "run" else str(stage.get("runtime") or "claude-code")
+                rt_name = (
+                    "shell"
+                    if kind == "run"
+                    else (str(stage.get("runtime")).strip().lower() if stage.get("runtime") else "unset")
+                )
                 model_name = stage.get("model") if kind == "agent" else None
                 effort_name = stage.get("effort") if kind == "agent" else None
 
@@ -1802,90 +1879,97 @@ class PipelineOrchestrator:
                         missing_dry = []
 
                     runner: Optional[BaseRunner] = None
-                    if not stage_failed:
-                        try:
-                            runner = self._instantiate_stage_runner(stage, working_dir)
-                        except (TypeError, ValueError, OSError) as exc:
-                            stage_failed = True
-                            failure_reason = f"Cannot start runtime for stage '{stage_id}': {exc}"
-                    if not stage_failed and runner is not None:
-                        record = runner.execute_run(
-                            brief=brief,
-                            role=str(stage.get("role") or stage_id),
-                            model=model_name,
-                            effort=effort_name,
-                            timeout=stage_timeout,
-                            step=idx + 1,
-                            dry_run=self.dry_run,
-                        )
-                        self.execution_log.append({"stage_id": stage_id, "attempt": attempt, "record": record})
-                        outcome = str(record.get("outcome") or "")
-                        text_output = (
-                            str(getattr(runner.last_result, "text", "") or "")
-                            if runner.last_result is not None
-                            else ""
-                        ) or str(record.get("text") or "")
-                        if not text_output and runner.last_result is not None and not self.dry_run:
-                            text_output = str(runner.last_result.stdout or "")
-
-                        if self.dry_run:
-                            stage_entry["status"] = "dry-run"
-                            stage_entry["command"] = record.get("command")
-                            stage_entry["brief_bytes"] = len(brief.encode("utf-8"))
-                            if missing_dry:
-                                stage_entry["missing_context_files"] = missing_dry
-                        elif outcome == "needs-input":
-                            ni_msg = text_output.strip() or "Stage requested operator input (needs-input)"
-                            if profiles.autonomous_from_env() or not bool(stage.get("interactive", False)):
+                    if self.dry_run and self.runner_factory is None and not stage.get("runtime"):
+                        stage_entry["status"] = "dry-run"
+                        stage_entry["command"] = None
+                        stage_entry["brief_bytes"] = len(brief.encode("utf-8"))
+                        if missing_dry:
+                            stage_entry["missing_context_files"] = missing_dry
+                    else:
+                        if not stage_failed:
+                            try:
+                                runner = self._instantiate_stage_runner(stage, working_dir)
+                            except (TypeError, ValueError, OSError) as exc:
                                 stage_failed = True
-                                bypass_on_fail = True
-                                stage_entry["detail"] = ni_msg
-                                failure_reason = (
-                                    f"Stage '{stage_id}' requires interactive operator input in unattended run"
-                                )
-                            else:
-                                needs_input = True
-                                failure_reason = ni_msg
-                        elif outcome == "timeout":
-                            stage_failed = True
-                            stage_timed_out = True
-                            failure_reason = f"Agent stage '{stage_id}' timed out after {stage_timeout}s"
-                        elif outcome != "done":
-                            err_detail = (
-                                str(runner.last_result.stderr or "").strip()
+                                failure_reason = f"Cannot start runtime for stage '{stage_id}': {exc}"
+                        if not stage_failed and runner is not None:
+                            record = runner.execute_run(
+                                brief=brief,
+                                role=str(stage.get("role") or stage_id),
+                                model=model_name,
+                                effort=effort_name,
+                                timeout=stage_timeout,
+                                step=idx + 1,
+                                dry_run=self.dry_run,
+                            )
+                            self.execution_log.append({"stage_id": stage_id, "attempt": attempt, "record": record})
+                            outcome = str(record.get("outcome") or "")
+                            text_output = (
+                                str(getattr(runner.last_result, "text", "") or "")
                                 if runner.last_result is not None
                                 else ""
-                            )
-                            stage_failed = True
-                            failure_reason = (
-                                err_detail
-                                or text_output.strip()
-                                or f"Agent stage '{stage_id}' failed (exit code {record.get('exit_code')})"
-                            )
-                        else:
-                            output_spec = stage.get("output_file")
-                            written_out_path: Optional[str] = None
-                            if output_spec:
-                                written_out_path = self._resolve_output_path(str(output_spec), working_dir)
-                                extract_mode = str(stage.get("extract") or "raw").strip().lower()
-                                try:
-                                    if not text_output.strip() and os.path.isfile(written_out_path) and extract_mode == "raw":
-                                        pass
-                                    else:
-                                        payload = self._extract_payload(text_output, extract_mode)
-                                        textio.write_text(written_out_path, payload, newline="\n")
-                                except (ValueError, OSError) as exc:
-                                    stage_failed = True
-                                    failure_reason = str(exc)
+                            ) or str(record.get("text") or "")
+                            if not text_output and runner.last_result is not None and not self.dry_run:
+                                text_output = str(runner.last_result.stdout or "")
 
-                            if not stage_failed and stage.get("expect_verdict"):
-                                ok_verdict, verdict_msg = self._check_verdict(text_output, written_out_path)
-                                if not ok_verdict:
+                            if self.dry_run:
+                                stage_entry["status"] = "dry-run"
+                                stage_entry["command"] = record.get("command")
+                                stage_entry["brief_bytes"] = len(brief.encode("utf-8"))
+                                if missing_dry:
+                                    stage_entry["missing_context_files"] = missing_dry
+                            elif outcome == "needs-input":
+                                ni_msg = text_output.strip() or "Stage requested operator input (needs-input)"
+                                if profiles.autonomous_from_env() or not bool(stage.get("interactive", False)):
                                     stage_failed = True
-                                    failure_reason = verdict_msg
+                                    bypass_on_fail = True
+                                    stage_entry["detail"] = ni_msg
+                                    failure_reason = (
+                                        f"Stage '{stage_id}' requires interactive operator input in unattended run"
+                                    )
+                                else:
+                                    needs_input = True
+                                    failure_reason = ni_msg
+                            elif outcome == "timeout":
+                                stage_failed = True
+                                stage_timed_out = True
+                                failure_reason = f"Agent stage '{stage_id}' timed out after {stage_timeout}s"
+                            elif outcome != "done":
+                                err_detail = (
+                                    str(runner.last_result.stderr or "").strip()
+                                    if runner.last_result is not None
+                                    else ""
+                                )
+                                stage_failed = True
+                                failure_reason = (
+                                    err_detail
+                                    or text_output.strip()
+                                    or f"Agent stage '{stage_id}' failed (exit code {record.get('exit_code')})"
+                                )
+                            else:
+                                output_spec = stage.get("output_file")
+                                written_out_path: Optional[str] = None
+                                if output_spec:
+                                    written_out_path = self._resolve_output_path(str(output_spec), working_dir)
+                                    extract_mode = str(stage.get("extract") or "raw").strip().lower()
+                                    try:
+                                        if not text_output.strip() and os.path.isfile(written_out_path) and extract_mode == "raw":
+                                            pass
+                                        else:
+                                            payload = self._extract_payload(text_output, extract_mode)
+                                            textio.write_text(written_out_path, payload, newline="\n")
+                                    except (ValueError, OSError) as exc:
+                                        stage_failed = True
+                                        failure_reason = str(exc)
 
-                            stage_entry["output_file"] = written_out_path
-                            stage_entry["text"] = text_output
+                                if not stage_failed and stage.get("expect_verdict"):
+                                    ok_verdict, verdict_msg = self._check_verdict(text_output, written_out_path)
+                                    if not ok_verdict:
+                                        stage_failed = True
+                                        failure_reason = verdict_msg
+
+                                stage_entry["output_file"] = written_out_path
+                                stage_entry["text"] = text_output
 
                 # Post-stage deterministic validate command (runs on both run: and agent: stages)
                 if not self.dry_run and not stage_failed and not needs_input and stage.get("validate"):

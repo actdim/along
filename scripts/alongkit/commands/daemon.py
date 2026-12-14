@@ -164,6 +164,16 @@ def run_web_service(
     service_config.log_config_warnings(cfg.warnings)
     validate_service_bind_config(cfg)
 
+    if not dry_run:
+        try:
+            op = service_config.resolve_operational_defaults(
+                repo_root,
+                service_config_path=service_config_path,
+            )
+            service_config.preflight_runtime(op)
+        except service_config.RuntimeNotConfiguredError as exc:
+            print(f"[Warning] {exc}", file=sys.stderr)
+
     status = daemon.get_daemon_status(repo_root)
     if status.get("running"):
         pid = status.get("pid")

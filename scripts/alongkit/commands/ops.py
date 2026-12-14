@@ -263,7 +263,18 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
                 pass_args.append(arg)
                 i += 1
 
+        from alongkit import service_config
         from alongkit.runner import AntigravityRunner
+        if not dry_run:
+            try:
+                resolved = service_config.OperationalDefaults(
+                    runtime=target_subcmd,
+                    binary=service_config.resolve_runner_binary(target_subcmd, binary_override=binary),
+                )
+                service_config.preflight_runtime(resolved, binary_override=binary)
+            except service_config.RuntimeNotConfiguredError as exc:
+                sys.stderr.write(f"[Along Runner Error] {exc}\n")
+                return 1
         runner = AntigravityRunner(
             repo_root=repo_root,
             issue_slug=issue_slug,
@@ -380,6 +391,21 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
                 sys.stderr.write(f"[Along Error] --base-url is not supported by runtime '{target_subcmd}'.\n")
                 return 1
             runner_kwargs["base_url"] = base_url
+
+        from alongkit import service_config
+        if not dry_run:
+            try:
+                resolved = service_config.OperationalDefaults(
+                    runtime=target_subcmd,
+                    model=model,
+                    effort=effort,
+                    binary=service_config.resolve_runner_binary(target_subcmd, binary_override=binary),
+                    role=role,
+                )
+                service_config.preflight_runtime(resolved, binary_override=binary)
+            except service_config.RuntimeNotConfiguredError as exc:
+                sys.stderr.write(f"[Along Runner Error] {exc}\n")
+                return 1
 
         try:
             adapter = get_runner(target_subcmd, **runner_kwargs)

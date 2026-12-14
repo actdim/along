@@ -20,6 +20,7 @@ export type RunLauncherBodyStruct = ComponentStruct<
       kind: 'issue' | 'pipeline';
       selectedSlug: string;
       selectedPipeline: string;
+      defaultRuntime: string | undefined;
       runtime: string;
       model: string;
       effort: string;
@@ -54,6 +55,7 @@ export const useRunLauncherBody = (
       kind: 'issue',
       selectedSlug: '',
       selectedPipeline: '',
+      defaultRuntime: undefined,
       runtime: '',
       model: '',
       effort: '',
@@ -206,7 +208,7 @@ export const useRunLauncherBody = (
                 }}
                 className={`${tw('w-full rounded-control border border-line-default px-snug py-snug text-caption text-fg-default')} bg-slate-950`}
               >
-                <option value="">Default</option>
+                <option value="">Default ({m.defaultRuntime || 'unset'})</option>
                 <option value="claude-code">claude-code</option>
                 <option value="codex">codex</option>
                 <option value="opencode">opencode</option>
@@ -311,6 +313,7 @@ export type RunLauncherModalStruct = ComponentStruct<
       kind: 'issue' | 'pipeline';
       selectedSlug: string;
       selectedPipeline: string;
+      defaultRuntime: string | undefined;
       runtime: string;
       model: string;
       effort: string;
@@ -351,6 +354,7 @@ export const useRunLauncherModal = (
       kind: 'issue',
       selectedSlug: '',
       selectedPipeline: '',
+      defaultRuntime: undefined,
       runtime: '',
       model: '',
       effort: '',
@@ -434,6 +438,7 @@ export const useRunLauncherModal = (
         kind: bindProp(() => m, 'kind'),
         selectedSlug: bindProp(() => m, 'selectedSlug'),
         selectedPipeline: bindProp(() => m, 'selectedPipeline'),
+        defaultRuntime: bindProp(() => m, 'defaultRuntime'),
         runtime: bindProp(() => m, 'runtime'),
         model: bindProp(() => m, 'model'),
         effort: bindProp(() => m, 'effort'),

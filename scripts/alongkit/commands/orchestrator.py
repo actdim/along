@@ -169,6 +169,7 @@ def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:
     parser.add_argument("--reviewer", type=str, default=None, choices=orchestrator.ORCHESTRATOR_RUNTIMES, help="Runtime adapter for reviewer role")
     parser.add_argument("--profile", type=str, default=None, help="Named orchestration profile (e.g. direct, cross-tiered)")
     parser.add_argument("--model", type=str, default=None, help="Default model override across roles")
+    parser.add_argument("--effort", type=str, default=None, help="Default reasoning effort override across roles")
     parser.add_argument("--skip-scout", action="store_true", help="Skip scout research phase")
     parser.add_argument("--skip-architect", action="store_true", help="Skip architect living plan phase")
     parser.add_argument("--force", action="store_true", help="Force claim acquisition or execution restart")
@@ -205,27 +206,36 @@ def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:
         overrides["reviewer"] = parsed.reviewer
     if parsed.model:
         overrides["model"] = parsed.model
+    if parsed.effort:
+        overrides["effort"] = parsed.effort
     if parsed.timeout:
         overrides["timeout"] = parsed.timeout
 
     if not parsed.json:
         print(f"-> [Orchestrator] Dispatching multi-agent loop for issue '{target_slug}'...")
 
-    result = orchestrator.run_orchestration(
-        repo_root=repo_root,
-        slug=target_slug,
-        overrides=overrides,
-        max_retries=parsed.max_retries,
-        timeout=parsed.timeout,
-        dry_run=parsed.dry_run,
-        force=parsed.force,
-        skip_scout=parsed.skip_scout,
-        skip_architect=parsed.skip_architect,
-        profile=parsed.profile,
-        events_file=parsed.events_file,
-        resume=parsed.resume,
-        run_id=parsed.run_id,
-    )
+    try:
+        result = orchestrator.run_orchestration(
+            repo_root=repo_root,
+            slug=target_slug,
+            overrides=overrides,
+            max_retries=parsed.max_retries,
+            timeout=parsed.timeout,
+            dry_run=parsed.dry_run,
+            force=parsed.force,
+            skip_scout=parsed.skip_scout,
+            skip_architect=parsed.skip_architect,
+            profile=parsed.profile,
+            events_file=parsed.events_file,
+            resume=parsed.resume,
+            run_id=parsed.run_id,
+        )
+    except (FileNotFoundError, ValueError, OSError) as exc:
+        if parsed.json:
+            print(json.dumps({"status": "failed", "slug": target_slug, "reason": str(exc)}, indent=2))
+        else:
+            print(f"[Error] {exc}", file=sys.stderr)
+        return 1
 
     if parsed.json:
         print(json.dumps(result, indent=2))
@@ -247,7 +257,8 @@ def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:
                 where = f" step {ph['step']}" if "step" in ph else ""
                 if "role" in ph:
                     brief = ph.get("brief_bytes")
-                    detail = f"{ph['runtime']}, timeout {ph['timeout']}s" + (f", brief {brief} bytes" if brief else "")
+                    rt_label = ph.get("runtime") or "unset"
+                    detail = f"{rt_label}, timeout {ph['timeout']}s" + (f", brief {brief} bytes" if brief else "")
                     print(f"   - {ph['phase']}{where}: {detail}")
                 else:
                     print(f"   - {ph['phase']}: {ph.get('source', '')}")

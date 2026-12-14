@@ -334,9 +334,11 @@ class _Runner(BaseRunner):
 
 class TestOrchestratorUsesApprovedPlan(PlanFixture):
     def _orch(self, calls):
-        orch = orchestrator.CrossRuntimeOrchestrator(repo_root=self.root, slug="alpha")
-        orch._instantiate_runner = lambda role: _Runner(calls, repo_root=self.root, issue_slug="alpha")
-        return orch
+        return orchestrator.CrossRuntimeOrchestrator(
+            repo_root=self.root,
+            slug="alpha",
+            runner_factory=lambda runtime, **kw: _Runner(calls, **kw),
+        )
 
     def test_approved_plan_skips_the_architect(self):
         self.issue("alpha", status="in-progress")

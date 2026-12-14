@@ -47,6 +47,7 @@ ROUTERS = {
     "patch": ["replace-func"],
     "telemetry": ["status", "flush"],
     "status": [],
+    "config": ["show", "set", "unset"],
     "doctor": ["entities"],
 }
 

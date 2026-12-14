@@ -22,7 +22,7 @@ import os
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from . import envcfg, repo
+from . import envcfg, repo, service_config
 
 MODE_DIRECT: str = "direct"
 MODE_TEAM_NATIVE: str = "team-native"
@@ -67,7 +67,7 @@ BUILTIN_PIPELINES: Dict[str, Dict[str, Any]] = {
             "headless_flags": "",
         },
         "defaults": {
-            "runtime": "${env:ALONG_PIPELINE_RUNTIME:-claude-code}",
+            "runtime": "${env:ALONG_PIPELINE_RUNTIME:-}",
             "timeout": 600,
         },
         "stages": [
@@ -111,7 +111,7 @@ BUILTIN_PIPELINES: Dict[str, Dict[str, Any]] = {
             "review_out": "{out_dir}/review.md",
         },
         "defaults": {
-            "runtime": "${env:ALONG_PIPELINE_RUNTIME:-claude-code}",
+            "runtime": "${env:ALONG_PIPELINE_RUNTIME:-}",
             "timeout": 900,
         },
         "stages": [
@@ -157,10 +157,10 @@ BUILTIN_PROFILES: Dict[str, Dict[str, Any]] = {
         "workspace": WORKSPACE_INHERIT,
         "timeout": DEFAULT_TIMEOUT,
         "roles": {
-            "scout": {"runtime": "claude-code"},
-            "architect": {"runtime": "claude-code"},
-            "implementer": {"runtime": "claude-code"},
-            "reviewer": {"runtime": "claude-code"},
+            "scout": {},
+            "architect": {},
+            "implementer": {},
+            "reviewer": {},
         },
     },
     "team-native": {
@@ -170,10 +170,10 @@ BUILTIN_PROFILES: Dict[str, Dict[str, Any]] = {
         "workspace": WORKSPACE_INHERIT,
         "timeout": DEFAULT_TIMEOUT,
         "roles": {
-            "scout": {"runtime": "claude-code"},
-            "architect": {"runtime": "claude-code"},
-            "implementer": {"runtime": "claude-code"},
-            "reviewer": {"runtime": "claude-code"},
+            "scout": {},
+            "architect": {},
+            "implementer": {},
+            "reviewer": {},
         },
     },
     "cross-tiered": {
@@ -258,7 +258,6 @@ def validate_profile_dict(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
 
     if not roles and runner and isinstance(runner, dict):
         # Allow shorthand runner config for direct mode
-        rt = runner.get("runtime", "claude-code")
         roles = {r: dict(runner) for r in SUPPORTED_ROLES}
         data["roles"] = roles
 
@@ -267,16 +266,17 @@ def validate_profile_dict(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
     else:
         for r_name in SUPPORTED_ROLES:
             r_cfg = roles.get(r_name)
-            if not r_cfg or not isinstance(r_cfg, dict):
-                # Fallback to default runtime if missing in direct mode
-                if mode == MODE_DIRECT:
-                    roles[r_name] = {"runtime": "claude-code"}
+            if r_cfg is None or not isinstance(r_cfg, dict):
+                # Allow missing/empty role config in direct and team-native modes
+                if mode in (MODE_DIRECT, MODE_TEAM_NATIVE):
+                    roles[r_name] = {}
                     continue
                 errors.append(f"Missing configuration for required role '{r_name}'")
                 continue
-            rt = str(r_cfg.get("runtime", "")).strip().lower()
+            rt = str(r_cfg.get("runtime") or "").strip().lower()
             if not rt:
-                errors.append(f"Role '{r_name}' missing required 'runtime'")
+                if mode not in (MODE_DIRECT, MODE_TEAM_NATIVE):
+                    errors.append(f"Role '{r_name}' missing required 'runtime'")
             elif rt not in VALID_RUNTIMES:
                 errors.append(f"Role '{r_name}' specifies invalid runtime '{rt}'. Expected one of: {list(VALID_RUNTIMES)}")
 
@@ -360,10 +360,10 @@ def _normalize_stage_dict(raw_stage: Dict[str, Any], idx: int, defaults: Dict[st
         return stage
 
     stage["kind"] = "agent"
-    if not stage.get("runtime"):
-        stage["runtime"] = defaults.get("runtime") or "claude-code"
-    else:
-        stage["runtime"] = str(stage["runtime"]).strip().lower()
+    raw_rt = _normalize_opt_str(stage.get("runtime"))
+    if raw_rt is None:
+        raw_rt = _normalize_opt_str(defaults.get("runtime"))
+    stage["runtime"] = raw_rt.lower() if raw_rt else None
 
     stage_model = _normalize_opt_str(stage.get("model"))
     stage["model"] = stage_model if stage_model is not None else _normalize_opt_str(defaults.get("model"))
@@ -405,7 +405,8 @@ def validate_pipeline_dict(data: Any) -> Tuple[bool, List[str]]:
             defaults = {}
         else:
             def_rt = defaults.get("runtime")
-            if def_rt is not None and str(def_rt).strip().lower() not in VALID_RUNTIMES:
+            def_rt_norm = str(def_rt).strip().lower() if def_rt is not None else ""
+            if def_rt_norm and def_rt_norm not in VALID_RUNTIMES:
                 errors.append(
                     f"Pipeline defaults specifies invalid runtime '{def_rt}'. "
                     f"Expected one of: {list(VALID_RUNTIMES)}"
@@ -480,11 +481,13 @@ def validate_pipeline_dict(data: Any) -> Tuple[bool, List[str]]:
                 merged_agent.update(agent_sub)
             merged_agent.update(raw_stage)
 
-            rt = merged_agent.get("runtime") or defaults.get("runtime") or "claude-code"
-            rt_norm = str(rt).strip().lower()
-            if rt_norm not in VALID_RUNTIMES:
+            raw_rt = merged_agent.get("runtime")
+            if raw_rt is None or not str(raw_rt).strip():
+                raw_rt = defaults.get("runtime")
+            rt_norm = str(raw_rt).strip().lower() if raw_rt is not None else ""
+            if rt_norm and rt_norm not in VALID_RUNTIMES:
                 errors.append(
-                    f"Stage '{stage_id}' specifies invalid runtime '{rt}'. Expected one of: {list(VALID_RUNTIMES)}"
+                    f"Stage '{stage_id}' specifies invalid runtime '{raw_rt}'. Expected one of: {list(VALID_RUNTIMES)}"
                 )
 
             prompt_val = merged_agent.get("prompt")
@@ -686,23 +689,38 @@ def resolve_pipeline_config(
         raise ValueError(f"Invalid pipeline in '{label}': {'; '.join(errors)}")
 
     defaults = copy.deepcopy(data.get("defaults") or {})
+    norm_def_rt = _normalize_opt_str(defaults.get("runtime"))
+    defaults["runtime"] = norm_def_rt.lower() if norm_def_rt else None
     if "model" in defaults:
         defaults["model"] = _normalize_opt_str(defaults.get("model"))
     if "effort" in defaults:
         defaults["effort"] = _normalize_opt_str(defaults.get("effort"))
-    if overrides:
-        if overrides.get("runtime"):
-            defaults["runtime"] = str(overrides["runtime"]).strip().lower()
-        if overrides.get("model"):
-            defaults["model"] = str(overrides["model"]).strip()
-        if overrides.get("effort"):
-            defaults["effort"] = str(overrides["effort"]).strip()
-        if overrides.get("timeout") is not None:
-            defaults["timeout"] = int(overrides["timeout"])
+
+    top_resolved = service_config.resolve_operational_defaults(
+        effective_root,
+        cli_overrides=overrides,
+    )
 
     normalized_stages: List[Dict[str, Any]] = []
     for idx, raw_stage in enumerate(data["stages"]):
         stage = _normalize_stage_dict(raw_stage, idx, defaults)
+        if stage["kind"] == "agent":
+            stage_role = _normalize_opt_str(stage.get("role"))
+            stage_resolved = (
+                service_config.resolve_operational_defaults(
+                    effective_root,
+                    role=stage_role,
+                    cli_overrides=overrides,
+                )
+                if stage_role
+                else top_resolved
+            )
+            if stage.get("runtime") is None:
+                stage["runtime"] = stage_resolved.runtime
+            if stage.get("model") is None and stage.get("runtime") == stage_resolved.runtime:
+                stage["model"] = stage_resolved.model
+            if stage.get("effort") is None and stage.get("runtime") == stage_resolved.runtime:
+                stage["effort"] = stage_resolved.effort
         if overrides:
             if stage["kind"] == "agent":
                 if overrides.get("runtime"):
@@ -714,6 +732,22 @@ def resolve_pipeline_config(
             if overrides.get("timeout") is not None:
                 stage["timeout"] = int(overrides["timeout"])
         normalized_stages.append(stage)
+
+    if defaults.get("runtime") is None:
+        defaults["runtime"] = top_resolved.runtime
+    if defaults.get("model") is None and defaults.get("runtime") == top_resolved.runtime:
+        defaults["model"] = top_resolved.model
+    if defaults.get("effort") is None and defaults.get("runtime") == top_resolved.runtime:
+        defaults["effort"] = top_resolved.effort
+    if overrides:
+        if overrides.get("runtime"):
+            defaults["runtime"] = str(overrides["runtime"]).strip().lower()
+        if overrides.get("model"):
+            defaults["model"] = str(overrides["model"]).strip()
+        if overrides.get("effort"):
+            defaults["effort"] = str(overrides["effort"]).strip()
+        if overrides.get("timeout") is not None:
+            defaults["timeout"] = int(overrides["timeout"])
 
     data["defaults"] = defaults
     data["stages"] = normalized_stages
@@ -788,6 +822,7 @@ def resolve_orchestration_profile(
     # Check repository default in along.yaml / config.yaml if name is not explicitly passed
     if not clean_name and repo_root and os.path.isdir(repo_root):
         candidates = [
+            os.path.join(repo_root, ".along", "config.yml"),
             os.path.join(repo_root, ".along", "config.yaml"),
             os.path.join(repo_root, ".along", "config.json"),
             os.path.join(repo_root, "along.yaml"),
@@ -858,19 +893,41 @@ def resolve_orchestration_profile(
                 profile_data = copy.deepcopy(BUILTIN_PROFILES["direct"])
                 profile_data["name"] = clean_name
 
+    # Fill unset role runtime/model/effort from operational defaults (before explicit overrides)
+    roles_section = profile_data.setdefault("roles", {})
+    if isinstance(roles_section, dict):
+        for r_name in SUPPORTED_ROLES:
+            r_cfg = roles_section.setdefault(r_name, {})
+            if not isinstance(r_cfg, dict):
+                r_cfg = {}
+                roles_section[r_name] = r_cfg
+            resolved_role = service_config.resolve_operational_defaults(repo_root, role=r_name)
+            if not _normalize_opt_str(r_cfg.get("runtime")):
+                r_cfg["runtime"] = resolved_role.runtime
+            if not _normalize_opt_str(r_cfg.get("model")) and r_cfg.get("runtime") == resolved_role.runtime:
+                if resolved_role.model is not None:
+                    r_cfg["model"] = resolved_role.model
+            if not _normalize_opt_str(r_cfg.get("effort")) and r_cfg.get("runtime") == resolved_role.runtime:
+                if resolved_role.effort is not None:
+                    r_cfg["effort"] = resolved_role.effort
+
     # Apply overrides
     if overrides:
         for r_name in SUPPORTED_ROLES:
             val = overrides.get(r_name)
             if val:
                 if isinstance(val, str):
-                    profile_data.setdefault("roles", {}).setdefault(r_name, {})["runtime"] = val.strip()
+                    profile_data.setdefault("roles", {}).setdefault(r_name, {})["runtime"] = val.strip().lower()
                 elif isinstance(val, dict):
                     profile_data.setdefault("roles", {}).setdefault(r_name, {}).update(val)
         if overrides.get("model"):
             model_val = str(overrides["model"]).strip()
             for r_name in SUPPORTED_ROLES:
                 profile_data.setdefault("roles", {}).setdefault(r_name, {})["model"] = model_val
+        if overrides.get("effort"):
+            effort_val = str(overrides["effort"]).strip()
+            for r_name in SUPPORTED_ROLES:
+                profile_data.setdefault("roles", {}).setdefault(r_name, {})["effort"] = effort_val
         if overrides.get("timeout"):
             try:
                 t_val = int(overrides["timeout"])

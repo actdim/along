@@ -3,7 +3,7 @@
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
-from alongkit import auth
+from alongkit import auth, service_config
 from ..schemas.runs import (
     AuthChallengeCreateResponse,
     AuthChallengeStatusResponse,
@@ -111,6 +111,17 @@ def get_auth_status(request: Request) -> AuthStatusResponse:
     service_mode = bool(getattr(request.app.state, "service_mode", False))
     provider = _app_auth_provider(request)
     sess = get_optional_operator_session(request) if service_mode else None
+    supervisor = getattr(request.app.state, "supervisor", None)
+    collector = getattr(request.app.state, "collector", None)
+    default_runtime: Optional[str] = None
+    if supervisor is not None:
+        default_runtime = service_config.resolve_operational_defaults(
+            getattr(supervisor, "repo_root", None),
+            service_config_path=getattr(supervisor, "service_config_path", None),
+            global_dir=getattr(supervisor, "global_dir", None),
+        ).runtime
+    elif collector is not None:
+        default_runtime = service_config.resolve_operational_defaults(str(collector.repo_root)).runtime
     return AuthStatusResponse(
         service_mode=service_mode,
         authenticated=sess is not None,
@@ -122,6 +133,7 @@ def get_auth_status(request: Request) -> AuthStatusResponse:
         bot_username=provider.bot_username if provider else None,
         public_url=provider.public_url if provider else None,
         operators_configured=provider.has_operators if provider else False,
+        default_runtime=default_runtime,
     )
 
 

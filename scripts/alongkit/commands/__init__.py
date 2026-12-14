@@ -14,6 +14,7 @@ if __name__ == "__main__":
     )
 
 from .brief import handle_brief_command
+from .config import handle_config_command
 from .daemon import handle_daemon_command, handle_serve_command
 from .decision import handle_decision_command
 from .doctor import handle_doctor_command
@@ -43,6 +44,7 @@ from .worktree import handle_worktree_command
 __all__ = [
     "handle_brief_command",
     "handle_budget_command",
+    "handle_config_command",
     "handle_daemon_command",
     "handle_serve_command",
     "handle_decision_command",

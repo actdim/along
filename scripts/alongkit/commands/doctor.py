@@ -131,6 +131,34 @@ def _doctor_runtime_checks(repo_root: str, errors: int, warnings: int) -> Tuple[
         print(f"[WARN] Repository is on a cross-OS or VM-mounted filesystem ({fs}, core.symlinks="
               f"{core_symlinks or 'unset'}): do not run 'along worktree' from this environment.")
         warnings += 1
+
+    from alongkit import service_config
+    op = service_config.resolve_operational_defaults(repo_root)
+    print("\n--- Execution runtime ---")
+    if not op.runtime:
+        print(
+            "[WARN] Execution runtime: unset (source: unset). "
+            "Configure one with: along config set --runtime <name> [--scope repo|host] "
+            "(read-only Dashboard/KB/git commands work without one)."
+        )
+        warnings += 1
+    else:
+        model_desc = f"{op.model} (source: {op.model_source})" if op.model else "unset"
+        effort_desc = f"{op.effort} (source: {op.effort_source})" if op.effort else "unset"
+        if op.binary:
+            print(
+                f"[OK] Execution runtime: {op.runtime} "
+                f"(source: {op.runtime_source}, binary: {op.binary})."
+            )
+        else:
+            print(
+                f"[WARN] Execution runtime: {op.runtime} (source: {op.runtime_source}), "
+                "but CLI binary was not found on PATH. Install it or run: "
+                "along config set --runtime <name> [--scope repo|host]."
+            )
+            warnings += 1
+        print(f"     Model: {model_desc} | Effort: {effort_desc}")
+
     return errors, warnings
 
 

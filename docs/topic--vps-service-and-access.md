@@ -37,12 +37,14 @@ All run state is persisted outside git history in `.along/.daemon/`:
 Security policy and secrets MUST NEVER reside in git-tracked repository files. Along strictly splits configuration into two isolated layers (`scripts/alongkit/service_config.py`):
 
 1. **Layer 1 - Repository Operational Defaults (`.along/config.yaml` / `.along/config.json`)**:
-   - Permitted keys: `runtime`, `model`, `effort`, `concurrency`, `worktree`, `poll_interval`, `max_command_age`, `conflict_window`, `profile` (plus `${env:...}` interpolation via `alongkit.envcfg`).
+   - Permitted keys: `runtime`, `model`, `effort`, `roles.<role>.{runtime,model,effort}`, `concurrency`, `worktree`, `poll_interval`, `max_command_age`, `conflict_window` (plus `${env:...}` interpolation via `alongkit.envcfg`). Manage safely via `along config set --runtime <name>`.
+   - Precedence: repo operational defaults override host-wide top-level settings in `~/.along/config.json` and `~/.along/service.yaml`, while host `service.yaml` `repos.<repo_key>` overrides repo defaults so a VPS operator can pin a repo runtime without modifying git-tracked files. Env vars (`ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT`) and explicit CLI/UI/API overrides rank highest.
    - Hard defense: security keys (`operators`, `cookie_secret`, `session_secret`, `bot_token`, `allowed_chats`, `allowed_users`, `chat_id`, `chat_ids`, `telegram_id`, `public_url`, `trusted_proxy`, `allow_insecure_bind`, `host`, `port`) found in repo-tracked files are **always ignored** and logged as warnings.
 
-2. **Layer 2 - Host-External Service Policy (`~/.along/service.yaml`, `~/.along/.env`, or `--config <path>`)**:
-   - Template reference: copy `.along/service.example.yaml` to `~/.along/service.yaml` (Linux/macOS) or `%USERPROFILE%\.along\service.yaml` (Windows) and apply restrictive permissions (`chmod 0600`).
+2. **Layer 2 - Host-External Service Policy (`~/.along/service.yaml`, `~/.along/config.json`, `~/.along/.env`, or `--config <path>`)**:
+   - Template reference: copy `.along/service.example.yaml` to `~/.along/service.yaml` (Linux/macOS) or `%USERPROFILE%\.along\service.yaml` (Windows) and apply restrictive permissions (`chmod 0600`). For host-wide operational defaults without editing `service.yaml`, run `along config set --scope host --runtime <name>`.
    - Defines `operators` allowlist (strict immutable numeric `telegram_id` entries; Telegram group `chat_id` alone NEVER grants command access), `bot_token`, `bot_username`, `cookie_secret`, `host` (default `127.0.0.1`), `port` (default `8787`), `public_url`, `trusted_proxy`, and per-repo concurrency/runtime overrides (`repos:`).
+   - **Explicit runtime preflight**: Along no longer falls back to `claude-code` silently. `along serve` / `along daemon start` emits a `[Warning]` on startup if no runtime is resolved or its binary is missing (read-only Dashboard/KB/git routes and `run:`-only pipelines remain operational); `POST /api/runs` returns HTTP `422` when an issue or agent-stage pipeline run has an unset runtime or missing binary. Existing VPS installs migrating from implicit defaults can run `along config set --scope host --runtime claude-code`.
 
 ```yaml
 # ~/.along/service.yaml (host-external, chmod 0600)

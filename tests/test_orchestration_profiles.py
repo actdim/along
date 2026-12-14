@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
@@ -27,11 +28,45 @@ class TestOrchestrationProfiles(unittest.TestCase):
         self.assertIn("cross-tiered", names)
 
     def test_builtin_profiles_are_valid(self) -> None:
-        for name in ("direct", "team-native", "cross-tiered"):
-            profile = orchestration_profiles.resolve_orchestration_profile(name)
-            self.assertEqual(profile["name"], name)
-            valid, errors = orchestration_profiles.validate_profile_dict(profile)
-            self.assertTrue(valid, f"Built-in profile '{name}' failed validation: {errors}")
+        with tempfile.TemporaryDirectory() as empty_home:
+            clean_env = {"HOME": empty_home, "USERPROFILE": empty_home, "ALONG_HOME": os.path.join(empty_home, ".along")}
+            with mock.patch.dict(os.environ, clean_env, clear=True):
+                for name in ("direct", "team-native", "cross-tiered"):
+                    profile = orchestration_profiles.resolve_orchestration_profile(name, repo_root=empty_home)
+                    self.assertEqual(profile["name"], name)
+                    valid, errors = orchestration_profiles.validate_profile_dict(profile)
+                    self.assertTrue(valid, f"Built-in profile '{name}' failed validation: {errors}")
+                direct_p = orchestration_profiles.resolve_orchestration_profile("direct", repo_root=empty_home)
+                for r_name in orchestration_profiles.SUPPORTED_ROLES:
+                    self.assertIsNone(direct_p["roles"][r_name]["runtime"])
+                cross_p = orchestration_profiles.resolve_orchestration_profile("cross-tiered", repo_root=empty_home)
+                self.assertEqual(cross_p["roles"]["implementer"]["runtime"], "opencode")
+                self.assertEqual(cross_p["roles"]["scout"]["runtime"], "claude-code")
+
+    def test_implicit_profiles_and_pipelines_inherit_repo_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            clean_env = {"HOME": tmpdir, "USERPROFILE": tmpdir, "ALONG_HOME": os.path.join(tmpdir, ".along")}
+            repo_dir = os.path.join(tmpdir, "repo")
+            os.makedirs(os.path.join(repo_dir, ".along"), exist_ok=True)
+            with mock.patch.dict(os.environ, clean_env, clear=True):
+                # Unconfigured pipeline leaves agent stage runtime as None
+                unconf = orchestration_profiles.resolve_pipeline_config("team-loop", repo_root=repo_dir)
+                self.assertIsNone(unconf["stages"][0]["runtime"])
+                self.assertIsNone(unconf["defaults"]["runtime"])
+
+                # Repo .along/config.yaml provides defaults for direct/team-native and pipelines
+                with open(os.path.join(repo_dir, ".along", "config.yaml"), "w", encoding="utf-8") as fh:
+                    fh.write("runtime: codex\nmodel: o3-mini\neffort: high\n")
+
+                direct_p = orchestration_profiles.resolve_orchestration_profile("direct", repo_root=repo_dir)
+                self.assertEqual(direct_p["roles"]["implementer"]["runtime"], "codex")
+                self.assertEqual(direct_p["roles"]["implementer"]["model"], "o3-mini")
+                self.assertEqual(direct_p["roles"]["implementer"]["effort"], "high")
+
+                pipe = orchestration_profiles.resolve_pipeline_config("team-loop", repo_root=repo_dir)
+                self.assertEqual(pipe["stages"][0]["runtime"], "codex")
+                self.assertEqual(pipe["stages"][0]["model"], "o3-mini")
+                self.assertEqual(pipe["stages"][0]["effort"], "high")
 
     def test_load_custom_profile_from_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

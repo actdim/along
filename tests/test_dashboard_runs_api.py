@@ -504,6 +504,59 @@ class TestDashboardRunsAndAuthApi(unittest.TestCase):
         self.assertEqual(listed.status_code, 200)
         self.assertEqual({r["run_id"] for r in listed.json()}, {run_id, paused_id})
 
+    @hermetic.requires_dashboard_deps
+    def test_post_runs_preflight_returns_422_for_unset_or_missing_runtime_and_accepts_shell_pipeline(self) -> None:
+        from dashboard.app import create_app
+
+        d = self._make_daemon()
+        app = create_app(self.agents_dir, service_mode=True, supervisor=d, auth_provider=d.auth_provider)
+        client = _AsgiClient(app)
+        csrf, _ = self._login_via_challenge(client, d)
+
+        # Status reports default_runtime = None when unset
+        with patch.dict(os.environ, {"HOME": self.host_dir, "USERPROFILE": self.host_dir, "ALONG_HOME": self.global_along}, clear=True):
+            st_unset = client.get("/api/auth/status").json()
+        self.assertIsNone(st_unset["default_runtime"])
+
+        # Non-dry-run issue run with unset runtime -> 422 without saving any run record
+        with patch.dict(os.environ, {"HOME": self.host_dir, "USERPROFILE": self.host_dir, "ALONG_HOME": self.global_along}, clear=True), patch("shutil.which", return_value=None):
+            res_unset = client.post(
+                "/api/runs",
+                json={"kind": "issue", "slug": "fixture-sample-task", "dry_run": False},
+                headers={"X-CSRF-Token": csrf},
+            )
+        self.assertEqual(res_unset.status_code, 422, res_unset.text)
+        self.assertIn("along config set --runtime", res_unset.json()["detail"])
+        self.assertEqual(daemon.list_run_records(self.repo), [])
+
+        # Non-dry-run issue run with explicit runtime whose binary is missing -> 422
+        with patch.dict(os.environ, {"HOME": self.host_dir, "USERPROFILE": self.host_dir, "ALONG_HOME": self.global_along}, clear=True), patch("shutil.which", return_value=None):
+            res_missing_bin = client.post(
+                "/api/runs",
+                json={"kind": "issue", "slug": "fixture-sample-task", "runtime": "codex", "dry_run": False},
+                headers={"X-CSRF-Token": csrf},
+            )
+        self.assertEqual(res_missing_bin.status_code, 422, res_missing_bin.text)
+        self.assertIn("codex", res_missing_bin.json()["detail"])
+
+        # Shell-only pipeline -> 200 accepted even with no runtime and shutil.which=None
+        shell_pipe = os.path.join(self.repo, ".along", "orchestration", "shell-smoke.yaml")
+        os.makedirs(os.path.dirname(shell_pipe), exist_ok=True)
+        textio.write_text(shell_pipe, "name: shell-smoke\nstages:\n  - id: ok\n    run: echo ok\n")
+        with patch.dict(os.environ, {"HOME": self.host_dir, "USERPROFILE": self.host_dir, "ALONG_HOME": self.global_along}, clear=True), patch("shutil.which", return_value=None), patch.object(d, "step_supervisor", return_value=None):
+            res_shell = client.post(
+                "/api/runs",
+                json={"kind": "pipeline", "pipeline": "shell-smoke", "dry_run": False},
+                headers={"X-CSRF-Token": csrf},
+            )
+        self.assertEqual(res_shell.status_code, 200, res_shell.text)
+
+        # Configured repo runtime -> auth/status reflects default_runtime
+        textio.write_text(os.path.join(self.repo, ".along", "config.yaml"), "runtime: opencode\n")
+        with patch.dict(os.environ, {"HOME": self.host_dir, "USERPROFILE": self.host_dir, "ALONG_HOME": self.global_along}, clear=True), patch("shutil.which", return_value="/usr/bin/opencode"):
+            st_cfg = client.get("/api/auth/status").json()
+        self.assertEqual(st_cfg["default_runtime"], "opencode")
+
     def test_bind_safety_refuses_public_http_without_opt_in_or_https_proxy(self) -> None:
         cfg_local = service_config.ServiceConfig(repo_root=self.repo, host="127.0.0.1", port=8787)
         validate_service_bind_config(cfg_local)

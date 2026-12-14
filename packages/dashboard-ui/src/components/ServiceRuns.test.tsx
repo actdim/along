@@ -318,4 +318,33 @@ describe('Service Mode UI Components and CSRF Adapter', () => {
     });
     expect(launchedTargets).toEqual(['sample']);
   });
+
+  it('RunLauncherModal renders resolved default runtime or unset label', async () => {
+    let modalComp!: Component<RunLauncherModalStruct>;
+    const Host = () => {
+      modalComp = useRunLauncherModal({
+        isOpen: true,
+        issues: [],
+        pipelines: ['default'],
+        defaultRuntime: undefined,
+        onLaunched: () => {},
+        onClose: () => {},
+      });
+      return <modalComp.View />;
+    };
+
+    await act(async () => {
+      root.render(
+        <ComponentContextProvider value={{ msgBus }}>
+          <Host />
+        </ComponentContextProvider>,
+      );
+    });
+    expect(document.body.textContent).toContain('Default (unset)');
+
+    await act(async () => {
+      modalComp.model.defaultRuntime = 'claude-code';
+    });
+    expect(document.body.textContent).toContain('Default (claude-code)');
+  });
 });

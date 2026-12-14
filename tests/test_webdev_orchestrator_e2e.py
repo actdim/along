@@ -290,11 +290,12 @@ class TestWebDevOrchestratorE2E(unittest.TestCase):
         scenario_abs = os.path.join(self.repo, scenario_rel)
 
         # 1. Autonomous profile MUST fail fast without retry when verify_browser hits exit 3
-        with mock.patch("alongkit.orchestrator.shutil.which", return_value=None), \
+        with mock.patch("shutil.which", return_value="/mock/claude"), \
              mock.patch("alongkit.orchestrator.get_runner", side_effect=lambda runtime, **kw: E2EWebDevScriptedRunner(_wait_script, **kw)), \
              mock.patch.dict(os.environ, {"ALONG_WEBDEV_HERMETIC": "1", "ALONG_PROFILE": "autonomous"}, clear=False):
             rc_auto, auto_res = self._run_cli_pipeline([
                 "webdev-verify",
+                "--runtime", "claude-code",
                 "--set", "input=checklist.md",
                 "--set", f"out={scenario_rel}",
                 "--set", f"issue={slug}",
@@ -309,11 +310,12 @@ class TestWebDevOrchestratorE2E(unittest.TestCase):
         # 2. Interactive run (not autonomous) pauses on verify_browser with exit 3 + issue checkpoint
         compile_calls = 0
         env_clean = {"ALONG_WEBDEV_HERMETIC": "1", "ALONG_PROFILE": "standard", "ALONG_AUTONOMOUS": ""}
-        with mock.patch("alongkit.orchestrator.shutil.which", return_value=None), \
+        with mock.patch("shutil.which", return_value="/mock/claude"), \
              mock.patch("alongkit.orchestrator.get_runner", side_effect=lambda runtime, **kw: E2EWebDevScriptedRunner(_wait_script, **kw)), \
              mock.patch.dict(os.environ, env_clean, clear=False):
             rc_pause, pause_res = self._run_cli_pipeline([
                 "webdev-verify",
+                "--runtime", "claude-code",
                 "--issue", slug,
                 "--set", "input=checklist.md",
                 "--set", f"out={scenario_rel}",

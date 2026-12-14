@@ -13,7 +13,7 @@ tags: [adr, architecture, decisions, index]
 This directory contains the project's Architectural Decision Records.
 Decisions are authored and maintained in `.along/DECISIONS/` and published here as first-class documentation.
 
-## Active Decisions (57)
+## Active Decisions (58)
 
 - **[along-v200-rebranding-and-namespace-isolation](./ADR-2026-08-27--along-v200-rebranding-and-namespace-isolation.md)** - Along v2.0.0: Rebranding, Isolated .along/ Directory, along-* Skill Prefixes, and protocol: along Metadata
 - **[autonomous-multi-mode-dashboard-and-analytics-engine](./ADR-2026-08-27--autonomous-multi-mode-dashboard-and-analytics-engine.md)** - Autonomous Multi-Mode Repository Dashboard & Analytics Engine
@@ -72,6 +72,7 @@ Decisions are authored and maintained in `.along/DECISIONS/` and published here 
 - **[acp-first-runtime-bridge](./ADR-2026-12-09--acp-first-runtime-bridge.md)** - ACP-shaped run events and ACP client as the default runtime transport
 - **[orchestrator-owned-write-delegation](./ADR-2026-12-09--orchestrator-owned-write-delegation.md)** - Write-capable delegation goes through the orchestrator; native subagents stay read-only
 - **[run-telemetry-dual-source](./ADR-2026-12-09--run-telemetry-dual-source.md)** - Run telemetry combines the hook ledger and the runtime event stream
+- **[explicit-runtime-config-and-precedence](./ADR-2026-12-14--explicit-runtime-config-and-precedence.md)** - Explicit runtime configuration and operational precedence
 
 ## Superseded & Retired Decisions (8)
 

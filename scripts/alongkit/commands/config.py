@@ -1,0 +1,511 @@
+#!/usr/bin/env python3
+"""
+alongkit.commands.config - Modular CLI command router for along config.
+
+Manages operational runtime, model, and effort defaults across repository
+(.along/config.yaml) and host (~/.along/config.json) scopes without ever
+touching host security policy or service.yaml.
+"""
+
+from __future__ import annotations
+if __name__ == "__main__":
+    import os
+    raise SystemExit(
+        f"{os.path.basename(__file__)} is a library module, not a command.\n"
+        "Run: python .along/scripts/test.py"
+    )
+
+import argparse
+import io
+import json
+import os
+import sys
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from alongkit import bootstrap, orchestrator, repo, service_config, textio
+
+ALLOWED_CONFIG_KEYS: Tuple[str, ...] = ("runtime", "model", "effort")
+VALID_EFFORTS: Tuple[str, ...] = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
+_FORBIDDEN_KEYS: frozenset[str] = service_config.REPO_FORBIDDEN_SECURITY_KEYS | frozenset({"profile"})
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build argparse parser for `along config`."""
+    parser = argparse.ArgumentParser(
+        prog="along config",
+        description="Inspect and configure operational runtime, model, and effort defaults.",
+        allow_abbrev=False,
+    )
+    sub = parser.add_subparsers(dest="subcmd")
+
+    p_show = sub.add_parser("show", help="Show resolved runtime/model/effort with provenance")
+    p_show.add_argument("--role", type=str, default=None, help="Inspect defaults for a specific role")
+    p_show.add_argument("--json", action="store_true", help="Output configuration as JSON")
+
+    p_set = sub.add_parser("set", help="Set operational runtime/model/effort defaults")
+    p_set.add_argument("--scope", choices=("repo", "host"), default="repo", help="Target scope (default: repo)")
+    p_set.add_argument("--role", type=str, default=None, help="Set per-role defaults under roles.<role>")
+    p_set.add_argument("--runtime", type=str, default=None, help="Execution runtime adapter name")
+    p_set.add_argument("--model", type=str, default=None, help="Default model identifier")
+    p_set.add_argument("--effort", type=str, default=None, help="Default reasoning effort level")
+    p_set.add_argument("--json", action="store_true", help="Output result as JSON")
+
+    p_unset = sub.add_parser("unset", help="Remove operational runtime/model/effort defaults")
+    p_unset.add_argument("--scope", choices=("repo", "host"), default="repo", help="Target scope (default: repo)")
+    p_unset.add_argument("--role", type=str, default=None, help="Unset per-role defaults under roles.<role>")
+    p_unset.add_argument("--runtime", action="store_true", help="Unset runtime")
+    p_unset.add_argument("--model", action="store_true", help="Unset model")
+    p_unset.add_argument("--effort", action="store_true", help="Unset effort")
+    p_unset.add_argument("--json", action="store_true", help="Output result as JSON")
+
+    return parser
+
+
+def _print_help() -> None:
+    print("Usage: along config [show|set|unset] [options]")
+    print("Subcommands:")
+    print("  show   [--role <role>] [--json]")
+    print("  set    [--scope repo|host] [--role <role>] [--runtime <name>] [--model <model>] [--effort <level>] [--json]")
+    print("  unset  [--scope repo|host] [--role <role>] [--runtime] [--model] [--effort] [--json]")
+    print("")
+    print("Only operational keys (runtime, model, effort, and roles.<role>.*) are managed.")
+    print("Security keys belong in ~/.along/service.yaml; 'profile' is environment-only.")
+
+
+def _validate_extra_tokens(extra: List[str], prog: str) -> Optional[str]:
+    """Return error message if extra positional args or flags name forbidden or unsupported keys."""
+    if not extra:
+        return None
+    for tok in extra:
+        raw = tok.lstrip("-")
+        key = raw.split("=", 1)[0].strip().lower()
+        if key in _FORBIDDEN_KEYS:
+            return (
+                f"{prog}: refusing forbidden/host-only key '{key}'. "
+                "'along config' only manages runtime, model, and effort."
+            )
+        return (
+            f"{prog}: unrecognized or unsupported key/argument '{tok}'. "
+            "Allowed options: --runtime, --model, --effort, --role, --scope, --json."
+        )
+    return None
+
+
+def _validate_role(raw_role: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+    if raw_role is None:
+        return None, None
+    role = str(raw_role).strip().lower()
+    if role not in orchestrator.SUPPORTED_ROLES:
+        return None, f"Invalid role '{raw_role}'. Expected one of: {', '.join(orchestrator.SUPPORTED_ROLES)}"
+    return role, None
+
+
+def _repo_shadow_warnings(resolved: service_config.OperationalDefaults) -> List[str]:
+    """Detect when multiple repository config files set the same operational key."""
+    key_sources: Dict[str, List[str]] = {}
+    for src in resolved.sources:
+        if src.rank != 3:
+            continue
+        for k, _v in src.values:
+            key_sources.setdefault(k, []).append(src.provenance)
+        for r_name, r_items in src.role_values:
+            for k, _v in r_items:
+                key_sources.setdefault(f"roles.{r_name}.{k}", []).append(src.provenance)
+    warnings: List[str] = []
+    for k, provs in sorted(key_sources.items()):
+        if len(provs) > 1:
+            warnings.append(
+                f"Multiple repository config files set '{k}' ({', '.join(provs)}); "
+                f"'{provs[-1]}' takes precedence."
+            )
+    return warnings
+
+
+def _handle_show(repo_root: str, args: List[str]) -> int:
+    parser = argparse.ArgumentParser(prog="along config show", allow_abbrev=False)
+    parser.add_argument("--role", type=str, default=None)
+    parser.add_argument("--json", action="store_true")
+    parsed, extra = parser.parse_known_args(args)
+    err = _validate_extra_tokens(extra, "along config show")
+    if err:
+        print(f"[Error] {err}", file=sys.stderr)
+        return 2
+
+    role, role_err = _validate_role(parsed.role)
+    if role_err:
+        print(f"[Error] {role_err}", file=sys.stderr)
+        return 2
+
+    resolved = service_config.resolve_operational_defaults(repo_root, role=role)
+    warnings = _repo_shadow_warnings(resolved)
+    for w in warnings:
+        print(f"[Warning] {w}", file=sys.stderr)
+
+    sources_out = []
+    for src in resolved.sources:
+        entry: Dict[str, Any] = {
+            "rank": src.rank,
+            "provenance": src.provenance,
+            "path": src.path,
+            "values": dict(src.values),
+        }
+        if src.role_values:
+            entry["roles"] = {rk: dict(rv) for rk, rv in src.role_values}
+        sources_out.append(entry)
+
+    payload: Dict[str, Any] = {
+        "repo_root": repo.canonical_path(repo_root),
+        "role": resolved.role,
+        "runtime": resolved.runtime,
+        "model": resolved.model,
+        "effort": resolved.effort,
+        "binary": resolved.binary,
+        "provenance": resolved.provenance,
+        "sources": sources_out,
+        "warnings": warnings,
+    }
+
+    if parsed.json:
+        print(json.dumps(payload, indent=2))
+        return 0
+
+    header = f"Along Operational Configuration (role: {resolved.role})" if resolved.role else "Along Operational Configuration"
+    print(header)
+    print(f"  runtime: {resolved.runtime or 'unset'} (source: {resolved.runtime_source})")
+    print(f"  model:   {resolved.model or 'unset'} (source: {resolved.model_source})")
+    print(f"  effort:  {resolved.effort or 'unset'} (source: {resolved.effort_source})")
+    print(f"  binary:  {resolved.binary or 'not found'}")
+    if sources_out:
+        print("Contributing sources:")
+        for src in sources_out:
+            loc = f" ({src['path']})" if src.get("path") else ""
+            vals = ", ".join(f"{k}={v}" for k, v in (src.get("values") or {}).items())
+            if src.get("roles"):
+                r_desc = "; ".join(
+                    f"roles.{rk}: " + ",".join(f"{k}={v}" for k, v in rv.items())
+                    for rk, rv in src["roles"].items()
+                )
+                vals = f"{vals}; {r_desc}" if vals else r_desc
+            print(f"  - [{src['rank']}] {src['provenance']}{loc}: {vals}")
+    return 0
+
+
+def _load_repo_yaml(repo_root: str) -> Tuple[str, Any, Any]:
+    ruamel_yaml = bootstrap.require("ruamel.yaml")
+    yaml = ruamel_yaml.YAML(typ="rt")
+    yaml.preserve_quotes = True
+    cfg_path = os.path.join(repo.state_dir(repo_root), "config.yaml")
+    if os.path.isfile(cfg_path):
+        raw_txt = textio.read_text(cfg_path, strict=False)
+        data = yaml.load(raw_txt) if raw_txt.strip() else ruamel_yaml.comments.CommentedMap()
+        if data is None:
+            data = ruamel_yaml.comments.CommentedMap()
+        if not isinstance(data, Mapping):
+            raise ValueError(f"Repository config '{cfg_path}' must contain a YAML mapping.")
+    else:
+        data = ruamel_yaml.comments.CommentedMap()
+    return cfg_path, yaml, data
+
+
+def _save_repo_yaml(cfg_path: str, yaml: Any, data: Any) -> None:
+    os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
+    buf = io.StringIO()
+    yaml.dump(data, buf)
+    textio.write_text(cfg_path, buf.getvalue(), atomic=True, newline="\n")
+
+
+def _load_host_json() -> Tuple[str, Dict[str, Any]]:
+    global_dir = service_config.resolve_global_dir()
+    if not global_dir:
+        raise ValueError("Cannot determine host configuration directory (ALONG_HOME / HOME unset).")
+    host_cfg_path = os.path.join(global_dir, "config.json")
+    if os.path.isfile(host_cfg_path):
+        raw_txt = textio.read_text(host_cfg_path, strict=False)
+        data = json.loads(raw_txt) if raw_txt.strip() else {}
+        if not isinstance(data, dict):
+            raise ValueError(f"Host config '{host_cfg_path}' must contain a JSON object.")
+    else:
+        data = {}
+    return host_cfg_path, data
+
+
+def _save_host_json(host_cfg_path: str, data: Mapping[str, Any]) -> None:
+    os.makedirs(os.path.dirname(host_cfg_path), exist_ok=True)
+    textio.write_text(host_cfg_path, json.dumps(data, indent=2) + "\n", atomic=True, newline="\n")
+
+
+def _handle_set(repo_root: str, args: List[str]) -> int:
+    parser = argparse.ArgumentParser(prog="along config set", allow_abbrev=False)
+    parser.add_argument("--scope", choices=("repo", "host"), default="repo")
+    parser.add_argument("--role", type=str, default=None)
+    parser.add_argument("--runtime", type=str, default=None)
+    parser.add_argument("--model", type=str, default=None)
+    parser.add_argument("--effort", type=str, default=None)
+    parser.add_argument("--json", action="store_true")
+    parsed, extra = parser.parse_known_args(args)
+
+    err = _validate_extra_tokens(extra, "along config set")
+    if err:
+        print(f"[Error] {err}", file=sys.stderr)
+        return 2
+
+    role, role_err = _validate_role(parsed.role)
+    if role_err:
+        print(f"[Error] {role_err}", file=sys.stderr)
+        return 2
+
+    updates: Dict[str, str] = {}
+    if parsed.runtime is not None:
+        rt = str(parsed.runtime).strip().lower()
+        if rt not in orchestrator.ORCHESTRATOR_RUNTIMES:
+            print(
+                f"[Error] Invalid runtime '{parsed.runtime}'. "
+                f"Expected one of: {', '.join(orchestrator.ORCHESTRATOR_RUNTIMES)}",
+                file=sys.stderr,
+            )
+            return 2
+        updates["runtime"] = rt
+
+    if parsed.model is not None:
+        m = str(parsed.model).strip()
+        if not m:
+            print("[Error] --model cannot be empty (use 'along config unset --model' to remove).", file=sys.stderr)
+            return 2
+        updates["model"] = m
+
+    if parsed.effort is not None:
+        e = str(parsed.effort).strip().lower()
+        if e not in VALID_EFFORTS:
+            print(
+                f"[Error] Invalid effort '{parsed.effort}'. Expected one of: {', '.join(VALID_EFFORTS)}",
+                file=sys.stderr,
+            )
+            return 2
+        updates["effort"] = e
+
+    if not updates:
+        print("[Error] Nothing to set. Pass at least one of --runtime, --model, or --effort.", file=sys.stderr)
+        return 2
+
+    try:
+        if parsed.scope == "repo":
+            target_path, yaml, data = _load_repo_yaml(repo_root)
+            if role:
+                roles_map = data.get("roles")
+                if not isinstance(roles_map, Mapping):
+                    ruamel_yaml = bootstrap.require("ruamel.yaml")
+                    roles_map = ruamel_yaml.comments.CommentedMap()
+                    data["roles"] = roles_map
+                role_entry = roles_map.get(role)
+                if not isinstance(role_entry, Mapping):
+                    ruamel_yaml = bootstrap.require("ruamel.yaml")
+                    role_entry = ruamel_yaml.comments.CommentedMap()
+                    roles_map[role] = role_entry
+                for k, v in updates.items():
+                    role_entry[k] = v
+            else:
+                for k, v in updates.items():
+                    data[k] = v
+            _save_repo_yaml(target_path, yaml, data)
+            expected_prov = "repo:.along/config.yaml"
+        else:
+            target_path, data = _load_host_json()
+            if role:
+                roles_map = data.setdefault("roles", {})
+                if not isinstance(roles_map, dict):
+                    roles_map = {}
+                    data["roles"] = roles_map
+                role_entry = roles_map.setdefault(role, {})
+                if not isinstance(role_entry, dict):
+                    role_entry = {}
+                    roles_map[role] = role_entry
+                for k, v in updates.items():
+                    role_entry[k] = v
+            else:
+                for k, v in updates.items():
+                    data[k] = v
+            _save_host_json(target_path, data)
+            expected_prov = "host-config"
+    except (OSError, ValueError) as exc:
+        print(f"[Error] Failed to write {parsed.scope} configuration: {exc}", file=sys.stderr)
+        return 2
+
+    warnings: List[str] = []
+    if "runtime" in updates:
+        rt_val = updates["runtime"]
+        if service_config.resolve_runner_binary(rt_val) is None:
+            w = f"Execution runtime '{rt_val}' binary was not found on PATH; configuration saved anyway."
+            warnings.append(w)
+            print(f"[Warning] {w}", file=sys.stderr)
+
+    after = service_config.resolve_operational_defaults(repo_root, role=role)
+    for k in updates:
+        actual_prov = after.provenance.get(k, "unset")
+        if actual_prov != expected_prov:
+            w = (
+                f"Written '{k}' in {target_path} is shadowed by {actual_prov} "
+                f"(effective value: {getattr(after, k)!r})."
+            )
+            warnings.append(w)
+            print(f"[Warning] {w}", file=sys.stderr)
+
+    if parsed.json:
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "scope": parsed.scope,
+                    "path": target_path,
+                    "role": role,
+                    "updated": updates,
+                    "effective": {
+                        "runtime": after.runtime,
+                        "model": after.model,
+                        "effort": after.effort,
+                        "provenance": after.provenance,
+                    },
+                    "warnings": warnings,
+                },
+                indent=2,
+            )
+        )
+    else:
+        scope_desc = f"{parsed.scope} ({target_path})"
+        target_desc = f"role '{role}'" if role else "defaults"
+        items = ", ".join(f"{k}={v}" for k, v in updates.items())
+        print(f"-> Updated {target_desc} in {scope_desc}: {items}")
+    return 0
+
+
+def _handle_unset(repo_root: str, args: List[str]) -> int:
+    parser = argparse.ArgumentParser(prog="along config unset", allow_abbrev=False)
+    parser.add_argument("--scope", choices=("repo", "host"), default="repo")
+    parser.add_argument("--role", type=str, default=None)
+    parser.add_argument("--runtime", action="store_true")
+    parser.add_argument("--model", action="store_true")
+    parser.add_argument("--effort", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    parsed, extra = parser.parse_known_args(args)
+
+    err = _validate_extra_tokens(extra, "along config unset")
+    if err:
+        print(f"[Error] {err}", file=sys.stderr)
+        return 2
+
+    role, role_err = _validate_role(parsed.role)
+    if role_err:
+        print(f"[Error] {role_err}", file=sys.stderr)
+        return 2
+
+    to_remove = [k for k in ALLOWED_CONFIG_KEYS if getattr(parsed, k, False)]
+    if not to_remove:
+        print("[Error] Nothing to unset. Pass at least one of --runtime, --model, or --effort.", file=sys.stderr)
+        return 2
+
+    removed: List[str] = []
+    try:
+        if parsed.scope == "repo":
+            target_path = os.path.join(repo.state_dir(repo_root), "config.yaml")
+            if os.path.isfile(target_path):
+                target_path, yaml, data = _load_repo_yaml(repo_root)
+                if role:
+                    roles_map = data.get("roles")
+                    if isinstance(roles_map, Mapping) and isinstance(roles_map.get(role), Mapping):
+                        role_entry = roles_map[role]
+                        for k in to_remove:
+                            if k in role_entry:
+                                del role_entry[k]
+                                removed.append(k)
+                        if not role_entry:
+                            del roles_map[role]
+                        if not roles_map:
+                            del data["roles"]
+                else:
+                    for k in to_remove:
+                        if k in data:
+                            del data[k]
+                            removed.append(k)
+                if removed:
+                    _save_repo_yaml(target_path, yaml, data)
+        else:
+            global_dir = service_config.resolve_global_dir()
+            if not global_dir:
+                print("[Error] Cannot determine host configuration directory (ALONG_HOME / HOME unset).", file=sys.stderr)
+                return 2
+            target_path = os.path.join(global_dir, "config.json")
+            if os.path.isfile(target_path):
+                target_path, data = _load_host_json()
+                if role:
+                    roles_map = data.get("roles")
+                    if isinstance(roles_map, dict) and isinstance(roles_map.get(role), dict):
+                        role_entry = roles_map[role]
+                        for k in to_remove:
+                            if k in role_entry:
+                                del role_entry[k]
+                                removed.append(k)
+                        if not role_entry:
+                            del roles_map[role]
+                        if not roles_map:
+                            del data["roles"]
+                else:
+                    for k in to_remove:
+                        if k in data:
+                            del data[k]
+                            removed.append(k)
+                if removed:
+                    _save_host_json(target_path, data)
+    except (OSError, ValueError) as exc:
+        print(f"[Error] Failed to update {parsed.scope} configuration: {exc}", file=sys.stderr)
+        return 2
+
+    if parsed.json:
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "scope": parsed.scope,
+                    "path": target_path,
+                    "role": role,
+                    "removed": removed,
+                },
+                indent=2,
+            )
+        )
+    else:
+        if removed:
+            print(f"-> Removed {', '.join(removed)} from {parsed.scope} ({target_path})")
+        else:
+            print(f"-> Nothing to remove in {parsed.scope} ({target_path})")
+    return 0
+
+
+def handle_config_command(repo_root: Optional[str], args: List[str]) -> int:
+    """CLI handler for `along config [show|set|unset] [options]`."""
+    effective_root = repo_root or os.getcwd()
+    if args and args[0] in ("-h", "--help", "help"):
+        _print_help()
+        return 0
+
+    if not args:
+        return _handle_show(effective_root, [])
+
+    subcmd = args[0].lower().strip()
+    if subcmd == "show":
+        return _handle_show(effective_root, args[1:])
+    if subcmd == "set":
+        return _handle_set(effective_root, args[1:])
+    if subcmd == "unset":
+        return _handle_unset(effective_root, args[1:])
+    if subcmd.startswith("-"):
+        return _handle_show(effective_root, args)
+
+    print(f"[Error] Unknown config subcommand '{subcmd}'. Expected show, set, or unset.", file=sys.stderr)
+    return 2
+
+
+__all__ = [
+    "ALLOWED_CONFIG_KEYS",
+    "VALID_EFFORTS",
+    "build_parser",
+    "handle_config_command",
+]

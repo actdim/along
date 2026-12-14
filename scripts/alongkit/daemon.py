@@ -993,6 +993,8 @@ class RunnerDaemon:
         chat_gateway: Optional[OperationalChatGateway] = None,
     ) -> None:
         self.repo_root = os.path.abspath(repo_root) if repo_root else (repo.find_repo_root() or os.getcwd())
+        self.service_config_path = service_config_path
+        self.global_dir = global_dir
         config = resolve_daemon_config(
             self.repo_root,
             service_config_path=service_config_path,
@@ -1301,6 +1303,15 @@ class RunnerDaemon:
                 if overrides.get(ok_key) is not None and str(overrides[ok_key]).strip() != "":
                     clean_overrides[ok_key] = overrides[ok_key]
 
+        if not effective_dry_run:
+            self._preflight_run_request(
+                kind=clean_kind,
+                pipeline=clean_pipeline,
+                set_vars=clean_vars,
+                overrides=clean_overrides,
+                from_stage=from_stage,
+            )
+
         with self._queue_lock:
             conflict = self._active_issue_or_branch_conflicts(slug=clean_slug)
             if conflict:
@@ -1369,6 +1380,90 @@ class RunnerDaemon:
             if latest is not None:
                 return latest
         return record
+
+    def _preflight_run_request(
+        self,
+        *,
+        kind: str,
+        pipeline: Optional[str],
+        set_vars: Mapping[str, str],
+        overrides: Mapping[str, Any],
+        from_stage: Optional[str],
+    ) -> None:
+        """Fail fast before enqueuing when an LLM run has an unset runtime or missing binary."""
+        if kind == "issue":
+            explicit_rt = overrides.get("runtime")
+            if explicit_rt:
+                resolved = service_config.OperationalDefaults(
+                    runtime=str(explicit_rt).strip().lower(),
+                    model=overrides.get("model"),
+                    effort=overrides.get("effort"),
+                    binary=service_config.resolve_runner_binary(str(explicit_rt).strip().lower()),
+                )
+                service_config.preflight_runtime(resolved)
+                return
+
+            profile_data = orchestration_profiles.resolve_orchestration_profile(
+                repo_root=self.repo_root,
+                overrides=dict(overrides) if overrides else None,
+            )
+            roles_map = profile_data.get("roles") or {}
+            for r_name in orchestration_profiles.SUPPORTED_ROLES:
+                r_cfg = roles_map.get(r_name, {}) if isinstance(roles_map, Mapping) else {}
+                rt = r_cfg.get("runtime") if isinstance(r_cfg, Mapping) else None
+                if rt:
+                    resolved = service_config.OperationalDefaults(
+                        runtime=str(rt).strip().lower(),
+                        model=r_cfg.get("model"),
+                        effort=r_cfg.get("effort"),
+                        binary=service_config.resolve_runner_binary(str(rt).strip().lower()),
+                        role=r_name,
+                    )
+                else:
+                    resolved = service_config.resolve_operational_defaults(
+                        self.repo_root,
+                        role=r_name,
+                        global_dir=self.global_dir,
+                        service_config_path=self.service_config_path,
+                        cli_overrides=overrides or None,
+                    )
+                service_config.preflight_runtime(resolved)
+            return
+
+        if kind == "pipeline" and pipeline:
+            cfg = orchestration_profiles.resolve_pipeline_config(
+                pipeline,
+                repo_root=self.repo_root,
+                overrides=dict(overrides) if overrides else None,
+                set_vars=set_vars or None,
+            )
+            stages = list(cfg.get("stages") or [])
+            start_idx = 0
+            if from_stage:
+                id_to_idx = {str(st.get("id")): i for i, st in enumerate(stages)}
+                if from_stage in id_to_idx:
+                    start_idx = id_to_idx[from_stage]
+            for st in stages[start_idx:]:
+                if str(st.get("kind")) != "agent":
+                    continue
+                rt = st.get("runtime")
+                if not rt and (self.global_dir is not None or self.service_config_path is not None):
+                    resolved = service_config.resolve_operational_defaults(
+                        self.repo_root,
+                        role=st.get("role"),
+                        global_dir=self.global_dir,
+                        service_config_path=self.service_config_path,
+                        cli_overrides=overrides or None,
+                    )
+                else:
+                    resolved = service_config.OperationalDefaults(
+                        runtime=rt,
+                        model=st.get("model"),
+                        effort=st.get("effort"),
+                        binary=service_config.resolve_runner_binary(rt),
+                        role=st.get("role"),
+                    )
+                service_config.preflight_runtime(resolved)
 
     def _build_worker_command(self, rec: Mapping[str, Any]) -> List[str]:
         """Build isolated child CLI command for `along orchestrate`."""
@@ -2399,6 +2494,16 @@ def start_daemon(
         print(f"[Error] Runner daemon is already running (PID {pid}).", file=sys.stderr)
         print("Run 'along daemon status' or 'along daemon stop'.", file=sys.stderr)
         return 1
+
+    if not dry_run:
+        try:
+            op = service_config.resolve_operational_defaults(
+                repo_root,
+                service_config_path=service_config_path,
+            )
+            service_config.preflight_runtime(op)
+        except service_config.RuntimeNotConfiguredError as exc:
+            print(f"[Warning] {exc}", file=sys.stderr)
 
     if foreground:
         daemon = RunnerDaemon(

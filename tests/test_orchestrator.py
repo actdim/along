@@ -18,7 +18,7 @@ if not os.environ.get("ALONG_TEST_RUNNER"):
     )
 
 import hermetic
-from alongkit import entities, handoff, orchestrator, session, textio
+from alongkit import entities, handoff, orchestrator, service_config, session, textio
 from alongkit.commands.orchestrator import handle_orchestrate_command, handle_team_command
 from alongkit.runner import BaseRunner, RunResult
 
@@ -102,10 +102,17 @@ class TestRoleConfiguration(unittest.TestCase):
         shutil.rmtree(self.repo, ignore_errors=True)
 
     def test_default_role_configuration(self) -> None:
-        cfg = orchestrator.load_role_config(self.repo)
+        env_dir = os.path.join(self.repo, "_isolated_home")
+        os.makedirs(env_dir, exist_ok=True)
+        with mock.patch.dict(
+            os.environ,
+            {"HOME": env_dir, "USERPROFILE": env_dir, "ALONG_HOME": os.path.join(env_dir, ".along")},
+            clear=True,
+        ):
+            cfg = orchestrator.load_role_config(self.repo)
         for role in ("scout", "architect", "implementer", "reviewer"):
             self.assertIn(role, cfg)
-            self.assertEqual(cfg[role]["runtime"], "claude-code")
+            self.assertIsNone(cfg[role].get("runtime"))
 
     def test_load_from_yaml_config(self) -> None:
         along_dir = os.path.join(self.repo, ".along")
@@ -290,6 +297,7 @@ class TestPhasedExecutionFlow(unittest.TestCase):
             repo_root=self.repo,
             slug=self.slug,
             max_retries=3,
+            runner_factory=custom_runner_factory,
         )
 
         # 1. Scout Phase
@@ -384,6 +392,7 @@ class TestReviewVerdictBranchingAndRetryLoop(unittest.TestCase):
             repo_root=self.repo,
             slug=self.slug,
             max_retries=3,
+            runner_factory=lambda runtime, **kw: MockRunner(**kw),
         )
 
         review_attempts = 0
@@ -440,6 +449,7 @@ class TestReviewVerdictBranchingAndRetryLoop(unittest.TestCase):
             repo_root=self.repo,
             slug=self.slug,
             max_retries=2,
+            runner_factory=lambda runtime, **kw: MockRunner(**kw),
         )
 
         def on_review(runner, role, step, brief):
@@ -480,6 +490,7 @@ class TestNeedsInputAndTimeoutHandling(unittest.TestCase):
         orch = orchestrator.CrossRuntimeOrchestrator(
             repo_root=self.repo,
             slug=self.slug,
+            runner_factory=lambda runtime, **kw: MockRunner(**kw),
         )
         needs_input_runner = MockRunner(
             repo_root=self.repo,
@@ -498,6 +509,7 @@ class TestNeedsInputAndTimeoutHandling(unittest.TestCase):
         orch = orchestrator.CrossRuntimeOrchestrator(
             repo_root=self.repo,
             slug=self.slug,
+            runner_factory=lambda runtime, **kw: MockRunner(**kw),
         )
 
         def on_implement(runner, role, step, brief):
@@ -523,6 +535,7 @@ class TestNeedsInputAndTimeoutHandling(unittest.TestCase):
         orch = orchestrator.CrossRuntimeOrchestrator(
             repo_root=self.repo,
             slug=self.slug,
+            runner_factory=lambda runtime, **kw: MockRunner(**kw),
         )
         timeout_runner = MockRunner(
             repo_root=self.repo,
@@ -555,6 +568,7 @@ class TestReviewFailClosed(unittest.TestCase):
         shutil.rmtree(self.repo, ignore_errors=True)
 
     def _orch(self, **kwargs) -> orchestrator.CrossRuntimeOrchestrator:
+        kwargs.setdefault("runner_factory", lambda runtime, **kw: MockRunner(**kw))
         return orchestrator.CrossRuntimeOrchestrator(repo_root=self.repo, slug=self.slug, **kwargs)
 
     def _open_defects(self) -> str:
@@ -673,7 +687,11 @@ class TestArchitectSelfApprovalGate(unittest.TestCase):
             textio.write_text(plan_path, "# Plan\n\n- [ ] Step 1: Implement\n")
             return {"outcome": "done"}
 
-        orch = orchestrator.CrossRuntimeOrchestrator(repo_root=self.repo, slug=self.slug)
+        orch = orchestrator.CrossRuntimeOrchestrator(
+            repo_root=self.repo,
+            slug=self.slug,
+            runner_factory=lambda runtime, **kw: MockRunner(**kw),
+        )
         orch._instantiate_runner = lambda role: MockRunner(repo_root=self.repo, issue_slug=self.slug, on_execute=on_architect)
 
         with mock.patch.dict(os.environ, {}, clear=True):
@@ -692,7 +710,11 @@ class TestArchitectSelfApprovalGate(unittest.TestCase):
             textio.write_text(plan_path, "# Plan\n\n- [ ] Step 1: Implement\n")
             return {"outcome": "done"}
 
-        orch = orchestrator.CrossRuntimeOrchestrator(repo_root=self.repo, slug=self.slug)
+        orch = orchestrator.CrossRuntimeOrchestrator(
+            repo_root=self.repo,
+            slug=self.slug,
+            runner_factory=lambda runtime, **kw: MockRunner(**kw),
+        )
         orch._instantiate_runner = lambda role: MockRunner(repo_root=self.repo, issue_slug=self.slug, on_execute=on_architect)
 
         with mock.patch.dict(os.environ, {"ALONG_ARCHITECT_SELF_APPROVAL": "1"}):
@@ -730,6 +752,60 @@ class TestCliOrchestratorCommands(unittest.TestCase):
     def test_team_unknown_subcommand(self) -> None:
         code = handle_team_command(self.repo, ["invalid-subcommand"])
         self.assertEqual(code, 1)
+
+
+class TestCrossRuntimePreflight(unittest.TestCase):
+    """Verify CrossRuntimeOrchestrator fails fast before claim or session side effects."""
+
+    def setUp(self) -> None:
+        self.repo = hermetic.make_repo_fixture(prefix="along-test-orch-preflight-")
+        self.slug = "fixture-sample-task"
+        self.host_dir = os.path.join(self.repo, "_iso_home")
+        os.makedirs(self.host_dir, exist_ok=True)
+        self.env = {
+            "HOME": self.host_dir,
+            "USERPROFILE": self.host_dir,
+            "ALONG_HOME": os.path.join(self.host_dir, ".along"),
+        }
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def test_unset_runtime_fails_before_claim_or_session_state(self) -> None:
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch("shutil.which", return_value=None):
+            orch = orchestrator.CrossRuntimeOrchestrator(repo_root=self.repo, slug=self.slug, dry_run=False)
+            with self.assertRaises(service_config.RuntimeNotConfiguredError) as ctx:
+                orch.orchestrate()
+        self.assertIn("along config set --runtime", str(ctx.exception))
+        self.assertIsNone(session.load_state(self.repo, self.slug))
+        self.assertIsNone(handoff.get_claim(self.repo, self.slug))
+
+    def test_missing_binary_fails_before_claim_or_session_state(self) -> None:
+        textio.write_text(os.path.join(self.repo, ".along", "config.yaml"), "runtime: codex\n")
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch("shutil.which", return_value=None):
+            orch = orchestrator.CrossRuntimeOrchestrator(repo_root=self.repo, slug=self.slug, dry_run=False)
+            with self.assertRaises(service_config.RuntimeNotConfiguredError) as ctx:
+                orch.orchestrate()
+        self.assertIn("codex", str(ctx.exception))
+        self.assertIsNone(session.load_state(self.repo, self.slug))
+        self.assertIsNone(handoff.get_claim(self.repo, self.slug))
+
+    def test_cli_orchestrate_unset_exits_1_with_hint_and_dry_run_shows_unset(self) -> None:
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch("shutil.which", return_value=None):
+            err_buf = io.StringIO()
+            with redirect_stderr(err_buf):
+                rc = handle_orchestrate_command(self.repo, [self.slug])
+            self.assertEqual(rc, 1)
+            self.assertIn("along config set --runtime", err_buf.getvalue())
+
+            out_buf = io.StringIO()
+            with redirect_stdout(out_buf):
+                rc_dry = handle_orchestrate_command(self.repo, [self.slug, "--dry-run"])
+            self.assertEqual(rc_dry, 0)
+            self.assertIn("unset", out_buf.getvalue())
 
 
 if __name__ == "__main__":

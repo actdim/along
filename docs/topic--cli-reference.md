@@ -126,9 +126,33 @@ Displays an instant terminal summary of repository health, active in-flight issu
   along status
   ```
 
+### `along config`
+Inspects and configures operational execution defaults (`runtime`, `model`, `effort`, and per-role `roles.<role>.*`) across repository and host scopes (`scripts/alongkit/commands/config.py`). Security keys (`REPO_FORBIDDEN_SECURITY_KEYS`) and `profile` are refused with exit code `2` (security policy lives in `~/.along/service.yaml`; `autonomous` profile is environment-only).
+- **Operational Precedence (low to high)**:
+  1. `~/.along/config.json` (host-wide operational defaults, applied once; provenance `host-config`)
+  2. `~/.along/service.yaml` top-level / `--config` / `ALONG_SERVICE_CONFIG` (`host-service`)
+  3. Repo `along.json`, `along.yaml`, `.along/config.json`, `.along/config.yaml`, `.along/config.yml` (`repo:<relpath>`)
+  4. Host `service.yaml` `repos.<repo_key>` (`host-repo`)
+  5. Environment: `ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT` (`env`; `ALONG_RUNTIME` stays host-harness identity)
+  6. Explicit CLI / UI / API run overrides (`cli`)
+- **Subcommands**:
+  - `show [--role <role>] [--json]`: Print resolved `runtime`, `model`, `effort`, binary path, per-field provenance, and all contributing sources; warns when multiple repo files set the same key.
+  - `set [--scope repo|host] [--role <role>] [--runtime <name>] [--model <model>] [--effort <level>] [--json]`: Write `.along/config.yaml` (`--scope repo`, default, round-trip comment-preserving) or `~/.along/config.json` (`--scope host`, atomic write; never touches `~/.along/service.yaml`). Warns if the runtime binary is missing on `PATH` or if a higher-ranked source shadows the written key.
+  - `unset [--scope repo|host] [--role <role>] [--runtime] [--model] [--effort] [--json]`: Remove the specified operational keys from the target scope.
+- **Usage**:
+  ```bash
+  along config show
+  along config show --json
+  along config set --runtime claude-code
+  along config set --scope host --runtime codex --effort high
+  along config set --role implementer --runtime opencode --model deepseek-chat
+  along config unset --model
+  ```
+
 ### `along doctor`
 Validates repository compliance with the Along protocol. Audits `.along/` directory layout, `.gitattributes` merge drivers, and ADR header formatting.
 - **Runtime section**: names the runtime (`claude-code`, `cowork`, `antigravity`, `codex`, `cursor`, `dsh`, `opencode`, ...), the gate enforcement level (`mechanical` only when Along hooks are registered for that runtime, otherwise `advisory`), installed hook manifest coverage audits and explicit runtime narrowings (such as `RUNTIME_HOOK_NARROWINGS['cursor']`), the Python floor (3.10), a stale `.git/index.lock`, and a cross-OS or VM-mounted repository (worktrees unsafe). See the capability matrix in [Runtime Lifecycle Hooks & Mechanical Gates](./topic--runtime-hooks-and-gates.md).
+- **Execution runtime section**: reports the resolved execution `runtime`, `model`, `effort` with provenance and CLI binary availability; emits `[WARN]` with an `along config set` hint when unset or when the binary is missing on `PATH` (read-only repos remain green with exit code `0`).
 - **Vision & root notes**: warns about a root `VISION.md` next to `.along/`, an unresolved `along:imported-vision needs-restructure` section in `.along/VISION.md`, and root notes (`ROADMAP.md`, `ARCHITECTURE.md`, `SPEC.md`, `TODO.md`, `DESIGN.md`) that the agent must route into the Knowledge Base.
 - **Tracked diagnostics**: warns when files under any `.along/diagnostics/` are still tracked in git (committed before the directory ignored itself) and names `along migrate --apply` (or `git rm --cached`) as the fix.
 - **Nested installs**: warns about nested `.along/` contexts that sit in no nested git repository (possibly created per manifest folder by older versions) and lists them. It changes nothing: consolidating them into the root is a manual per-repository task. A deliberate nested context is silenced with `"subproject": {"intentional": true}` in its `.along/config.json`. See ADR `subproject-boundary-is-git-or-explicit-init`.
@@ -713,21 +737,22 @@ along run npm test
 ```
 
 ### `along orchestrate`
-Cross-runtime multi-agent supervisor orchestrator for tiered model workflows. Executes sequential multi-agent loops across heterogeneous CLI runtimes (claude, claude-code, codex, deepseek, dsh, opencode, generic).
+Cross-runtime multi-agent supervisor orchestrator for tiered model workflows. Executes sequential multi-agent loops across heterogeneous CLI runtimes (`claude`, `claude-code`, `codex`, `deepseek`, `deepseek-harness`, `dsh`, `opencode`, `pi`, `generic`). Non-dry runs fail fast in preflight before creating claims or worktrees if the effective runtime is unset or its binary is missing on `PATH` (configure via `along config set --runtime <name>`).
 
 - **Usage**:
   ```bash
   along orchestrate <slug> [options]
   ```
 - **Options**:
-  - `--dry-run`: Preview prompt payloads and simulated runs without launching processes.
+  - `--dry-run`: Preview prompt payloads and simulated runs without launching processes (succeeds even when runtime is `unset`).
   - `--max-retries <N>`: Maximum retry attempts per step (default: 3).
   - `--timeout <sec>`: Process timeout per role execution in seconds.
-  - `--scout <runtime>`: Runtime adapter for scout role (choices: claude, claude-code, codex, deepseek, dsh, opencode, generic).
+  - `--scout <runtime>`: Runtime adapter for scout role.
   - `--architect <runtime>`: Runtime adapter for architect role.
   - `--implementer <runtime>`: Runtime adapter for implementer role.
   - `--reviewer <runtime>`: Runtime adapter for reviewer role.
   - `--model <model>`: Default model override across roles.
+  - `--effort <level>`: Default reasoning effort override across roles.
   - `--skip-scout`: Skip scout research phase.
   - `--skip-architect`: Skip architect living plan phase.
   - `--force`: Force claim acquisition or execution restart.

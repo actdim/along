@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: explicit-runtime-config-and-cli
 type: feat
-status: in-progress
+status: done
+completed: 2026-12-14
 priority: high
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-14
 agent: antigravity
 tags: [config, orchestrator, daemon, cli, docs]
 blocked_by: []
@@ -28,9 +29,9 @@ This feature removes silent hardcoded LLM runtime fallbacks, enforces repo-over-
 - REQ-5: Extend `along doctor` runtime checks (provenance, binary check, `[WARN]` with hint), update `skills/along-init/SKILL.md`, `AGENTS.md` `## Project specifics`, `docs/` (`topic--cli-reference.md`, `topic--multi-runtime-orchestration.md`, `topic--vps-service-and-access.md`), `.along/service.example.yaml`, `RunLauncherModal.tsx` (show the resolved default), and `CHANGELOG.md` (breaking-change entry with migration command), and add/update hermetic unit tests in the same step as the code they cover (`shutil.which` patched).
 
 ## Acceptance Criteria
-- [ ] Unconfigured repositories and hosts resolve `runtime: None` with provenance `unset` (zero silent `"claude-code"` fallback in `service_config`, `orchestration_profiles`, `orchestrator`, and `dashboard-visual-smoke/pipeline.yaml`).
-- [ ] Operational precedence is, low -> high: `~/.along/config.json` < `~/.along/service.yaml` top-level < repo `.along/config.*` < host `repos.<repo_key>` < env < CLI/UI overrides; `~/.along/config.json` is applied exactly once; `REPO_FORBIDDEN_SECURITY_KEYS` remain host-only.
-- [ ] Real LLM orchestration, daemon/API run creation, and `along run` fail fast (before worktree/claim side effects) with an actionable `along config set` error when `runtime` is missing or its binary is not found, while read-only Dashboard/CLI and `run:`-only pipelines succeed without a runtime.
-- [ ] `along config show|set|unset` configures repo and host operational defaults safely, reports provenance, and refuses security keys and `profile`; `along doctor` reports resolved runtime/model with provenance.
-- [ ] ADR recorded; CHANGELOG has a breaking-change entry with the migration command.
-- [ ] Skills/docs are updated, `along kb-sync --check`, `along sanitize` and `along lint` pass cleanly, and all unit tests pass via `python .along/scripts/test.py -q`.
+- [x] Unconfigured repositories and hosts resolve `runtime: None` with provenance `unset` (zero silent `"claude-code"` fallback in `service_config`, `orchestration_profiles`, `orchestrator`, and `dashboard-visual-smoke/pipeline.yaml`).
+- [x] Operational precedence is, low -> high: `~/.along/config.json` < `~/.along/service.yaml` top-level < repo `.along/config.*` < host `repos.<repo_key>` < env < CLI/UI overrides; `~/.along/config.json` is applied exactly once; `REPO_FORBIDDEN_SECURITY_KEYS` remain host-only.
+- [x] Real LLM orchestration, daemon/API run creation, and `along run` fail fast (before worktree/claim side effects) with an actionable `along config set` error when `runtime` is missing or its binary is not found, while read-only Dashboard/CLI and `run:`-only pipelines succeed without a runtime.
+- [x] `along config show|set|unset` configures repo and host operational defaults safely, reports provenance, and refuses security keys and `profile`; `along doctor` reports resolved runtime/model with provenance.
+- [x] ADR recorded; CHANGELOG has a breaking-change entry with the migration command.
+- [x] Skills/docs are updated, `along kb-sync --check`, `along sanitize` and `along lint` pass cleanly, and all unit tests pass via `python .along/scripts/test.py -q`.

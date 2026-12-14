@@ -32,6 +32,7 @@ if TESTS_DIR not in sys.path:
 import hermetic
 from alongkit import proc
 from alongkit.commands import (
+    config,
     decision,
     issue,
     milestone,
@@ -91,13 +92,21 @@ class TestCliArgparse(unittest.TestCase):
             (["worktree", "remove", "wt-1", "--froce"], "along worktree remove"),
             (["worktree", "list", "--bad"], "along worktree list"),
             (["worktree", "gc", "--extra"], "along worktree gc"),
+            # config
+            (["config", "show", "--unknown"], "along config show"),
+            (["config", "set", "--unknown"], "along config set"),
+            (["config", "unset", "--unknown"], "along config unset"),
         ]
 
         for argv, expected_prog in cases:
             with self.subTest(cmd=" ".join(argv)):
                 res = self._run(*argv)
                 self.assertEqual(res.returncode, 2, f"Expected exit code 2 for {argv}, got {res.returncode}. stderr={res.stderr}")
-                self.assertIn("error: unrecognized argument", res.stderr.lower())
+                err_lower = res.stderr.lower()
+                self.assertTrue(
+                    "error: unrecognized argument" in err_lower or "unrecognized or unsupported" in err_lower,
+                    f"Unexpected stderr for {argv}: {res.stderr}",
+                )
 
     def test_commands_library_modules_execution_guards(self):
         """Every module under scripts/alongkit/commands/*.py must refuse direct execution."""
@@ -119,6 +128,7 @@ class TestCliArgparse(unittest.TestCase):
         self.assertTrue(os.path.exists(cli_ref))
 
         parsers = {
+            "config": config.build_parser(),
             "issue": issue.build_parser(),
             "milestone": milestone.build_parser(),
             "session": session.build_parser(),
@@ -157,6 +167,7 @@ class TestCliArgparse(unittest.TestCase):
         """Documented command invocations in skills/*/SKILL.md must parse cleanly."""
         skill_files = glob.glob(os.path.join(REPO_ROOT, "skills", "*", "SKILL.md"))
         parsers = {
+            "config": config.build_parser(),
             "issue": issue.build_parser(),
             "milestone": milestone.build_parser(),
             "session": session.build_parser(),

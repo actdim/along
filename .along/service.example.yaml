@@ -24,7 +24,8 @@ repos:
   default:
     concurrency: 1
     worktree: false
-    runtime: "${env:ALONG_PIPELINE_RUNTIME:-claude-code}"
+    # Set explicitly (or run: along config set --scope host --runtime <name>)
+    runtime: "${env:ALONG_PIPELINE_RUNTIME:-}"
     # model: ""
     # effort: ""
     operators:

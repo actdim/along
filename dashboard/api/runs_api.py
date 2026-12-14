@@ -5,7 +5,7 @@ from typing import Any, List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
-from alongkit import daemon, orchestration_profiles
+from alongkit import daemon, orchestration_profiles, service_config
 from ..core.collector import EntityCollector
 from ..core.watcher import tail_run_events_sse
 from ..schemas.runs import (
@@ -120,6 +120,8 @@ def create_supervisor_run(
             requested_by=sess.user_id,
             dispatch_now=True,
         )
+    except service_config.RuntimeNotConfiguredError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except daemon.RunConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
@@ -143,6 +145,8 @@ def stop_supervisor_run(
         rec = supervisor.stop_run(run_id)
     except daemon.RunNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except service_config.RuntimeNotConfiguredError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except daemon.RunConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
@@ -173,6 +177,8 @@ def resume_supervisor_run(
         )
     except daemon.RunNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except service_config.RuntimeNotConfiguredError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except daemon.RunConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:

@@ -21,6 +21,7 @@ from alongkit.cliargs import _handle_chdir_options
 from alongkit.commands import (
     handle_brief_command,
     handle_budget_command,
+    handle_config_command,
     handle_daemon_command,
     handle_serve_command,
     handle_decision_command,
@@ -121,6 +122,7 @@ Lifecycle Commands (project hooks):
 
 Entity Management Commands:
   status         Instant terminal summary of repository state, active issues, and recent sessions
+  config         Inspect or set operational runtime, model, and effort defaults (show|set|unset)
   doctor         Validate .along/ structure, .gitattributes, and ADR headers (--entities for entity graph; --entities --fix drops dangling milestone fields)
   start          Mark issue in-progress, initialize blackboard, bind this agent session [--approved] [--worktree]
   plan draft     [<slug>]  Scaffold or validate .along/ISSUES/<key>/plan.md and set plan_status: needs-approval
@@ -323,6 +325,7 @@ def main():
 
     native_routers = {
         "status": handle_status_command,
+        "config": handle_config_command,
         "doctor": handle_doctor_command,
         "telemetry": handle_telemetry_command,
         "issue": handle_issue_command,

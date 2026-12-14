@@ -54,7 +54,8 @@ Work through every `AGENT ACTIONS` line of the report:
 - **Root notes**: route each file the same way (roadmap -> VISION `## Roadmap` and milestones; architecture/spec/design -> `docs/topic--*.md`; TODO items -> issues), repoint links to it through `docs/INDEX.md`, then delete it. Ask the user first if a file is clearly meant to stay public at the root.
 - **Adopted hand-written `AGENTS.md`**: review `## Project specifics`; keep project conventions, remove text that duplicates the protocol.
 - Fill `## Project specifics` from facts in the code, `README.md` and manifests (what the project is, build / test / run, architecture map).
-- Run `along doctor`: it reports a leftover `needs-restructure` marker, a root `VISION.md` next to `.along/`, and root notes.
+- **Execution runtime configuration**: If orchestration or background runs will be used (or on user request), ask the user which LLM execution runtime (and optional model/effort) to configure and run `along config set --runtime <name>` (e.g., `claude-code`, `codex`, `opencode`, `pi`, `deepseek`; add `--scope host` for host-wide defaults). Never pick or write a runtime silently without asking the user.
+- Run `along doctor`: it reports a leftover `needs-restructure` marker, a root `VISION.md` next to `.along/`, root notes, and execution runtime status.
 
 ## Step 3: Re-run dialog (mandatory when `.along/` already existed)
 The report prints `RE-RUN QUESTIONS`. Ask the user each one and act on the answer; do not replace the dialog with a passive table:
