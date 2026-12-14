@@ -9,9 +9,9 @@ created: 2026-12-14
 updated: 2026-12-14
 agent: claude-code
 tags: [inference, local-llm, llama-cpp, host-config, testing, acp]
-blocked_by: [debt--unified-host-config-yaml]
+blocked_by: []
 related: [debt--unified-host-config-yaml, feat--explicit-runtime-config-and-cli, spike--acp-runtime-hook-parity, feat--centralized-gpu-inference-pool-and-cloud-topologies, feat--webdev-local-llm-engine]
-plan_status: approved
+plan_status: needs-approval
 ---
 
 # Host local inference endpoint
