@@ -14,7 +14,7 @@
 - [ ] `(debt)` [test-runner-affected-mode](ISSUES/debt--test-runner-affected-mode.md)
 - [ ] `(debt)` [test-temp-dir-leak](ISSUES/debt--test-temp-dir-leak.md)
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
-- [ ] `(debt)` [unified-host-config-yaml](ISSUES/debt--unified-host-config-yaml.md) - plan approved
+- [ ] `(debt)` [unified-host-config-yaml](ISSUES/debt--unified-host-config-yaml.md) - plan: needs approval
 - [ ] `(docs)` [arxiv-academic-paper-preprint](ISSUES/docs--arxiv-academic-paper-preprint.md)
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
 - [ ] `(docs)` [engineering-deepdive-medium-devto](ISSUES/docs--engineering-deepdive-medium-devto.md)

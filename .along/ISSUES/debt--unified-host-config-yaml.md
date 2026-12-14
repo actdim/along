@@ -11,7 +11,7 @@ agent: claude-code
 tags: [host-config, configuration, migration, service-config]
 blocked_by: []
 related: [feat--host-local-inference-endpoint, feat--explicit-runtime-config-and-cli]
-plan_status: approved
+plan_status: needs-approval
 ---
 
 # One host config file: ~/.along/config.yaml
@@ -46,5 +46,5 @@ third place.
 - [ ] Migration from `config.json` with backup, idempotent, covered by hermetic tests (fresh host, released host, both files present).
 - [ ] Secret literals in `config.yaml` refused with a clear message; secrets resolved from `.env` / environment.
 - [ ] Installer seeds a commented `config.yaml`; schema validates it; `along doctor` reports problems and a stale `config.json`.
-- [ ] Docs (`docs/topic--setup-and-workflow.md`, `docs/topic--autonomous-environment.md`, `docs/topic--vps-service-and-access.md`, CLI reference) describe one file; `feat--explicit-runtime-config-and-cli` precedence updated to the single file.
+- [ ] Docs (`docs/topic--setup-and-workflow.md`, `docs/topic--autonomous-environment.md`, `docs/topic--vps-service-and-access.md`, CLI reference) describe one file; a new ADR supersedes the two host ranks of ADR-2026-12-14--explicit-runtime-config-and-precedence with the single file.
 - [ ] Automated tests passing
