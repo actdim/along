@@ -11,6 +11,7 @@ agent: claude-code
 tags: [host-config, configuration, migration, service-config]
 blocked_by: []
 related: [feat--host-local-inference-endpoint, feat--explicit-runtime-config-and-cli]
+plan_status: approved
 ---
 
 # One host config file: ~/.along/config.yaml
