@@ -6,7 +6,7 @@ type: spike
 status: in-progress
 priority: high
 created: 2026-12-09
-updated: 2026-12-12
+updated: 2026-12-14
 agent: claude-code
 tags: [acp, runtime, hooks, spike]
 milestone: v5.0.0-agent-run-protocol-and-observability
