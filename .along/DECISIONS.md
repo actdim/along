@@ -1,8 +1,9 @@
 <!-- Generated projection from .along/DECISIONS/*.md. Do not edit by hand. Run: along decision sync -->
 # Decisions (ADR Projection Board)
 
-## Active Decisions (58, newest 30 shown)
+## Active Decisions (59, newest 30 shown)
 
+- [Host settings live in one YAML file; secrets only in .env by reference](DECISIONS/ADR-2026-12-14--unified-host-config-yaml.md)
 - [Explicit runtime configuration and operational precedence](DECISIONS/ADR-2026-12-14--explicit-runtime-config-and-precedence.md)
 - [Run telemetry combines the hook ledger and the runtime event stream](DECISIONS/ADR-2026-12-09--run-telemetry-dual-source.md)
 - [Write-capable delegation goes through the orchestrator; native subagents stay read-only](DECISIONS/ADR-2026-12-09--orchestrator-owned-write-delegation.md)
@@ -32,9 +33,8 @@
 - [One-Liner Self-Bootstrapping Installer and Update Harmonization Over Binary Distribution](DECISIONS/ADR-2026-09-21--oneliner-installer-bootstrap-over-binary-dist.md)
 - [Runtime-Native Git Worktree Workspace Isolation and Environment Readiness](DECISIONS/ADR-2026-09-13--runtime-worktree-isolation-and-readiness.md)
 - [Declarative Gate Engine and Protocol Traceability Matrix](DECISIONS/ADR-2026-09-13--declarative-gate-engine-and-traceability.md)
-- [Single Source of Truth Versioning, PEP 621 Dynamic Hatchling Packaging, and Skill Manifest Decoupling](DECISIONS/ADR-2026-09-09--version-ssot-consolidation-and-dynamic-packaging.md)
 
-Older decisions (28): docs/decisions/INDEX.md
+Older decisions (29): docs/decisions/INDEX.md
 
 ## Superseded & Retired Decisions (8)
 

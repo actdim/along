@@ -8,8 +8,8 @@ and host-external security policy & secrets:
   `worktree`, `poll_interval`, `max_command_age`, `conflict_window`) with `${env:...}`
   interpolation via `alongkit.envcfg`. Security keys (`operators`, `cookie_secret`,
   `bot_token`, `allowed_chats`, etc.) in repo files are ALWAYS ignored with a warning.
-- Layer 2 (Host-external `~/.along/service.yaml`, `~/.along/config.json`, `--config`,
-  `ALONG_SERVICE_CONFIG`, and `.env`):
+- Layer 2 (Host-external `~/.along/config.yaml`, `--config`, `ALONG_SERVICE_CONFIG`,
+  and `~/.along/.env`):
   Loads per-repo `operators` allowlists, `cookie_secret`, `bot_token`, `public_url`,
   bind `host`/`port`, and proxy settings strictly outside git-tracked agent paths.
 """
@@ -284,12 +284,12 @@ def _scan_repo_security_keys(data: Any, path_label: str, warnings: List[str], pr
 
 
 def _extract_operational_overrides(data: Mapping[str, Any]) -> Dict[str, Any]:
-    """Extract safe operational keys from top-level, `service:`, `daemon:`, or `orchestration:` blocks."""
+    """Extract safe operational keys from top-level, `orchestration:`, `daemon:`, `service:`, or `defaults:` blocks."""
     out: Dict[str, Any] = {}
     for k in REPO_OPERATIONAL_KEYS:
         if k in data and data[k] is not None:
             out[k] = data[k]
-    for section_name in ("orchestration", "daemon", "service"):
+    for section_name in ("orchestration", "daemon", "service", "defaults"):
         sec = data.get(section_name)
         if isinstance(sec, Mapping):
             for k in REPO_OPERATIONAL_KEYS:
@@ -397,8 +397,8 @@ def _extract_role_map(data: Mapping[str, Any]) -> Dict[str, Dict[str, str]]:
                 elif k not in REPO_OPERATIONAL_KEYS:
                     _merge_role_entry(str(k), v)
 
-    # Nested section `roles:` (`service.roles`, `daemon.roles`)
-    for sec_name in ("daemon", "service"):
+    # Nested section `roles:` (`daemon.roles`, `service.roles`, `defaults.roles`)
+    for sec_name in ("daemon", "service", "defaults"):
         sec = data.get(sec_name)
         if isinstance(sec, Mapping) and isinstance(sec.get("roles"), Mapping):
             for rn, rv in sec["roles"].items():
@@ -483,15 +483,15 @@ def _apply_host_section(cfg: ServiceConfig, section: Mapping[str, Any]) -> None:
     """Apply host-external security, transport, and operational settings from a mapping."""
     _apply_operational(cfg, _extract_operational_overrides(section))
 
-    # Support nested `service:` / `daemon:` / `telegram:` / `transports.telegram` / `auth`
+    # Support nested `service:` / `daemon:` / `auth:` / `telegram:` (never feedback `transports.telegram`)
     sub_blocks: List[Mapping[str, Any]] = [section]
     for key in ("service", "daemon", "auth", "telegram"):
         sub = section.get(key)
         if isinstance(sub, Mapping):
             sub_blocks.append(sub)
-    transports = section.get("transports")
-    if isinstance(transports, Mapping) and isinstance(transports.get("telegram"), Mapping):
-        sub_blocks.append(transports["telegram"])
+    svc_sub = section.get("service")
+    if isinstance(svc_sub, Mapping) and isinstance(svc_sub.get("telegram"), Mapping):
+        sub_blocks.append(svc_sub["telegram"])
 
     for blk in sub_blocks:
         if blk.get("host"):
@@ -571,24 +571,40 @@ def _match_repo_entry(repos_section: Any, repo_root: str) -> Optional[Mapping[st
     return None
 
 
-def _discover_host_config_files(
+_FLAT_OVERRIDE_KEYS: frozenset[str] = frozenset({
+    "host",
+    "port",
+    "allow_insecure_bind",
+    "trusted_proxy",
+    "public_url",
+    "cookie_secret",
+    "session_secret",
+    "telegram",
+    "bot_token",
+    "bot_username",
+    "chat_id",
+    "chat_ids",
+    "allowed_chats",
+    "operators",
+    "runtime",
+    "model",
+    "effort",
+    "roles",
+    "concurrency",
+    "worktree",
+    "poll_interval",
+    "max_command_age",
+    "conflict_window",
+})
+
+
+def _discover_override_files(
     *,
-    resolved_global: Optional[str],
     service_config_path: Optional[str],
     env_map: Mapping[str, str],
 ) -> List[str]:
-    """Return ordered list of host-external config files (lowest to highest priority)."""
+    """Return ordered list of explicit override config files (`ALONG_SERVICE_CONFIG` and `--config`)."""
     files: List[str] = []
-    if resolved_global:
-        g_json = os.path.join(resolved_global, "config.json")
-        if os.path.isfile(g_json):
-            files.append(g_json)
-        for name in ("service.yaml", "service.yml", "service.json"):
-            cand = os.path.join(resolved_global, name)
-            if os.path.isfile(cand):
-                files.append(cand)
-                break
-
     explicit_env_cfg = (env_map.get("ALONG_SERVICE_CONFIG") or "").strip()
     if explicit_env_cfg:
         exp_path = os.path.abspath(os.path.expanduser(explicit_env_cfg))
@@ -703,7 +719,9 @@ def _collect_config_layers(
     List[Tuple[str, str, Dict[str, Any]]],
     List[str],
 ]:
-    """Load env map, host config.json, host service files, and repo config files."""
+    """Load env map, host config.yaml (via hostconfig), override files, and repo config files."""
+    from . import hostconfig
+
     root = repo.canonical_path(repo_root) if repo_root else (repo.find_repo_root() or os.getcwd())
     resolved_global = resolve_global_dir(environ=environ, global_dir=global_dir)
 
@@ -718,25 +736,36 @@ def _collect_config_layers(
     )
 
     warnings: List[str] = []
-    host_files = _discover_host_config_files(
-        resolved_global=resolved_global,
+    hcfg = hostconfig.load_host_config(global_dir=resolved_global, environ=environ)
+    warnings.extend(hcfg.warnings)
+    host_config_entries: List[Tuple[str, Dict[str, Any]]] = []
+    if hcfg.source != "absent":
+        host_config_entries.append((
+            hcfg.path or "",
+            {
+                "defaults": dict(hcfg.defaults),
+                "service": dict(hcfg.service),
+                "repos": dict(hcfg.repos),
+            },
+        ))
+
+    override_files = _discover_override_files(
         service_config_path=service_config_path,
         env_map=env_map,
     )
-    host_config_norm = (
-        os.path.normcase(os.path.abspath(os.path.join(resolved_global, "config.json")))
-        if resolved_global
-        else None
-    )
-    host_config_entries: List[Tuple[str, Dict[str, Any]]] = []
-    host_service_entries: List[Tuple[str, Dict[str, Any]]] = []
-    for hpath in host_files:
-        raw_data = _parse_config_file(hpath)
+    host_override_entries: List[Tuple[str, Dict[str, Any]]] = []
+    for opath in override_files:
+        raw_data = _parse_config_file(opath)
+        has_unified_section = any(
+            k in raw_data for k in ("version", "service", "defaults", "telemetry", "feedback")
+        )
+        if not has_unified_section and any(k in raw_data for k in _FLAT_OVERRIDE_KEYS):
+            warnings.append(
+                f"Override config '{opath}' uses deprecated flat daemon layout; "
+                "move keys under 'service:', 'defaults:', and 'repos:' matching ~/.along/config.yaml."
+            )
         interp = envcfg.interpolate_data(raw_data, env_map)
-        if host_config_norm and os.path.normcase(os.path.abspath(hpath)) == host_config_norm:
-            host_config_entries.append((hpath, interp))
-        else:
-            host_service_entries.append((hpath, interp))
+        host_override_entries.append((opath, interp))
 
     state_dir = repo.state_dir(root)
     repo_candidates = [
@@ -760,7 +789,7 @@ def _collect_config_layers(
         _scan_repo_security_keys(interp_repo, rel_label, warnings)
         repo_entries.append((rpath, rel_label, interp_repo))
 
-    return root, resolved_global, env_map, host_config_entries, host_service_entries, repo_entries, warnings
+    return root, resolved_global, env_map, host_config_entries, host_override_entries, repo_entries, warnings
 
 
 def resolve_operational_defaults(
@@ -775,14 +804,14 @@ def resolve_operational_defaults(
     """Resolve effective operational runtime, model, effort, binary, and provenance.
 
     Precedence (low -> high):
-      1. ~/.along/config.json (applied once)                 -> provenance 'host-config'
-      2. ~/.along/service.yaml top-level / --config / env    -> provenance 'host-service'
+      1. ~/.along/config.yaml (defaults: + service:)         -> provenance 'host-config'
+      2. Explicit override file ALONG_SERVICE_CONFIG / --config -> provenance 'host-override'
       3. Repo along.* / .along/config.*                      -> provenance 'repo:<relpath>'
-      4. Host service.yaml repos.<repo_key>                  -> provenance 'host-repo'
+      4. Host repos.<repo_key> (config.yaml, then override)  -> provenance 'host-repo'
       5. Env: ALONG_PIPELINE_{RUNTIME,MODEL,EFFORT}          -> provenance 'env'
       6. Explicit cli_overrides                              -> provenance 'cli'
     """
-    root, _resolved_global, env_map, host_config_entries, host_service_entries, repo_entries, _warnings = (
+    root, _resolved_global, env_map, host_config_entries, host_override_entries, repo_entries, _warnings = (
         _collect_config_layers(
             repo_root=repo_root,
             service_config_path=service_config_path,
@@ -823,20 +852,20 @@ def resolve_operational_defaults(
                 )
             )
 
-    # Rank 1: ~/.along/config.json (applied once)
+    # Rank 1: ~/.along/config.yaml (defaults: + service:)
     for hpath, hdata in host_config_entries:
         _record_layer(1, "host-config", hpath, hdata)
 
-    # Rank 2: ~/.along/service.yaml top-level / ALONG_SERVICE_CONFIG / --config
-    for hpath, hdata in host_service_entries:
-        _record_layer(2, "host-service", hpath, hdata)
+    # Rank 2: Explicit override file ALONG_SERVICE_CONFIG / --config
+    for hpath, hdata in host_override_entries:
+        _record_layer(2, "host-override", hpath, hdata)
 
     # Rank 3: Repo configs in ascending priority order
     for rpath, rel_label, rdata in repo_entries:
         _record_layer(3, f"repo:{rel_label}", rpath, rdata)
 
     # Rank 4: Host repos.<repo_key> overrides
-    for hpath, hdata in host_config_entries + host_service_entries:
+    for hpath, hdata in host_config_entries + host_override_entries:
         repo_match = _match_repo_entry(hdata.get("repos"), root)
         if repo_match is not None:
             _record_layer(4, "host-repo", hpath, repo_match)
@@ -962,7 +991,7 @@ def load_service_config(
     cli_overrides: Optional[Mapping[str, Any]] = None,
 ) -> ServiceConfig:
     """Resolve complete two-layer ServiceConfig with strict repo/host security separation."""
-    root, _resolved_global, env_map, host_config_entries, host_service_entries, repo_entries, warnings = (
+    root, _resolved_global, env_map, host_config_entries, host_override_entries, repo_entries, warnings = (
         _collect_config_layers(
             repo_root=repo_root,
             service_config_path=service_config_path,
@@ -973,12 +1002,12 @@ def load_service_config(
 
     cfg = ServiceConfig(repo_root=root, warnings=list(warnings))
 
-    # Rank 1: Host global ~/.along/config.json (applied ONCE)
+    # Rank 1: Host global ~/.along/config.yaml
     for _hpath, hdata in host_config_entries:
         _apply_host_section(cfg, hdata)
 
-    # Rank 2: Host service files top-level (~/.along/service.yaml, ALONG_SERVICE_CONFIG, --config)
-    for _hpath, hdata in host_service_entries:
+    # Rank 2: Explicit override files (ALONG_SERVICE_CONFIG, --config)
+    for _hpath, hdata in host_override_entries:
         _apply_host_section(cfg, hdata)
 
     # Rank 3: Repo-tracked operational defaults (.along/config.*) - NEVER security keys
@@ -986,7 +1015,7 @@ def load_service_config(
         _apply_operational(cfg, _extract_operational_overrides(interp_repo))
 
     # Rank 4: Host per-repo overrides (repos.<repo_key>)
-    for _hpath, hdata in host_config_entries + host_service_entries:
+    for _hpath, hdata in host_config_entries + host_override_entries:
         repo_match = _match_repo_entry(hdata.get("repos"), root)
         if repo_match is not None:
             _apply_host_section(cfg, repo_match)

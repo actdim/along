@@ -14,32 +14,38 @@ from unittest.mock import MagicMock, patch
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-from alongkit import daemon, diagnostics, service_config, telegram
+from alongkit import daemon, diagnostics, hostconfig, service_config, telegram
 
 
 class TestTelegramResolution(unittest.TestCase):
     def setUp(self):
+        hostconfig.clear_cache()
         self.tmp = tempfile.mkdtemp(prefix="along-test-telegram-")
         self.repo_dir = os.path.join(self.tmp, "repo")
         os.makedirs(os.path.join(self.repo_dir, ".along"), exist_ok=True)
-        self.global_cfg = os.path.join(self.tmp, "global_config.json")
+        self.along_home = os.path.join(self.tmp, ".along")
+        os.makedirs(self.along_home, exist_ok=True)
 
     def tearDown(self):
+        hostconfig.clear_cache()
         import shutil
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_precedence_global_local_and_env(self):
-        # 1. Global config
-        with open(self.global_cfg, "w", encoding="utf-8") as f:
-            json.dump({
-                "transports": {
-                    "telegram": {
-                        "bot_token": "token-A",
-                        "chat_id": "1",
-                        "enabled": False,
-                    }
-                }
-            }, f)
+        # 1. Global host config.yaml + .env
+        with open(os.path.join(self.along_home, ".env"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("TELEGRAM_BOT_TOKEN=token-A\n")
+        with open(os.path.join(self.along_home, "config.yaml"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(
+                "version: 1\n"
+                "feedback:\n"
+                "  transports:\n"
+                "    telegram:\n"
+                '      bot_token: "${env:TELEGRAM_BOT_TOKEN:-}"\n'
+                '      chat_id: "1"\n'
+                "      enabled: false\n"
+            )
+        hcfg = hostconfig.load_host_config(global_dir=self.along_home, environ={})
 
         # 2. Local repo config
         local_cfg = os.path.join(self.repo_dir, ".along", "config.json")
@@ -63,7 +69,7 @@ class TestTelegramResolution(unittest.TestCase):
         settings = telegram.resolve_settings(
             repo_root=self.repo_dir,
             environ=environ,
-            global_config=self.global_cfg,
+            global_config=hcfg,
         )
 
         self.assertEqual(settings.bot_token, "token-C")

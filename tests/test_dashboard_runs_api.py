@@ -181,30 +181,39 @@ class TestDashboardRunsAndAuthApi(unittest.TestCase):
         shutil.rmtree(self.host_dir, ignore_errors=True)
 
     def _write_host_cfg(self, *, public_url: str = "", trusted_proxy: bool = False) -> str:
-        cfg_path = os.path.join(self.global_along, "service.yaml")
+        textio.write_text(
+            os.path.join(self.global_along, ".env"),
+            "TELEGRAM_BOT_TOKEN=999000:TEST_WIDGET_SECRET_TOKEN\n"
+            "ALONG_SESSION_SECRET=test-cookie-signing-secret-xyz\n",
+            newline="\n",
+        )
+        cfg_path = os.path.join(self.global_along, "config.yaml")
         lines = [
-            "bot_token: '999000:TEST_WIDGET_SECRET_TOKEN'",
-            "bot_username: 'along_test_bot'",
-            "cookie_secret: 'test-cookie-signing-secret-xyz'",
-            "operators:",
-            "  - name: Alice",
-            "    telegram_id: 1001",
+            "version: 1",
+            "service:",
+            '  cookie_secret: "${env:ALONG_SESSION_SECRET}"',
+            "  telegram:",
+            '    bot_token: "${env:TELEGRAM_BOT_TOKEN}"',
+            "    bot_username: 'along_test_bot'",
+            "  operators:",
+            "    - name: Alice",
+            "      telegram_id: 1001",
         ]
         if public_url:
-            lines.append(f"public_url: '{public_url}'")
+            lines.append(f"  public_url: '{public_url}'")
         if trusted_proxy:
-            lines.append("trusted_proxy: true")
+            lines.append("  trusted_proxy: true")
         textio.write_text(cfg_path, "\n".join(lines) + "\n")
         return cfg_path
 
     def _make_daemon(self, *, public_url: str = "", trusted_proxy: bool = False) -> daemon.RunnerDaemon:
-        cfg_path = self._write_host_cfg(
+        self._write_host_cfg(
             public_url=public_url,
             trusted_proxy=trusted_proxy,
         )
         d = daemon.RunnerDaemon(
             repo_root=self.repo,
-            service_config_path=cfg_path,
+            service_config_path=None,
             global_dir=self.global_along,
             log_to_stdout=False,
             dry_run=True,

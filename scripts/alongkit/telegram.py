@@ -142,22 +142,31 @@ def settings_from_sections(
 def resolve_settings(
     repo_root: Optional[str] = None,
     environ: Optional[Mapping[str, str]] = None,
-    global_config: Optional[str] = None,
+    global_config: Optional[Any] = None,
 ) -> TelegramSettings:
-    """Resolve Telegram settings from global config, local repo config, and environment."""
+    """Resolve Telegram settings from `HostConfig`, local repo config, and environment."""
+    from . import hostconfig
+
     sections: List[Dict[str, Any]] = []
 
-    global_path = global_config if global_config is not None else os.path.expanduser("~/.along/config.json")
-    if global_path and os.path.isfile(global_path):
+    hcfg = global_config
+    if hcfg is None:
         try:
-            with open(global_path, "r", encoding="utf-8") as f:
-                loaded = json.load(f)
-                if isinstance(loaded, dict):
-                    t_sec = loaded.get("transports", {}).get("telegram")
-                    if isinstance(t_sec, dict):
-                        sections.append(t_sec)
-        except (OSError, json.JSONDecodeError, ValueError, TypeError):
-            pass
+            hcfg = hostconfig.load_host_config(environ=environ)
+        except (hostconfig.HostConfigError, OSError, ValueError):
+            hcfg = None
+
+    if hcfg is not None:
+        feedback_blk = getattr(hcfg, "feedback", None)
+        if isinstance(feedback_blk, Mapping):
+            t_sec = feedback_blk.get("transports", {}).get("telegram")
+            if isinstance(t_sec, Mapping):
+                sections.append(dict(t_sec))
+        elif isinstance(hcfg, Mapping):
+            fb = hcfg.get("feedback")
+            tr = fb.get("transports") if isinstance(fb, Mapping) else hcfg.get("transports")
+            if isinstance(tr, Mapping) and isinstance(tr.get("telegram"), Mapping):
+                sections.append(dict(tr["telegram"]))
 
     if repo_root:
         local_path = os.path.join(repo.state_dir(repo_root), "config.json")

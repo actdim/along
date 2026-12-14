@@ -8,7 +8,7 @@ Inspect captured system incidents, protocol anomalies, and tool exceptions, and 
 
 ## Privacy, Redaction & Security First
 - **Zero Raw PII & Secret Leakage**: All absolute home paths (`C:\Users\<user>`, `/home/<user>`) and authentication tokens (`sk-...`, `ghp_...`, `Bearer ...`, DB passwords) are automatically redacted before logging to disk or transmitting.
-- **Explicit Dispatch**: Transmissions to external channels (GitHub PR, Telegram Bot, Webhook) are never triggered silently without user invocation, consent confirmation, or configured opt-in in `~/.along/config.json`.
+- **Explicit Dispatch**: Transmissions to external channels (GitHub PR, Telegram Bot, Webhook) are never triggered silently without user invocation, consent confirmation, or configured opt-in in `~/.along/config.yaml`.
 
 ## Send Feedback to the Along Maintainers
 
@@ -64,13 +64,13 @@ along feedback send --dry-run
 ```
 
 ### 5. Manage Configuration
-View and initialize global settings in `~/.along/config.json`:
+View and initialize global settings in `~/.along/config.yaml`:
 ```bash
 along feedback config show
 along feedback config init
 ```
 
-Telegram transport settings are resolved via `alongkit.telegram` from global `~/.along/config.json`, local `.along/config.json`, or environment variables (`ALONG_TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_TOKEN`, `ALONG_TELEGRAM_CHAT_ID` / `TELEGRAM_CHAT_ID`). Environment variables override configuration files.
+Telegram transport settings are resolved via `alongkit.telegram` from global `~/.along/config.yaml` (`feedback.transports.telegram`, referencing `${env:TELEGRAM_BOT_TOKEN}` in `~/.along/.env`), local `.along/config.json`, or environment variables (`ALONG_TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_TOKEN`, `ALONG_TELEGRAM_CHAT_ID` / `TELEGRAM_CHAT_ID`). Environment variables override configuration files.
 
 ### 6. Clear Diagnostics Store
 Clear resolved or all incident logs:

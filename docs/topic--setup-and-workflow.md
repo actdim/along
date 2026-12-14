@@ -77,7 +77,7 @@ chmod +x install.sh
 | Language & platform rule packs (`rules/`) | `<provider home>/rules/` | Copied over the destination, never replacing the directory. |
 | Engines and `alongkit/` | `~/.along/bin/` | The shared package travels with the engines. |
 | OpenCode commands | `~/.config/opencode/commands/along-*.md` | Generated from the same `SKILL.md` bodies. |
-| Default configuration | `~/.along/config.json` | Seeded only when absent; yours afterwards. |
+| Default configuration | `~/.along/config.yaml` | Seeded only when absent (or unmigrated `config.json`); yours afterwards. |
 | Install manifest | `~/.along/install-manifest.json` | Version, target homes, and every file the install wrote. |
 
 Both installers write exactly the same artifact set; `tests/test_installers.py` runs each
@@ -107,7 +107,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 ```
 
 The uninstall removes exactly the files listed in `~/.along/install-manifest.json` and
-nothing else: rules you wrote yourself, `~/.along/config.json`, and any provider
+nothing else: rules you wrote yourself, `~/.along/config.yaml`, `~/.along/.env`, and any provider
 configuration stay. The same manifest is what lets a re-install remove a file Along used
 to ship without deleting the directory that holds it. See
 [ADR-2026-09-01--installers-never-delete-what-they-did-not-write](./decisions/ADR-2026-09-01--installers-never-delete-what-they-did-not-write.md).

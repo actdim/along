@@ -65,7 +65,10 @@ _POINTER_SCAN_BYTES = 65536
 
 
 def global_along_dir() -> str:
-    """The per-user Along directory (`~/.along`: install, runtime venv, global config)."""
+    """The per-user Along directory (`~/.along` or `$ALONG_HOME`: install, runtime venv, global config)."""
+    env_home = os.environ.get("ALONG_HOME")
+    if env_home and env_home.strip():
+        return os.path.abspath(os.path.expanduser(env_home.strip()))
     return os.path.join(os.path.expanduser("~"), ".along")
 
 
@@ -115,34 +118,25 @@ def _pointer_from_agents_md(directory: str) -> Optional[str]:
 
 
 def configured_context_roots() -> List[Tuple[str, str]]:
-    """`context_roots` of `~/.along/config.json` as (workspace, root) absolute pairs.
+    """`context_roots` of `~/.along/config.yaml` as (workspace, root) absolute pairs.
 
     `[{"workspace": "<dir>", "root": "<dir holding .along/>"}]`; a relative root resolves
     against its workspace. A personal declaration, for repositories whose shared files
     must not mention Along.
     """
-    path = os.path.join(global_along_dir(), "config.json")
+    from . import hostconfig
+
     try:
-        with open(path, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
-    except (OSError, ValueError):
+        return list(hostconfig.load_host_config().context_roots)
+    except (hostconfig.HostConfigError, OSError, ValueError):
         return []
-    entries = data.get("context_roots") if isinstance(data, dict) else None
-    pairs: List[Tuple[str, str]] = []
-    for item in entries if isinstance(entries, list) else []:
-        if not isinstance(item, dict) or not item.get("workspace") or not item.get("root"):
-            continue
-        workspace = os.path.abspath(os.path.expanduser(str(item["workspace"])))
-        root = os.path.normpath(os.path.join(workspace, os.path.expanduser(str(item["root"]))))
-        pairs.append((workspace, root))
-    return pairs
 
 
 def declared_root(directory: str) -> Optional[str]:
     """Directory holding the Along state declared for `directory`, or None.
 
     Declared by an `<!-- along-root: <relpath> -->` pointer in `<directory>/AGENTS.md` or
-    by `context_roots` in `~/.along/config.json`; it counts only when `<root>/.along/` is
+    by `context_roots` in `~/.along/config.yaml`; it counts only when `<root>/.along/` is
     an Along state directory.
     """
     directory = os.path.abspath(directory)

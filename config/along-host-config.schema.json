@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/actdim/along/config/along-host-config.schema.json",
+  "title": "Along Host Configuration",
+  "description": "Schema for ~/.along/config.yaml non-secret host settings.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Host config schema version."
+    },
+    "telemetry": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "auto_redact_secrets": { "type": "boolean" }
+      }
+    },
+    "feedback": {
+      "type": "object",
+      "properties": {
+        "default_transport": { "type": "string", "minLength": 1 },
+        "transports": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "object",
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "export_dir": { "type": "string" }
+              }
+            },
+            "telegram": {
+              "type": "object",
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "bot_token": { "type": "string" },
+                "chat_id": { "type": ["string", "integer"] }
+              }
+            },
+            "webhook": {
+              "type": "object",
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "url": { "type": "string" },
+                "headers": { "type": "object" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "context_roots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["workspace", "root"],
+        "properties": {
+          "workspace": { "type": "string", "minLength": 1 },
+          "root": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "runtime": { "type": "string" },
+        "model": { "type": "string" },
+        "effort": { "type": "string" },
+        "concurrency": { "type": "integer", "minimum": 1 },
+        "worktree": { "type": "boolean" },
+        "poll_interval": { "type": "number", "exclusiveMinimum": 0 },
+        "max_command_age": { "type": "number", "minimum": 0 },
+        "conflict_window": { "type": "number", "minimum": 0 },
+        "roles": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["object", "string"]
+          }
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "properties": {
+        "host": { "type": "string", "minLength": 1 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "allow_insecure_bind": { "type": "boolean" },
+        "trusted_proxy": { "type": "boolean" },
+        "public_url": { "type": "string" },
+        "cookie_secret": { "type": "string" },
+        "session_secret": { "type": "string" },
+        "telegram": {
+          "type": "object",
+          "properties": {
+            "bot_token": { "type": "string" },
+            "bot_username": { "type": "string" },
+            "chat_id": { "type": ["string", "integer"] },
+            "chat_ids": { "type": "array" },
+            "allowed_chats": { "type": "array" }
+          }
+        },
+        "operators": { "type": "array" },
+        "concurrency": { "type": "integer", "minimum": 1 },
+        "worktree": { "type": "boolean" },
+        "poll_interval": { "type": "number", "exclusiveMinimum": 0 },
+        "max_command_age": { "type": "number", "minimum": 0 },
+        "conflict_window": { "type": "number", "minimum": 0 }
+      }
+    },
+    "repos": {
+      "type": "object",
+      "additionalProperties": { "type": "object" }
+    },
+    "legacy": {
+      "type": "object",
+      "description": "Unmapped keys preserved from migrated ~/.along/config.json."
+    },
+    "inference": {
+      "type": "object",
+      "description": "Local inference endpoint definitions (owned by host-local-inference-endpoint)."
+    }
+  }
+}

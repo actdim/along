@@ -122,16 +122,25 @@ class TestContextResolution(_TempRoot):
         self.assertIsNone(repo.find_hook_root(self.root))
 
     def test_config_context_roots_declare_a_root(self):
+        from alongkit import hostconfig
+
         home = tempfile.mkdtemp(prefix="along-home-")
+        hostconfig.clear_cache()
         try:
             _along(os.path.join(self.root, "state"))
-            _put(os.path.join(home, ".along", "config.json"), json.dumps(
-                {"context_roots": [{"workspace": self.root, "root": "state"}]}))
-            with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
+            _put(
+                os.path.join(home, ".along", "config.yaml"),
+                "version: 1\ncontext_roots:\n  - workspace: "
+                + json.dumps(self.root)
+                + "\n    root: state\n",
+            )
+            env_patch = {"HOME": home, "USERPROFILE": home, "ALONG_HOME": os.path.join(home, ".along")}
+            with mock.patch.dict(os.environ, env_patch):
                 self.assertTrue(repo._same_path(repo.find_hook_root(self.root), self.root))
                 self.assertTrue(repo._same_path(repo.state_dir(self.root),
                                                 os.path.join(self.root, "state", ".along")))
         finally:
+            hostconfig.clear_cache()
             shutil.rmtree(home, ignore_errors=True)
 
 

@@ -101,7 +101,7 @@ def validate_service_bind_config(cfg: service_config.ServiceConfig) -> None:
         f"Refusing to bind Along service to non-localhost address '{cfg.host}:{cfg.port}' over plain HTTP. "
         "Operator cookies and Telegram Login Widget auth require localhost or HTTPS. "
         "Keep default '127.0.0.1' with an SSH tunnel (ssh -N -L 8787:127.0.0.1:8787 <vps>) or Tailscale Serve, "
-        "set 'trusted_proxy: true' + 'public_url: https://...' in host service.yaml behind Caddy/Nginx, "
+        "set 'trusted_proxy: true' + 'public_url: https://...' under 'service:' in ~/.along/config.yaml behind Caddy/Nginx, "
         "or pass '--allow-insecure-bind' explicitly if on an isolated private link.",
         exit_code=2,
     )

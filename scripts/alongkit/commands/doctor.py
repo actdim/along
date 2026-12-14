@@ -132,9 +132,15 @@ def _doctor_runtime_checks(repo_root: str, errors: int, warnings: int) -> Tuple[
               f"{core_symlinks or 'unset'}): do not run 'along worktree' from this environment.")
         warnings += 1
 
-    from alongkit import service_config
-    op = service_config.resolve_operational_defaults(repo_root)
+    from alongkit import hostconfig, service_config
+    errors, warnings = _doctor_host_config_checks(errors, warnings)
+
     print("\n--- Execution runtime ---")
+    try:
+        op = service_config.resolve_operational_defaults(repo_root)
+    except hostconfig.HostConfigError:
+        print("[WARN] Execution runtime skipped: host config ~/.along/config.yaml has errors above.")
+        return errors, warnings + 1
     if not op.runtime:
         print(
             "[WARN] Execution runtime: unset (source: unset). "
@@ -158,6 +164,52 @@ def _doctor_runtime_checks(repo_root: str, errors: int, warnings: int) -> Tuple[
             )
             warnings += 1
         print(f"     Model: {model_desc} | Effort: {effort_desc}")
+
+    return errors, warnings
+
+
+def _doctor_host_config_checks(errors: int, warnings: int) -> Tuple[int, int]:
+    """Validate `~/.along/config.yaml`, secret boundaries, and legacy file migration warnings."""
+    from alongkit import hostconfig, service_config
+
+    print("\n--- Host Configuration ---")
+    gdir = service_config.resolve_global_dir()
+    if not gdir:
+        print("[WARN] Host configuration directory is unset (ALONG_HOME / HOME missing).")
+        return errors, warnings + 1
+
+    yaml_target = os.path.join(gdir, hostconfig.HOST_CONFIG_NAME)
+    for legacy_svc in ("service.yaml", "service.yml", "service.json"):
+        svc_path = os.path.join(gdir, legacy_svc)
+        if os.path.isfile(svc_path):
+            print(
+                f"[WARN] Legacy '{svc_path}' is ignored (service.yaml support removed); "
+                f"move its keys under 'service:' / 'repos:' in '{yaml_target}' and remove '{svc_path}'."
+            )
+            warnings += 1
+
+    try:
+        hcfg = hostconfig.load_host_config(global_dir=gdir, migrate=True)
+    except hostconfig.HostConfigError as exc:
+        print(f"[FAIL] {exc}")
+        return errors + 1, warnings
+
+    src_label = "absent (using defaults)" if hcfg.source == "absent" else hcfg.source
+    print(f"[OK] Host config: {hcfg.path} (source: {src_label}).")
+
+    for warn in hcfg.warnings:
+        print(f"[WARN] {warn}")
+        warnings += 1
+
+    legacy_block = hcfg.raw.get("legacy")
+    if isinstance(legacy_block, dict) and legacy_block:
+        legacy_keys = ", ".join(sorted(str(k) for k in legacy_block.keys()))
+        print(f"[WARN] Unmapped legacy keys in '{hcfg.path}' under 'legacy:': {legacy_keys}.")
+        warnings += 1
+
+    for val_err in hostconfig.validate_host_config(hcfg.raw):
+        print(f"[FAIL] Host config validation: {val_err}")
+        errors += 1
 
     return errors, warnings
 

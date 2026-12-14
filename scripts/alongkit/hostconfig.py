@@ -1,0 +1,1109 @@
+#!/usr/bin/env python3
+"""alongkit.hostconfig - Single host-level YAML configuration loader, validator, and writer.
+
+Manages `~/.along/config.yaml` (resolved via `service_config.resolve_global_dir()` so
+`ALONG_HOME` is honoured), keeping secrets strictly out of YAML in `~/.along/.env` or the
+process environment via `${env:...}` references and `*_env` variable names.
+"""
+
+from __future__ import annotations
+
+if __name__ == "__main__":
+    import os
+    raise SystemExit(
+        f"{os.path.basename(__file__)} is a library module, not a command.\n"
+        "Run: along --help   (or: python scripts/along_exec.py --help)"
+    )
+
+import copy
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import functools
+import io
+import json
+import os
+import re
+import tempfile
+from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Sequence, Tuple
+
+from . import bootstrap, envcfg, textio
+from .exceptions import AlongError
+
+HOST_CONFIG_NAME: str = "config.yaml"
+LEGACY_JSON_NAME: str = "config.json"
+
+ALLOWED_TOP_LEVEL_KEYS: frozenset[str] = frozenset({
+    "version",
+    "telemetry",
+    "feedback",
+    "context_roots",
+    "defaults",
+    "service",
+    "repos",
+    "legacy",
+    "inference",
+})
+VALIDATED_TOP_LEVEL_KEYS: frozenset[str] = ALLOWED_TOP_LEVEL_KEYS
+
+SECRET_EXACT_KEYS: frozenset[str] = frozenset({
+    "bot_token",
+    "cookie_secret",
+    "session_secret",
+})
+SECRET_SUFFIXES: Tuple[str, ...] = ("token", "secret", "password", "api_key")
+ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+EXAMPLE_TEMPLATE: str = """# ~/.along/config.yaml - host settings for Along.
+# Secrets never go here: put them in ~/.along/.env and reference them as "${env:NAME}".
+version: 1
+
+telemetry:
+  enabled: true
+  auto_redact_secrets: true
+
+feedback:                      # along-feedback transports
+  default_transport: file
+  transports:
+    file: { enabled: true, export_dir: ~/.along/diagnostics/export }
+    telegram: { enabled: false, bot_token: "${env:TELEGRAM_BOT_TOKEN:-}", chat_id: "" }
+    webhook: { enabled: false, url: "", headers: { Content-Type: application/json } }
+
+context_roots: []              # [{workspace: <dir>, root: <dir holding .along/>}]
+
+defaults: {}                   # host operational defaults (rank "host-config"); along config set --scope host writes here
+  # runtime: claude-code
+  # model: ""
+  # effort: ""
+  # roles: { reviewer: { runtime: codex } }
+  # concurrency: 1
+  # worktree: false
+
+service:                       # along daemon / dashboard service
+  host: 127.0.0.1
+  port: 8787
+  # Set trusted_proxy: true ONLY behind a local HTTPS reverse proxy (Caddy/Nginx/Tailscale Serve)
+  trusted_proxy: false
+  # Set public_url to your HTTPS origin to enable Telegram Login Widget alongside Bot-challenge
+  public_url: ""
+  # Signed session cookie secret (stored in ~/.along/.env)
+  cookie_secret: "${env:ALONG_SESSION_SECRET:-}"
+  telegram:
+    bot_token: "${env:TELEGRAM_BOT_TOKEN:-}"
+    bot_username: "${env:ALONG_TELEGRAM_BOT_USERNAME:-}"
+    # Optional room/group restriction. When set alongside operators, BOTH chat_id and user_id must match.
+    allowed_chats: []
+  # operators:
+  #   - name: "Primary Operator"
+  #     telegram_id: 123456789
+
+repos: {}                      # per-repo host overrides: <full path | dir basename | default>: {runtime, operators, ...}
+"""
+
+DEFAULTS: Dict[str, Any] = {
+    "version": 1,
+    "telemetry": {
+        "enabled": True,
+        "auto_redact_secrets": True,
+    },
+    "feedback": {
+        "default_transport": "file",
+        "transports": {
+            "file": {
+                "enabled": True,
+                "export_dir": "~/.along/diagnostics/export",
+            },
+            "telegram": {
+                "enabled": False,
+                "bot_token": "",
+                "chat_id": "",
+            },
+            "webhook": {
+                "enabled": False,
+                "url": "",
+                "headers": {
+                    "Content-Type": "application/json",
+                },
+            },
+        },
+    },
+    "context_roots": [],
+    "defaults": {},
+    "service": {
+        "host": "127.0.0.1",
+        "port": 8787,
+        "trusted_proxy": False,
+        "public_url": "",
+        "cookie_secret": "",
+        "telegram": {
+            "bot_token": "",
+            "bot_username": "",
+            "allowed_chats": [],
+        },
+    },
+    "repos": {},
+    "inference": {},
+}
+
+_MAPPING_SECTIONS: Tuple[str, ...] = (
+    "telemetry",
+    "feedback",
+    "defaults",
+    "service",
+    "repos",
+    "legacy",
+    "inference",
+)
+
+
+class HostConfigError(AlongError, ValueError):
+    """Raised when `~/.along/config.yaml` cannot be parsed, fails checks, or embeds literal secrets."""
+
+    def __init__(self, message: str, *, path: Optional[str] = None, line: Optional[int] = None) -> None:
+        self.path = path
+        self.line = line
+        if path and line:
+            formatted = f"{path}:{line}: {message}"
+        elif path:
+            formatted = f"{path}: {message}"
+        elif line:
+            formatted = f"line {line}: {message}"
+        else:
+            formatted = message
+        super().__init__(formatted)
+
+
+@dataclass(frozen=True)
+class HostConfig:
+    """Resolved host-level configuration loaded from `~/.along/config.yaml`."""
+
+    path: Optional[str]
+    raw: Dict[str, Any]
+    telemetry: Dict[str, Any]
+    feedback: Dict[str, Any]
+    context_roots: List[Tuple[str, str]]
+    defaults: Dict[str, Any]
+    service: Dict[str, Any]
+    repos: Dict[str, Any]
+    inference: Dict[str, Any]
+    warnings: Tuple[str, ...]
+    source: Literal["yaml", "legacy-json", "absent"]
+
+
+@dataclass(frozen=True)
+class MigrationResult:
+    """Result of migrating legacy `~/.along/config.json` into `~/.along/config.yaml`."""
+
+    status: Literal["none", "migrated", "stale-json"]
+    yaml_path: Optional[str]
+    backup_path: Optional[str]
+    moved_env_vars: Tuple[str, ...]
+    legacy_keys: Tuple[str, ...]
+    warnings: Tuple[str, ...]
+
+
+def _to_plain(obj: Any) -> Any:
+    """Recursively convert ruamel CommentedMap/CommentedSeq containers into plain Python types."""
+    if isinstance(obj, Mapping):
+        return {str(k): _to_plain(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_to_plain(item) for item in obj]
+    if isinstance(obj, tuple):
+        return [_to_plain(item) for item in obj]
+    return obj
+
+
+def _deep_merge_dicts(base: Mapping[str, Any], override: Mapping[str, Any]) -> Dict[str, Any]:
+    """Deep-merge `override` onto a copy of `base` without mutating either input."""
+    merged: Dict[str, Any] = copy.deepcopy(dict(base))
+    for k, v in override.items():
+        if isinstance(v, Mapping) and isinstance(merged.get(k), Mapping):
+            merged[k] = _deep_merge_dicts(merged[k], v)
+        else:
+            merged[k] = copy.deepcopy(v)
+    return merged
+
+
+def _is_secret_key(key: str) -> bool:
+    low = key.strip().lower()
+    if not low or low.endswith("_env"):
+        return False
+    if low in SECRET_EXACT_KEYS:
+        return True
+    return any(low.endswith(sfx) for sfx in SECRET_SUFFIXES)
+
+
+def check_secrets(raw: Any, prefix: str = "") -> List[str]:
+    """Return dotted key paths for any literal non-empty secret values in `raw`."""
+    found: List[str] = []
+    if isinstance(raw, Mapping):
+        for raw_key, val in raw.items():
+            key = str(raw_key).strip()
+            dotted = f"{prefix}.{key}" if prefix else key
+            if _is_secret_key(key):
+                if val is None:
+                    continue
+                if isinstance(val, str):
+                    if val.strip() and not envcfg.has_env_ref(val):
+                        found.append(dotted)
+                    continue
+                found.append(dotted)
+                continue
+            found.extend(check_secrets(val, prefix=dotted))
+    elif isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
+        for idx, item in enumerate(raw):
+            found.extend(check_secrets(item, prefix=f"{prefix}[{idx}]" if prefix else f"[{idx}]"))
+    return found
+
+
+def check_env_var_names(raw: Any, prefix: str = "") -> List[Tuple[str, Any]]:
+    """Return `(dotted_path, value)` pairs for `*_env` keys whose value is not a valid env var name."""
+    bad: List[Tuple[str, Any]] = []
+    if isinstance(raw, Mapping):
+        for raw_key, val in raw.items():
+            key = str(raw_key).strip()
+            dotted = f"{prefix}.{key}" if prefix else key
+            if key.lower().endswith("_env"):
+                if val is None or (isinstance(val, str) and not val.strip()):
+                    continue
+                if not isinstance(val, str) or not ENV_VAR_NAME_RE.match(val.strip()):
+                    bad.append((dotted, val))
+                continue
+            bad.extend(check_env_var_names(val, prefix=dotted))
+    elif isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
+        for idx, item in enumerate(raw):
+            bad.extend(check_env_var_names(item, prefix=f"{prefix}[{idx}]" if prefix else f"[{idx}]"))
+    return bad
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _validate_operational_block(block: Mapping[str, Any], prefix: str, errors: List[str]) -> None:
+    for str_key in ("runtime", "model", "effort"):
+        if str_key in block and block[str_key] is not None and not isinstance(block[str_key], str):
+            errors.append(f"{prefix}.{str_key} must be a string.")
+    if "concurrency" in block and block["concurrency"] is not None:
+        conc = block["concurrency"]
+        if not _is_int(conc) or conc < 1:
+            errors.append(f"{prefix}.concurrency must be an integer >= 1.")
+    if "worktree" in block and block["worktree"] is not None and not isinstance(block["worktree"], bool):
+        errors.append(f"{prefix}.worktree must be a boolean.")
+    if "poll_interval" in block and block["poll_interval"] is not None:
+        pi = block["poll_interval"]
+        if not _is_number(pi) or pi <= 0:
+            errors.append(f"{prefix}.poll_interval must be a number > 0.")
+    for nonneg_key in ("max_command_age", "conflict_window"):
+        if nonneg_key in block and block[nonneg_key] is not None:
+            val = block[nonneg_key]
+            if not _is_number(val) or val < 0:
+                errors.append(f"{prefix}.{nonneg_key} must be a number >= 0.")
+
+
+def _validate_telemetry(val: Any, errors: List[str]) -> None:
+    if val is None:
+        return
+    if not isinstance(val, Mapping):
+        errors.append("telemetry must be a mapping.")
+        return
+    for bkey in ("enabled", "auto_redact_secrets"):
+        if bkey in val and val[bkey] is not None and not isinstance(val[bkey], bool):
+            errors.append(f"telemetry.{bkey} must be a boolean.")
+
+
+def _validate_feedback(val: Any, errors: List[str]) -> None:
+    if val is None:
+        return
+    if not isinstance(val, Mapping):
+        errors.append("feedback must be a mapping.")
+        return
+    if "default_transport" in val and val["default_transport"] is not None:
+        dt = val["default_transport"]
+        if not isinstance(dt, str) or not dt.strip():
+            errors.append("feedback.default_transport must be a non-empty string.")
+    transports = val.get("transports")
+    if transports is None:
+        return
+    if not isinstance(transports, Mapping):
+        errors.append("feedback.transports must be a mapping.")
+        return
+    for name in ("file", "telegram", "webhook"):
+        entry = transports.get(name)
+        if entry is None:
+            continue
+        if not isinstance(entry, Mapping):
+            errors.append(f"feedback.transports.{name} must be a mapping.")
+            continue
+        if "enabled" in entry and entry["enabled"] is not None and not isinstance(entry["enabled"], bool):
+            errors.append(f"feedback.transports.{name}.enabled must be a boolean.")
+    file_cfg = transports.get("file")
+    if isinstance(file_cfg, Mapping) and "export_dir" in file_cfg and file_cfg["export_dir"] is not None:
+        if not isinstance(file_cfg["export_dir"], str):
+            errors.append("feedback.transports.file.export_dir must be a string.")
+    tg_cfg = transports.get("telegram")
+    if isinstance(tg_cfg, Mapping):
+        if "bot_token" in tg_cfg and tg_cfg["bot_token"] is not None and not isinstance(tg_cfg["bot_token"], str):
+            errors.append("feedback.transports.telegram.bot_token must be a string.")
+        if "chat_id" in tg_cfg and tg_cfg["chat_id"] is not None and not isinstance(tg_cfg["chat_id"], (str, int)):
+            errors.append("feedback.transports.telegram.chat_id must be a string or integer.")
+        if isinstance(tg_cfg.get("chat_id"), bool):
+            errors.append("feedback.transports.telegram.chat_id must be a string or integer.")
+    wh_cfg = transports.get("webhook")
+    if isinstance(wh_cfg, Mapping):
+        if "url" in wh_cfg and wh_cfg["url"] is not None and not isinstance(wh_cfg["url"], str):
+            errors.append("feedback.transports.webhook.url must be a string.")
+        if "headers" in wh_cfg and wh_cfg["headers"] is not None and not isinstance(wh_cfg["headers"], Mapping):
+            errors.append("feedback.transports.webhook.headers must be a mapping.")
+
+
+def _validate_context_roots(val: Any, errors: List[str]) -> None:
+    if val is None:
+        return
+    if not isinstance(val, Sequence) or isinstance(val, (str, bytes)):
+        errors.append("context_roots must be a list of {workspace, root} mappings.")
+        return
+    for idx, item in enumerate(val):
+        if not isinstance(item, Mapping):
+            errors.append(f"context_roots[{idx}] must be a mapping.")
+            continue
+        ws = item.get("workspace")
+        rt = item.get("root")
+        if not isinstance(ws, str) or not ws.strip():
+            errors.append(f"context_roots[{idx}].workspace must be a non-empty string.")
+        if not isinstance(rt, str) or not rt.strip():
+            errors.append(f"context_roots[{idx}].root must be a non-empty string.")
+
+
+def _validate_defaults(val: Any, errors: List[str]) -> None:
+    if val is None:
+        return
+    if not isinstance(val, Mapping):
+        errors.append("defaults must be a mapping.")
+        return
+    _validate_operational_block(val, "defaults", errors)
+    if "roles" in val and val["roles"] is not None:
+        roles = val["roles"]
+        if not isinstance(roles, Mapping):
+            errors.append("defaults.roles must be a mapping.")
+        else:
+            for rname, rval in roles.items():
+                if not isinstance(rval, (Mapping, str)):
+                    errors.append(f"defaults.roles.{rname} must be a mapping or runtime string.")
+
+
+def _validate_service(val: Any, errors: List[str]) -> None:
+    if val is None:
+        return
+    if not isinstance(val, Mapping):
+        errors.append("service must be a mapping.")
+        return
+    _validate_operational_block(val, "service", errors)
+    if "host" in val and val["host"] is not None:
+        if not isinstance(val["host"], str) or not val["host"].strip():
+            errors.append("service.host must be a non-empty string.")
+    if "port" in val and val["port"] is not None:
+        port = val["port"]
+        if not _is_int(port) or port < 1 or port > 65535:
+            errors.append("service.port must be an integer between 1 and 65535.")
+    for bkey in ("allow_insecure_bind", "trusted_proxy"):
+        if bkey in val and val[bkey] is not None and not isinstance(val[bkey], bool):
+            errors.append(f"service.{bkey} must be a boolean.")
+    for skey in ("public_url", "cookie_secret", "session_secret"):
+        if skey in val and val[skey] is not None and not isinstance(val[skey], str):
+            errors.append(f"service.{skey} must be a string.")
+    if "operators" in val and val["operators"] is not None:
+        ops = val["operators"]
+        if not isinstance(ops, Sequence) or isinstance(ops, (str, bytes)):
+            errors.append("service.operators must be a list.")
+    tg = val.get("telegram")
+    if tg is not None:
+        if not isinstance(tg, Mapping):
+            errors.append("service.telegram must be a mapping.")
+        else:
+            for skey in ("bot_token", "bot_username"):
+                if skey in tg and tg[skey] is not None and not isinstance(tg[skey], str):
+                    errors.append(f"service.telegram.{skey} must be a string.")
+            for lkey in ("chat_ids", "allowed_chats"):
+                if lkey in tg and tg[lkey] is not None:
+                    if not isinstance(tg[lkey], Sequence) or isinstance(tg[lkey], (str, bytes)):
+                        errors.append(f"service.telegram.{lkey} must be a list.")
+
+
+def _validate_repos(val: Any, errors: List[str]) -> None:
+    if val is None:
+        return
+    if not isinstance(val, Mapping):
+        errors.append("repos must be a mapping.")
+        return
+    for rkey, rval in val.items():
+        if not isinstance(rval, Mapping):
+            errors.append(f"repos.{rkey} must be a mapping.")
+        else:
+            _validate_operational_block(rval, f"repos.{rkey}", errors)
+
+
+def _validate_mapping_section(val: Any, name: str, errors: List[str]) -> None:
+    if val is not None and not isinstance(val, Mapping):
+        errors.append(f"{name} must be a mapping.")
+
+
+def validate_host_config(raw: Any) -> List[str]:
+    """Validate `raw` against the `~/.along/config.yaml` schema and return structural error strings."""
+    errors: List[str] = []
+    if not isinstance(raw, Mapping):
+        return ["Host config root must be a YAML mapping."]
+
+    if "version" in raw and raw["version"] is not None:
+        ver = raw["version"]
+        if not _is_int(ver) or ver != 1:
+            errors.append("version must be integer 1.")
+
+    _validate_telemetry(raw.get("telemetry"), errors)
+    _validate_feedback(raw.get("feedback"), errors)
+    _validate_context_roots(raw.get("context_roots"), errors)
+    _validate_defaults(raw.get("defaults"), errors)
+    _validate_service(raw.get("service"), errors)
+    _validate_repos(raw.get("repos"), errors)
+    _validate_mapping_section(raw.get("legacy"), "legacy", errors)
+    _validate_mapping_section(raw.get("inference"), "inference", errors)
+
+    for dotted, bad_val in check_env_var_names(raw):
+        errors.append(
+            f"{dotted} must be a valid environment variable name matching ^[A-Za-z_][A-Za-z0-9_]*$, got {bad_val!r}."
+        )
+    return errors
+
+
+def _format_secret_error(paths: Sequence[str]) -> str:
+    joined = ", ".join(paths)
+    return (
+        f"Literal secret value refused in host config for key(s): {joined}. "
+        'Store secrets in ~/.along/.env and reference them as "${env:NAME}".'
+    )
+
+
+def _format_env_name_error(bad_items: Sequence[Tuple[str, Any]]) -> str:
+    details = ", ".join(f"{p}={v!r}" for p, v in bad_items)
+    return (
+        f"Invalid *_env variable name in host config ({details}); "
+        "expected an environment variable name matching ^[A-Za-z_][A-Za-z0-9_]*$."
+    )
+
+
+@functools.lru_cache(maxsize=32)
+def _parse_yaml_cached(canon_path: str, mtime_ns: int, size: int) -> Dict[str, Any]:
+    """Parse and cache raw YAML mapping keyed by `(path, mtime_ns, size)`."""
+    del mtime_ns, size
+    ruamel_yaml = bootstrap.require("ruamel.yaml")
+    yaml = ruamel_yaml.YAML(typ="rt")
+    raw_text = textio.read_text(canon_path, strict=True)
+    if not raw_text.strip():
+        return {}
+    try:
+        loaded = yaml.load(raw_text)
+    except ruamel_yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        line = int(mark.line) + 1 if mark is not None and getattr(mark, "line", None) is not None else None
+        raise HostConfigError(f"Failed to parse YAML host config: {exc}", path=canon_path, line=line) from exc
+    if loaded is None:
+        return {}
+    if not isinstance(loaded, Mapping):
+        raise HostConfigError("Host config must be a YAML mapping.", path=canon_path)
+    return _to_plain(loaded)
+
+
+def clear_cache() -> None:
+    """Clear the cached parsed YAML host config entries (primarily for tests)."""
+    _parse_yaml_cached.cache_clear()
+
+
+def host_config_path(
+    global_dir: Optional[str] = None,
+    environ: Optional[Mapping[str, str]] = None,
+) -> Optional[str]:
+    """Return `~/.along/config.yaml` path via `service_config.resolve_global_dir()`, or None when unset."""
+    from . import service_config
+
+    resolved = service_config.resolve_global_dir(environ=environ, global_dir=global_dir)
+    if not resolved:
+        return None
+    return os.path.join(resolved, HOST_CONFIG_NAME)
+
+
+def _normalize_context_roots(entries: Any) -> List[Tuple[str, str]]:
+    pairs: List[Tuple[str, str]] = []
+    if not isinstance(entries, Sequence) or isinstance(entries, (str, bytes)):
+        return pairs
+    for item in entries:
+        if not isinstance(item, Mapping):
+            continue
+        raw_ws = item.get("workspace")
+        raw_rt = item.get("root")
+        if not raw_ws or not raw_rt:
+            continue
+        workspace = os.path.abspath(os.path.expanduser(str(raw_ws)))
+        root = os.path.normpath(os.path.join(workspace, os.path.expanduser(str(raw_rt))))
+        pairs.append((workspace, root))
+    return pairs
+
+
+def _coerce_empty_sections(raw_plain: Mapping[str, Any]) -> Dict[str, Any]:
+    cleaned = copy.deepcopy(dict(raw_plain))
+    for sec in _MAPPING_SECTIONS:
+        if sec in cleaned and cleaned[sec] is None:
+            cleaned[sec] = {}
+    if "context_roots" in cleaned and cleaned["context_roots"] is None:
+        cleaned["context_roots"] = []
+    return cleaned
+
+
+def _repo_example_path() -> str:
+    pkg_dir = os.path.dirname(os.path.abspath(__file__))
+    repo_root = os.path.dirname(os.path.dirname(pkg_dir))
+    return os.path.join(repo_root, "config", "along-host-config.example.yaml")
+
+
+def _load_example_template() -> str:
+    cand = _repo_example_path()
+    if os.path.isfile(cand):
+        return textio.read_text(cand, strict=True)
+    return EXAMPLE_TEMPLATE
+
+
+def _example_header_comments() -> str:
+    lines: List[str] = []
+    for line in _load_example_template().splitlines():
+        if line.startswith("#"):
+            lines.append(line)
+        else:
+            break
+    return ("\n".join(lines) + "\n") if lines else ""
+
+
+def _write_bytes_atomic(path: str, data: bytes) -> None:
+    directory = os.path.dirname(os.path.abspath(path))
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=directory, prefix=".along-tmp-", suffix=os.path.basename(path))
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def _format_dotenv_assignment(name: str, value: str) -> str:
+    if any(ch in value for ch in (" ", "\t", "#", '"', "'", "\n", "\r")) or value != value.strip():
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r")
+        return f'{name}="{escaped}"'
+    return f"{name}={value}"
+
+
+_LEGACY_DEFAULTS_KEYS: frozenset[str] = frozenset({
+    "runtime",
+    "model",
+    "effort",
+    "roles",
+    "concurrency",
+    "worktree",
+    "poll_interval",
+    "max_command_age",
+    "conflict_window",
+})
+
+_LEGACY_SERVICE_KEYS: frozenset[str] = frozenset({
+    "host",
+    "port",
+    "allow_insecure_bind",
+    "trusted_proxy",
+    "public_url",
+    "operators",
+    "cookie_secret",
+    "session_secret",
+})
+
+
+def _map_legacy_json(data: Mapping[str, Any]) -> Tuple[Dict[str, Any], List[str], List[str]]:
+    """Translate legacy `config.json` structure into the unified `config.yaml` mapping."""
+    mapped: Dict[str, Any] = {"version": 1}
+    telemetry: Dict[str, Any] = {}
+    feedback: Dict[str, Any] = {}
+    defaults: Dict[str, Any] = {}
+    service: Dict[str, Any] = {}
+    legacy: Dict[str, Any] = {}
+    legacy_keys: List[str] = []
+    warnings: List[str] = []
+
+    for raw_key, val in data.items():
+        key = str(raw_key)
+        if key in ("$schema", "version"):
+            continue
+        if key == "telemetry_enabled":
+            telemetry["enabled"] = val
+        elif key == "auto_redact_secrets":
+            telemetry["auto_redact_secrets"] = val
+        elif key == "default_transport":
+            feedback["default_transport"] = val
+        elif key == "transports":
+            if isinstance(val, Mapping):
+                feedback["transports"] = copy.deepcopy(dict(val))
+            else:
+                legacy[key] = copy.deepcopy(val)
+                legacy_keys.append(key)
+        elif key == "context_roots":
+            mapped["context_roots"] = copy.deepcopy(val)
+        elif key in _LEGACY_DEFAULTS_KEYS:
+            defaults[key] = copy.deepcopy(val)
+        elif key in _LEGACY_SERVICE_KEYS:
+            service[key] = copy.deepcopy(val)
+        elif key in ("service", "daemon", "auth"):
+            if isinstance(val, Mapping):
+                for sk, sv in val.items():
+                    if sk == "telegram" and isinstance(sv, Mapping):
+                        tg_dst = service.setdefault("telegram", {})
+                        tg_dst.update(copy.deepcopy(dict(sv)))
+                    else:
+                        service[str(sk)] = copy.deepcopy(sv)
+            else:
+                legacy[key] = copy.deepcopy(val)
+                legacy_keys.append(key)
+        elif key == "telegram":
+            if isinstance(val, Mapping):
+                tg_dst = service.setdefault("telegram", {})
+                tg_dst.update(copy.deepcopy(dict(val)))
+            else:
+                legacy[key] = copy.deepcopy(val)
+                legacy_keys.append(key)
+        elif key in ("bot_token", "bot_username"):
+            service.setdefault("telegram", {})[key] = copy.deepcopy(val)
+        elif key in ("chat_id", "chat_ids", "allowed_chats"):
+            tg_dst = service.setdefault("telegram", {})
+            existing = tg_dst.setdefault("allowed_chats", [])
+            if isinstance(existing, list):
+                items = val if isinstance(val, list) else [val]
+                for item in items:
+                    if item not in ("", None) and item not in existing:
+                        existing.append(item)
+        elif key == "repos":
+            if isinstance(val, Mapping):
+                mapped["repos"] = copy.deepcopy(dict(val))
+            else:
+                legacy[key] = copy.deepcopy(val)
+                legacy_keys.append(key)
+        else:
+            legacy[key] = copy.deepcopy(val)
+            legacy_keys.append(key)
+            warnings.append(
+                f"Unmapped legacy key '{key}' from config.json preserved under 'legacy.{key}'."
+            )
+
+    if telemetry:
+        mapped["telemetry"] = telemetry
+    if feedback:
+        mapped["feedback"] = feedback
+    if "context_roots" not in mapped:
+        mapped["context_roots"] = []
+    if defaults:
+        mapped["defaults"] = defaults
+    if service:
+        mapped["service"] = service
+    if "repos" not in mapped:
+        mapped["repos"] = {}
+    if legacy:
+        mapped["legacy"] = legacy
+
+    return mapped, legacy_keys, warnings
+
+
+def _preferred_env_name(dotted_path: str) -> str:
+    leaf = dotted_path.rsplit(".", 1)[-1].lower()
+    if leaf == "bot_token":
+        return "TELEGRAM_BOT_TOKEN"
+    if leaf in ("cookie_secret", "session_secret"):
+        return "ALONG_SESSION_SECRET"
+    sanitized = re.sub(r"[^A-Za-z0-9]+", "_", dotted_path).strip("_").upper()
+    return f"ALONG_{sanitized}" if sanitized else "ALONG_SECRET"
+
+
+def _fallback_env_name(dotted_path: str, taken: Mapping[str, str], existing_env: Mapping[str, str], value: str) -> str:
+    sanitized = re.sub(r"[^A-Za-z0-9]+", "_", dotted_path).strip("_").upper()
+    base = f"ALONG_{sanitized}" if sanitized else "ALONG_SECRET"
+    cand = base
+    idx = 2
+    while (cand in taken and taken[cand] != value) or cand in existing_env:
+        cand = f"{base}_{idx}"
+        idx += 1
+    return cand
+
+
+def _extract_legacy_secrets_to_env(
+    mapped: Dict[str, Any],
+    env_path: str,
+) -> Tuple[List[str], List[Tuple[str, str]], List[str]]:
+    """Replace literal secrets in `mapped` with `${env:NAME}` references, returning new `.env` entries."""
+    existing_env = envcfg.parse_env_file(env_path)
+    moved_vars: List[str] = []
+    new_assignments: Dict[str, str] = {}
+    warnings: List[str] = []
+    warned_existing: set[str] = set()
+
+    def _walk(node: Any, prefix: str) -> Any:
+        if isinstance(node, dict):
+            for k in list(node.keys()):
+                v = node[k]
+                dotted = f"{prefix}.{k}" if prefix else k
+                if _is_secret_key(k):
+                    if v is None:
+                        continue
+                    if isinstance(v, str):
+                        if not v.strip() or envcfg.has_env_ref(v):
+                            continue
+                        secret_val = v
+                    else:
+                        secret_val = str(v)
+
+                    preferred = _preferred_env_name(dotted)
+                    if preferred in existing_env:
+                        chosen = preferred
+                        if chosen not in warned_existing:
+                            warned_existing.add(chosen)
+                            warnings.append(
+                                f"Environment variable '{chosen}' is already defined in '{env_path}'; "
+                                f"keeping existing value and referencing '${{env:{chosen}}}' for '{dotted}'."
+                            )
+                    elif preferred in new_assignments and new_assignments[preferred] != secret_val:
+                        chosen = _fallback_env_name(dotted, new_assignments, existing_env, secret_val)
+                        new_assignments[chosen] = secret_val
+                        moved_vars.append(chosen)
+                    else:
+                        chosen = preferred
+                        if chosen not in new_assignments:
+                            new_assignments[chosen] = secret_val
+                            moved_vars.append(chosen)
+
+                    node[k] = f"${{env:{chosen}}}"
+                else:
+                    _walk(v, dotted)
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                _walk(item, f"{prefix}[{idx}]" if prefix else f"[{idx}]")
+
+    _walk(mapped, "")
+    ordered_pairs = [(name, new_assignments[name]) for name in moved_vars]
+    return moved_vars, ordered_pairs, warnings
+
+
+def migrate_legacy_json(
+    *,
+    global_dir: Optional[str] = None,
+    environ: Optional[Mapping[str, str]] = None,
+    now: Optional[datetime] = None,
+) -> MigrationResult:
+    """Migrate `~/.along/config.json` -> `~/.along/config.yaml` with backup and `.env` secret extraction."""
+    from . import service_config
+
+    resolved_global = service_config.resolve_global_dir(environ=environ, global_dir=global_dir)
+    if not resolved_global:
+        return MigrationResult(
+            status="none",
+            yaml_path=None,
+            backup_path=None,
+            moved_env_vars=(),
+            legacy_keys=(),
+            warnings=(),
+        )
+
+    json_path = os.path.join(resolved_global, LEGACY_JSON_NAME)
+    yaml_path = os.path.join(resolved_global, HOST_CONFIG_NAME)
+
+    if not os.path.isfile(json_path):
+        return MigrationResult(
+            status="none",
+            yaml_path=yaml_path if os.path.isfile(yaml_path) else None,
+            backup_path=None,
+            moved_env_vars=(),
+            legacy_keys=(),
+            warnings=(),
+        )
+
+    if os.path.isfile(yaml_path):
+        warn = (
+            f"Stale legacy host config '{json_path}' exists alongside '{yaml_path}'; "
+            f"'{yaml_path}' wins. Back up or remove '{json_path}'."
+        )
+        return MigrationResult(
+            status="stale-json",
+            yaml_path=yaml_path,
+            backup_path=None,
+            moved_env_vars=(),
+            legacy_keys=(),
+            warnings=(warn,),
+        )
+
+    with open(json_path, "rb") as handle:
+        raw_bytes = handle.read()
+
+    try:
+        decoded = raw_bytes.decode("utf-8")
+        loaded = json.loads(decoded) if decoded.strip() else {}
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise HostConfigError(f"Failed to parse legacy JSON host config: {exc}", path=json_path) from exc
+
+    if not isinstance(loaded, dict):
+        raise HostConfigError("Legacy JSON host config must be a JSON object.", path=json_path)
+
+    mapped, legacy_keys, warnings = _map_legacy_json(loaded)
+
+    env_path = os.path.join(resolved_global, ".env")
+    moved_vars, env_pairs, env_warnings = _extract_legacy_secrets_to_env(mapped, env_path)
+    warnings.extend(env_warnings)
+
+    ts = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup_path = os.path.join(resolved_global, ".migration-backup", ts, LEGACY_JSON_NAME)
+    _write_bytes_atomic(backup_path, raw_bytes)
+
+    if env_pairs:
+        existing_env_text = textio.read_text(env_path, strict=False) if os.path.isfile(env_path) else ""
+        lines_to_add = [_format_dotenv_assignment(k, v) for k, v in env_pairs]
+        prefix = existing_env_text
+        if prefix and not prefix.endswith("\n"):
+            prefix += "\n"
+        new_env_text = prefix + "\n".join(lines_to_add) + "\n"
+        textio.write_text(env_path, new_env_text, atomic=True, newline="\n")
+
+    ruamel_yaml = bootstrap.require("ruamel.yaml")
+    yaml = ruamel_yaml.YAML(typ="rt")
+    yaml.preserve_quotes = True
+    buf = io.StringIO()
+    yaml.dump(mapped, buf)
+    header = _example_header_comments()
+    textio.write_text(yaml_path, header + buf.getvalue(), atomic=True, newline="\n")
+
+    os.unlink(json_path)
+    clear_cache()
+
+    return MigrationResult(
+        status="migrated",
+        yaml_path=yaml_path,
+        backup_path=backup_path,
+        moved_env_vars=tuple(moved_vars),
+        legacy_keys=tuple(legacy_keys),
+        warnings=tuple(warnings),
+    )
+
+
+def load_host_config(
+    *,
+    global_dir: Optional[str] = None,
+    environ: Optional[Mapping[str, str]] = None,
+    migrate: bool = True,
+) -> HostConfig:
+    """Load, validate secrets in, interpolate, and fill defaults for `~/.along/config.yaml`."""
+    from . import service_config
+
+    resolved_global = service_config.resolve_global_dir(environ=environ, global_dir=global_dir)
+    if not resolved_global:
+        merged_absent = copy.deepcopy(DEFAULTS)
+        return HostConfig(
+            path=None,
+            raw=merged_absent,
+            telemetry=merged_absent["telemetry"],
+            feedback=merged_absent["feedback"],
+            context_roots=[],
+            defaults=merged_absent["defaults"],
+            service=merged_absent["service"],
+            repos=merged_absent["repos"],
+            inference=merged_absent["inference"],
+            warnings=(),
+            source="absent",
+        )
+
+    warnings: List[str] = []
+    if migrate:
+        mig = migrate_legacy_json(global_dir=resolved_global, environ=environ)
+        warnings.extend(mig.warnings)
+
+    yaml_path = os.path.join(resolved_global, HOST_CONFIG_NAME)
+    json_path = os.path.join(resolved_global, LEGACY_JSON_NAME)
+
+    if not os.path.isfile(yaml_path):
+        if not migrate and os.path.isfile(json_path):
+            raw_json_txt = textio.read_text(json_path, strict=False)
+            try:
+                loaded_json = json.loads(raw_json_txt) if raw_json_txt.strip() else {}
+            except (json.JSONDecodeError, ValueError) as exc:
+                raise HostConfigError(f"Failed to parse legacy JSON host config: {exc}", path=json_path) from exc
+            if not isinstance(loaded_json, dict):
+                raise HostConfigError("Legacy JSON host config must be a JSON object.", path=json_path)
+            mapped, _legacy_keys, map_warnings = _map_legacy_json(loaded_json)
+            warnings.extend(map_warnings)
+            warnings.append(
+                f"Using unmigrated legacy '{json_path}'; run 'along config migrate' to convert to '{yaml_path}'."
+            )
+            env_map = service_config.load_service_env(
+                repo_root=None,
+                global_dir=resolved_global,
+                environ=environ,
+            )
+            interpolated = envcfg.interpolate_data(_coerce_empty_sections(mapped), env_map)
+            merged = _deep_merge_dicts(DEFAULTS, interpolated)
+            return HostConfig(
+                path=json_path,
+                raw=merged,
+                telemetry=merged["telemetry"],
+                feedback=merged["feedback"],
+                context_roots=_normalize_context_roots(merged.get("context_roots")),
+                defaults=merged["defaults"],
+                service=merged["service"],
+                repos=merged["repos"],
+                inference=merged["inference"],
+                warnings=tuple(warnings),
+                source="legacy-json",
+            )
+
+        merged_absent = copy.deepcopy(DEFAULTS)
+        return HostConfig(
+            path=yaml_path,
+            raw=merged_absent,
+            telemetry=merged_absent["telemetry"],
+            feedback=merged_absent["feedback"],
+            context_roots=[],
+            defaults=merged_absent["defaults"],
+            service=merged_absent["service"],
+            repos=merged_absent["repos"],
+            inference=merged_absent["inference"],
+            warnings=tuple(warnings),
+            source="absent",
+        )
+
+    if not migrate and os.path.isfile(json_path):
+        warnings.append(
+            f"Stale legacy host config '{json_path}' exists alongside '{yaml_path}'; "
+            f"'{yaml_path}' wins. Back up or remove '{json_path}'."
+        )
+
+    canon = os.path.abspath(yaml_path)
+    st = os.stat(canon)
+    raw_plain = _parse_yaml_cached(canon, st.st_mtime_ns, st.st_size)
+
+    secret_paths = check_secrets(raw_plain)
+    if secret_paths:
+        raise HostConfigError(_format_secret_error(secret_paths), path=yaml_path)
+
+    bad_env_names = check_env_var_names(raw_plain)
+    if bad_env_names:
+        raise HostConfigError(_format_env_name_error(bad_env_names), path=yaml_path)
+
+    for top_key in raw_plain:
+        if top_key not in ALLOWED_TOP_LEVEL_KEYS:
+            warnings.append(f"Unknown top-level key '{top_key}' in '{yaml_path}'; keeping and ignoring.")
+
+    env_map = service_config.load_service_env(
+        repo_root=None,
+        global_dir=resolved_global,
+        environ=environ,
+    )
+    cleaned = _coerce_empty_sections(raw_plain)
+    interpolated = envcfg.interpolate_data(cleaned, env_map)
+    merged = _deep_merge_dicts(DEFAULTS, interpolated)
+
+    return HostConfig(
+        path=yaml_path,
+        raw=merged,
+        telemetry=merged["telemetry"],
+        feedback=merged["feedback"],
+        context_roots=_normalize_context_roots(merged.get("context_roots")),
+        defaults=merged["defaults"],
+        service=merged["service"],
+        repos=merged["repos"],
+        inference=merged["inference"],
+        warnings=tuple(warnings),
+        source="yaml",
+    )
+
+
+def edit_host_config(
+    mutator: Callable[[Any], None],
+    *,
+    global_dir: Optional[str] = None,
+    environ: Optional[Mapping[str, str]] = None,
+) -> str:
+    """Round-trip edit `~/.along/config.yaml` (seeding from example if absent), preserving comments and order."""
+    from . import service_config
+
+    resolved_global = service_config.resolve_global_dir(environ=environ, global_dir=global_dir)
+    if not resolved_global:
+        raise HostConfigError("Cannot determine host configuration directory (ALONG_HOME / HOME unset).")
+
+    yaml_path = os.path.join(resolved_global, HOST_CONFIG_NAME)
+    ruamel_yaml = bootstrap.require("ruamel.yaml")
+    yaml = ruamel_yaml.YAML(typ="rt")
+    yaml.preserve_quotes = True
+
+    if os.path.isfile(yaml_path):
+        raw_text = textio.read_text(yaml_path, strict=True)
+        if raw_text.strip():
+            try:
+                doc = yaml.load(raw_text)
+            except ruamel_yaml.YAMLError as exc:
+                mark = getattr(exc, "problem_mark", None)
+                line = int(mark.line) + 1 if mark is not None and getattr(mark, "line", None) is not None else None
+                raise HostConfigError(f"Failed to parse YAML host config: {exc}", path=yaml_path, line=line) from exc
+        else:
+            doc = ruamel_yaml.comments.CommentedMap()
+    else:
+        doc = yaml.load(_load_example_template())
+
+    if doc is None:
+        doc = ruamel_yaml.comments.CommentedMap()
+    if not isinstance(doc, Mapping):
+        raise HostConfigError("Host config must be a YAML mapping.", path=yaml_path)
+
+    mutator(doc)
+
+    plain = _to_plain(doc)
+    secret_paths = check_secrets(plain)
+    if secret_paths:
+        raise HostConfigError(_format_secret_error(secret_paths), path=yaml_path)
+
+    bad_env_names = check_env_var_names(plain)
+    if bad_env_names:
+        raise HostConfigError(_format_env_name_error(bad_env_names), path=yaml_path)
+
+    buf = io.StringIO()
+    yaml.dump(doc, buf)
+    textio.write_text(yaml_path, buf.getvalue(), atomic=True, newline="\n")
+    clear_cache()
+    return yaml_path
+
+
+__all__ = [
+    "ALLOWED_TOP_LEVEL_KEYS",
+    "DEFAULTS",
+    "ENV_VAR_NAME_RE",
+    "EXAMPLE_TEMPLATE",
+    "HOST_CONFIG_NAME",
+    "HostConfig",
+    "HostConfigError",
+    "LEGACY_JSON_NAME",
+    "MigrationResult",
+    "SECRET_EXACT_KEYS",
+    "SECRET_SUFFIXES",
+    "VALIDATED_TOP_LEVEL_KEYS",
+    "check_env_var_names",
+    "check_secrets",
+    "clear_cache",
+    "edit_host_config",
+    "host_config_path",
+    "load_host_config",
+    "migrate_legacy_json",
+    "validate_host_config",
+]

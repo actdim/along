@@ -365,9 +365,10 @@ function Install-AlongScripts {
     }
 
 
-    $cfgFile = Join-Path $alongHome 'config.json'
-    $exampleCfg = Join-Path $PSScriptRoot 'config\along-config.example.json'
-    if (-not (Test-Path $cfgFile) -and (Test-Path $exampleCfg)) {
+    $cfgFile = Join-Path $alongHome 'config.yaml'
+    $legacyCfg = Join-Path $alongHome 'config.json'
+    $exampleCfg = Join-Path $PSScriptRoot 'config\along-host-config.example.yaml'
+    if (-not (Test-Path $cfgFile) -and -not (Test-Path $legacyCfg) -and (Test-Path $exampleCfg)) {
         Copy-Item -Path $exampleCfg -Destination $cfgFile -Force
         Write-Host "-> Initialized default Along configuration: $cfgFile"
     }

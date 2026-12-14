@@ -35,7 +35,7 @@ class TestAlongFeedbackEngine(unittest.TestCase):
         along_feedback.EVENTS_DIR = os.path.join(along_feedback.DIAGNOSTICS_DIR, "events")
         along_feedback.EXPORT_DIR = os.path.join(along_feedback.DIAGNOSTICS_DIR, "export")
         along_feedback.REPORT_FILE = os.path.join(along_feedback.DIAGNOSTICS_DIR, "REPORT.md")
-        along_feedback.GLOBAL_CONFIG_FILE = os.path.join(self.temp_dir, "config.json")
+        along_feedback.GLOBAL_CONFIG_FILE = os.path.join(self.temp_dir, "config.yaml")
 
     def tearDown(self):
         along_feedback.GLOBAL_ALONG_DIR = self.old_global_along
@@ -164,6 +164,7 @@ class TestAlongFeedbackEngine(unittest.TestCase):
         """Verify along_feedback.py CLI executes subcommands cleanly."""
         fb_script = os.path.join(REPO_ROOT, "scripts", "along_feedback.py")
         exec_script = os.path.join(REPO_ROOT, "scripts", "along_exec.py")
+        cli_env = dict(os.environ, ALONG_HOME=self.temp_dir)
 
         # 1. Record via CLI
         rec_res = proc.run_capture([
@@ -171,23 +172,38 @@ class TestAlongFeedbackEngine(unittest.TestCase):
             "--component", "cli_test",
             "--error", "Mock CLI error",
             "--note", "Test note"
-        ])
+        ], env=cli_env)
         self.assertEqual(rec_res.returncode, 0)
         self.assertIn("Diagnostic incident recorded", rec_res.stdout)
 
         # 2. List via CLI
-        list_res = proc.run_capture([sys.executable, fb_script, "list"])
+        list_res = proc.run_capture([sys.executable, fb_script, "list"], env=cli_env)
         self.assertEqual(list_res.returncode, 0)
         self.assertIn("cli_test", list_res.stdout)
 
         # 3. Dry-run send via CLI
-        send_res = proc.run_capture([sys.executable, fb_script, "send", "--dry-run"])
+        send_res = proc.run_capture([sys.executable, fb_script, "send", "--dry-run"], env=cli_env)
         self.assertEqual(send_res.returncode, 0)
         self.assertIn("Simulated dispatch", send_res.stdout)
 
         # 4. Dispatch via along_exec.py router
-        exec_res = proc.run_capture([sys.executable, exec_script, "feedback", "list"])
+        exec_res = proc.run_capture([sys.executable, exec_script, "feedback", "list"], env=cli_env)
         self.assertEqual(exec_res.returncode, 0)
+
+    def test_06b_config_init_does_not_overwrite_and_loads_yaml(self):
+        """Verify init_global_config(force=True) preserves existing config.yaml and load_config reads it."""
+        cfg_path = along_feedback.ConfigManager.init_global_config(force=True)
+        self.assertEqual(cfg_path, along_feedback.GLOBAL_CONFIG_FILE)
+        self.assertTrue(os.path.isfile(cfg_path))
+        with open(cfg_path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("version: 1\ntelemetry:\n  enabled: false\nfeedback:\n  default_transport: webhook\n")
+        cfg_path_again = along_feedback.ConfigManager.init_global_config(force=True)
+        self.assertEqual(cfg_path_again, cfg_path)
+        with open(cfg_path, "r", encoding="utf-8") as handle:
+            self.assertIn("default_transport: webhook", handle.read())
+        loaded = along_feedback.ConfigManager.load_config()
+        self.assertFalse(loaded["telemetry_enabled"])
+        self.assertEqual(loaded["default_transport"], "webhook")
 
     def test_07_note_building_and_redaction(self):
         """Verify build_inbox_note sanitizes secrets, normalizes typography, and structures front-matter."""

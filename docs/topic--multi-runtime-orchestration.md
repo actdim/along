@@ -117,10 +117,10 @@ runner:
 
 Operational settings (`runtime`, `model`, `effort`, and per-role `roles.<role>.*`) resolve through `service_config.resolve_operational_defaults()` in strict low-to-high precedence:
 
-1. **`~/.along/config.json`** (`host-config`): Host-wide defaults managed by `along config set --scope host`, applied once.
-2. **`~/.along/service.yaml` top-level / `--config` / `ALONG_SERVICE_CONFIG`** (`host-service`): Host-wide operator defaults.
+1. **`~/.along/config.yaml`** (`host-config`): Host-wide defaults (`defaults:` + `service:`) managed by `along config set --scope host`, applied once.
+2. **Explicit override file `--config` / `ALONG_SERVICE_CONFIG`** (`host-override`): Host-wide operator override YAML/JSON file.
 3. **Repository Configs** (`repo:<relpath>`): `along.json`, `along.yaml`, `.along/config.json`, `.along/config.yaml`, `.along/config.yml` (later file wins).
-4. **Host Per-Repo Block** (`host-repo`): `repos.<repo_key>` in `~/.along/service.yaml`, allowing a VPS operator to pin settings per repository.
+4. **Host Per-Repo Block** (`host-repo`): `repos.<repo_key>` in `~/.along/config.yaml` (then explicit override file), allowing a VPS operator to pin settings per repository.
 5. **Environment Variables** (`env`): `ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT` from the merged env map (process env > host `.env` > repo `.env`). `ALONG_RUNTIME` is never used for execution selection; it identifies the host harness.
 6. **CLI / UI / API Overrides** (`cli`): Explicit flags (`--runtime`, `--model`, `--effort`, `--scout`, etc.) or `POST /api/runs` body overrides.
 

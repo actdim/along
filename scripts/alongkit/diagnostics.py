@@ -25,19 +25,20 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import telegram, version
+from . import hostconfig, repo, telegram, textio, version
 
 CURRENT_VERSION = version.CURRENT_VERSION
 
-GLOBAL_ALONG_DIR = os.path.expanduser("~/.along")
+_INITIAL_GLOBAL_ALONG_DIR = repo.global_along_dir()
+GLOBAL_ALONG_DIR = _INITIAL_GLOBAL_ALONG_DIR
 DIAGNOSTICS_DIR = os.path.join(GLOBAL_ALONG_DIR, "diagnostics")
 EVENTS_DIR = os.path.join(DIAGNOSTICS_DIR, "events")
 EXPORT_DIR = os.path.join(DIAGNOSTICS_DIR, "export")
 REPORT_FILE = os.path.join(DIAGNOSTICS_DIR, "REPORT.md")
-GLOBAL_CONFIG_FILE = os.path.join(GLOBAL_ALONG_DIR, "config.json")
+_INITIAL_GLOBAL_CONFIG_FILE = os.path.join(GLOBAL_ALONG_DIR, hostconfig.HOST_CONFIG_NAME)
+GLOBAL_CONFIG_FILE = _INITIAL_GLOBAL_CONFIG_FILE
 
 DEFAULT_CONFIG: Dict[str, Any] = {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
     "version": "1.0",
     "telemetry_enabled": True,
     "auto_redact_secrets": True,
@@ -63,20 +64,37 @@ DEFAULT_CONFIG: Dict[str, Any] = {
 }
 
 
+def _effective_global_dir() -> Optional[str]:
+    if GLOBAL_CONFIG_FILE != _INITIAL_GLOBAL_CONFIG_FILE:
+        return os.path.dirname(os.path.abspath(GLOBAL_CONFIG_FILE))
+    if GLOBAL_ALONG_DIR != _INITIAL_GLOBAL_ALONG_DIR:
+        return os.path.abspath(GLOBAL_ALONG_DIR)
+    return None
+
+
 class ConfigManager:
     @staticmethod
     def load_config(repo_root: Optional[str] = None) -> Dict[str, Any]:
         config = copy.deepcopy(DEFAULT_CONFIG)
 
-        # 1. Global config
-        if os.path.isfile(GLOBAL_CONFIG_FILE):
-            try:
-                with open(GLOBAL_CONFIG_FILE, "r", encoding="utf-8") as f:
-                    loaded = json.load(f)
-                    if isinstance(loaded, dict):
-                        config = ConfigManager._deep_merge(config, loaded)
-            except (OSError, json.JSONDecodeError, ValueError) as exc:
-                print(f"[Warning] Failed to read global config '{GLOBAL_CONFIG_FILE}': {exc}", file=sys.stderr)
+        # 1. Global host config (~/.along/config.yaml via hostconfig)
+        hcfg = None
+        override_dir = _effective_global_dir()
+        try:
+            hcfg = hostconfig.load_host_config(global_dir=override_dir)
+        except (hostconfig.HostConfigError, OSError, ValueError) as exc:
+            print(f"[Warning] Failed to read host config: {exc}", file=sys.stderr)
+
+        if hcfg is not None:
+            for warn in hcfg.warnings:
+                print(f"[Warning] {warn}", file=sys.stderr)
+            config["telemetry_enabled"] = bool(hcfg.telemetry.get("enabled", True))
+            config["auto_redact_secrets"] = bool(hcfg.telemetry.get("auto_redact_secrets", True))
+            if hcfg.feedback.get("default_transport"):
+                config["default_transport"] = str(hcfg.feedback["default_transport"])
+            tr = hcfg.feedback.get("transports")
+            if isinstance(tr, dict):
+                config["transports"] = ConfigManager._deep_merge(config["transports"], tr)
 
         # 2. Repo-local config override if present
         if repo_root:
@@ -91,7 +109,8 @@ class ConfigManager:
                     print(f"[Warning] Failed to read local config '{local_cfg}': {exc}", file=sys.stderr)
 
         # 3. Telegram settings resolution via unified helper
-        t_settings = telegram.resolve_settings(repo_root, global_config=GLOBAL_CONFIG_FILE)
+        tg_global = hcfg if hcfg is not None else {"feedback": {"transports": {}}}
+        t_settings = telegram.resolve_settings(repo_root, global_config=tg_global)
         config["transports"]["telegram"]["bot_token"] = t_settings.bot_token
         config["transports"]["telegram"]["chat_id"] = t_settings.primary_chat_id
         config["transports"]["telegram"]["enabled"] = t_settings.enabled
@@ -119,11 +138,22 @@ class ConfigManager:
 
     @staticmethod
     def init_global_config(force: bool = False) -> str:
-        os.makedirs(GLOBAL_ALONG_DIR, exist_ok=True)
-        if not os.path.exists(GLOBAL_CONFIG_FILE) or force:
-            with open(GLOBAL_CONFIG_FILE, "w", encoding="utf-8", newline="\n") as f:
-                json.dump(DEFAULT_CONFIG, f, indent=2)
-        return GLOBAL_CONFIG_FILE
+        override_dir = _effective_global_dir()
+        target_path = (
+            GLOBAL_CONFIG_FILE
+            if GLOBAL_CONFIG_FILE != _INITIAL_GLOBAL_CONFIG_FILE
+            else (hostconfig.host_config_path(global_dir=override_dir) or GLOBAL_CONFIG_FILE)
+        )
+        target_dir = os.path.dirname(os.path.abspath(target_path))
+        os.makedirs(target_dir, exist_ok=True)
+        if os.path.exists(target_path):
+            if force:
+                print(f"-> Host configuration already exists (not overwritten): {target_path}")
+            return target_path
+        mig = hostconfig.migrate_legacy_json(global_dir=target_dir)
+        if mig.status == "none" and not os.path.exists(target_path):
+            textio.write_text(target_path, hostconfig._load_example_template(), atomic=True, newline="\n")
+        return target_path
 
 
 class Redactor:

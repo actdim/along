@@ -294,9 +294,10 @@ install_along_scripts() {
         ;;
     esac
   fi
-  local cfg_file="$along_home/config.json"
-  local example_cfg="$SCRIPT_DIR/config/along-config.example.json"
-  if [ ! -f "$cfg_file" ] && [ -f "$example_cfg" ]; then
+  local cfg_file="$along_home/config.yaml"
+  local legacy_cfg="$along_home/config.json"
+  local example_cfg="$SCRIPT_DIR/config/along-host-config.example.yaml"
+  if [ ! -f "$cfg_file" ] && [ ! -f "$legacy_cfg" ] && [ -f "$example_cfg" ]; then
     cp "$example_cfg" "$cfg_file"
     echo "-> Initialized default Along configuration: $cfg_file"
   fi

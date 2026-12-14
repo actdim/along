@@ -248,7 +248,7 @@ Runtime files live in git-ignored `.along/.daemon/`:
 
 #### Two-Layer Configuration & Operator Authorization
 
-Security settings and secrets are loaded exclusively from host-external config (`~/.along/service.yaml`, `~/.along/.env`, `--config`) while non-secret operational defaults (`runtime`, `model`, `concurrency`, `worktree`, `poll_interval`, etc.) come from `.along/config.yaml` via `envcfg`:
+Security settings and secrets are loaded exclusively from host-external config (`~/.along/config.yaml` `service:` / `repos:`, `~/.along/.env`, `--config`) while non-secret operational defaults (`runtime`, `model`, `concurrency`, `worktree`, `poll_interval`, etc.) come from `.along/config.yaml` via `envcfg`:
 - Security keys (`operators`, `cookie_secret`, `bot_token`, `allowed_chats`, `public_url`, `host`, `port`) placed in repo-tracked `.along/config.*` are ignored with a warning.
 - Telegram ingress (`/task`, `/pipeline`, `/stop`, `/resume`, `/start login_<nonce>`, `/login <nonce>`) strictly authorizes immutable numeric `user_id` entries configured under `operators`; a group `chat_id` alone never grants operator privileges.
 

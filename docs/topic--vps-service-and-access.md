@@ -38,27 +38,30 @@ Security policy and secrets MUST NEVER reside in git-tracked repository files. A
 
 1. **Layer 1 - Repository Operational Defaults (`.along/config.yaml` / `.along/config.json`)**:
    - Permitted keys: `runtime`, `model`, `effort`, `roles.<role>.{runtime,model,effort}`, `concurrency`, `worktree`, `poll_interval`, `max_command_age`, `conflict_window` (plus `${env:...}` interpolation via `alongkit.envcfg`). Manage safely via `along config set --runtime <name>`.
-   - Precedence: repo operational defaults override host-wide top-level settings in `~/.along/config.json` and `~/.along/service.yaml`, while host `service.yaml` `repos.<repo_key>` overrides repo defaults so a VPS operator can pin a repo runtime without modifying git-tracked files. Env vars (`ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT`) and explicit CLI/UI/API overrides rank highest.
+   - Precedence: repo operational defaults override host-wide settings under `defaults:` / `service:` in `~/.along/config.yaml` (`host-config`) and explicit override files (`ALONG_SERVICE_CONFIG` / `--config`, `host-override`), while host `repos.<repo_key>` (`host-repo`) overrides repo defaults so a VPS operator can pin a repo runtime without modifying git-tracked files. Env vars (`ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT`) and explicit CLI/UI/API overrides rank highest.
    - Hard defense: security keys (`operators`, `cookie_secret`, `session_secret`, `bot_token`, `allowed_chats`, `allowed_users`, `chat_id`, `chat_ids`, `telegram_id`, `public_url`, `trusted_proxy`, `allow_insecure_bind`, `host`, `port`) found in repo-tracked files are **always ignored** and logged as warnings.
 
-2. **Layer 2 - Host-External Service Policy (`~/.along/service.yaml`, `~/.along/config.json`, `~/.along/.env`, or `--config <path>`)**:
-   - Template reference: copy `.along/service.example.yaml` to `~/.along/service.yaml` (Linux/macOS) or `%USERPROFILE%\.along\service.yaml` (Windows) and apply restrictive permissions (`chmod 0600`). For host-wide operational defaults without editing `service.yaml`, run `along config set --scope host --runtime <name>`.
-   - Defines `operators` allowlist (strict immutable numeric `telegram_id` entries; Telegram group `chat_id` alone NEVER grants command access), `bot_token`, `bot_username`, `cookie_secret`, `host` (default `127.0.0.1`), `port` (default `8787`), `public_url`, `trusted_proxy`, and per-repo concurrency/runtime overrides (`repos:`).
+2. **Layer 2 - Host-External Policy & Secrets (`~/.along/config.yaml`, `~/.along/.env`, or `--config <path>`)**:
+   - Template reference: copy `config/along-host-config.example.yaml` to `~/.along/config.yaml` (Linux/macOS) or `%USERPROFILE%\.along\config.yaml` (Windows) and apply restrictive permissions (`chmod 0600`). Secrets live exclusively in `~/.along/.env` and are referenced as `"${env:NAME}"` (literal secret values in `config.yaml` are refused). For host-wide operational defaults without editing YAML by hand, run `along config set --scope host --runtime <name>` (writes under `defaults:`).
+   - Defines `service.operators` allowlist (strict immutable numeric `telegram_id` entries; Telegram group `chat_id` alone NEVER grants command access; feedback `feedback.transports.telegram.chat_id` is isolated from daemon `service.telegram.allowed_chats`), `service.telegram.bot_token`, `service.telegram.bot_username`, `service.cookie_secret`, `service.host` (default `127.0.0.1`), `service.port` (default `8787`), `service.public_url`, `service.trusted_proxy`, and per-repo overrides (`repos:`).
    - **Explicit runtime preflight**: Along no longer falls back to `claude-code` silently. `along serve` / `along daemon start` emits a `[Warning]` on startup if no runtime is resolved or its binary is missing (read-only Dashboard/KB/git routes and `run:`-only pipelines remain operational); `POST /api/runs` returns HTTP `422` when an issue or agent-stage pipeline run has an unset runtime or missing binary. Existing VPS installs migrating from implicit defaults can run `along config set --scope host --runtime claude-code`.
 
 ```yaml
-# ~/.along/service.yaml (host-external, chmod 0600)
-host: "127.0.0.1"
-port: 8787
-bot_token: "${env:ALONG_TELEGRAM_BOT_TOKEN}"
-bot_username: "my_along_bot"
-cookie_secret: "${env:ALONG_COOKIE_SECRET}"
-concurrency: 2
-worktree: true
-
-operators:
-  - name: "Primary Operator"
-    telegram_id: 123456789
+# ~/.along/config.yaml (host-external, chmod 0600; secrets in ~/.along/.env)
+version: 1
+defaults:
+  concurrency: 2
+  worktree: true
+service:
+  host: "127.0.0.1"
+  port: 8787
+  cookie_secret: "${env:ALONG_SESSION_SECRET}"
+  telegram:
+    bot_token: "${env:TELEGRAM_BOT_TOKEN}"
+    bot_username: "my_along_bot"
+  operators:
+    - name: "Primary Operator"
+      telegram_id: 123456789
 ```
 
 ---
@@ -77,7 +80,7 @@ When `service_mode=True` (`along serve` / `along daemon --web`):
 
 ## 4. Concurrency, Worktree Isolation & Telegram Live Cards
 
-- Setting `concurrency > 1` (e.g., `--concurrency 2` or `concurrency: 2` in `service.yaml`) automatically enforces `--worktree` isolation so concurrent child workers never mutate the shared main checkout simultaneously.
+- Setting `concurrency > 1` (e.g., `--concurrency 2` or `concurrency: 2` under `defaults:` / `service:` / `repos.<key>:` in `~/.along/config.yaml`) automatically enforces `--worktree` isolation so concurrent child workers never mutate the shared main checkout simultaneously.
 - Issue runs acquire exclusive per-issue/branch locks (rejecting duplicate concurrent runs on the same issue with HTTP `409 Conflict` / Telegram notice); ad-hoc pipelines execute in unique ephemeral worktrees (`run-<run_id>`) cleaned up on completion when the tree is clean.
 - On restart, `RunnerDaemon` verifies stored `(pid, process_identity(pid))` records cleanly and marks dead orphaned runs `interrupted` without signaling recycled OS PIDs.
 - Telegram notifications emit secret-redacted Live Status Cards (`Redactor` + bot token masking) updated in place via `editMessageText`, deduplicated by hash, rate-limited to `>= 1.5s` (honoring HTTP `429 retry_after`), and flushed immediately on `needs-input` or terminal completion.
@@ -105,7 +108,7 @@ Expose loopback `127.0.0.1:8787` over private HTTPS via Tailscale:
 tailscale serve --bg http://127.0.0.1:8787
 ```
 
-Set `trusted_proxy: true` and `public_url: "https://<node>.<tailnet>.ts.net"` in host `service.yaml` to activate HTTPS cookie `Secure` flags and optional Telegram Login Widget support.
+Set `trusted_proxy: true` and `public_url: "https://<node>.<tailnet>.ts.net"` under `service:` in `~/.along/config.yaml` to activate HTTPS cookie `Secure` flags and optional Telegram Login Widget support.
 
 ### Option C: Public Reverse Proxy (Caddy / Nginx + Optional Telegram Login Widget)
 
@@ -119,13 +122,14 @@ along.example.com {
 }
 ```
 
-In `~/.along/service.yaml`:
+In `~/.along/config.yaml`:
 
 ```yaml
-host: "127.0.0.1"
-port: 8787
-trusted_proxy: true
-public_url: "https://along.example.com"
+service:
+  host: "127.0.0.1"
+  port: 8787
+  trusted_proxy: true
+  public_url: "https://along.example.com"
 ```
 
 Register `along.example.com` with `@BotFather` (`/setdomain`) if you want one-click HTTPS **Telegram Login Widget** verification alongside Bot-challenge login.
@@ -136,7 +140,7 @@ Register `along.example.com` with `@BotFather` (`/setdomain`) if you want one-cl
 
 ### Linux (`systemd` Unit)
 
-Ensure permissions on `~/.along/service.yaml` and `~/.along/.env` are `0600`. Install a user or system unit:
+Ensure permissions on `~/.along/config.yaml` and `~/.along/.env` are `0600`. Install a user or system unit:
 
 ```ini
 [Unit]
@@ -159,7 +163,7 @@ WantedBy=multi-user.target
 
 ### Windows Host / Windows Server VPS
 
-On Windows, store host configuration in `%USERPROFILE%\.along\service.yaml` and secrets in `%USERPROFILE%\.along\.env` (or pass `--config C:\srv\along\service.yaml`).
+On Windows, store host configuration in `%USERPROFILE%\.along\config.yaml` and secrets in `%USERPROFILE%\.along\.env` (or pass `--config C:\srv\along\override.yaml`).
 
 Launch the unified supervisor in PowerShell:
 

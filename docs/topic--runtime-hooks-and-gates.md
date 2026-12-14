@@ -122,10 +122,12 @@ For full specification and architecture, see [Declarative Gate Engine & Traceabi
 - `HookEngine`: Evaluates incoming events sequentially against all registered gates (both built-in and declarative).
 - `along_hook.py`: Universal CLI driver handling process I/O, error recovery, adapter dispatch, and `verify` audit.
 - **Activation** (`alongkit.hookpreflight`, stdlib only, before the dependency bootstrap): the gates apply only inside an Along context. A context is an Along installation (`repo.is_installed`): a `.along/` holding Along state (`repo.STATE_ENTRIES`: `ISSUES`, `HISTORY.md`, `DECISIONS`, `.protocol-version`, ...; an empty `.along/` or one with only what Along writes on its own - `diagnostics/`, `scripts/`, `artifacts/`, `.session/`, `.migration-backup/` - is not), a legacy `.agents/` with Along entities, or a declared root. A bare `AGENTS.md` does not activate anything: it is a tool-agnostic convention and, in a subfolder, a folder guide. Outside a context the hook allows and exits without loading dependencies; `Read`/`Grep`/`Glob` inside the root and outside `docs/` and the state directory are answered the same way. Progress notes of the bootstrap are suppressed in hooks, since hook stderr lands in every tool result.
-- **Declared roots** (`repo.declared_root`): a directory whose Along state lives elsewhere, for example a nested personal repository, declares it with `<!-- along-root: .local -->` in its `AGENTS.md`, or without touching shared files in `~/.along/config.json`:
+- **Declared roots** (`repo.declared_root`): a directory whose Along state lives elsewhere, for example a nested personal repository, declares it with `<!-- along-root: .local -->` in its `AGENTS.md`, or without touching shared files in `~/.along/config.yaml`:
 
-  ```json
-  { "context_roots": [ { "workspace": "D:/work/product/src", "root": ".local" } ] }
+  ```yaml
+  context_roots:
+    - workspace: D:/work/product/src
+      root: .local
   ```
 
   State then resolves to `<root>/.along/` (`repo.state_dir`), while gates keep evaluating paths against the declaring directory; paths inside the state directory are matched as `.along/...`.

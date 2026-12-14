@@ -14,7 +14,6 @@
 - [ ] `(debt)` [test-runner-affected-mode](ISSUES/debt--test-runner-affected-mode.md)
 - [ ] `(debt)` [test-temp-dir-leak](ISSUES/debt--test-temp-dir-leak.md)
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
-- [ ] `(debt)` [unified-host-config-yaml](ISSUES/debt--unified-host-config-yaml.md) - plan: needs approval
 - [ ] `(docs)` [arxiv-academic-paper-preprint](ISSUES/docs--arxiv-academic-paper-preprint.md)
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
 - [ ] `(docs)` [engineering-deepdive-medium-devto](ISSUES/docs--engineering-deepdive-medium-devto.md)
@@ -72,8 +71,8 @@
 
 ## Done (recent)
 - [x] `(feat)` [explicit-runtime-config-and-cli](ISSUES/done/feat--explicit-runtime-config-and-cli.md)
+- [x] `(debt)` [unified-host-config-yaml](ISSUES/done/debt--unified-host-config-yaml.md)
 - [x] `(bug)` [scratch-restart-and-denial-dedup](ISSUES/done/bug--scratch-restart-and-denial-dedup.md)
 - [x] `(bug)` [gate-issue-prefix-missing-spike](ISSUES/done/bug--gate-issue-prefix-missing-spike.md)
 - [x] `(bug)` [orchestration-runner-reliability](ISSUES/done/bug--orchestration-runner-reliability.md)
-- [x] `(bug)` [wrap-commits-foreign-state-projections](ISSUES/done/bug--wrap-commits-foreign-state-projections.md)
-<!-- 399 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 400 older completed issue(s) archived in .along/ISSUES/done/ -->

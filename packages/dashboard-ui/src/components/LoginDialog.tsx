@@ -114,7 +114,7 @@ export const useLoginDialogBody = (
             <div className={`${tw('rounded-panel p-normal text-caption space-y-tight')} border border-amber-700/60 bg-amber-950/40 text-amber-200`}>
               <p className={tw('font-emphasis')}>No operators configured in host service configuration.</p>
               <p className={tw('text-fg-muted font-code text-micro')}>
-                Add your numeric Telegram user ID under &quot;operators:&quot; in ~/.along/service.yaml and restart &quot;along serve&quot;.
+                Add your numeric Telegram user ID under &quot;operators:&quot; in ~/.along/config.yaml (&quot;service:&quot; or &quot;repos:&quot;) and restart &quot;along serve&quot;.
               </p>
             </div>
           )}

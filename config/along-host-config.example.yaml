@@ -1,0 +1,44 @@
+# ~/.along/config.yaml - host settings for Along.
+# Secrets never go here: put them in ~/.along/.env and reference them as "${env:NAME}".
+version: 1
+
+telemetry:
+  enabled: true
+  auto_redact_secrets: true
+
+feedback:                      # along-feedback transports
+  default_transport: file
+  transports:
+    file: { enabled: true, export_dir: ~/.along/diagnostics/export }
+    telegram: { enabled: false, bot_token: "${env:TELEGRAM_BOT_TOKEN:-}", chat_id: "" }
+    webhook: { enabled: false, url: "", headers: { Content-Type: application/json } }
+
+context_roots: []              # [{workspace: <dir>, root: <dir holding .along/>}]
+
+defaults: {}                   # host operational defaults (rank "host-config"); along config set --scope host writes here
+  # runtime: claude-code
+  # model: ""
+  # effort: ""
+  # roles: { reviewer: { runtime: codex } }
+  # concurrency: 1
+  # worktree: false
+
+service:                       # along daemon / dashboard service
+  host: 127.0.0.1
+  port: 8787
+  # Set trusted_proxy: true ONLY behind a local HTTPS reverse proxy (Caddy/Nginx/Tailscale Serve)
+  trusted_proxy: false
+  # Set public_url to your HTTPS origin to enable Telegram Login Widget alongside Bot-challenge
+  public_url: ""
+  # Signed session cookie secret (stored in ~/.along/.env)
+  cookie_secret: "${env:ALONG_SESSION_SECRET:-}"
+  telegram:
+    bot_token: "${env:TELEGRAM_BOT_TOKEN:-}"
+    bot_username: "${env:ALONG_TELEGRAM_BOT_USERNAME:-}"
+    # Optional room/group restriction. When set alongside operators, BOTH chat_id and user_id must match.
+    allowed_chats: []
+  # operators:
+  #   - name: "Primary Operator"
+  #     telegram_id: 123456789
+
+repos: {}                      # per-repo host overrides: <full path | dir basename | default>: {runtime, operators, ...}

@@ -3,8 +3,9 @@
 alongkit.commands.config - Modular CLI command router for along config.
 
 Manages operational runtime, model, and effort defaults across repository
-(.along/config.yaml) and host (~/.along/config.json) scopes without ever
-touching host security policy or service.yaml.
+(.along/config.yaml) and host (~/.along/config.yaml `defaults:` block) scopes
+without touching host security keys (`service:`, `repos:`), plus `migrate`
+for legacy ~/.along/config.json.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import os
 import sys
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from alongkit import bootstrap, orchestrator, repo, service_config, textio
+from alongkit import bootstrap, hostconfig, orchestrator, repo, service_config, textio
 
 ALLOWED_CONFIG_KEYS: Tuple[str, ...] = ("runtime", "model", "effort")
 VALID_EFFORTS: Tuple[str, ...] = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
@@ -58,18 +59,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_unset.add_argument("--effort", action="store_true", help="Unset effort")
     p_unset.add_argument("--json", action="store_true", help="Output result as JSON")
 
+    p_migrate = sub.add_parser("migrate", help="Migrate legacy ~/.along/config.json to ~/.along/config.yaml")
+    p_migrate.add_argument("--json", action="store_true", help="Output result as JSON")
+
     return parser
 
 
 def _print_help() -> None:
-    print("Usage: along config [show|set|unset] [options]")
+    print("Usage: along config [show|set|unset|migrate] [options]")
     print("Subcommands:")
-    print("  show   [--role <role>] [--json]")
-    print("  set    [--scope repo|host] [--role <role>] [--runtime <name>] [--model <model>] [--effort <level>] [--json]")
-    print("  unset  [--scope repo|host] [--role <role>] [--runtime] [--model] [--effort] [--json]")
+    print("  show    [--role <role>] [--json]")
+    print("  set     [--scope repo|host] [--role <role>] [--runtime <name>] [--model <model>] [--effort <level>] [--json]")
+    print("  unset   [--scope repo|host] [--role <role>] [--runtime] [--model] [--effort] [--json]")
+    print("  migrate [--json]")
     print("")
     print("Only operational keys (runtime, model, effort, and roles.<role>.*) are managed.")
-    print("Security keys belong in ~/.along/service.yaml; 'profile' is environment-only.")
+    print("Security keys belong in ~/.along/config.yaml service: / repos:; 'profile' is environment-only.")
 
 
 def _validate_extra_tokens(extra: List[str], prog: str) -> Optional[str]:
@@ -214,26 +219,6 @@ def _save_repo_yaml(cfg_path: str, yaml: Any, data: Any) -> None:
     textio.write_text(cfg_path, buf.getvalue(), atomic=True, newline="\n")
 
 
-def _load_host_json() -> Tuple[str, Dict[str, Any]]:
-    global_dir = service_config.resolve_global_dir()
-    if not global_dir:
-        raise ValueError("Cannot determine host configuration directory (ALONG_HOME / HOME unset).")
-    host_cfg_path = os.path.join(global_dir, "config.json")
-    if os.path.isfile(host_cfg_path):
-        raw_txt = textio.read_text(host_cfg_path, strict=False)
-        data = json.loads(raw_txt) if raw_txt.strip() else {}
-        if not isinstance(data, dict):
-            raise ValueError(f"Host config '{host_cfg_path}' must contain a JSON object.")
-    else:
-        data = {}
-    return host_cfg_path, data
-
-
-def _save_host_json(host_cfg_path: str, data: Mapping[str, Any]) -> None:
-    os.makedirs(os.path.dirname(host_cfg_path), exist_ok=True)
-    textio.write_text(host_cfg_path, json.dumps(data, indent=2) + "\n", atomic=True, newline="\n")
-
-
 def _handle_set(repo_root: str, args: List[str]) -> int:
     parser = argparse.ArgumentParser(prog="along config set", allow_abbrev=False)
     parser.add_argument("--scope", choices=("repo", "host"), default="repo")
@@ -309,22 +294,36 @@ def _handle_set(repo_root: str, args: List[str]) -> int:
             _save_repo_yaml(target_path, yaml, data)
             expected_prov = "repo:.along/config.yaml"
         else:
-            target_path, data = _load_host_json()
-            if role:
-                roles_map = data.setdefault("roles", {})
-                if not isinstance(roles_map, dict):
-                    roles_map = {}
-                    data["roles"] = roles_map
-                role_entry = roles_map.setdefault(role, {})
-                if not isinstance(role_entry, dict):
-                    role_entry = {}
-                    roles_map[role] = role_entry
-                for k, v in updates.items():
-                    role_entry[k] = v
-            else:
-                for k, v in updates.items():
-                    data[k] = v
-            _save_host_json(target_path, data)
+            hostconfig.migrate_legacy_json()
+            ruamel_yaml = bootstrap.require("ruamel.yaml")
+
+            def _mutate_host(doc: Any) -> None:
+                defaults_map = doc.get("defaults")
+                if not isinstance(defaults_map, Mapping):
+                    defaults_map = ruamel_yaml.comments.CommentedMap()
+                    doc["defaults"] = defaults_map
+                if hasattr(defaults_map, "fa"):
+                    defaults_map.fa.set_block_style()
+                if role:
+                    roles_map = defaults_map.get("roles")
+                    if not isinstance(roles_map, Mapping):
+                        roles_map = ruamel_yaml.comments.CommentedMap()
+                        defaults_map["roles"] = roles_map
+                    if hasattr(roles_map, "fa"):
+                        roles_map.fa.set_block_style()
+                    role_entry = roles_map.get(role)
+                    if not isinstance(role_entry, Mapping):
+                        role_entry = ruamel_yaml.comments.CommentedMap()
+                        roles_map[role] = role_entry
+                    if hasattr(role_entry, "fa"):
+                        role_entry.fa.set_block_style()
+                    for k, v in updates.items():
+                        role_entry[k] = v
+                else:
+                    for k, v in updates.items():
+                        defaults_map[k] = v
+
+            target_path = hostconfig.edit_host_config(_mutate_host)
             expected_prov = "host-config"
     except (OSError, ValueError) as exc:
         print(f"[Error] Failed to write {parsed.scope} configuration: {exc}", file=sys.stderr)
@@ -428,32 +427,35 @@ def _handle_unset(repo_root: str, args: List[str]) -> int:
                 if removed:
                     _save_repo_yaml(target_path, yaml, data)
         else:
-            global_dir = service_config.resolve_global_dir()
-            if not global_dir:
+            hostconfig.migrate_legacy_json()
+            target_path = hostconfig.host_config_path() or ""
+            if not target_path:
                 print("[Error] Cannot determine host configuration directory (ALONG_HOME / HOME unset).", file=sys.stderr)
                 return 2
-            target_path = os.path.join(global_dir, "config.json")
             if os.path.isfile(target_path):
-                target_path, data = _load_host_json()
-                if role:
-                    roles_map = data.get("roles")
-                    if isinstance(roles_map, dict) and isinstance(roles_map.get(role), dict):
-                        role_entry = roles_map[role]
+                def _mutate_host_unset(doc: Any) -> None:
+                    defaults_map = doc.get("defaults")
+                    if not isinstance(defaults_map, Mapping):
+                        return
+                    if role:
+                        roles_map = defaults_map.get("roles")
+                        if isinstance(roles_map, Mapping) and isinstance(roles_map.get(role), Mapping):
+                            role_entry = roles_map[role]
+                            for k in to_remove:
+                                if k in role_entry:
+                                    del role_entry[k]
+                                    removed.append(k)
+                            if not role_entry:
+                                del roles_map[role]
+                            if not roles_map:
+                                del defaults_map["roles"]
+                    else:
                         for k in to_remove:
-                            if k in role_entry:
-                                del role_entry[k]
+                            if k in defaults_map:
+                                del defaults_map[k]
                                 removed.append(k)
-                        if not role_entry:
-                            del roles_map[role]
-                        if not roles_map:
-                            del data["roles"]
-                else:
-                    for k in to_remove:
-                        if k in data:
-                            del data[k]
-                            removed.append(k)
-                if removed:
-                    _save_host_json(target_path, data)
+
+                target_path = hostconfig.edit_host_config(_mutate_host_unset)
     except (OSError, ValueError) as exc:
         print(f"[Error] Failed to update {parsed.scope} configuration: {exc}", file=sys.stderr)
         return 2
@@ -479,8 +481,53 @@ def _handle_unset(repo_root: str, args: List[str]) -> int:
     return 0
 
 
+def _handle_migrate(args: List[str]) -> int:
+    parser = argparse.ArgumentParser(prog="along config migrate", allow_abbrev=False)
+    parser.add_argument("--json", action="store_true")
+    parsed, extra = parser.parse_known_args(args)
+    err = _validate_extra_tokens(extra, "along config migrate")
+    if err:
+        print(f"[Error] {err}", file=sys.stderr)
+        return 2
+
+    try:
+        res = hostconfig.migrate_legacy_json()
+    except (OSError, ValueError) as exc:
+        print(f"[Error] Host config migration failed: {exc}", file=sys.stderr)
+        return 1
+
+    for warn in res.warnings:
+        print(f"[Warning] {warn}", file=sys.stderr)
+
+    payload = {
+        "ok": True,
+        "status": res.status,
+        "yaml_path": res.yaml_path,
+        "backup_path": res.backup_path,
+        "moved_env_vars": list(res.moved_env_vars),
+        "legacy_keys": list(res.legacy_keys),
+        "warnings": list(res.warnings),
+    }
+    if parsed.json:
+        print(json.dumps(payload, indent=2))
+        return 0
+
+    if res.status == "migrated":
+        print(f"-> Migrated host config to {res.yaml_path}")
+        print(f"   Backup: {res.backup_path}")
+        if res.moved_env_vars:
+            print(f"   Moved secret env vars: {', '.join(res.moved_env_vars)}")
+        if res.legacy_keys:
+            print(f"   Legacy keys preserved under legacy.: {', '.join(res.legacy_keys)}")
+    elif res.status == "stale-json":
+        print(f"-> Host config already at {res.yaml_path}; stale config.json left untouched.")
+    else:
+        print("-> No legacy config.json found; nothing to migrate.")
+    return 0
+
+
 def handle_config_command(repo_root: Optional[str], args: List[str]) -> int:
-    """CLI handler for `along config [show|set|unset] [options]`."""
+    """CLI handler for `along config [show|set|unset|migrate] [options]`."""
     effective_root = repo_root or os.getcwd()
     if args and args[0] in ("-h", "--help", "help"):
         _print_help()
@@ -496,10 +543,12 @@ def handle_config_command(repo_root: Optional[str], args: List[str]) -> int:
         return _handle_set(effective_root, args[1:])
     if subcmd == "unset":
         return _handle_unset(effective_root, args[1:])
+    if subcmd == "migrate":
+        return _handle_migrate(args[1:])
     if subcmd.startswith("-"):
         return _handle_show(effective_root, args)
 
-    print(f"[Error] Unknown config subcommand '{subcmd}'. Expected show, set, or unset.", file=sys.stderr)
+    print(f"[Error] Unknown config subcommand '{subcmd}'. Expected show, set, unset, or migrate.", file=sys.stderr)
     return 2
 
 

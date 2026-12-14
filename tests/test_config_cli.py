@@ -21,7 +21,7 @@ if not os.environ.get("ALONG_TEST_RUNNER"):
     )
 
 import hermetic
-from alongkit import proc, textio
+from alongkit import hostconfig, proc, textio
 from alongkit.commands.config import handle_config_command
 from alongkit.commands.doctor import _doctor_runtime_checks
 
@@ -132,10 +132,17 @@ class TestAlongConfigCli(unittest.TestCase):
         self.assertIn("# Top comment must survive", written_after)
         self.assertIn("keep_me: true", written_after)
 
-    def test_set_and_unset_host_scope_writes_config_json_only(self) -> None:
+    def test_set_and_unset_host_scope_writes_config_yaml_only(self) -> None:
         svc_yaml = os.path.join(self.along_home, "service.yaml")
         svc_original = "cookie_secret: keep-untouched\n"
         textio.write_text(svc_yaml, svc_original, newline="\n")
+
+        host_yaml = os.path.join(self.along_home, "config.yaml")
+        textio.write_text(
+            host_yaml,
+            "# Host header comment\nversion: 1\ndefaults: {}\n",
+            newline="\n",
+        )
 
         with mock.patch.dict(os.environ, self.env, clear=True), mock.patch("shutil.which", return_value=None):
             err_buf = io.StringIO()
@@ -149,19 +156,29 @@ class TestAlongConfigCli(unittest.TestCase):
             # Missing binary warns, does not error
             self.assertIn("was not found on PATH", err_buf.getvalue())
 
-        host_json = os.path.join(self.along_home, "config.json")
-        self.assertTrue(os.path.isfile(host_json))
-        parsed = json.loads(textio.read_text(host_json, strict=False))
-        self.assertEqual(parsed["runtime"], "codex")
-        self.assertEqual(parsed["effort"], "medium")
+        self.assertTrue(os.path.isfile(host_yaml))
+        written = textio.read_text(host_yaml, strict=True)
+        self.assertIn("# Host header comment", written)
+        loaded = hostconfig.load_host_config(environ=self.env, migrate=False)
+        self.assertEqual(loaded.defaults["runtime"], "codex")
+        self.assertEqual(loaded.defaults["effort"], "medium")
         self.assertEqual(textio.read_text(svc_yaml, strict=False), svc_original)
 
         with mock.patch.dict(os.environ, self.env, clear=True):
             rc_unset = handle_config_command(self.repo, ["unset", "--scope", "host", "--runtime"])
         self.assertEqual(rc_unset, 0)
-        parsed2 = json.loads(textio.read_text(host_json, strict=False))
-        self.assertNotIn("runtime", parsed2)
-        self.assertEqual(parsed2["effort"], "medium")
+        loaded2 = hostconfig.load_host_config(environ=self.env, migrate=False)
+        self.assertNotIn("runtime", loaded2.defaults)
+        self.assertEqual(loaded2.defaults["effort"], "medium")
+
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            rc_role = handle_config_command(
+                self.repo,
+                ["set", "--scope", "host", "--role", "reviewer", "--runtime", "claude-code"],
+            )
+        self.assertEqual(rc_role, 0)
+        loaded3 = hostconfig.load_host_config(environ=self.env, migrate=False)
+        self.assertEqual(loaded3.defaults["roles"]["reviewer"]["runtime"], "claude-code")
 
     def test_refuses_security_keys_profile_and_invalid_values(self) -> None:
         cases = [
@@ -223,6 +240,69 @@ class TestAlongConfigCli(unittest.TestCase):
             self.assertEqual(errs2, 0)
             self.assertIn("[OK] Execution runtime: codex (source: repo:.along/config.yaml", out2)
             self.assertIn("o3 (source: repo:.along/config.yaml)", out2)
+
+    def test_doctor_host_config_diagnostics(self) -> None:
+        hostconfig.clear_cache()
+        host_yaml = os.path.join(self.along_home, "config.yaml")
+        stale_json = os.path.join(self.along_home, "config.json")
+        leftover_svc = os.path.join(self.along_home, "service.yaml")
+
+        # 1. Valid config.yaml + stale config.json + leftover service.yaml + unknown key + legacy block
+        textio.write_text(
+            host_yaml,
+            "\n".join([
+                "version: 1",
+                "mystery_top_key: 1",
+                "legacy:",
+                "  old_flag: true",
+            ]) + "\n",
+            newline="\n",
+        )
+        textio.write_text(stale_json, '{"runtime": "codex"}\n', newline="\n")
+        textio.write_text(leftover_svc, "port: 9999\n", newline="\n")
+
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch("shutil.which", return_value=None):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                errs, warns = _doctor_runtime_checks(self.repo, 0, 0)
+        out = buf.getvalue()
+        self.assertEqual(errs, 0)
+        self.assertGreaterEqual(warns, 4)
+        self.assertIn("[OK] Host config:", out)
+        self.assertIn("service.yaml", out)
+        self.assertIn("config.json", out)
+        self.assertIn("mystery_top_key", out)
+        self.assertIn("old_flag", out)
+
+        # 2. Literal secret and schema error -> [FAIL] without leaking secret value
+        os.unlink(stale_json)
+        os.unlink(leftover_svc)
+        secret_val = "sk-doctor-literal-secret-never-print"
+        textio.write_text(
+            host_yaml,
+            f"version: 1\nservice:\n  cookie_secret: '{secret_val}'\n",
+            newline="\n",
+        )
+        hostconfig.clear_cache()
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch("shutil.which", return_value=None):
+            buf_bad = io.StringIO()
+            with redirect_stdout(buf_bad):
+                errs_bad, _warns_bad = _doctor_runtime_checks(self.repo, 0, 0)
+        out_bad = buf_bad.getvalue()
+        self.assertGreaterEqual(errs_bad, 1)
+        self.assertIn("[FAIL]", out_bad)
+        self.assertIn("service.cookie_secret", out_bad)
+        self.assertNotIn(secret_val, out_bad)
+
+        # 3. Schema validation error (port out of range) -> [FAIL]
+        textio.write_text(host_yaml, "version: 1\nservice:\n  port: 70000\n", newline="\n")
+        hostconfig.clear_cache()
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch("shutil.which", return_value=None):
+            buf_port = io.StringIO()
+            with redirect_stdout(buf_port):
+                errs_port, _warns_port = _doctor_runtime_checks(self.repo, 0, 0)
+        self.assertGreaterEqual(errs_port, 1)
+        self.assertIn("service.port", buf_port.getvalue())
 
 
 if __name__ == "__main__":

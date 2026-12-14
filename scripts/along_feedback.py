@@ -41,7 +41,7 @@ from alongkit import version
 # every submitted bug report carried a version that had not existed for three releases.
 CURRENT_VERSION = version.CURRENT_VERSION
 
-from alongkit import diagnostics
+from alongkit import diagnostics, hostconfig
 from alongkit.feedback_github import GitHubTransport, build_inbox_note
 
 GLOBAL_ALONG_DIR = diagnostics.GLOBAL_ALONG_DIR
@@ -74,7 +74,11 @@ class TelegramTransport:
         chat_id = t_cfg.get("chat_id", "").strip()
 
         if not bot_token or not chat_id:
-            return False, "Telegram credentials missing. Set bot_token and chat_id in ~/.along/config.json or environment variables (ALONG_TELEGRAM_BOT_TOKEN, ALONG_TELEGRAM_CHAT_ID)."
+            return False, (
+                'Telegram credentials missing. Set feedback.transports.telegram.bot_token '
+                '("${env:TELEGRAM_BOT_TOKEN}") and chat_id in ~/.along/config.yaml '
+                "or environment variables (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, ALONG_TELEGRAM_BOT_TOKEN, ALONG_TELEGRAM_CHAT_ID)."
+            )
 
         summary = (
             f"[Along Diagnostics Report]\n"
@@ -106,7 +110,7 @@ class WebhookTransport:
         headers = w_cfg.get("headers", {}) or {"Content-Type": "application/json"}
 
         if not url:
-            return False, "Webhook URL missing. Configure transports.webhook.url in ~/.along/config.json or set ALONG_FEEDBACK_WEBHOOK_URL."
+            return False, "Webhook URL missing. Configure feedback.transports.webhook.url in ~/.along/config.yaml or set ALONG_FEEDBACK_WEBHOOK_URL."
 
         payload = {
             "source": "along-feedback",
@@ -360,10 +364,12 @@ def main():
 
     if args.action == "config":
         if args.subaction == "init":
+            existed = os.path.exists(hostconfig.host_config_path() or GLOBAL_CONFIG_FILE)
             path = ConfigManager.init_global_config(force=True)
-            print(f"-> Initialized global configuration: {path}")
+            if not existed:
+                print(f"-> Initialized global configuration: {path}")
         elif args.subaction == "path":
-            print(GLOBAL_CONFIG_FILE)
+            print(hostconfig.host_config_path() or GLOBAL_CONFIG_FILE)
         else:
             cfg = ConfigManager.load_config()
             print(json.dumps(cfg, indent=2, ensure_ascii=False))

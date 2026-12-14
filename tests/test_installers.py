@@ -203,9 +203,10 @@ class TestInstalledLayoutPlan(InstallerCase):
         self.assertIn(os.path.join(helper, "alongkit", "repo.py"), plan)
 
     def test_the_user_configuration_is_not_owned_by_the_install(self):
-        """`~/.along/config.json` is seeded once and then belongs to the user."""
+        """`~/.along/config.yaml` is seeded once and then belongs to the user."""
         homes = self.homes_for(self.make_home())
         plan = install.planned_files(self.checkout, homes)
+        self.assertNotIn(os.path.join(homes.along, "config.yaml"), plan)
         self.assertNotIn(os.path.join(homes.along, "config.json"), plan)
 
     def test_cursor_gets_skill_folders(self):

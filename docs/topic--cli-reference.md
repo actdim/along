@@ -127,18 +127,19 @@ Displays an instant terminal summary of repository health, active in-flight issu
   ```
 
 ### `along config`
-Inspects and configures operational execution defaults (`runtime`, `model`, `effort`, and per-role `roles.<role>.*`) across repository and host scopes (`scripts/alongkit/commands/config.py`). Security keys (`REPO_FORBIDDEN_SECURITY_KEYS`) and `profile` are refused with exit code `2` (security policy lives in `~/.along/service.yaml`; `autonomous` profile is environment-only).
+Inspects and configures operational execution defaults (`runtime`, `model`, `effort`, and per-role `roles.<role>.*`) across repository and host scopes (`scripts/alongkit/commands/config.py`), and migrates legacy `~/.along/config.json`. Security keys (`REPO_FORBIDDEN_SECURITY_KEYS`) and `profile` are refused with exit code `2` (security policy lives under `service:` / `repos:` in `~/.along/config.yaml`; `autonomous` profile is environment-only).
 - **Operational Precedence (low to high)**:
-  1. `~/.along/config.json` (host-wide operational defaults, applied once; provenance `host-config`)
-  2. `~/.along/service.yaml` top-level / `--config` / `ALONG_SERVICE_CONFIG` (`host-service`)
+  1. `~/.along/config.yaml` (`defaults:` + `service:`, provenance `host-config`)
+  2. Explicit override file via `--config` / `ALONG_SERVICE_CONFIG` (`host-override`)
   3. Repo `along.json`, `along.yaml`, `.along/config.json`, `.along/config.yaml`, `.along/config.yml` (`repo:<relpath>`)
-  4. Host `service.yaml` `repos.<repo_key>` (`host-repo`)
+  4. Host `repos.<repo_key>` in `~/.along/config.yaml`, then override file (`host-repo`)
   5. Environment: `ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT` (`env`; `ALONG_RUNTIME` stays host-harness identity)
   6. Explicit CLI / UI / API run overrides (`cli`)
 - **Subcommands**:
   - `show [--role <role>] [--json]`: Print resolved `runtime`, `model`, `effort`, binary path, per-field provenance, and all contributing sources; warns when multiple repo files set the same key.
-  - `set [--scope repo|host] [--role <role>] [--runtime <name>] [--model <model>] [--effort <level>] [--json]`: Write `.along/config.yaml` (`--scope repo`, default, round-trip comment-preserving) or `~/.along/config.json` (`--scope host`, atomic write; never touches `~/.along/service.yaml`). Warns if the runtime binary is missing on `PATH` or if a higher-ranked source shadows the written key.
+  - `set [--scope repo|host] [--role <role>] [--runtime <name>] [--model <model>] [--effort <level>] [--json]`: Write `.along/config.yaml` (`--scope repo`, default, round-trip comment-preserving) or `~/.along/config.yaml` `defaults:` (`--scope host`, atomic round-trip write; preserves comments and never touches `service:` / `repos:`). Warns if the runtime binary is missing on `PATH` or if a higher-ranked source shadows the written key.
   - `unset [--scope repo|host] [--role <role>] [--runtime] [--model] [--effort] [--json]`: Remove the specified operational keys from the target scope.
+  - `migrate [--json]`: Migrate legacy `~/.along/config.json` into `~/.along/config.yaml`, backing up the original bytes under `~/.along/.migration-backup/<UTC>/config.json` and extracting any literal secrets into `~/.along/.env` (`${env:NAME}` references in YAML; values are never printed).
 - **Usage**:
   ```bash
   along config show
@@ -147,10 +148,12 @@ Inspects and configures operational execution defaults (`runtime`, `model`, `eff
   along config set --scope host --runtime codex --effort high
   along config set --role implementer --runtime opencode --model deepseek-chat
   along config unset --model
+  along config migrate
   ```
 
 ### `along doctor`
 Validates repository compliance with the Along protocol. Audits `.along/` directory layout, `.gitattributes` merge drivers, and ADR header formatting.
+- **Host configuration section**: validates `~/.along/config.yaml` against `config/along-host-config.schema.json` (triggering lazy migration if only `config.json` is present), fails on YAML syntax errors, schema violations, or literal secrets (printing key paths only, never values), and warns on stale `config.json` alongside `config.yaml`, leftover `service.yaml|yml|json`, unknown top-level keys, or unmapped `legacy:` keys.
 - **Runtime section**: names the runtime (`claude-code`, `cowork`, `antigravity`, `codex`, `cursor`, `dsh`, `opencode`, ...), the gate enforcement level (`mechanical` only when Along hooks are registered for that runtime, otherwise `advisory`), installed hook manifest coverage audits and explicit runtime narrowings (such as `RUNTIME_HOOK_NARROWINGS['cursor']`), the Python floor (3.10), a stale `.git/index.lock`, and a cross-OS or VM-mounted repository (worktrees unsafe). See the capability matrix in [Runtime Lifecycle Hooks & Mechanical Gates](./topic--runtime-hooks-and-gates.md).
 - **Execution runtime section**: reports the resolved execution `runtime`, `model`, `effort` with provenance and CLI binary availability; emits `[WARN]` with an `along config set` hint when unset or when the binary is missing on `PATH` (read-only repos remain green with exit code `0`).
 - **Vision & root notes**: warns about a root `VISION.md` next to `.along/`, an unresolved `along:imported-vision needs-restructure` section in `.along/VISION.md`, and root notes (`ROADMAP.md`, `ARCHITECTURE.md`, `SPEC.md`, `TODO.md`, `DESIGN.md`) that the agent must route into the Knowledge Base.
@@ -826,7 +829,7 @@ Unified host execution supervisor, Telegram Bot ingress dispatcher, and authenti
 - **Web Service Options (`along serve` / `along daemon --web`)**:
   - `--host <ip>`: Web bind host (default: `127.0.0.1`; non-localhost binds fail unless TLS proxy or `--allow-insecure-bind` is set).
   - `--port <port>`: Web server port (default: `8787`).
-  - `--config <path>`: Explicit host-external service configuration file (`service.yaml` / `.json`).
+  - `--config <path>`: Explicit host-external override YAML/JSON file (`config.yaml` layout).
   - `--concurrency <N>`: Maximum concurrent child worker subprocesses (values `> 1` automatically force `--worktree`).
   - `--worktree`: Execute runs in isolated git worktrees.
   - `--poll-interval <sec>`: Telegram polling interval in seconds.

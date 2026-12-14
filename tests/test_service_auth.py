@@ -21,7 +21,7 @@ if not os.environ.get("ALONG_TEST_RUNNER"):
     )
 
 import hermetic
-from alongkit import auth, daemon, service_config, textio
+from alongkit import auth, daemon, hostconfig, service_config, textio
 
 
 class TestTwoLayerServiceConfig(unittest.TestCase):
@@ -39,6 +39,7 @@ class TestTwoLayerServiceConfig(unittest.TestCase):
         }
 
     def tearDown(self) -> None:
+        hostconfig.clear_cache()
         shutil.rmtree(self.repo, ignore_errors=True)
         shutil.rmtree(self.host_dir, ignore_errors=True)
 
@@ -86,23 +87,36 @@ class TestTwoLayerServiceConfig(unittest.TestCase):
         self.assertIn("cookie_secret", joined_warnings)
         self.assertIn("bot_token", joined_warnings)
 
-    def test_host_service_yaml_and_host_dotenv_load_per_repo_policy(self) -> None:
+    def test_host_config_yaml_and_host_dotenv_load_per_repo_policy(self) -> None:
         textio.write_text(
             os.path.join(self.global_along, ".env"),
             "TELEGRAM_BOT_TOKEN=host-bot-token\nALONG_SESSION_SECRET=host-cookie-secret\n",
         )
         repo_name = os.path.basename(os.path.realpath(self.repo))
+        # Leftover ~/.along/service.yaml MUST be ignored
         textio.write_text(
             os.path.join(self.global_along, "service.yaml"),
+            "port: 9999\noperators:\n  - name: IgnoredSvc\n    telegram_id: 99999999\n",
+        )
+        textio.write_text(
+            os.path.join(self.global_along, "config.yaml"),
             "\n".join([
-                "host: 127.0.0.1",
-                "port: 8799",
-                "cookie_secret: ${env:ALONG_SESSION_SECRET}",
-                "public_url: https://dash.example.com",
-                "trusted_proxy: true",
-                "telegram:",
-                "  bot_token: ${env:TELEGRAM_BOT_TOKEN}",
-                "  bot_username: '@along_test_bot'",
+                "version: 1",
+                "feedback:",
+                "  transports:",
+                "    telegram:",
+                "      enabled: true",
+                "      bot_token: ${env:TELEGRAM_BOT_TOKEN:-}",
+                "      chat_id: '777888999'",
+                "service:",
+                "  host: 127.0.0.1",
+                "  port: 8799",
+                "  cookie_secret: ${env:ALONG_SESSION_SECRET}",
+                "  public_url: https://dash.example.com",
+                "  trusted_proxy: true",
+                "  telegram:",
+                "    bot_token: ${env:TELEGRAM_BOT_TOKEN}",
+                "    bot_username: '@along_test_bot'",
                 "repos:",
                 f"  {repo_name}:",
                 "    concurrency: 2",
@@ -132,6 +146,8 @@ class TestTwoLayerServiceConfig(unittest.TestCase):
         self.assertEqual(len(cfg.operators), 1)
         self.assertEqual(cfg.operators[0].name, "Alice")
         self.assertEqual(cfg.operators[0].telegram_id, "11223344")
+        # Feedback chat_id MUST NOT leak into daemon chat_ids
+        self.assertEqual(cfg.chat_ids, [])
         self.assertTrue(any("non-numeric telegram_id" in w for w in cfg.warnings))
 
     def test_explicit_empty_environ_does_not_leak_developer_home(self) -> None:
@@ -333,6 +349,7 @@ class TestOperationalPrecedenceAndPreflight(unittest.TestCase):
         }
 
     def tearDown(self) -> None:
+        hostconfig.clear_cache()
         shutil.rmtree(self.repo, ignore_errors=True)
         shutil.rmtree(self.host_dir, ignore_errors=True)
 
@@ -350,17 +367,29 @@ class TestOperationalPrecedenceAndPreflight(unittest.TestCase):
         self.assertEqual(resolved.model_source, "unset")
         self.assertEqual(resolved.effort_source, "unset")
 
-    def test_precedence_and_single_application_of_host_config_json(self) -> None:
+    def test_precedence_with_host_config_yaml_and_override(self) -> None:
         repo_name = os.path.basename(os.path.realpath(self.repo))
-        # Rank 1: ~/.along/config.json
+        # Rank 1: ~/.along/config.yaml
         textio.write_text(
-            os.path.join(self.global_along, "config.json"),
-            '{"runtime": "claude-code", "model": "m-host-cfg", "effort": "low"}\n',
+            os.path.join(self.global_along, "config.yaml"),
+            "\n".join([
+                "version: 1",
+                "defaults:",
+                "  runtime: claude-code",
+                "  model: m-host-cfg",
+                "  effort: low",
+            ]) + "\n",
         )
-        # Rank 2: ~/.along/service.yaml top-level
+        # Leftover ~/.along/service.yaml is ignored (does not create host-service rank)
         textio.write_text(
             os.path.join(self.global_along, "service.yaml"),
-            "runtime: codex\nmodel: m-host-svc\n",
+            "runtime: deepseek\nmodel: ignored-service-yaml\n",
+        )
+        # Rank 2: explicit override file via ALONG_SERVICE_CONFIG
+        override_path = os.path.join(self.host_dir, "override.yaml")
+        textio.write_text(
+            override_path,
+            "version: 1\ndefaults:\n  runtime: codex\n  model: m-host-ovr\n",
         )
         # Rank 3: Repo .along/config.yaml overrides Rank 1 and Rank 2
         textio.write_text(
@@ -368,41 +397,57 @@ class TestOperationalPrecedenceAndPreflight(unittest.TestCase):
             "runtime: opencode\n",
         )
 
+        env2 = dict(self.env, ALONG_SERVICE_CONFIG=override_path)
         with mock.patch("shutil.which", return_value="/usr/bin/opencode"):
-            cfg = service_config.load_service_config(self.repo, environ=self.env)
-            resolved = service_config.resolve_operational_defaults(self.repo, environ=self.env)
+            cfg = service_config.load_service_config(self.repo, environ=env2)
+            resolved = service_config.resolve_operational_defaults(self.repo, environ=env2)
 
         self.assertEqual(cfg.runtime, "opencode")
-        self.assertEqual(cfg.model, "m-host-svc")
+        self.assertEqual(cfg.model, "m-host-ovr")
         self.assertEqual(cfg.effort, "low")
         self.assertEqual(resolved.runtime, "opencode")
         self.assertEqual(resolved.runtime_source, "repo:.along/config.yaml")
-        self.assertEqual(resolved.model, "m-host-svc")
-        self.assertEqual(resolved.model_source, "host-service")
+        self.assertEqual(resolved.model, "m-host-ovr")
+        self.assertEqual(resolved.model_source, "host-override")
         self.assertEqual(resolved.effort, "low")
         self.assertEqual(resolved.effort_source, "host-config")
         self.assertEqual(resolved.binary, "/usr/bin/opencode")
 
-        # Rank 4: host service.yaml repos.<repo_key> overrides repo
+        # Rank 4: host config.yaml repos.<repo_key> overrides repo
         textio.write_text(
-            os.path.join(self.global_along, "service.yaml"),
+            os.path.join(self.global_along, "config.yaml"),
             "\n".join([
-                "runtime: codex",
-                "model: m-host-svc",
+                "version: 1",
+                "defaults:",
+                "  runtime: claude-code",
+                "  model: m-host-cfg",
+                "  effort: low",
                 "repos:",
                 f"  {repo_name}:",
                 "    runtime: pi",
             ]) + "\n",
         )
+        hostconfig.clear_cache()
         with mock.patch("shutil.which", return_value="/usr/bin/pi"):
-            cfg4 = service_config.load_service_config(self.repo, environ=self.env)
-            res4 = service_config.resolve_operational_defaults(self.repo, environ=self.env)
+            cfg4 = service_config.load_service_config(self.repo, environ=env2)
+            res4 = service_config.resolve_operational_defaults(self.repo, environ=env2)
         self.assertEqual(cfg4.runtime, "pi")
         self.assertEqual(res4.runtime, "pi")
         self.assertEqual(res4.runtime_source, "host-repo")
 
+        # Flat daemon layout in explicit override emits deprecation warning while still applying
+        flat_override = os.path.join(self.host_dir, "flat-override.yaml")
+        textio.write_text(flat_override, "host: 127.0.0.1\nport: 8899\n")
+        flat_cfg = service_config.load_service_config(
+            self.repo,
+            environ=self.env,
+            service_config_path=flat_override,
+        )
+        self.assertEqual(flat_cfg.port, 8899)
+        self.assertTrue(any("deprecated flat daemon layout" in w for w in flat_cfg.warnings))
+
         # Rank 5: ALONG_PIPELINE_* overrides host-repo; ALONG_RUNTIME is ignored
-        env5 = dict(self.env)
+        env5 = dict(env2)
         env5["ALONG_RUNTIME"] = "codex"
         env5["ALONG_PIPELINE_RUNTIME"] = "deepseek"
         env5["ALONG_PIPELINE_MODEL"] = "deepseek-reasoner"
@@ -431,8 +476,15 @@ class TestOperationalPrecedenceAndPreflight(unittest.TestCase):
 
     def test_role_resolution_inherits_and_overrides(self) -> None:
         textio.write_text(
-            os.path.join(self.global_along, "config.json"),
-            '{"roles": {"reviewer": {"runtime": "claude-code", "effort": "max"}}}\n',
+            os.path.join(self.global_along, "config.yaml"),
+            "\n".join([
+                "version: 1",
+                "defaults:",
+                "  roles:",
+                "    reviewer:",
+                "      runtime: claude-code",
+                "      effort: max",
+            ]) + "\n",
         )
         textio.write_text(
             os.path.join(self.repo, ".along", "config.yaml"),

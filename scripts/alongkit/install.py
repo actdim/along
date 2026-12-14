@@ -505,7 +505,7 @@ def planned_files(source_root: str, homes: Homes,
     """Every path an install of `providers` writes, mapped to what it came from.
 
     A generated file (an OpenCode command) maps to the `SKILL.md` it is generated
-    from. `config.json` is absent on purpose: it is seeded once and then belongs to
+    from. `config.yaml` is absent on purpose: it is seeded once and then belongs to
     the user, so it is neither pruned nor uninstalled.
     """
     plan: Dict[str, str] = {}

@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: unified-host-config-yaml
 type: debt
-status: open
+status: done
+completed: 2026-12-14
 priority: high
 created: 2026-12-14
 updated: 2026-12-14
@@ -11,7 +12,7 @@ agent: claude-code
 tags: [host-config, configuration, migration, service-config]
 blocked_by: []
 related: [feat--host-local-inference-endpoint, feat--explicit-runtime-config-and-cli]
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # One host config file: ~/.along/config.yaml
@@ -42,9 +43,9 @@ third place.
 - REQ-6: Writes by Along (for example `along config set --scope host`) MUST preserve comments and ordering (`ruamel.yaml`) and be atomic.
 
 ## Acceptance Criteria
-- [ ] One loader for `~/.along/config.yaml`; every reader of `config.json` / `service.yaml` switched to it; no code path reads `service.yaml`.
-- [ ] Migration from `config.json` with backup, idempotent, covered by hermetic tests (fresh host, released host, both files present).
-- [ ] Secret literals in `config.yaml` refused with a clear message; secrets resolved from `.env` / environment.
-- [ ] Installer seeds a commented `config.yaml`; schema validates it; `along doctor` reports problems and a stale `config.json`.
-- [ ] Docs (`docs/topic--setup-and-workflow.md`, `docs/topic--autonomous-environment.md`, `docs/topic--vps-service-and-access.md`, CLI reference) describe one file; a new ADR supersedes the two host ranks of ADR-2026-12-14--explicit-runtime-config-and-precedence with the single file.
-- [ ] Automated tests passing
+- [x] One loader for `~/.along/config.yaml`; every reader of `config.json` / `service.yaml` switched to it; no code path reads `service.yaml`.
+- [x] Migration from `config.json` with backup, idempotent, covered by hermetic tests (fresh host, released host, both files present).
+- [x] Secret literals in `config.yaml` refused with a clear message; secrets resolved from `.env` / environment.
+- [x] Installer seeds a commented `config.yaml`; schema validates it; `along doctor` reports problems and a stale `config.json`.
+- [x] Docs (`docs/topic--setup-and-workflow.md`, `docs/topic--autonomous-environment.md`, `docs/topic--vps-service-and-access.md`, CLI reference) describe one file; a new ADR supersedes the two host ranks of ADR-2026-12-14--explicit-runtime-config-and-precedence with the single file.
+- [x] Automated tests passing
