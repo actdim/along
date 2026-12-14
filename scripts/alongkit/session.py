@@ -2052,8 +2052,15 @@ def _init_session_unlocked(
         return existing_state
 
     plan_revision = 1
+    preserve_approval = False
+    key = current_session_key()
     if existing_state and force_restart:
         plan_revision = existing_state.get("plan_revision", 1) + 1
+    if force_restart:
+        preserve_approval = (
+            issue_plan_state(repo_root, slug) == PLAN_READY
+            or is_plan_approved(repo_root, slug=slug, key=key)
+        )
 
     now = _utc_now_iso()
     effective_title = title or slug
@@ -2087,8 +2094,8 @@ def _init_session_unlocked(
         "title": effective_title,
         "status": "in-progress",
         "execution_mode": execution_mode,
-        "phase": DEFAULT_PHASE,
-        "plan_approved": False,
+        "phase": "execution" if preserve_approval else DEFAULT_PHASE,
+        "plan_approved": True if preserve_approval else False,
         "current_step": 1,
         "total_steps": len(steps_list),
         "retry_limit": retry_limit,
@@ -2100,6 +2107,16 @@ def _init_session_unlocked(
     if profile:
         state["profile"] = profile
     save_state(repo_root, slug, state)
+
+    if preserve_approval:
+        needs_approve_event = (
+            not existing_state
+            or not existing_state.get("plan_approved")
+            or not any(e.get("kind") == "approve" for e in load_events(repo_root, slug))
+            or any(d.get("state") == DENIAL_OPEN and d.get("procedural") for d in denial_status(repo_root, slug))
+        )
+        if needs_approve_event:
+            append_event(repo_root, slug, key, "approve")
 
     # Initialize plan.md; an issue's plan lives in its issue folder and gets no scaffold.
     plan_file = os.path.join(session_dir, "plan.md")

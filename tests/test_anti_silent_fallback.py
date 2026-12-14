@@ -207,6 +207,50 @@ class TestResolution(_BoundSession):
         (item,) = session.denial_status(self.root, SLUG)
         self.assertEqual((item["state"], item["via"]), ("resolved", "approve"))
 
+    def test_procedural_denial_deduplicates_by_gate_and_digest(self):
+        engine = self._engine(_DenyTarget("plan_guard", ".py", procedural=True))
+        target_a = os.path.join(self.root, "src", "a.py")
+        target_b = os.path.join(self.root, "src", "b.py")
+        for _ in range(4):
+            engine.evaluate(self._write(target_a))
+        self.assertEqual(len(session.denial_status(self.root, SLUG)), 1)
+        self.assertEqual(load_activity_trace(self.root, self.key).get("open_denials") or [], [])
+
+        engine.evaluate(self._write(target_b))
+        self.assertEqual(len(session.denial_status(self.root, SLUG)), 2)
+
+        # After settlement by approval, a later denial on the same target is recorded again
+        session.record_accepted_plan(self.root, self.key, "# Plan\n\nDo the work.\n")
+        self.assertTrue(all(d["state"] == "resolved" for d in session.denial_status(self.root, SLUG)))
+        engine.evaluate(self._write(target_a))
+        self.assertEqual(len(session.denial_status(self.root, SLUG)), 3)
+        self.assertEqual(session.denial_status(self.root, SLUG)[-1]["state"], "open")
+
+    def test_approved_issue_plan_in_inquiry_phase_does_not_record_ask_denial(self):
+        plan_file = session.issue_plan_file(self.root, SLUG)
+        _write_text(plan_file, "# Plan\n\nApproved work.\n")
+        ag_key = session.session_key("antigravity", "sess-ag-1")
+        self.assertTrue(session.approve_issue_plan(self.root, SLUG, via="cli", key=ag_key))
+        session.bind_session(self.root, SLUG, key=ag_key, approved=True)
+        st = session.load_state(self.root, SLUG)
+        st["phase"] = session.DEFAULT_PHASE
+        st["plan_approved"] = False
+        session.save_state(self.root, SLUG, st)
+
+        plan_gates = [g for g in get_all_declarative_gates(self.root) if g.name == "require_plan_approval"]
+        engine = HookEngine(gates=plan_gates, config=HooksConfig(profile="standard"), repo_root=self.root)
+        ev = HookEvent(
+            event_type=HookEventType.PRE_TOOL_USE,
+            tool_name="write_to_file",
+            tool_args={"TargetFile": os.path.join(self.root, "src", "a.py")},
+            workspace_root=self.root,
+            runtime="antigravity",
+            conversation_id="sess-ag-1",
+        )
+        res = engine.evaluate(ev)
+        self.assertEqual(res.decision, GateDecision.ALLOW)
+        self.assertEqual(session.denial_status(self.root, SLUG), [])
+
     def test_catalogue_marks_the_plan_and_issue_gates_procedural(self):
         procedural = {g.name for g in get_all_declarative_gates()
                       if (getattr(g, "defn", None) and g.defn.options.get("denial") == "procedural")}

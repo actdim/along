@@ -205,6 +205,7 @@ def handle_scratch_command(repo_root: str, args: List[str]):
             )
         cli_approval_or_exit(repo_root, slug)
         st = session.approve_plan(repo_root, slug)
+        session.append_event(repo_root, slug, session.current_session_key(), "approve")
         print(f"-> Granted plan approval for session: {slug} (phase: execution, plan_approved: true)")
         print(session.format_state_summary(st))
         return 0
@@ -226,6 +227,8 @@ def handle_scratch_command(repo_root: str, args: List[str]):
             st = session.set_session_phase(repo_root, phase_val, slug=slug, plan_approved=True if parsed.approve else None)
         except ValueError as exc:
             raise CommandError(str(exc))
+        if parsed.approve:
+            session.append_event(repo_root, slug, session.current_session_key(), "approve")
         print(f"-> Set session phase for {slug} to '{phase_val}' (plan_approved: {st.get('plan_approved', False)})")
         print(session.format_state_summary(st))
         return 0
@@ -269,6 +272,8 @@ def handle_scratch_command(repo_root: str, args: List[str]):
             plan_revision=plan_rev,
             increment_retry=parsed.inc_retry,
         )
+        if parsed.approve:
+            session.append_event(repo_root, slug, session.current_session_key(), "approve")
         if retry_exhausted:
             step_num = st.get("current_step", 1)
             limit = st.get("retry_limit", session.DEFAULT_RETRY_LIMIT)

@@ -285,4 +285,70 @@ class TestSessionBlackboard(unittest.TestCase):
         self.assertIn("#### Custom Variables", md)
         self.assertIn("prod", md)
 
+    def test_scratch_init_restart_preserves_approved_plan_and_ledger(self):
+        slug = "restart-approved"
+        issue_path = os.path.join(self.repo, ".along", "ISSUES", f"feat--{slug}.md")
+        os.makedirs(os.path.dirname(issue_path), exist_ok=True)
+        with open(issue_path, "w", encoding="utf-8") as f:
+            f.write(f"---\nprotocol: along\nslug: {slug}\ntype: feat\nstatus: in-progress\n---\n\n# Approved Plan Test\n")
+        session.write_issue_plan(self.repo, slug, "Execution Mode: Direct\n\n## Steps\n- Step 1\n", "test")
+        session.approve_issue_plan(self.repo, slug, via="cli-verified")
+
+        script_path = os.path.join(hermetic.REPO_ROOT, "scripts", "along_exec.py")
+        env = dict(os.environ, ALONG_SESSION_ID="sess-restart-1")
+        key = session.session_key("generic", "sess-restart-1")
+        session.init_session(self.repo, slug, title="Initial", total_steps=2)
+        session.bind_session(self.repo, slug, key=key, approved=True)
+        session.set_session_phase(self.repo, "execution", slug=slug, plan_approved=True)
+        session.append_event(self.repo, slug, key, "approve")
+
+        res = proc.run_capture([
+            sys.executable, script_path, "scratch", "init", slug, "--steps", "4", "--restart"
+        ], cwd=self.repo, env=env)
+        self.assertEqual(res.returncode, 0, f"scratch init --restart failed: {res.stderr}")
+        st = session.load_state(self.repo, slug)
+        self.assertEqual(st["phase"], "execution")
+        self.assertTrue(st["plan_approved"])
+        self.assertEqual(st["total_steps"], 4)
+        self.assertEqual(st["plan_revision"], 2)
+
+        # Recovery case: state.json lost approval and has an open procedural denial -> restart restores and settles
+        st["phase"] = "inquiry"
+        st["plan_approved"] = False
+        session.save_state(self.repo, slug, st)
+        session.append_event(
+            self.repo, slug, key, "deny",
+            extra={"id": "d-proc01", "gate": "require_plan_approval", "procedural": True},
+        )
+        self.assertEqual(session.denial_status(self.repo, slug)[0]["state"], session.DENIAL_OPEN)
+        st_recovered = session.init_session(self.repo, slug, total_steps=3, force_restart=True)
+        self.assertEqual(st_recovered["phase"], "execution")
+        self.assertTrue(st_recovered["plan_approved"])
+        self.assertEqual(session.denial_status(self.repo, slug)[0]["state"], session.DENIAL_RESOLVED)
+        self.assertEqual(session.denial_status(self.repo, slug)[0]["via"], "approve")
+
+    def test_scratch_phase_approve_emits_ledger_approve_event(self):
+        slug = "phase-approve-ledger"
+        script_path = os.path.join(hermetic.REPO_ROOT, "scripts", "along_exec.py")
+        session.init_session(self.repo, slug)
+        key = session.session_key("generic", "sess-phase-ledger")
+        session.bind_session(self.repo, slug, key=key, approved=False)
+        session.append_event(
+            self.repo, slug, key, "deny",
+            extra={"id": "d-proc02", "gate": "require_plan_approval", "procedural": True},
+        )
+
+        env = dict(os.environ, ALONG_SESSION_ID="sess-phase-ledger")
+        res = proc.run_capture([
+            sys.executable, script_path, "scratch", "phase", slug, "execution", "--approve"
+        ], cwd=self.repo, env=env)
+        self.assertEqual(res.returncode, 0, f"scratch phase --approve failed: {res.stderr}")
+        st = session.load_state(self.repo, slug)
+        self.assertEqual(st["phase"], "execution")
+        self.assertTrue(st["plan_approved"])
+        approves = [e for e in session.load_events(self.repo, slug) if e.get("kind") == "approve"]
+        self.assertEqual(len(approves), 1)
+        self.assertEqual(session.denial_status(self.repo, slug)[0]["state"], session.DENIAL_RESOLVED)
+
+
 

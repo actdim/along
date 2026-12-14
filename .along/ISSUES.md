@@ -72,8 +72,8 @@
 
 ## Done (recent)
 - [x] `(feat)` [explicit-runtime-config-and-cli](ISSUES/done/feat--explicit-runtime-config-and-cli.md)
+- [x] `(bug)` [scratch-restart-and-denial-dedup](ISSUES/done/bug--scratch-restart-and-denial-dedup.md)
 - [x] `(bug)` [gate-issue-prefix-missing-spike](ISSUES/done/bug--gate-issue-prefix-missing-spike.md)
 - [x] `(bug)` [orchestration-runner-reliability](ISSUES/done/bug--orchestration-runner-reliability.md)
 - [x] `(bug)` [wrap-commits-foreign-state-projections](ISSUES/done/bug--wrap-commits-foreign-state-projections.md)
-- [x] `(bug)` [sync-index-projections-windows-crlf](ISSUES/done/bug--sync-index-projections-windows-crlf.md)
-<!-- 398 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 399 older completed issue(s) archived in .along/ISSUES/done/ -->

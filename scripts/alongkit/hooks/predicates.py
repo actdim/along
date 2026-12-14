@@ -415,12 +415,32 @@ def _record_denial_event(event: HookEvent, repo_root: str, key: Optional[str], g
     digest = _target_digest(event)
     trace = load_activity_trace(repo_root, key)
     open_denials = [d for d in trace.get("open_denials") or [] if isinstance(d, dict)]
-    if any(d.get("gate") == gate and d.get("digest") == digest for d in open_denials):
+    proc_denials = [d for d in trace.get("procedural_denials") or [] if isinstance(d, dict)]
+    proc_matches: List[Dict[str, Any]] = []
+    if procedural:
+        proc_matches = [
+            d for d in proc_denials
+            if d.get("gate") == gate and d.get("digest") == digest
+            and d.get("ctx") == ctx and d.get("slug") == slug
+        ]
+        if proc_matches:
+            open_ids = {
+                d["id"] for d in session.denial_status(ctx, slug)
+                if d.get("state") == session.DENIAL_OPEN
+            }
+            if any(m.get("id") in open_ids for m in proc_matches):
+                return
+            proc_denials = [
+                d for d in proc_denials
+                if not (d.get("ctx") == ctx and d.get("slug") == slug and d.get("id") not in open_ids)
+            ]
+    elif any(d.get("gate") == gate and d.get("digest") == digest for d in open_denials):
         return
     now = session._utc_now_iso()
     target = audit_target(event)
     redactor = _get_audit_redactor()
-    seed = f"{now}|{gate}|{event.tool_name}|{digest}|{len(open_denials)}"
+    seed_count = len(session.load_events(ctx, slug)) if (procedural and proc_matches) else len(open_denials)
+    seed = f"{now}|{gate}|{event.tool_name}|{digest}|{seed_count}"
     did = "d-" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:6]
     agent_tag = event.subagent_role or event.subagent_id
     extra = {
@@ -437,7 +457,7 @@ def _record_denial_event(event: HookEvent, repo_root: str, key: Optional[str], g
     if event.subagent_role:
         extra["subagent_role"] = redactor.sanitize_text(event.subagent_role)
     record = session.record_event(repo_root, key, "deny", extra=extra)
-    if not record or procedural:
+    if not record:
         return
     denial_entry = {"id": did, "gate": gate, "digest": digest, "ts": now,
                     "ctx": ctx, "slug": slug}
@@ -448,6 +468,12 @@ def _record_denial_event(event: HookEvent, repo_root: str, key: Optional[str], g
         denial_entry["subagent_id"] = event.subagent_id
     if event.subagent_role:
         denial_entry["subagent_role"] = event.subagent_role
+    if procedural:
+        denial_entry["procedural"] = True
+        proc_denials.append(denial_entry)
+        trace["procedural_denials"] = proc_denials[-OPEN_DENIALS_MAX:]
+        save_activity_trace(repo_root, trace, key)
+        return
     open_denials.append(denial_entry)
     trace["open_denials"] = open_denials[-OPEN_DENIALS_MAX:]
     save_activity_trace(repo_root, trace, key)
@@ -1804,6 +1830,8 @@ def check_mutation_authorization(event: HookEvent, repo_root: str, options: Opti
     if session.is_plan_approved(repo_root, slug=slug, key=key):
         phase = session.get_session_phase(repo_root, slug=slug, key=key)
         if phase in session.EDIT_PHASES or not slug:
+            return None
+        if phase == session.DEFAULT_PHASE and session.issue_plan_state(repo_root, slug) == session.PLAN_READY:
             return None
         from .. import profiles
         if profiles.autonomous_from_env():
