@@ -214,11 +214,25 @@ def along_roots(paths: Iterable[str]) -> List[str]:
     return sorted(roots)
 
 
+def _is_along_under_roots(path: str, roots: Sequence[str]) -> bool:
+    """True when `path` is inside a `.along/` directory at or nested below any root in `roots`."""
+    norm = path.replace("\\", "/")
+    if not (norm.startswith(".along/") or "/.along/" in norm):
+        return False
+    for root in roots:
+        r = root.replace("\\", "/").strip("/")
+        if not r:
+            return True
+        if norm.startswith(f"{r}/.along/") or (norm.startswith(f"{r}/") and "/.along/" in norm[len(r):]):
+            return True
+    return False
+
+
 def _snapshot_from_index(repo_root: str, roots: Sequence[str], dest: str) -> None:
-    specs = [f"{r}/.along" if r else ".along" for r in roots]
-    listing = proc.run_capture(["git", "ls-files", "-z", "--", *specs], cwd=repo_root,
-                               check=False)
-    files = [f for f in listing.stdout.split("\0") if f]
+    if not roots:
+        return
+    listing = proc.run_capture(["git", "ls-files", "-z"], cwd=repo_root, check=False)
+    files = [f for f in listing.stdout.split("\0") if f and _is_along_under_roots(f, roots)]
     if not files:
         return
     prefix = dest.replace("\\", "/").rstrip("/") + "/"
@@ -305,10 +319,26 @@ def sync_index_projections(repo_root: str, roots: Sequence[str]) -> List[str]:
 
 
 def _snapshot_from_tree(repo_root: str, roots: Sequence[str], dest: str) -> None:
+    seen = set()
     for root in roots:
-        src = os.path.join(repo_root, root, ".along")
-        if os.path.isdir(src):
-            shutil.copytree(src, os.path.join(dest, root, ".along"), ignore=_SNAPSHOT_IGNORE)
+        norm_root = root.replace("\\", "/").strip("/")
+        if norm_root == ".":
+            norm_root = ""
+        base_dir = os.path.join(repo_root, norm_root) if norm_root else repo_root
+        candidates = [norm_root]
+        if os.path.isdir(base_dir):
+            for ctx in repo.find_agent_contexts(base_dir):
+                rel = repo.canonical_relpath(ctx, repo_root)
+                rel = "" if rel == "." else rel.replace("\\", "/").strip("/")
+                candidates.append(rel)
+        for rel in candidates:
+            if rel in seen:
+                continue
+            seen.add(rel)
+            src = os.path.join(repo_root, rel, ".along") if rel else os.path.join(repo_root, ".along")
+            dst = os.path.join(dest, rel, ".along") if rel else os.path.join(dest, ".along")
+            if os.path.isdir(src) and not os.path.exists(dst):
+                shutil.copytree(src, dst, ignore=_SNAPSHOT_IGNORE)
 
 
 def _index_has_crlf(repo_root: str, rel_path: str) -> bool:

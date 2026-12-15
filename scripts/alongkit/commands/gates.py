@@ -179,7 +179,7 @@ def handle_gates_command(repo_root: str, args: List[str]):
         if not opts.hook_args:
             raise ValidationError("commit-msg hook needs the message file argument.")
         context, violations = "commit-msg", gitgates.check_commit_msg(repo_root, opts.hook_args[0])
-    elif opts.ci:
+    elif opts.ci or opts.commit_range:
         kb_script = None if opts.no_links else repo.resolve_tool_script("along_kb_sync.py", repo_root)
         context = f"ci {opts.commit_range or gitgates.default_ci_range() or 'HEAD^..HEAD'}"
         violations = gitgates.check_ci(repo_root, opts.commit_range, links=not opts.no_links,

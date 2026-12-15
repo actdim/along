@@ -76,7 +76,7 @@
 ## Done (recent)
 - [x] `(feat)` [multi-root-workspace-and-containment](ISSUES/done/feat--multi-root-workspace-and-containment.md)
 - [x] `(feat)` [host-local-inference-endpoint](ISSUES/done/feat--host-local-inference-endpoint.md)
+- [x] `(bug)` [projection-protection-nested-subprojects](ISSUES/done/bug--projection-protection-nested-subprojects.md)
 - [x] `(feat)` [explicit-runtime-config-and-cli](ISSUES/done/feat--explicit-runtime-config-and-cli.md)
 - [x] `(debt)` [unified-host-config-yaml](ISSUES/done/debt--unified-host-config-yaml.md)
-- [x] `(bug)` [scratch-restart-and-denial-dedup](ISSUES/done/bug--scratch-restart-and-denial-dedup.md)
-<!-- 402 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 403 older completed issue(s) archived in .along/ISSUES/done/ -->

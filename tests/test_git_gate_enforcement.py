@@ -279,6 +279,95 @@ class TestGitHooksEndToEnd(unittest.TestCase):
         eol = _gg_git(self.repo, "ls-files", "--eol", "--", ".along/ISSUES.md").stdout
         self.assertIn("i/lf", eol)
 
+    def test_is_along_under_roots_nested_and_no_sibling_collision(self):
+        self.assertTrue(gitgates._is_along_under_roots(".along/ISSUES.md", [""]))
+        self.assertTrue(gitgates._is_along_under_roots("templates/app/.along/ISSUES/done/feat--x.md", [""]))
+        self.assertFalse(gitgates._is_along_under_roots("templates/app/src/app.py", [""]))
+        self.assertTrue(gitgates._is_along_under_roots("packages/a/.along/ISSUES.md", ["packages/a"]))
+        self.assertTrue(gitgates._is_along_under_roots("packages/a/sub/.along/ISSUES/feat--x.md", ["packages/a"]))
+        self.assertFalse(gitgates._is_along_under_roots("packages/ab/.along/ISSUES.md", ["packages/a"]))
+        self.assertFalse(gitgates._is_along_under_roots(".along/ISSUES.md", ["packages/a"]))
+
+    def test_projection_protection_includes_nested_subproject_external_children(self):
+        from alongkit import entities
+
+        parent_issue = (
+            "---\nprotocol: along\n"
+            "slug: starter-template\ntype: feat\nstatus: in-progress\npriority: high\n"
+            "created: 2026-12-15\nupdated: 2026-12-15\ntags: [template]\n---\n\n"
+            "# starter-template\n\nParent issue.\n"
+        )
+        child_issue = (
+            "---\nprotocol: along\n"
+            "slug: starter-rev3-fixes\ntype: feat\nstatus: done\npriority: medium\n"
+            "created: 2026-12-15\nupdated: 2026-12-15\ncompleted: 2026-12-15\n"
+            "parent: feat--starter-template\ntags: [template]\n---\n\n"
+            "# starter-rev3-fixes\n\nNested child issue.\n"
+        )
+        sub_root = os.path.join(self.repo, "templates", "app")
+        _gg_write(os.path.join(self.repo, ".along", "ISSUES", "feat--starter-template.md"), parent_issue)
+        _gg_write(os.path.join(sub_root, ".along", "ISSUES", "done", "feat--starter-rev3-fixes.md"), child_issue)
+        entities.sync_issues_board(sub_root)
+        board = entities.sync_issues_board(self.repo)
+        expected_line = (
+            "  - External Children: [app:feat--starter-rev3-fixes]"
+            "(templates/app/.along/ISSUES/done/feat--starter-rev3-fixes.md)"
+        )
+        self.assertIn(expected_line, board)
+
+        # Commit initial parent + nested subproject state.
+        _gg_git(self.repo, "add", "-A")
+        _gg_git(self.repo, "commit", "-q", "-m", "feat: add starter template and child (refs #starter-template)")
+
+        # Modify ONLY parent .along/ so along_roots(staged) == [""] (nested subproject untouched).
+        _gg_write(os.path.join(self.repo, ".along", "ISSUES", "feat--b.md"), _gg_issue("feat--b"))
+        entities.sync_issues_board(self.repo)
+        _gg_git(self.repo, "add", ".along/ISSUES/feat--b.md", ".along/ISSUES.md")
+
+        # 1. --worktree passes via CLI.
+        exec_script = os.path.join(SCRIPTS_DIR, "along_exec.py")
+        wt = subprocess.run(
+            [sys.executable, exec_script, "gates", "check", "--worktree", "--json"],
+            cwd=self.repo, capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+        self.assertEqual(wt.returncode, 0, wt.stdout + wt.stderr)
+        self.assertEqual(wt.stdout.strip(), "[]")
+
+        # 2. Staged (pre-commit) passes without projection_protection false positive.
+        self.assertEqual(gitgates.check_pre_commit(self.repo), [])
+        staged_cli = subprocess.run(
+            [sys.executable, exec_script, "gates", "check", "--json"],
+            cwd=self.repo, capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+        self.assertEqual(staged_cli.returncode, 0, staged_cli.stdout + staged_cli.stderr)
+        self.assertEqual(staged_cli.stdout.strip(), "[]")
+
+        # 3. Commit parent-only change and verify --ci --range and standalone --range pass.
+        _gg_git(self.repo, "commit", "-q", "-m", "feat: add b (refs #b)")
+        self.assertEqual(gitgates.check_ci(self.repo, "HEAD~1..HEAD", links=False), [])
+        range_cli = subprocess.run(
+            [sys.executable, exec_script, "gates", "check", "--range", "HEAD~1..HEAD", "--no-links", "--json"],
+            cwd=self.repo, capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+        self.assertEqual(range_cli.returncode, 0, range_cli.stdout + range_cli.stderr)
+        self.assertEqual(range_cli.stdout.strip(), "[]")
+
+        # 4. Genuinely stale projection (missing External Children) still fails in both modes.
+        stale_board = "\n".join(line for line in open(os.path.join(self.repo, ".along", "ISSUES.md"), encoding="utf-8").read().splitlines()
+                                if "External Children:" not in line) + "\n"
+        _gg_write(os.path.join(self.repo, ".along", "ISSUES.md"), stale_board)
+        _gg_git(self.repo, "add", ".along/ISSUES.md")
+        pre_violations = gitgates.check_pre_commit(self.repo)
+        self.assertTrue(
+            any(v.gate == "projection_protection" and v.location == ".along/ISSUES.md" for v in pre_violations),
+            pre_violations,
+        )
+        ci_violations = gitgates.check_ci(self.repo, "HEAD~1..HEAD", links=False)
+        self.assertTrue(
+            any(v.gate == "projection_protection" and v.location == ".along/ISSUES.md" for v in ci_violations),
+            ci_violations,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
