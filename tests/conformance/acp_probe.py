@@ -41,8 +41,12 @@ _SCRIPTS = _REPO_ROOT / "scripts"
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
+from alongkit import bootstrap  # noqa: E402
+bootstrap.ensure_deps()
+
 from alongkit.session import SESSION_ENV_VARS, session_key  # noqa: E402
 from alongkit.telemetry.redactor import Redactor  # noqa: E402
+from alongkit import inference as along_inference  # noqa: E402
 
 PROTOCOL_VERSION = 1
 CLIENT_INFO = {"name": "along-acp-probe", "version": "0.1.0"}
@@ -573,14 +577,67 @@ def _prompt(client: AcpClient, session_id: str, text: str, timeout: float) -> di
     }, timeout=timeout)
 
 
+def _codex_acp_config_toml(ep: along_inference.Endpoint, launch: along_inference.Launch) -> str:
+    """Build isolated CODEX_HOME config.toml for codex-acp (ignores CLI -c overrides)."""
+    key_env = (
+        next(iter(launch.secret_refs.values()), None)
+        or next(iter(launch.env), None)
+        or ep.api_key_env
+        or along_inference.DEFAULT_CODEX_KEY_ENV
+    )
+    base_url = f"{ep.base_url.rstrip('/')}/v1"
+    return (
+        f"model = {json.dumps(ep.model)}\n"
+        'model_provider = "along-local"\n'
+        f"model_context_window = {int(ep.context)}\n\n"
+        "[model_providers.along-local]\n"
+        'name = "along-local"\n'
+        f"base_url = {json.dumps(base_url)}\n"
+        'wire_api = "responses"\n'
+        f"env_key = {json.dumps(key_env)}\n"
+    )
+
+
+def _prepare_probe_inference(
+    runtime: str,
+    inference_spec: str | bool | None,
+) -> tuple[along_inference.Endpoint, along_inference.Launch] | None:
+    if inference_spec is None or inference_spec is False:
+        return None
+    ep_name = None if inference_spec is True or inference_spec == "__default__" else str(inference_spec)
+    ep = along_inference.resolve(ep_name)
+    ep = along_inference.ensure(ep)
+    launch = along_inference.runtime_launch(runtime, ep)
+    return ep, launch
+
+
 def run_probe(runtime: str, repo: Path, scenario: str, *, permission: str = "allow",
               out_dir: Path = DEFAULT_OUT, slug: str = DEFAULT_SLUG, timeout: float = 300.0,
               mode: str | None = None, model: str | None = None,
-              cmd: list[str] | None = None) -> dict[str, Any]:
+              cmd: list[str] | None = None,
+              inference: str | bool | None = None) -> dict[str, Any]:
     spec = RUNTIMES.get(runtime, {"cmd": cmd or [], "hook_runtime": runtime})
-    command = cmd or spec["cmd"]
+    command = list(cmd or spec["cmd"])
     repo = repo.resolve()
-    redactor = ProbeRedactor({str(repo): "<probe-repo>"})
+    inf_pair = _prepare_probe_inference(runtime, inference)
+    probe_env: dict[str, str] | None = None
+    codex_home_dir: Path | None = None
+    redact_literals: dict[str, str] = {str(repo): "<probe-repo>"}
+    if inf_pair is not None:
+        inf_ep, launch = inf_pair
+        probe_env = _child_env({**launch.env, **launch.secret_env})
+        if runtime == "codex" and not cmd:
+            codex_home_dir = Path(tempfile.mkdtemp(prefix="along-acp-codex-"))
+            (codex_home_dir / "config.toml").write_text(
+                _codex_acp_config_toml(inf_ep, launch),
+                encoding="utf-8",
+            )
+            probe_env["CODEX_HOME"] = str(codex_home_dir)
+        else:
+            command.extend(launch.args)
+        for secret_val in launch.secret_values():
+            redact_literals[secret_val] = "<redacted>"
+    redactor = ProbeRedactor(redact_literals)
     stem = scenario if scenario in SPECIAL_SCENARIOS else f"{scenario}-{permission}"
     log_path = out_dir / runtime / f"{stem}.ndjson"
     logger = NdjsonLogger(log_path, redactor)
@@ -592,7 +649,7 @@ def run_probe(runtime: str, repo: Path, scenario: str, *, permission: str = "all
     before = ledger_snapshot(repo)
     issues_sha = _sha(repo / PROJECTION_FILE)
     probe_existed = (repo / PROBE_FILE).exists()
-    client = AcpClient(command, str(repo), logger, permission)
+    client = AcpClient(command, str(repo), logger, permission, env=probe_env)
     clients = [client]
     try:
         client.start()
@@ -634,7 +691,7 @@ def run_probe(runtime: str, repo: Path, scenario: str, *, permission: str = "all
             _prompt(client, session_id,
                     f"Remember the word {RESUME_WORD}. Reply only with OK.", timeout)
             client.close()
-            client = AcpClient(command, str(repo), logger, permission)
+            client = AcpClient(command, str(repo), logger, permission, env=probe_env)
             clients.append(client)
             client.start()
             init2 = _initialize(client, timeout=min(timeout, 300))
@@ -662,6 +719,8 @@ def run_probe(runtime: str, repo: Path, scenario: str, *, permission: str = "all
     finally:
         for c in clients:
             c.close()
+        if codex_home_dir is not None:
+            shutil.rmtree(codex_home_dir, ignore_errors=True)
         notes = [n for c in clients for n in c.notifications]
         updates = summarize_updates(notes)
         summary.update({
@@ -787,6 +846,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     p_run.add_argument("--slug", default=DEFAULT_SLUG)
     p_run.add_argument("--out", type=Path, default=DEFAULT_OUT)
     p_run.add_argument("--timeout", type=float, default=300.0)
+    p_run.add_argument("--inference", nargs="?", const="__default__", default=None,
+                       help="use configured host local inference endpoint (optional name; defaults to inference.default)")
     p_redact = sub.add_parser("redact", help="re-redact recorded fixtures in place (review step)")
     p_redact.add_argument("paths", nargs="*", type=Path, default=[DEFAULT_OUT])
     p_redact.add_argument("--repo", type=Path, default=None, help="probe repo path to mask as <probe-repo>")
@@ -816,12 +877,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{changed} file(s) changed")
         return 0
     cmd = json.loads(args.cmd) if args.cmd else None
+    if args.inference is not None and cmd:
+        print("[Error] --inference and --cmd are mutually exclusive", file=sys.stderr)
+        return 2
     if args.runtime not in RUNTIMES and not cmd:
         print(f"[Error] unknown runtime {args.runtime!r}; pass --cmd", file=sys.stderr)
         return 2
-    summary = run_probe(args.runtime, args.repo, args.scenario, permission=args.permission,
-                        out_dir=args.out, slug=args.slug, timeout=args.timeout, mode=args.mode,
-                        model=args.model, cmd=cmd)
+    try:
+        summary = run_probe(args.runtime, args.repo, args.scenario, permission=args.permission,
+                            out_dir=args.out, slug=args.slug, timeout=args.timeout, mode=args.mode,
+                            model=args.model, cmd=cmd, inference=args.inference)
+    except along_inference.InferenceUnavailable as exc:
+        print(f"[Error] {exc}", file=sys.stderr)
+        return 1
+    except along_inference.InferenceError as exc:
+        print(f"[Error] {exc}", file=sys.stderr)
+        return 2
     print(json.dumps({k: summary.get(k) for k in (
         "runtime", "scenario", "permission", "stop_reason", "error", "permission_requests",
         "hook_events", "effects", "summary")}, indent=2, ensure_ascii=True))

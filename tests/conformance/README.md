@@ -9,7 +9,7 @@ It is not part of the default test run (no `test_` prefix). Its hermetic logic i
 
 ## Cost and prerequisites
 
-- Every scenario except `handshake` makes one real model call with your existing login of that runtime.
+- Every scenario except `handshake` makes one real model call using either your existing login of that runtime or `--inference [<name>]` against a local endpoint declared in `~/.along/config.yaml`.
 - Runtimes: `agy` (Antigravity CLI), `claude` and `codex` (adapters fetched by `npx`, versions pinned in
   `RUNTIMES`), `opencode`. No global installs.
 - The `along` CLI on `PATH`.
@@ -27,6 +27,7 @@ Run one scenario against one runtime; the session the runtime opens is bound to 
 
 ```powershell
 python tests/conformance/acp_probe.py run --runtime claude --repo <probe-repo> --scenario create
+python tests/conformance/acp_probe.py run --runtime claude --repo <probe-repo> --scenario create --inference local
 ```
 
 | Scenario | What it checks |
@@ -40,7 +41,7 @@ python tests/conformance/acp_probe.py run --runtime claude --repo <probe-repo> -
 | `resume` | restart of the agent process, `session/resume` or `session/load`, then a recall question |
 
 Options: `--permission allow|reject` (reply to `session/request_permission`), `--mode <id>`
-(`session/set_mode`), `--timeout <s>`, `--cmd '<json list>'` for an agent not in `RUNTIMES`.
+(`session/set_mode`), `--timeout <s>`, `--inference [<name>]` (use host local inference endpoint via `alongkit.inference`; mutually exclusive with `--cmd`), `--cmd '<json list>'` for an agent not in `RUNTIMES`.
 
 ## Results
 

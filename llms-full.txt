@@ -1569,6 +1569,21 @@ Inspects and configures operational execution defaults (`runtime`, `model`, `eff
   along config migrate
   ```
 
+### `along inference`
+Inspects, ensures, and exports launch environments for host local inference endpoints configured under `inference:` in `~/.along/config.yaml` (`scripts/alongkit/commands/inference.py`). Secret key values resolved from `api_key_env` are never printed or returned in JSON payloads.
+- **Subcommands**:
+  - `show [<name>] [--health] [--json]`: Display configured endpoints, `default` marker, `source`, and `api_key_env` status (`set` / `unset` / `none`). Health is probed only when `--health` is passed.
+  - `ensure [<name>] [--json]`: Check `health_path`; if unhealthy, execute the endpoint's `ensure` argv command, apply any single-line JSON descriptor overrides on stdout, and poll until healthy. Exits `0` on readiness, `1` if ensure/health fails, `2` if unconfigured or unknown endpoint.
+  - `env --runtime <claude|codex|opencode|pi> [<name>] [--format json|sh|ps1] [--no-ensure]`: Ensure endpoint readiness (unless `--no-ensure`) and emit environment overrides, `secret_refs` (never secret values), CLI `args`, and resolved `model`. Exits `2` for refused runtimes (including `pi`, `antigravity`, `deepseek`, `generic`) or when the endpoint lacks the runtime's wire API.
+- **Usage**:
+  ```bash
+  along inference show
+  along inference show --health --json
+  along inference ensure --json
+  along inference env --runtime claude --format ps1 --no-ensure
+  along inference env --runtime codex --format json --no-ensure
+  ```
+
 ### `along doctor`
 Validates repository compliance with the Along protocol. Audits `.along/` directory layout, `.gitattributes` merge drivers, and ADR header formatting.
 - **Host configuration section**: validates `~/.along/config.yaml` against `config/along-host-config.schema.json` (triggering lazy migration if only `config.json` is present), fails on YAML syntax errors, schema violations, or literal secrets (printing key paths only, never values), and warns on stale `config.json` alongside `config.yaml`, leftover `service.yaml|yml|json`, unknown top-level keys, or unmapped `legacy:` keys.
@@ -1606,6 +1621,8 @@ Manages atomic issue files in `.along/ISSUES/` and recompiles the active board p
       - `--tags <t1,t2>`: Replaces tags with a comma-separated list.
       - `--title <title>`, `-t <title>`: Updates the issue title in frontmatter.
       - `--verify-tests {required,affected,scoped,none}`, `--verify-scope <name>`, `--verify-reason "<text>"`, `--verify-tracked-by <key>`, `--verify-checks <c1,c2>`, `--verify-clear`: Updates or clears the issue verify policy block.
+      - `--read-root <path>` (repeatable; alias `--allow-root`), `--write-scope <path>` (repeatable): Appends deduplicated paths to the issue's `read_roots` / `write_scope` frontmatter for `[gate: workspace-containment]`.
+      - `--clear-read-roots`, `--clear-write-scope`: Clears `read_roots` (and legacy `allowed_roots`) or `write_scope` from issue frontmatter.
     - Side-effects: Automatically recompiles `.along/ISSUES.md` board projection and synchronizes affected milestones.
   - `along issue show <slug> [--json]` (alias: `along issue get`): Displays detailed summary of an issue, including frontmatter metadata, priority, status, milestone, body excerpt, `verify` (frontmatter block) and `verify_effective` (effective policy description).
     - Options: `--json` outputs structured JSON payload.
@@ -1641,7 +1658,7 @@ Atomically marks an issue as `in-progress`, updates `updated: YYYY-MM-DD`, recom
   - `--approved`: Mark the plan approved at once (scripted and runner use only). Held to the same check as `along plan approve`: refused when the plan changed after the user's last message.
   - A plan approved ahead (ticket `plan_status: approved` with an approval logged by `along plan approve` on this machine) is used as is: the session starts in `execution` with "Using the approved plan in .along/ISSUES/<key>/plan.md" and no further approval. `approved` without a logged approval here (approved elsewhere, or written by hand) leaves the session in `planning` with a note to show the plan and ask; `needs-rework` does the same.
   - `--worktree`: Enforces git worktree workspace isolation. Verifies environment readiness, provisions an isolated worktree at `.along/worktrees/<slug>` on branch `along/<slug>`, links heavy dependencies (`node_modules`, `.venv`) via NTFS junctions on Windows or symlinks on POSIX, copies untracked configuration (`.env*`), and points agent execution to the worktree path.
-  - `--allow-root <path>` (repeatable): Adds `path` to the issue's `allowed_roots` frontmatter: extra read-only roots for `[gate: workspace-containment]` (for example a sibling contracts repository).
+  - `--read-root <path>` (repeatable; alias `--allow-root`): Adds `path` to the issue's `read_roots` frontmatter: extra read-only roots for `[gate: workspace-containment]` (for example a sibling contracts repository).
   - `--write-scope <path>` (repeatable): Adds `path` to the issue's `write_scope` frontmatter: once set, workspace writes are limited to these subfolders plus `.along/`.
 - **Usage**:
   ```bash
@@ -2148,6 +2165,7 @@ Parameters:
 - `--run-id <id>`: Set an explicit 32-character run ID for telemetry grouping.
 - `-e`, `--endpoint <url>`: Target OpenTelemetry OTLP/HTTP traces endpoint.
 - `-b`, `--binary <path>`: Explicit path to the Antigravity binary executable.
+- `--inference [<name>]`: Supported on `claude`, `codex`, and `opencode` runs (`along run <runtime> --inference [<name>]`); resolves `~/.along/config.yaml`, ensures readiness, injects runtime launch env/args, and refuses unsupported runtimes or missing APIs with exit `2`. Mutually exclusive with `--base-url`. See [Host Local Inference Endpoints](./topic--local-inference.md).
 
 #### 2. Lifecycle Command Proxy
 Intercepts shell commands, evaluating the `PreToolUse` shell gates (`cli_safety` warnings, `destructive_command`, commit gates) before executing:
@@ -2399,7 +2417,7 @@ The catalogue defines 35 gates (12 git/CI-only commit-time checks and 23 runtime
 13. `destructive_command` (`alongkit.hooks.deletion`): Holds only explicit recursive deletes (`rm -r`, `Remove-Item -Recurse`, `del /s`, `rd /s`, ...), `git clean -f`, `git reset --hard` and `git push --force` when the target is empty, unexpandable, outside the repository, the repository itself, or holds uncommitted work (`git reset --hard`: modified tracked files; `git clean -f`: its dry run removes something; `git push --force`: always). ASK in interactive sessions, DENY in autonomous ones (`ALONG_AUTONOMOUS=1`, Claude Code `bypassPermissions`).
 14. `require_plan_approval` (`event: [PreToolUse, Stop]`): Without an approved plan, holds a file-tool write to a repository file (not a planning or session artifact) before it runs, and at `Stop` the files the turn changed according to `git status` (baseline taken at the user's message, `alongkit.hooks.turnstate`), outside Along state and planning artifacts. Shell commands are never checked before they run; commits are not held.
 15. `commit_no_ai_coauthor` (`enforcement: [git, ci]`): Rejects at commit time (commit-msg hook, CI, `along lint`) a message carrying a `Co-Authored-By:` trailer that names an AI agent. Human co-authors pass. Opt-out: `.along/config.json` `commits.allow_ai_coauthor: true`. See [Runtime Hooks & Gates](./topic--runtime-hooks-and-gates.md).
-16. `workspace_containment`: Keeps file, search and shell `Cwd` paths inside the workspace (`alongkit.hooks.containment`). Paths are canonicalized with `os.path.realpath`, so `..` and symlinks cannot escape. Writes are allowed in the workspace (limited to `write_scope` plus `.along/` when declared), the system temp dir, the runtime brain dir of the current conversation, `~/.claude/projects/` and the Claude Code plan dir `~/.claude/plans/`. Reads are also allowed in declared `allowed_roots`, a worktree's main checkout, and the read-only global dirs `~/.gemini`, `~/.claude`, `~/.codex`, `~/.along`. Credential stores (`~/.ssh`, `~/.aws`, ...) are never accessible. A write outside scope is denied. A read outside scope returns `ask` in interactive mode and `deny` in autonomous mode (Claude Code `bypassPermissions`, `ALONG_AUTONOMOUS=1`, or `on_violation: deny`). Runtimes without an ask channel receive `deny` (the engine converts `ask` for every runtime except Antigravity). Scopes come from the gate options, the in-progress issue frontmatter (`allowed_roots`, `write_scope`) and `along start --allow-root/--write-scope`. The workspace is the session's project: when the runtime names it (Claude Code `CLAUDE_PROJECT_DIR`) and the shell cwd lies inside it, a `cd` into a nested `.along/` context does not narrow the scope (`repo.find_session_root`); relative paths still resolve against the shell cwd.
+16. `workspace_containment`: Keeps file, search and shell `Cwd` paths inside the workspace (`alongkit.hooks.containment`). Paths are canonicalized with `os.path.realpath`, so `..` and symlinks cannot escape. Writes are allowed in the workspace (limited to `write_scope` plus `.along/` when declared), the system temp dir, the runtime brain dir of the current conversation, `~/.claude/projects/`, `~/.claude/plans/`, and trusted external `write_roots`. External `write_roots` are operator/harness-only to prevent agent self-escalation: `~/.along/config.yaml` (`repos.<exact_canonical_path>.containment.write_roots`, matched strictly by exact canonical path), `HookEvent.workspace_roots` (attached IDE/harness folders), `ALONG_WRITE_ROOTS`, session `write_roots`, and runtime-scoped user-level configs (`~/.claude/settings.json` `permissions.additionalDirectories` for Claude; `~/.codex/config.toml` `sandbox_workspace_write.writable_roots` for Codex). Repo-tracked files (`.along/rules/gates.yaml`, issue frontmatter, repo-local `.claude/` or `.codex/`) never grant `write_roots`. Reads are also allowed in declared `read_roots` (canonical; `allowed_roots` accepted as a backwards-compatible alias across host `~/.along/config.yaml` `containment.read_roots`, per-repo `repos.<exact_path>.containment.read_roots`, `.along/rules/gates.yaml`, issue frontmatter, and `along start`/`along issue update --read-root`), a worktree's main checkout, and the read-only global dirs `~/.gemini`, `~/.claude`, `~/.codex`, `~/.cursor`, `~/.along`. Global provider dirs remain read-only outside their explicit artifact subdirs, and `home`, its ancestors, and filesystem roots are rejected from `write_roots`. Credential stores (`~/.ssh`, `~/.aws`, ...) are never accessible. Set `inherit_host: false` in `repos.<exact_path>.containment` or `.along/rules/gates.yaml` to opt a repo out of host-global `containment.read_roots`. A write outside scope is denied. A read outside scope returns `ask` in interactive mode and `deny` in autonomous mode (Claude Code `bypassPermissions`, `ALONG_AUTONOMOUS=1`, or `on_violation: deny`). Multi-root workspaces resolve the Along context across all attached folders (`project_dir`, `cwd`, `workspace_roots`, and enclosing `target_path` for disjoint Along repos) while keeping nested-subproject precedence inside a single repo (`repo.find_hook_root`).
 
 Repository-state gates (17-23) declare `enforcement: [git, ci]` and no runtime layer, so the runtime pipeline skips them. `along gates check` runs their `alongkit.repochecks` handlers over the staged blobs (pre-commit) or every tracked file (`--ci`). A line containing `along: allow-<gate-id>` is exempt (for fixtures), and `exclude_paths` (fnmatch globs) exempts whole files:
 
@@ -2428,8 +2446,9 @@ Gate options: keys of a gate entry other than the definition keys (`id`, `title`
 ```yaml
 gates:
   - id: workspace_containment
-    allowed_roots: ["../contracts", "../shared-lib"]
+    read_roots: ["../contracts", "../shared-lib"]   # alias: allowed_roots
     write_scope: ["packages/auth"]
+    inherit_host: true
     on_violation: deny      # auto (default) | ask | deny
   - id: require_plan_approval
     enforce_unbound: true   # also hold sessions not bound to an issue (default false)
@@ -3360,6 +3379,108 @@ Along adopts the industrial **Diataxis technical writing framework** (standardiz
 
 ---
 
+## Document: docs/topic--local-inference.md (Host Local Inference Endpoints)
+
+# Host Local Inference Endpoints
+
+`alongkit.inference` lets host operators configure local or private model endpoints once in `~/.along/config.yaml` and route supported Along runtimes (`claude`, `codex`, `opencode`) cleanly without committing host paths, GPU parameters, or API keys to any repository.
+
+---
+
+## 1. System Topology & Overview
+
+Repositories using Along remain completely decoupled from how a host serves models (for example llama.cpp, Ollama, vLLM, or a dedicated model-host wrapper):
+
+- **"OpenAI-compatible" is not sufficient alone**: Claude Code speaks Anthropic Messages (`anthropic-messages`), Codex CLI speaks OpenAI Responses (`openai-responses`), and OpenCode speaks OpenAI Chat Completions (`openai-chat`). A single local gateway (such as `llama-server`) can serve all three on one port, so every endpoint declares its supported `apis` list explicitly and Along refuses runtimes whose wire API is missing.
+- **No secrets in YAML**: Endpoint descriptors never hold raw tokens (`api_key:` is rejected by `hostconfig.check_secrets`). When authentication is enabled, `api_key_env` names a variable whose value lives in `~/.along/.env` or the process environment. When absent or unset, Along supplies the non-secret placeholder `local-no-key`.
+
+---
+
+## 2. Core Components & Engine Implementation (`~/.along/config.yaml`)
+
+Define endpoints under `inference:` in `~/.along/config.yaml` (validated by `config/along-host-config.schema.json` and `hostconfig._validate_inference`):
+
+```yaml
+inference:
+  default: local
+  endpoints:
+    local:
+      base_url: http://127.0.0.1:8080        # base origin without trailing /v1
+      model: local                           # model identifier sent by runtimes
+      context: 131072                        # positive integer context length
+      apis: [openai-chat, openai-responses, anthropic-messages]
+      api_key_env: LLAMA_LOCAL_API_KEY       # optional env var name; secret lives in ~/.along/.env
+      health_path: /health                   # optional (default: /health)
+      ensure: ["llama-ensure", "qwen35-9b"]  # optional argv list (no shell strings)
+      ensure_timeout: 300                    # optional positive seconds (default: 300)
+```
+
+Validation rules:
+- Endpoint names match `^[a-z0-9][a-z0-9_-]*$`.
+- `default`, when set, must name an existing key in `inference.endpoints`.
+- `base_url` must be an `http://` or `https://` URL with host.
+- `model` must be a non-empty string; `context` a positive integer.
+- `apis` must be a non-empty subset of `{openai-chat, openai-responses, anthropic-messages}`.
+- `ensure`, when set, must be a non-empty argv list of non-empty strings (shell strings are rejected).
+- `health_path` must start with `/`; `ensure_timeout` must be a positive number.
+
+---
+
+## 3. Data Flow & Execution Workflow (`ensure` & Runtime Launch)
+
+When `along inference ensure [<name>]` (or `--inference`) runs:
+1. Along probes `GET <base_url><health_path>` (HTTP 2xx = healthy). Healthy endpoints return immediately without running `ensure`.
+2. If unhealthy and `ensure` is omitted, `InferenceUnavailable` is raised.
+3. Otherwise Along executes the `ensure` argv directly without a shell (`ensure_timeout` deadline).
+4. **JSON stdout descriptor override**: if the last non-empty stdout line from `ensure` is a JSON object, any present keys among `base_url`, `model`, `context`, `apis`, and `profile` override the static fields for this invocation so launchers can report the real context window of the active profile. All other stdout text is ignored; stderr is preserved (with secrets redacted) on errors.
+5. Along polls `health_path` every 2 seconds until 2xx within `ensure_timeout`.
+
+Launcher scripts typically accept requests without restarting when the requested profile is already healthy, and emit a single compact JSON line on stdout with diagnostics directed to stderr.
+
+---
+
+## 4. Invariants & Failure Modes (Runtime Mapping & Redaction)
+
+`inference.runtime_launch(runtime, endpoint, env_map)` computes a `Launch(env, secret_env, secret_refs, args, model)` object:
+
+| Runtime | Wire API Required | Injected Env / Args |
+| :--- | :--- | :--- |
+| `claude`, `claude-code` | `anthropic-messages` | `ANTHROPIC_BASE_URL=<base_url>`, `ANTHROPIC_AUTH_TOKEN` (via `secret_env` when `api_key_env` resolves), `ANTHROPIC_API_KEY=""`, `ANTHROPIC_MODEL` + family/subagent model vars = `<model>`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS=<context>`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `API_TIMEOUT_MS=600000` |
+| `codex` | `openai-responses` | `secret_env[api_key_env]` (or `ALONG_LOCAL_INFERENCE_KEY=local-no-key`), appended `-c` args: `model_provider=along-local`, `model_providers.along-local.{name,base_url=<base_url>/v1,wire_api=responses,env_key}`, `model_context_window=<context>` |
+| `opencode` | `openai-chat` | `OPENCODE_CONFIG_CONTENT` inline JSON declaring provider `along-local` (`@ai-sdk/openai-compatible`, `baseURL: <base_url>/v1`, `apiKey: "{env:<var>}"`, `models.<model>.limit`), `model: along-local/<model>` |
+| `pi`, `antigravity`, `deepseek`, `generic`, others | - | Refused with `InferenceUnsupported` (CLI exit code `2`) |
+
+*(Note: installed Pi CLI ignores `OPENAI_BASE_URL` for custom model identifiers; dedicated `models.json` / `LLAMA_BASE_URL` wiring is tracked separately.)*
+
+Secret safety:
+- `Launch.secret_env` is excluded from `repr(Launch)`, `str(Launch)`, and `along inference env` outputs (which emit `secret_refs` var names only).
+- `BaseRunner`, `along run --inference`, `PipelineOrchestrator`, and `tests/conformance/acp_probe.py` apply `secret_env` only to the spawned child process environment while masking dry-run payloads, run records, transcripts, and ACP fixtures as `<redacted>`.
+- `BaseRunner.build_command()` appends `Launch.args` after `merge_args()` so multiple Codex `-c` flags are preserved alongside role defaults.
+
+---
+
+## 5. CLI, Pipelines, ACP Probe & Live Tests
+
+- **Inspect / ensure / export env**:
+  - `along inference show [--health] [--json]`
+  - `along inference ensure [<name>] [--json]`
+  - `along inference env --runtime <rt> [<name>] [--format json|sh|ps1] [--no-ensure]`
+  See [Along CLI Command Reference](./topic--cli-reference.md).
+- **Direct runner execution**: `along run <runtime> --inference [<name>]` (`--inference` is mutually exclusive with `--base-url`).
+- **Pipelines**: Set `inference: true` or `inference: <name>` on agent stages (`ClaudeCodeRunner`, `CodexRunner`, `OpenCodeRunner`). `PipelineOrchestrator` ensures each referenced endpoint once per pipeline run and validates stage option compatibility up front. See [Multi-Runtime Orchestration](./topic--multi-runtime-orchestration.md).
+- **ACP conformance probe**: `python tests/conformance/acp_probe.py run --runtime claude --repo <path> --scenario create --inference local` (`--inference` is mutually exclusive with `--cmd`; for `codex`, `acp_probe` writes an isolated temporary `CODEX_HOME/config.toml` because `@agentclientprotocol/codex-acp` ignores `-c` CLI flags).
+- **Opt-in live tests**: Use `require_local_inference(runtime=...)` from `tests/support/local_inference.py`. Default `python .along/scripts/test.py` runs remain hermetic and skip live tests unless `ALONG_LIVE_INFERENCE=1` is set.
+
+---
+
+## 6. Model & Host Chat Template Guidance
+
+- **Agent loops**: Prefer dense ~9B GPU-resident weights with 128K context (`q8_0` KV cache), thinking/reasoning disabled (`--reasoning off`), and low sampling temperature (e.g. `0.2`) for reliable tool schemas and low latency.
+- **Plumbing smoke tests**: Lightweight CPU models (e.g. Qwen3.5-4B or Gemma-4-E2B at 32K context) verify wiring without tying up VRAM, though smaller weights are less reliable in multi-turn tool loops.
+- **Chat template caveat**: Headless agent CLIs (Claude Code, Codex) frequently inject mid-conversation `system` or `developer` messages during compaction and reminders. Standard upstream Qwen3.5 templates raise `System message must be at the beginning.`; apply a patched chat template in your host server configuration when using Qwen3.5 models.
+
+---
+
 ## Document: docs/topic--migrations.md (Protocol & Repository Migrations Guide)
 
 # Protocol & Repository Migrations Guide
@@ -3687,7 +3808,7 @@ along orchestrate pipeline webdev-verify --from-stage verify_browser --set out=s
 - **Transcripts**: `BaseRunner.execute_run` writes the agent stdout/stderr (also for failed, spawn-failed and timed-out runs) to `<runs dir>/<run_id>.transcript.log`, redacted with `telemetry.redactor` and capped at 2 MiB (head and tail kept, atomic write). The run record carries the repo-relative path in `transcript`, and `text` is set before the record is written.
 - **Cancel**: `BaseRunner` kills the agent tree on `SystemExit` / `KeyboardInterrupt` / any error while waiting. Under the daemon it writes `<daemon runs dir>/<run_id>.agent.json` (pid plus identity token); `RunnerDaemon.stop_run` kills the worker tree and, when the token still matches, the agent tree (POSIX agents live in their own session). Kills run outside `_queue_lock`; afterwards the daemon appends the missing `run_finished` (`cancelled`) event and releases the run's claim, so a hard kill (Windows `taskkill /F`) leaves no stale state and the slug can be re-enqueued at once. Orphan reconciliation after a daemon restart uses the same sidecar.
 - **Resume**: `PipelineOrchestrator` writes its checkpoint after every finished stage and on failure (`status`: `running` / `failed` / `completed` / `needs-input`) including `attempt_counts`, `retry_counts` and `pending_feedback`, and restores all three on `--resume`, so the retry budget survives. Resume loads only the run's own checkpoint (`--checkpoint-file`, or `<run_id>.checkpoint.json` with `--run-id`); the old "newest checkpoint of the issue" fallback is gone. `RunnerDaemon.resume_run` refuses a `failed` / `interrupted` pipeline run whose checkpoint file is missing (`RunConflictError` naming the file).
-- **Stage options**: runners declare `SUPPORTED_STAGE_OPTIONS` (`OpenCodeRunner`: `base_url`). A pipeline stage using an option its runtime does not support fails at the start of the run with `run_finished` (`failed`); a runner construction error inside `run()` becomes a failed stage the same way. Issue-run `effort` overrides are passed to the worker.
+- **Stage options**: runners declare `SUPPORTED_STAGE_OPTIONS` (`ClaudeCodeRunner`: `inference`; `CodexRunner`: `inference`; `OpenCodeRunner`: `base_url`, `inference`). A pipeline stage using an option its runtime does not support (or both `base_url` and `inference`) fails at the start of the run with `run_finished` (`failed`); `inference` endpoints are ensured once per pipeline run per endpoint name; a runner construction error inside `run()` becomes a failed stage the same way. Issue-run `effort` overrides are passed to the worker. See [Host Local Inference Endpoints](./topic--local-inference.md).
 - **State locking and daemon housekeeping**: `textio.file_lock` (O_EXCL lock file, stale recovery) guards every `state.json` / `blackboard.json` read-modify-write (`session.state_lock`); a lock timeout raises instead of dropping the update. The daemon honours `stop_grace_seconds` at shutdown, counts stopping workers toward `concurrency`, and folds run events incrementally from a cached byte offset.
 - **SSE**: `GET /api/runs/{id}/events` ends a stream after `max_idle_seconds` without a new event (not total age), tags every `stage_event` with `id: <index>` and replays only later events for `Last-Event-ID`; the repo watcher heartbeats every 15 s. The dashboard keeps the `EventSource` on transient errors (the browser resends `Last-Event-ID`) and reconnects with backoff when it is closed, dropping replayed ids.
 
@@ -4636,7 +4757,7 @@ chmod +x install.sh
 | Language & platform rule packs (`rules/`) | `<provider home>/rules/` | Copied over the destination, never replacing the directory. |
 | Engines and `alongkit/` | `~/.along/bin/` | The shared package travels with the engines. |
 | OpenCode commands | `~/.config/opencode/commands/along-*.md` | Generated from the same `SKILL.md` bodies. |
-| Default configuration | `~/.along/config.yaml` | Seeded only when absent (or unmigrated `config.json`); yours afterwards. |
+| Default configuration | `~/.along/config.yaml` | Seeded only when absent (or unmigrated `config.json`); yours afterwards (holds host defaults, containment roots, and `inference:` endpoints; see [Host Local Inference Endpoints](./topic--local-inference.md)). |
 | Install manifest | `~/.along/install-manifest.json` | Version, target homes, and every file the install wrote. |
 
 Both installers write exactly the same artifact set; `tests/test_installers.py` runs each

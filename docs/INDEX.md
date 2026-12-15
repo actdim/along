@@ -4,7 +4,7 @@ slug: INDEX
 title: ActDim Along - Knowledge Base Topic Index
 type: index
 created: 2026-09-10
-updated: 2026-12-08
+updated: 2026-12-15
 tags: [index, kb, topics, map]
 ---
 
@@ -35,6 +35,8 @@ flowchart TD
     INDEX --> T_LICENSE
     T_LLM_WIKI_ARCHITECTURE["Topic-Based Knowledge Base Architecture & Paradigm"]
     INDEX --> T_LLM_WIKI_ARCHITECTURE
+    T_LOCAL_INFERENCE["Host Local Inference Endpoints"]
+    INDEX --> T_LOCAL_INFERENCE
     T_MIGRATIONS["Protocol & Repository Migrations Guide"]
     INDEX --> T_MIGRATIONS
     T_MULTI_RUNTIME_ORCHESTRATION["Multi-Runtime Orchestration, Named Profiles & OpenObserve Observability"]
@@ -68,6 +70,7 @@ flowchart TD
     T_CLI_REFERENCE -.->|references| T_RUNTIME_HOOKS_AND_GATES
     T_CLI_REFERENCE -.->|references| T_PARALLEL_SESSIONS
     T_CLI_REFERENCE -.->|references| T_SESSION_LIFECYCLE
+    T_CLI_REFERENCE -.->|references| T_LOCAL_INFERENCE
     T_CLI_REFERENCE -.->|references| T_VPS_SERVICE_AND_ACCESS
     T_DECLARATIVE_GATES_AND_TRACEABILITY -.->|references| T_RUNTIME_HOOKS_AND_GATES
     T_DOMAIN_MODEL -.->|references| T_MIGRATIONS
@@ -76,6 +79,9 @@ flowchart TD
     T_LLM_WIKI_ARCHITECTURE -.->|references| T_DOMAIN_MODEL
     T_LLM_WIKI_ARCHITECTURE -.->|references| T_SKILLS_REFERENCE
     T_LLM_WIKI_ARCHITECTURE -.->|references| T_SETUP_AND_WORKFLOW
+    T_LOCAL_INFERENCE -.->|references| T_CLI_REFERENCE
+    T_LOCAL_INFERENCE -.->|references| T_MULTI_RUNTIME_ORCHESTRATION
+    T_MULTI_RUNTIME_ORCHESTRATION -.->|references| T_LOCAL_INFERENCE
     T_PARALLEL_SESSIONS -.->|references| T_SESSION_LIFECYCLE
     T_PARALLEL_SESSIONS -.->|references| T_CLI_REFERENCE
     T_RUNTIME_HOOKS_AND_GATES -.->|references| T_DECLARATIVE_GATES_AND_TRACEABILITY
@@ -83,6 +89,7 @@ flowchart TD
     T_SESSION_LIFECYCLE -.->|references| T_CLI_REFERENCE
     T_SESSION_LIFECYCLE -.->|references| T_RUNTIME_HOOKS_AND_GATES
     T_SESSION_LIFECYCLE -.->|references| T_PARALLEL_SESSIONS
+    T_SETUP_AND_WORKFLOW -.->|references| T_LOCAL_INFERENCE
     T_SETUP_AND_WORKFLOW -.->|references| T_RUNTIME_HOOKS_AND_GATES
     T_SETUP_AND_WORKFLOW -.->|references| T_CLI_REFERENCE
     T_SYSTEM_COMPARISONS -.->|references| T_LLM_WIKI_ARCHITECTURE
@@ -107,6 +114,7 @@ flowchart TD
 - **[Domain Model & Entity Ecosystem](./topic--domain-model.md)** (domain-model) `domain-model`, `entities`, `schemas`, `dag`, `metadata`, `issues`, `milestones`, `spikes`, `sessions`
 - **[License](./topic--license.md)** (license) `license`, `mit`
 - **[Topic-Based Knowledge Base Architecture & Paradigm](./topic--llm-wiki-architecture.md)** (topic) `topic-based-authoring`, `diataxis`, `tf-idf`, `architecture`, `knowledge-base`, `token-efficiency`, `indexing`, `methodology`, `search`, `karpathy`, `progressive-disclosure`, `authoring`
+- **[Host Local Inference Endpoints](./topic--local-inference.md)** (architecture) `inference`, `local-llm`, `host-config`, `runners`, `orchestration`, `acp`, `testing`
 - **[Protocol & Repository Migrations Guide](./topic--migrations.md)** (guide) `migrations`, `upgrade`, `protocol`, `changelog`, `versioning`, `data-safety`
 - **[Multi-Runtime Orchestration, Named Profiles & OpenObserve Observability](./topic--multi-runtime-orchestration.md)** (architecture) `orchestration`, `profiles`, `pipeline`, `opencode`, `antigravity`, `claude`, `codex`, `deepseek`, `pi`, `envcfg`, `caching`, `openobserve`, `telemetry`, `worktree`
 - **[Parallel Sessions & Closeout Guide](./topic--parallel-sessions.md)** (guide) `session`, `parallel`, `closeout`, `attribution`, `ledger`, `commit`, `readiness`, `approval`
