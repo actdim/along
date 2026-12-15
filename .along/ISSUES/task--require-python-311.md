@@ -1,0 +1,34 @@
+---
+protocol: along
+protocol_version: "4.9.1"
+slug: require-python-311
+type: task
+status: open
+priority: medium
+created: 2026-12-15
+updated: 2026-12-15
+agent: antigravity
+tags: [python, tooling, ci]
+blocked_by: []
+related: [feat--multi-root-workspace-and-containment]
+---
+
+# Require Python 3.11+ and drop Python 3.10 support
+
+## Problem
+
+Python 3.10 reached End-Of-Life in October 2026, yet Along still declares `requires-python = ">=3.10"` and tests Python 3.10 in CI. Keeping 3.10 compatibility blocks direct use of Python 3.11 stdlib features (such as `tomllib` for parsing `.codex/config.toml` in `feat--multi-root-workspace-and-containment`, `datetime.UTC`, and `StrEnum`) and forces unnecessary fallback parsers or extra CI matrix legs.
+
+## Requirements
+
+- REQ-1: `pyproject.toml` and `scripts/along_dash.py` PEP 723 metadata MUST declare `requires-python = ">=3.11"`.
+- REQ-2: `.github/workflows/tests.yml` MUST drop `'3.10'` from the Python test matrix (testing 3.11+).
+- REQ-3: `scripts/alongkit/commands/doctor.py` (and any runtime floor helper/test) MUST enforce and report Python 3.11 as the minimum supported version.
+- REQ-4: `README.md` and affected `docs/topic--*.md` files (`topic--cli-reference.md`, `topic--runtime-hooks-and-gates.md`, `topic--setup-and-workflow.md`, `topic--system-comparisons.md`, `topic--troubleshooting.md`) MUST reflect Python 3.11+ as the minimum supported version.
+
+## Acceptance Criteria
+
+- [ ] `pyproject.toml`, `scripts/along_dash.py`, and `.github/workflows/tests.yml` updated to Python 3.11+.
+- [ ] `along doctor` reports Python 3.11 as the minimum supported version and its tests pass.
+- [ ] `README.md` and `docs/topic--*.md` updated cleanly (`along kb-sync` and `along sanitize` pass).
+- [ ] Full automated test suite passes (`python .along/scripts/test.py -q`).

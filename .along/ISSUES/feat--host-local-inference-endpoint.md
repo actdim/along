@@ -3,15 +3,16 @@ protocol: along
 protocol_version: "4.9.1"
 slug: host-local-inference-endpoint
 type: feat
-status: open
+status: in-progress
 priority: medium
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-15
 agent: claude-code
 tags: [inference, local-llm, llama-cpp, host-config, testing, acp]
-blocked_by: []
+blocked_by: [feat--multi-root-workspace-and-containment]
 related: [debt--unified-host-config-yaml, feat--explicit-runtime-config-and-cli, spike--acp-runtime-hook-parity, feat--centralized-gpu-inference-pool-and-cloud-topologies, feat--webdev-local-llm-engine]
 plan_status: approved
+allowed_roots: [D:\Tools\LlamaCPP]
 ---
 
 # Host local inference endpoint

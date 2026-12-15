@@ -1,6 +1,8 @@
 # Active Issues
 
 ## Active
+- [ ] `(feat)` [host-local-inference-endpoint](ISSUES/feat--host-local-inference-endpoint.md) - plan approved
+- [ ] `(feat)` [multi-root-workspace-and-containment](ISSUES/feat--multi-root-workspace-and-containment.md) - plan approved
 - [ ] `(spike)` [acp-runtime-hook-parity](ISSUES/spike--acp-runtime-hook-parity.md) - plan approved
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 
@@ -9,6 +11,7 @@
 - [ ] `(bug)` [init-relative-hook-command](ISSUES/bug--init-relative-hook-command.md)
 - [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
 - [ ] `(debt)` [canonical-path-gate-expansion](ISSUES/debt--canonical-path-gate-expansion.md)
+- [ ] `(debt)` [daemon-run-record-retention](ISSUES/debt--daemon-run-record-retention.md)
 - [ ] `(debt)` [dashboard-retire-risk-spike-views](ISSUES/debt--dashboard-retire-risk-spike-views.md)
 - [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
 - [ ] `(debt)` [test-runner-affected-mode](ISSUES/debt--test-runner-affected-mode.md)
@@ -43,7 +46,6 @@
 - [ ] `(feat)` [external-issue-trackers-sync-and-import](ISSUES/feat--external-issue-trackers-sync-and-import.md)
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
 - [ ] `(feat)` [golang-ecosystem-support](ISSUES/feat--golang-ecosystem-support.md)
-- [ ] `(feat)` [host-local-inference-endpoint](ISSUES/feat--host-local-inference-endpoint.md) - plan approved
 - [ ] `(feat)` [jvm-ecosystem-support](ISSUES/feat--jvm-ecosystem-support.md)
 - [ ] `(feat)` [kb-search-hybrid-retrieval](ISSUES/feat--kb-search-hybrid-retrieval.md)
 - [ ] `(feat)` [multi-runtime-and-omnichannel-expansion](ISSUES/feat--multi-runtime-and-omnichannel-expansion.md)
@@ -68,6 +70,7 @@
 - [ ] `(feat)` [zero-step-state-recovery-and-drift-detection](ISSUES/feat--zero-step-state-recovery-and-drift-detection.md)
 - [ ] `(task)` [gate-event-remeasure](ISSUES/task--gate-event-remeasure.md)
 - [ ] `(task)` [reconcile-dashboard-ui-core-conventions](ISSUES/task--reconcile-dashboard-ui-core-conventions.md)
+- [ ] `(task)` [require-python-311](ISSUES/task--require-python-311.md)
 
 ## Done (recent)
 - [x] `(feat)` [explicit-runtime-config-and-cli](ISSUES/done/feat--explicit-runtime-config-and-cli.md)

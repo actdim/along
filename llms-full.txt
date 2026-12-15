@@ -1403,7 +1403,7 @@ Runtime files live in git-ignored `.along/.daemon/`:
 
 #### Two-Layer Configuration & Operator Authorization
 
-Security settings and secrets are loaded exclusively from host-external config (`~/.along/service.yaml`, `~/.along/.env`, `--config`) while non-secret operational defaults (`runtime`, `model`, `concurrency`, `worktree`, `poll_interval`, etc.) come from `.along/config.yaml` via `envcfg`:
+Security settings and secrets are loaded exclusively from host-external config (`~/.along/config.yaml` `service:` / `repos:`, `~/.along/.env`, `--config`) while non-secret operational defaults (`runtime`, `model`, `concurrency`, `worktree`, `poll_interval`, etc.) come from `.along/config.yaml` via `envcfg`:
 - Security keys (`operators`, `cookie_secret`, `bot_token`, `allowed_chats`, `public_url`, `host`, `port`) placed in repo-tracked `.along/config.*` are ignored with a warning.
 - Telegram ingress (`/task`, `/pipeline`, `/stop`, `/resume`, `/start login_<nonce>`, `/login <nonce>`) strictly authorizes immutable numeric `user_id` entries configured under `operators`; a group `chat_id` alone never grants operator privileges.
 
@@ -1545,18 +1545,19 @@ Displays an instant terminal summary of repository health, active in-flight issu
   ```
 
 ### `along config`
-Inspects and configures operational execution defaults (`runtime`, `model`, `effort`, and per-role `roles.<role>.*`) across repository and host scopes (`scripts/alongkit/commands/config.py`). Security keys (`REPO_FORBIDDEN_SECURITY_KEYS`) and `profile` are refused with exit code `2` (security policy lives in `~/.along/service.yaml`; `autonomous` profile is environment-only).
+Inspects and configures operational execution defaults (`runtime`, `model`, `effort`, and per-role `roles.<role>.*`) across repository and host scopes (`scripts/alongkit/commands/config.py`), and migrates legacy `~/.along/config.json`. Security keys (`REPO_FORBIDDEN_SECURITY_KEYS`) and `profile` are refused with exit code `2` (security policy lives under `service:` / `repos:` in `~/.along/config.yaml`; `autonomous` profile is environment-only).
 - **Operational Precedence (low to high)**:
-  1. `~/.along/config.json` (host-wide operational defaults, applied once; provenance `host-config`)
-  2. `~/.along/service.yaml` top-level / `--config` / `ALONG_SERVICE_CONFIG` (`host-service`)
+  1. `~/.along/config.yaml` (`defaults:` + `service:`, provenance `host-config`)
+  2. Explicit override file via `--config` / `ALONG_SERVICE_CONFIG` (`host-override`)
   3. Repo `along.json`, `along.yaml`, `.along/config.json`, `.along/config.yaml`, `.along/config.yml` (`repo:<relpath>`)
-  4. Host `service.yaml` `repos.<repo_key>` (`host-repo`)
+  4. Host `repos.<repo_key>` in `~/.along/config.yaml`, then override file (`host-repo`)
   5. Environment: `ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT` (`env`; `ALONG_RUNTIME` stays host-harness identity)
   6. Explicit CLI / UI / API run overrides (`cli`)
 - **Subcommands**:
   - `show [--role <role>] [--json]`: Print resolved `runtime`, `model`, `effort`, binary path, per-field provenance, and all contributing sources; warns when multiple repo files set the same key.
-  - `set [--scope repo|host] [--role <role>] [--runtime <name>] [--model <model>] [--effort <level>] [--json]`: Write `.along/config.yaml` (`--scope repo`, default, round-trip comment-preserving) or `~/.along/config.json` (`--scope host`, atomic write; never touches `~/.along/service.yaml`). Warns if the runtime binary is missing on `PATH` or if a higher-ranked source shadows the written key.
+  - `set [--scope repo|host] [--role <role>] [--runtime <name>] [--model <model>] [--effort <level>] [--json]`: Write `.along/config.yaml` (`--scope repo`, default, round-trip comment-preserving) or `~/.along/config.yaml` `defaults:` (`--scope host`, atomic round-trip write; preserves comments and never touches `service:` / `repos:`). Warns if the runtime binary is missing on `PATH` or if a higher-ranked source shadows the written key.
   - `unset [--scope repo|host] [--role <role>] [--runtime] [--model] [--effort] [--json]`: Remove the specified operational keys from the target scope.
+  - `migrate [--json]`: Migrate legacy `~/.along/config.json` into `~/.along/config.yaml`, backing up the original bytes under `~/.along/.migration-backup/<UTC>/config.json` and extracting any literal secrets into `~/.along/.env` (`${env:NAME}` references in YAML; values are never printed).
 - **Usage**:
   ```bash
   along config show
@@ -1565,10 +1566,12 @@ Inspects and configures operational execution defaults (`runtime`, `model`, `eff
   along config set --scope host --runtime codex --effort high
   along config set --role implementer --runtime opencode --model deepseek-chat
   along config unset --model
+  along config migrate
   ```
 
 ### `along doctor`
 Validates repository compliance with the Along protocol. Audits `.along/` directory layout, `.gitattributes` merge drivers, and ADR header formatting.
+- **Host configuration section**: validates `~/.along/config.yaml` against `config/along-host-config.schema.json` (triggering lazy migration if only `config.json` is present), fails on YAML syntax errors, schema violations, or literal secrets (printing key paths only, never values), and warns on stale `config.json` alongside `config.yaml`, leftover `service.yaml|yml|json`, unknown top-level keys, or unmapped `legacy:` keys.
 - **Runtime section**: names the runtime (`claude-code`, `cowork`, `antigravity`, `codex`, `cursor`, `dsh`, `opencode`, ...), the gate enforcement level (`mechanical` only when Along hooks are registered for that runtime, otherwise `advisory`), installed hook manifest coverage audits and explicit runtime narrowings (such as `RUNTIME_HOOK_NARROWINGS['cursor']`), the Python floor (3.10), a stale `.git/index.lock`, and a cross-OS or VM-mounted repository (worktrees unsafe). See the capability matrix in [Runtime Lifecycle Hooks & Mechanical Gates](./topic--runtime-hooks-and-gates.md).
 - **Execution runtime section**: reports the resolved execution `runtime`, `model`, `effort` with provenance and CLI binary availability; emits `[WARN]` with an `along config set` hint when unset or when the binary is missing on `PATH` (read-only repos remain green with exit code `0`).
 - **Vision & root notes**: warns about a root `VISION.md` next to `.along/`, an unresolved `along:imported-vision needs-restructure` section in `.along/VISION.md`, and root notes (`ROADMAP.md`, `ARCHITECTURE.md`, `SPEC.md`, `TODO.md`, `DESIGN.md`) that the agent must route into the Knowledge Base.
@@ -2244,7 +2247,7 @@ Unified host execution supervisor, Telegram Bot ingress dispatcher, and authenti
 - **Web Service Options (`along serve` / `along daemon --web`)**:
   - `--host <ip>`: Web bind host (default: `127.0.0.1`; non-localhost binds fail unless TLS proxy or `--allow-insecure-bind` is set).
   - `--port <port>`: Web server port (default: `8787`).
-  - `--config <path>`: Explicit host-external service configuration file (`service.yaml` / `.json`).
+  - `--config <path>`: Explicit host-external override YAML/JSON file (`config.yaml` layout).
   - `--concurrency <N>`: Maximum concurrent child worker subprocesses (values `> 1` automatically force `--worktree`).
   - `--worktree`: Execute runs in isolated git worktrees.
   - `--poll-interval <sec>`: Telegram polling interval in seconds.
@@ -3599,10 +3602,10 @@ runner:
 
 Operational settings (`runtime`, `model`, `effort`, and per-role `roles.<role>.*`) resolve through `service_config.resolve_operational_defaults()` in strict low-to-high precedence:
 
-1. **`~/.along/config.json`** (`host-config`): Host-wide defaults managed by `along config set --scope host`, applied once.
-2. **`~/.along/service.yaml` top-level / `--config` / `ALONG_SERVICE_CONFIG`** (`host-service`): Host-wide operator defaults.
+1. **`~/.along/config.yaml`** (`host-config`): Host-wide defaults (`defaults:` + `service:`) managed by `along config set --scope host`, applied once.
+2. **Explicit override file `--config` / `ALONG_SERVICE_CONFIG`** (`host-override`): Host-wide operator override YAML/JSON file.
 3. **Repository Configs** (`repo:<relpath>`): `along.json`, `along.yaml`, `.along/config.json`, `.along/config.yaml`, `.along/config.yml` (later file wins).
-4. **Host Per-Repo Block** (`host-repo`): `repos.<repo_key>` in `~/.along/service.yaml`, allowing a VPS operator to pin settings per repository.
+4. **Host Per-Repo Block** (`host-repo`): `repos.<repo_key>` in `~/.along/config.yaml` (then explicit override file), allowing a VPS operator to pin settings per repository.
 5. **Environment Variables** (`env`): `ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT` from the merged env map (process env > host `.env` > repo `.env`). `ALONG_RUNTIME` is never used for execution selection; it identifies the host harness.
 6. **CLI / UI / API Overrides** (`cli`): Explicit flags (`--runtime`, `--model`, `--effort`, `--scout`, etc.) or `POST /api/runs` body overrides.
 
@@ -4149,10 +4152,12 @@ For full specification and architecture, see [Declarative Gate Engine & Traceabi
 - `HookEngine`: Evaluates incoming events sequentially against all registered gates (both built-in and declarative).
 - `along_hook.py`: Universal CLI driver handling process I/O, error recovery, adapter dispatch, and `verify` audit.
 - **Activation** (`alongkit.hookpreflight`, stdlib only, before the dependency bootstrap): the gates apply only inside an Along context. A context is an Along installation (`repo.is_installed`): a `.along/` holding Along state (`repo.STATE_ENTRIES`: `ISSUES`, `HISTORY.md`, `DECISIONS`, `.protocol-version`, ...; an empty `.along/` or one with only what Along writes on its own - `diagnostics/`, `scripts/`, `artifacts/`, `.session/`, `.migration-backup/` - is not), a legacy `.agents/` with Along entities, or a declared root. A bare `AGENTS.md` does not activate anything: it is a tool-agnostic convention and, in a subfolder, a folder guide. Outside a context the hook allows and exits without loading dependencies; `Read`/`Grep`/`Glob` inside the root and outside `docs/` and the state directory are answered the same way. Progress notes of the bootstrap are suppressed in hooks, since hook stderr lands in every tool result.
-- **Declared roots** (`repo.declared_root`): a directory whose Along state lives elsewhere, for example a nested personal repository, declares it with `<!-- along-root: .local -->` in its `AGENTS.md`, or without touching shared files in `~/.along/config.json`:
+- **Declared roots** (`repo.declared_root`): a directory whose Along state lives elsewhere, for example a nested personal repository, declares it with `<!-- along-root: .local -->` in its `AGENTS.md`, or without touching shared files in `~/.along/config.yaml`:
 
-  ```json
-  { "context_roots": [ { "workspace": "D:/work/product/src", "root": ".local" } ] }
+  ```yaml
+  context_roots:
+    - workspace: D:/work/product/src
+      root: .local
   ```
 
   State then resolves to `<root>/.along/` (`repo.state_dir`), while gates keep evaluating paths against the declaring directory; paths inside the state directory are matched as `.along/...`.
@@ -4631,7 +4636,7 @@ chmod +x install.sh
 | Language & platform rule packs (`rules/`) | `<provider home>/rules/` | Copied over the destination, never replacing the directory. |
 | Engines and `alongkit/` | `~/.along/bin/` | The shared package travels with the engines. |
 | OpenCode commands | `~/.config/opencode/commands/along-*.md` | Generated from the same `SKILL.md` bodies. |
-| Default configuration | `~/.along/config.json` | Seeded only when absent; yours afterwards. |
+| Default configuration | `~/.along/config.yaml` | Seeded only when absent (or unmigrated `config.json`); yours afterwards. |
 | Install manifest | `~/.along/install-manifest.json` | Version, target homes, and every file the install wrote. |
 
 Both installers write exactly the same artifact set; `tests/test_installers.py` runs each
@@ -4661,7 +4666,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 ```
 
 The uninstall removes exactly the files listed in `~/.along/install-manifest.json` and
-nothing else: rules you wrote yourself, `~/.along/config.json`, and any provider
+nothing else: rules you wrote yourself, `~/.along/config.yaml`, `~/.along/.env`, and any provider
 configuration stay. The same manifest is what lets a re-install remove a file Along used
 to ship without deleting the directory that holds it. See
 [ADR-2026-09-01--installers-never-delete-what-they-did-not-write](./decisions/ADR-2026-09-01--installers-never-delete-what-they-did-not-write.md).
@@ -5929,27 +5934,30 @@ Security policy and secrets MUST NEVER reside in git-tracked repository files. A
 
 1. **Layer 1 - Repository Operational Defaults (`.along/config.yaml` / `.along/config.json`)**:
    - Permitted keys: `runtime`, `model`, `effort`, `roles.<role>.{runtime,model,effort}`, `concurrency`, `worktree`, `poll_interval`, `max_command_age`, `conflict_window` (plus `${env:...}` interpolation via `alongkit.envcfg`). Manage safely via `along config set --runtime <name>`.
-   - Precedence: repo operational defaults override host-wide top-level settings in `~/.along/config.json` and `~/.along/service.yaml`, while host `service.yaml` `repos.<repo_key>` overrides repo defaults so a VPS operator can pin a repo runtime without modifying git-tracked files. Env vars (`ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT`) and explicit CLI/UI/API overrides rank highest.
+   - Precedence: repo operational defaults override host-wide settings under `defaults:` / `service:` in `~/.along/config.yaml` (`host-config`) and explicit override files (`ALONG_SERVICE_CONFIG` / `--config`, `host-override`), while host `repos.<repo_key>` (`host-repo`) overrides repo defaults so a VPS operator can pin a repo runtime without modifying git-tracked files. Env vars (`ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT`) and explicit CLI/UI/API overrides rank highest.
    - Hard defense: security keys (`operators`, `cookie_secret`, `session_secret`, `bot_token`, `allowed_chats`, `allowed_users`, `chat_id`, `chat_ids`, `telegram_id`, `public_url`, `trusted_proxy`, `allow_insecure_bind`, `host`, `port`) found in repo-tracked files are **always ignored** and logged as warnings.
 
-2. **Layer 2 - Host-External Service Policy (`~/.along/service.yaml`, `~/.along/config.json`, `~/.along/.env`, or `--config <path>`)**:
-   - Template reference: copy `.along/service.example.yaml` to `~/.along/service.yaml` (Linux/macOS) or `%USERPROFILE%\.along\service.yaml` (Windows) and apply restrictive permissions (`chmod 0600`). For host-wide operational defaults without editing `service.yaml`, run `along config set --scope host --runtime <name>`.
-   - Defines `operators` allowlist (strict immutable numeric `telegram_id` entries; Telegram group `chat_id` alone NEVER grants command access), `bot_token`, `bot_username`, `cookie_secret`, `host` (default `127.0.0.1`), `port` (default `8787`), `public_url`, `trusted_proxy`, and per-repo concurrency/runtime overrides (`repos:`).
+2. **Layer 2 - Host-External Policy & Secrets (`~/.along/config.yaml`, `~/.along/.env`, or `--config <path>`)**:
+   - Template reference: copy `config/along-host-config.example.yaml` to `~/.along/config.yaml` (Linux/macOS) or `%USERPROFILE%\.along\config.yaml` (Windows) and apply restrictive permissions (`chmod 0600`). Secrets live exclusively in `~/.along/.env` and are referenced as `"${env:NAME}"` (literal secret values in `config.yaml` are refused). For host-wide operational defaults without editing YAML by hand, run `along config set --scope host --runtime <name>` (writes under `defaults:`).
+   - Defines `service.operators` allowlist (strict immutable numeric `telegram_id` entries; Telegram group `chat_id` alone NEVER grants command access; feedback `feedback.transports.telegram.chat_id` is isolated from daemon `service.telegram.allowed_chats`), `service.telegram.bot_token`, `service.telegram.bot_username`, `service.cookie_secret`, `service.host` (default `127.0.0.1`), `service.port` (default `8787`), `service.public_url`, `service.trusted_proxy`, and per-repo overrides (`repos:`).
    - **Explicit runtime preflight**: Along no longer falls back to `claude-code` silently. `along serve` / `along daemon start` emits a `[Warning]` on startup if no runtime is resolved or its binary is missing (read-only Dashboard/KB/git routes and `run:`-only pipelines remain operational); `POST /api/runs` returns HTTP `422` when an issue or agent-stage pipeline run has an unset runtime or missing binary. Existing VPS installs migrating from implicit defaults can run `along config set --scope host --runtime claude-code`.
 
 ```yaml
-# ~/.along/service.yaml (host-external, chmod 0600)
-host: "127.0.0.1"
-port: 8787
-bot_token: "${env:ALONG_TELEGRAM_BOT_TOKEN}"
-bot_username: "my_along_bot"
-cookie_secret: "${env:ALONG_COOKIE_SECRET}"
-concurrency: 2
-worktree: true
-
-operators:
-  - name: "Primary Operator"
-    telegram_id: 123456789
+# ~/.along/config.yaml (host-external, chmod 0600; secrets in ~/.along/.env)
+version: 1
+defaults:
+  concurrency: 2
+  worktree: true
+service:
+  host: "127.0.0.1"
+  port: 8787
+  cookie_secret: "${env:ALONG_SESSION_SECRET}"
+  telegram:
+    bot_token: "${env:TELEGRAM_BOT_TOKEN}"
+    bot_username: "my_along_bot"
+  operators:
+    - name: "Primary Operator"
+      telegram_id: 123456789
 ```
 
 ---
@@ -5968,7 +5976,7 @@ When `service_mode=True` (`along serve` / `along daemon --web`):
 
 ## 4. Concurrency, Worktree Isolation & Telegram Live Cards
 
-- Setting `concurrency > 1` (e.g., `--concurrency 2` or `concurrency: 2` in `service.yaml`) automatically enforces `--worktree` isolation so concurrent child workers never mutate the shared main checkout simultaneously.
+- Setting `concurrency > 1` (e.g., `--concurrency 2` or `concurrency: 2` under `defaults:` / `service:` / `repos.<key>:` in `~/.along/config.yaml`) automatically enforces `--worktree` isolation so concurrent child workers never mutate the shared main checkout simultaneously.
 - Issue runs acquire exclusive per-issue/branch locks (rejecting duplicate concurrent runs on the same issue with HTTP `409 Conflict` / Telegram notice); ad-hoc pipelines execute in unique ephemeral worktrees (`run-<run_id>`) cleaned up on completion when the tree is clean.
 - On restart, `RunnerDaemon` verifies stored `(pid, process_identity(pid))` records cleanly and marks dead orphaned runs `interrupted` without signaling recycled OS PIDs.
 - Telegram notifications emit secret-redacted Live Status Cards (`Redactor` + bot token masking) updated in place via `editMessageText`, deduplicated by hash, rate-limited to `>= 1.5s` (honoring HTTP `429 retry_after`), and flushed immediately on `needs-input` or terminal completion.
@@ -5996,7 +6004,7 @@ Expose loopback `127.0.0.1:8787` over private HTTPS via Tailscale:
 tailscale serve --bg http://127.0.0.1:8787
 ```
 
-Set `trusted_proxy: true` and `public_url: "https://<node>.<tailnet>.ts.net"` in host `service.yaml` to activate HTTPS cookie `Secure` flags and optional Telegram Login Widget support.
+Set `trusted_proxy: true` and `public_url: "https://<node>.<tailnet>.ts.net"` under `service:` in `~/.along/config.yaml` to activate HTTPS cookie `Secure` flags and optional Telegram Login Widget support.
 
 ### Option C: Public Reverse Proxy (Caddy / Nginx + Optional Telegram Login Widget)
 
@@ -6010,13 +6018,14 @@ along.example.com {
 }
 ```
 
-In `~/.along/service.yaml`:
+In `~/.along/config.yaml`:
 
 ```yaml
-host: "127.0.0.1"
-port: 8787
-trusted_proxy: true
-public_url: "https://along.example.com"
+service:
+  host: "127.0.0.1"
+  port: 8787
+  trusted_proxy: true
+  public_url: "https://along.example.com"
 ```
 
 Register `along.example.com` with `@BotFather` (`/setdomain`) if you want one-click HTTPS **Telegram Login Widget** verification alongside Bot-challenge login.
@@ -6027,7 +6036,7 @@ Register `along.example.com` with `@BotFather` (`/setdomain`) if you want one-cl
 
 ### Linux (`systemd` Unit)
 
-Ensure permissions on `~/.along/service.yaml` and `~/.along/.env` are `0600`. Install a user or system unit:
+Ensure permissions on `~/.along/config.yaml` and `~/.along/.env` are `0600`. Install a user or system unit:
 
 ```ini
 [Unit]
@@ -6050,7 +6059,7 @@ WantedBy=multi-user.target
 
 ### Windows Host / Windows Server VPS
 
-On Windows, store host configuration in `%USERPROFILE%\.along\service.yaml` and secrets in `%USERPROFILE%\.along\.env` (or pass `--config C:\srv\along\service.yaml`).
+On Windows, store host configuration in `%USERPROFILE%\.along\config.yaml` and secrets in `%USERPROFILE%\.along\.env` (or pass `--config C:\srv\along\override.yaml`).
 
 Launch the unified supervisor in PowerShell:
 
