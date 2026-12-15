@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: multi-root-workspace-and-containment
 type: feat
-status: in-progress
+status: done
+completed: 2026-12-15
 priority: high
 created: 2026-12-15
 updated: 2026-12-15
@@ -39,9 +40,9 @@ plan_status: approved
 
 ## Acceptance Criteria
 
-- [ ] Multi-root hook payloads (`workspacePaths[1:]`, `additionalDirectories`, `workspace_roots`) and user-level runtime harness config folders are preserved in `HookEvent.workspace_roots` and honored during `find_hook_root` resolution and `workspace_containment` evaluation.
-- [ ] Read (`read_roots`, with `allowed_roots` alias) and per-repo external write (`repos.<exact_path>.containment.write_roots`) settings are supported across `~/.along/config.yaml`, `.along/rules/gates.yaml`, and issue frontmatter + CLI (`along start` / `along issue update`).
-- [ ] Security invariants hold: `SECRET_DIRS`, `~/.along/bin` outside Along repo, `GLOBAL_READ_DIRS` write protection (`~/.claude/settings.json`, `~/.along/config.yaml`), home/root rejection in `write_roots`, repo-tracked `write_roots` non-escalation, `write_scope` repo-internal narrowing, and `read_roots` / `allowed_roots` / `extra_working_dirs` read-only semantics remain enforced.
-- [ ] Affected docs (`topic--declarative-gates-and-traceability.md`, `topic--cli-reference.md`) and host config schema/example (`along-host-config.schema.json`, `along-host-config.example.yaml`) updated cleanly.
-- [ ] Unit and integration tests cover multi-root preflight, target-based root resolution across multiple Along repos, host/per-repo `containment`, runtime-isolated user-level Claude/Codex configs, anti-self-escalation, and `along issue update` flags.
-- [ ] Automated test suite passing cleanly (`python .along/scripts/test.py -q`).
+- [x] Multi-root hook payloads (`workspacePaths[1:]`, `additionalDirectories`, `workspace_roots`) and user-level runtime harness config folders are preserved in `HookEvent.workspace_roots` and honored during `find_hook_root` resolution and `workspace_containment` evaluation.
+- [x] Read (`read_roots`, with `allowed_roots` alias) and per-repo external write (`repos.<exact_path>.containment.write_roots`) settings are supported across `~/.along/config.yaml`, `.along/rules/gates.yaml`, and issue frontmatter + CLI (`along start` / `along issue update`).
+- [x] Security invariants hold: `SECRET_DIRS`, `~/.along/bin` outside Along repo, `GLOBAL_READ_DIRS` write protection (`~/.claude/settings.json`, `~/.along/config.yaml`), home/root rejection in `write_roots`, repo-tracked `write_roots` non-escalation, `write_scope` repo-internal narrowing, and `read_roots` / `allowed_roots` / `extra_working_dirs` read-only semantics remain enforced.
+- [x] Affected docs (`topic--declarative-gates-and-traceability.md`, `topic--cli-reference.md`) and host config schema/example (`along-host-config.schema.json`, `along-host-config.example.yaml`) updated cleanly.
+- [x] Unit and integration tests cover multi-root preflight, target-based root resolution across multiple Along repos, host/per-repo `containment`, runtime-isolated user-level Claude/Codex configs, anti-self-escalation, and `along issue update` flags.
+- [x] Automated test suite passing cleanly (`python .along/scripts/test.py -q`).

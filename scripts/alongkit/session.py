@@ -1712,7 +1712,10 @@ def approve_issue_plan(repo_root: str, slug: str, via: str, key: Optional[str] =
         if paths:
             raw_fm = textio.read_text(ipath, strict=False) if os.path.isfile(ipath) else ""
             mapping, _body, _err = frontmatter.try_parse(raw_fm)
-            current_allowed_roots = containment._as_list(mapping.get("allowed_roots")) if mapping else []
+            current_allowed_roots = (
+                containment._as_list(mapping.get("read_roots"))
+                + containment._as_list(mapping.get("allowed_roots"))
+            ) if mapping else []
             current_write_scope = containment._as_list(mapping.get("write_scope")) if mapping else []
             b_root = binding_root(repo_root)
             grant, rejected = planscope.split_grantable(

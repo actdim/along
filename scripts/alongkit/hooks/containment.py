@@ -36,13 +36,14 @@ if __name__ == "__main__":
         "Run: along hook verify   (or: python scripts/along_exec.py hook verify)"
     )
 
+import json
 import os
 import re
 import tempfile
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .. import frontmatter, repo, session, textio
+from .. import frontmatter, hostconfig, repo, session, textio
 from .adapters.normalize import SEARCH_TOOLS, SHELL_TOOLS, WRITE_TOOLS
 from .models import HookEvent
 
@@ -102,6 +103,62 @@ def _as_list(value: Any) -> List[str]:
     return []
 
 
+def _is_unsafe_write_root(canon_path: str, home_dir: str) -> bool:
+    """True when `canon_path` is the home directory, an ancestor of home, or a filesystem root."""
+    if not canon_path:
+        return True
+    if os.path.dirname(canon_path) == canon_path:
+        return True
+    home_canon = canonical(home_dir)
+    if is_within(home_canon, canon_path):
+        return True
+    return False
+
+
+def _harness_write_roots(runtime: Optional[str], home_dir: str) -> List[str]:
+    """Runtime-scoped user-level writable directories (never repo-local files).
+
+    - `claude`: `~/.claude/settings.json` -> `permissions.additionalDirectories`
+    - `codex`: `~/.codex/config.toml` -> `sandbox_workspace_write.writable_roots` (via stdlib `tomllib`)
+    """
+    rt = (runtime or "").strip().lower()
+    raw_dirs: List[str] = []
+    if rt in ("claude", "claudecode", "claude-code"):
+        settings_path = os.path.join(home_dir, ".claude", "settings.json")
+        if os.path.isfile(settings_path):
+            try:
+                data = json.loads(textio.read_text(settings_path, strict=False))
+                if isinstance(data, dict):
+                    perms = data.get("permissions")
+                    if isinstance(perms, dict):
+                        raw_dirs.extend(_as_list(perms.get("additionalDirectories")))
+            except (OSError, ValueError, TypeError):
+                pass
+    elif rt in ("codex", "openaicodex", "openai-codex", "openai"):
+        config_path = os.path.join(home_dir, ".codex", "config.toml")
+        if os.path.isfile(config_path):
+            try:
+                import tomllib
+            except ImportError:
+                tomllib = None  # Python 3.10 fallback until task--require-python-311 lands
+            if tomllib is not None:
+                try:
+                    with open(config_path, "rb") as fh:
+                        data = tomllib.load(fh)
+                    if isinstance(data, dict):
+                        sww = data.get("sandbox_workspace_write")
+                        if isinstance(sww, dict):
+                            raw_dirs.extend(_as_list(sww.get("writable_roots")))
+                except (OSError, ValueError, TypeError):
+                    pass
+    out: List[str] = []
+    for item in raw_dirs:
+        s = item.strip()
+        if s and (s.startswith("~") or os.path.isabs(s)):
+            out.append(canonical(s))
+    return out
+
+
 @dataclass
 class ContainmentPolicy:
     root: str                                   # canonical workspace root
@@ -110,6 +167,8 @@ class ContainmentPolicy:
     denied_roots: List[str] = field(default_factory=list)
     write_scope: List[str] = field(default_factory=list)   # empty: whole workspace
     on_violation: str = "auto"
+    builtin_write_roots: List[str] = field(default_factory=list)
+    write_denied_roots: List[str] = field(default_factory=list)
 
     def can_write(self, path: str) -> bool:
         path = canonical(path)
@@ -119,6 +178,10 @@ class ContainmentPolicy:
             if not self.write_scope:
                 return True
             return any(is_within(path, s) for s in self.write_scope)
+        if any(is_within(path, b) for b in self.builtin_write_roots):
+            return True
+        if any(is_within(path, wd) for wd in self.write_denied_roots):
+            return False
         return any(is_within(path, w) for w in self.write_roots)
 
     def can_read(self, path: str) -> bool:
@@ -127,7 +190,10 @@ class ContainmentPolicy:
             return False
         if is_within(path, self.root):
             return True
-        return any(is_within(path, r) for r in self.write_roots + self.read_roots)
+        return any(
+            is_within(path, r)
+            for r in self.builtin_write_roots + self.write_roots + self.read_roots
+        )
 
     def is_secret(self, path: str) -> bool:
         return any(is_within(path, d) for d in self.denied_roots)
@@ -169,20 +235,31 @@ def issue_scope(repo_root: str, session_key: Optional[str] = None) -> Tuple[List
     if session_key:
         binding = session.load_binding(repo_root, session_key)
         if binding:
-            extra_dirs = _as_list(binding.get("extra_working_dirs") or binding.get("working_directories") or binding.get("allowed_roots"))
+            extra_dirs = (
+                _as_list(binding.get("extra_working_dirs"))
+                + _as_list(binding.get("working_directories"))
+                + _as_list(binding.get("read_roots"))
+                + _as_list(binding.get("allowed_roots"))
+            )
             roots += [canonical(p, ctx) for p in extra_dirs]
 
     if active:
         state = session.load_state(ctx, active)
         if state:
-            extra_dirs = _as_list(state.get("extra_working_dirs") or state.get("allowed_roots") or state.get("working_directories"))
+            extra_dirs = (
+                _as_list(state.get("extra_working_dirs"))
+                + _as_list(state.get("working_directories"))
+                + _as_list(state.get("read_roots"))
+                + _as_list(state.get("allowed_roots"))
+            )
             roots += [canonical(p, ctx) for p in extra_dirs]
             extra_writes = _as_list(state.get("extra_write_scope") or state.get("write_scope"))
             scope += [canonical(p, ctx) for p in extra_writes]
 
-    env_roots = os.environ.get("ALONG_EXTRA_WORKING_DIRS") or os.environ.get("ALONG_ALLOWED_ROOTS")
-    if env_roots:
-        roots += [canonical(p.strip(), ctx) for p in env_roots.split(os.pathsep) if p.strip()]
+    for env_key in ("ALONG_EXTRA_WORKING_DIRS", "ALONG_READ_ROOTS", "ALONG_ALLOWED_ROOTS"):
+        env_roots = os.environ.get(env_key)
+        if env_roots:
+            roots += [canonical(p.strip(), ctx) for p in env_roots.split(os.pathsep) if p.strip()]
 
     issues_dir = os.path.join(repo.state_dir(ctx), "ISSUES")
     if not os.path.isdir(issues_dir):
@@ -202,37 +279,89 @@ def issue_scope(repo_root: str, session_key: Optional[str] = None) -> Tuple[List
             continue
         if not mapping or mapping.get("status") != "in-progress":
             continue
-        roots += [canonical(p, ctx) for p in _as_list(mapping.get("allowed_roots"))]
+        roots += [canonical(p, ctx) for p in _as_list(mapping.get("read_roots")) + _as_list(mapping.get("allowed_roots"))]
         scope += [canonical(p, ctx) for p in _as_list(mapping.get("write_scope"))]
     if scope and canonical(ctx) != canonical(repo_root):
         scope.append(canonical(ctx))
     return roots, scope
 
 
+def session_write_roots(repo_root: str, session_key: Optional[str] = None) -> List[str]:
+    """Explicit external `write_roots` from session binding/state and `ALONG_WRITE_ROOTS`.
+
+    Never reads `write_roots` from issue frontmatter (anti-self-escalation boundary).
+    """
+    ctx, active = session.resolve_bound(repo_root, session_key)
+    writes: List[str] = []
+    if session_key:
+        binding = session.load_binding(repo_root, session_key)
+        if binding:
+            writes += [canonical(p, ctx) for p in _as_list(binding.get("write_roots"))]
+    if active:
+        state = session.load_state(ctx, active)
+        if state:
+            writes += [canonical(p, ctx) for p in _as_list(state.get("write_roots"))]
+    env_writes = os.environ.get("ALONG_WRITE_ROOTS")
+    if env_writes:
+        writes += [canonical(p.strip(), ctx) for p in env_writes.split(os.pathsep) if p.strip()]
+    return writes
+
+
 def build_policy(repo_root: str, options: Optional[Dict[str, Any]] = None,
                  conversation_id: Optional[str] = None, home: Optional[str] = None,
                  temp_dir: Optional[str] = None,
-                 session_key: Optional[str] = None) -> ContainmentPolicy:
-    """Policy from built-in defaults, gate options and the session's in-progress issue."""
+                 session_key: Optional[str] = None,
+                 workspace_roots: Optional[Sequence[str]] = None,
+                 runtime: Optional[str] = None) -> ContainmentPolicy:
+    """Policy from built-in defaults, host config, harness roots, gate options, and the bound issue."""
     opts = options or {}
     root = canonical(repo_root)
     home_dir = home or os.path.expanduser("~")
     issue_roots, issue_write = issue_scope(repo_root, session_key)
 
+    inherit_host_opt = opts.get("inherit_host")
+    inherit_override = False if inherit_host_opt is False else None
+    host_global_dir = os.path.join(home_dir, ".along") if home else None
+    host_read_roots, host_write_roots, _inherit = hostconfig.resolve_repo_containment(
+        root,
+        global_dir=host_global_dir,
+        inherit_host_override=inherit_override,
+    )
+
     brain = os.path.join(home_dir, *BRAIN_DIR)
     if conversation_id:
         brain = os.path.join(brain, conversation_id)
-    write_roots = [
+    builtin_write_roots = [
         canonical(temp_dir or tempfile.gettempdir()),
         canonical(brain),
         canonical(os.path.join(home_dir, *CLAUDE_PROJECTS_DIR)),
         canonical(os.path.join(home_dir, *CLAUDE_PLANS_DIR)),
     ]
-    read_roots = [canonical(os.path.join(home_dir, d)) for d in GLOBAL_READ_DIRS]
+
+    raw_write_roots: List[str] = []
+    raw_write_roots += [canonical(p) for p in host_write_roots]
+    raw_write_roots += session_write_roots(repo_root, session_key)
+    for ws_dir in (workspace_roots or ()):
+        if isinstance(ws_dir, str) and ws_dir.strip():
+            raw_write_roots.append(canonical(ws_dir, root))
+    raw_write_roots += _harness_write_roots(runtime, home_dir)
+
+    write_roots: List[str] = []
+    seen_writes = set()
+    for cand in raw_write_roots:
+        if cand in seen_writes or _is_unsafe_write_root(cand, home_dir):
+            continue
+        seen_writes.add(cand)
+        write_roots.append(cand)
+
+    global_read_dirs = [canonical(os.path.join(home_dir, d)) for d in GLOBAL_READ_DIRS]
+    read_roots = list(global_read_dirs)
     main = _worktree_main_checkout(root)
     if main:
         read_roots.append(canonical(main))
-    read_roots += [canonical(p, root) for p in _as_list(opts.get("allowed_roots")) + issue_roots]
+    read_roots += [canonical(p) for p in host_read_roots]
+    opt_read_roots = _as_list(opts.get("read_roots")) + _as_list(opts.get("allowed_roots"))
+    read_roots += [canonical(p, root) for p in opt_read_roots + issue_roots]
 
     declared_scope = _as_list(opts.get("write_scope")) + issue_write
     write_scope: List[str] = []
@@ -255,6 +384,8 @@ def build_policy(repo_root: str, options: Optional[Dict[str, Any]] = None,
         denied_roots=denied,
         write_scope=write_scope,
         on_violation=mode if mode in VIOLATION_MODES else "auto",
+        builtin_write_roots=builtin_write_roots,
+        write_denied_roots=global_read_dirs,
     )
 
 
@@ -338,5 +469,5 @@ def violations(event: HookEvent, policy: ContainmentPolicy, base: Optional[str] 
 
 __all__: Sequence[str] = (
     "ContainmentPolicy", "build_policy", "canonical", "is_within", "is_autonomous",
-    "issue_scope", "touched_paths", "violations", "AUTONOMOUS_ENV",
+    "issue_scope", "session_write_roots", "touched_paths", "violations", "AUTONOMOUS_ENV",
 )

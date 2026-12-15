@@ -188,6 +188,8 @@ Manages atomic issue files in `.along/ISSUES/` and recompiles the active board p
       - `--tags <t1,t2>`: Replaces tags with a comma-separated list.
       - `--title <title>`, `-t <title>`: Updates the issue title in frontmatter.
       - `--verify-tests {required,affected,scoped,none}`, `--verify-scope <name>`, `--verify-reason "<text>"`, `--verify-tracked-by <key>`, `--verify-checks <c1,c2>`, `--verify-clear`: Updates or clears the issue verify policy block.
+      - `--read-root <path>` (repeatable; alias `--allow-root`), `--write-scope <path>` (repeatable): Appends deduplicated paths to the issue's `read_roots` / `write_scope` frontmatter for `[gate: workspace-containment]`.
+      - `--clear-read-roots`, `--clear-write-scope`: Clears `read_roots` (and legacy `allowed_roots`) or `write_scope` from issue frontmatter.
     - Side-effects: Automatically recompiles `.along/ISSUES.md` board projection and synchronizes affected milestones.
   - `along issue show <slug> [--json]` (alias: `along issue get`): Displays detailed summary of an issue, including frontmatter metadata, priority, status, milestone, body excerpt, `verify` (frontmatter block) and `verify_effective` (effective policy description).
     - Options: `--json` outputs structured JSON payload.
@@ -223,7 +225,7 @@ Atomically marks an issue as `in-progress`, updates `updated: YYYY-MM-DD`, recom
   - `--approved`: Mark the plan approved at once (scripted and runner use only). Held to the same check as `along plan approve`: refused when the plan changed after the user's last message.
   - A plan approved ahead (ticket `plan_status: approved` with an approval logged by `along plan approve` on this machine) is used as is: the session starts in `execution` with "Using the approved plan in .along/ISSUES/<key>/plan.md" and no further approval. `approved` without a logged approval here (approved elsewhere, or written by hand) leaves the session in `planning` with a note to show the plan and ask; `needs-rework` does the same.
   - `--worktree`: Enforces git worktree workspace isolation. Verifies environment readiness, provisions an isolated worktree at `.along/worktrees/<slug>` on branch `along/<slug>`, links heavy dependencies (`node_modules`, `.venv`) via NTFS junctions on Windows or symlinks on POSIX, copies untracked configuration (`.env*`), and points agent execution to the worktree path.
-  - `--allow-root <path>` (repeatable): Adds `path` to the issue's `allowed_roots` frontmatter: extra read-only roots for `[gate: workspace-containment]` (for example a sibling contracts repository).
+  - `--read-root <path>` (repeatable; alias `--allow-root`): Adds `path` to the issue's `read_roots` frontmatter: extra read-only roots for `[gate: workspace-containment]` (for example a sibling contracts repository).
   - `--write-scope <path>` (repeatable): Adds `path` to the issue's `write_scope` frontmatter: once set, workspace writes are limited to these subfolders plus `.along/`.
 - **Usage**:
   ```bash

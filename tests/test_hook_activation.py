@@ -219,6 +219,57 @@ class TestHookProcess(_TempRoot):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn(b"destructive-command", done.stdout)
 
+    def test_multi_root_find_hook_root_and_preflight(self):
+        base = tempfile.mkdtemp(prefix="along-multi-root-")
+        try:
+            non_along = os.path.join(base, "tools")
+            repo_a = os.path.join(base, "repo_a")
+            repo_b = os.path.join(base, "repo_b")
+            for d in (non_along, repo_a, repo_b):
+                os.makedirs(d)
+            _along(repo_a)
+            _along(repo_b)
+
+            # Non-Along folder first in workspace_roots still resolves repo_a
+            resolved = repo.find_hook_root(cwd=non_along, workspace_roots=[non_along, repo_a])
+            self.assertTrue(repo._same_path(resolved, repo_a))
+
+            # Disjoint Along repos: target_path routes to repo_b; absent target_path routes to repo_a
+            resolved_b = repo.find_hook_root(
+                cwd=non_along,
+                workspace_roots=[non_along, repo_a, repo_b],
+                target_path=os.path.join(repo_b, "src", "x.py"),
+            )
+            self.assertTrue(repo._same_path(resolved_b, repo_b))
+
+            resolved_fallback = repo.find_hook_root(
+                cwd=non_along,
+                workspace_roots=[non_along, repo_a, repo_b],
+                target_path=None,
+            )
+            self.assertTrue(repo._same_path(resolved_fallback, repo_a))
+
+            # Preflight: read inside repo_b/src fast-allows; read inside repo_b/docs or non_along falls through
+            p_src = {
+                "toolCall": {"name": "view_file", "args": {"AbsolutePath": os.path.join(repo_b, "src", "x.py")}},
+                "workspacePaths": [non_along, repo_a, repo_b],
+            }
+            self.assertIsNotNone(hookpreflight.preflight(json.dumps(p_src), "antigravity", "PreToolUse"))
+
+            p_docs = {
+                "toolCall": {"name": "view_file", "args": {"AbsolutePath": os.path.join(repo_b, "docs", "INDEX.md")}},
+                "workspacePaths": [non_along, repo_a, repo_b],
+            }
+            self.assertIsNone(hookpreflight.preflight(json.dumps(p_docs), "antigravity", "PreToolUse"))
+
+            p_non_along = {
+                "toolCall": {"name": "view_file", "args": {"AbsolutePath": os.path.join(non_along, "readme.txt")}},
+                "workspacePaths": [non_along, repo_a],
+            }
+            self.assertIsNone(hookpreflight.preflight(json.dumps(p_non_along), "antigravity", "PreToolUse"))
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
+
 
 class TestPlanGate(_TempRoot):
     def setUp(self):

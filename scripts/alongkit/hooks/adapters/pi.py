@@ -203,12 +203,7 @@ class PiAdapter(BaseAdapter):
                     tool_args.setdefault("OldString", str(tool_args[key]))
                     break
 
-        workspace_root = str(
-            payload.get("cwd")
-            or payload.get("workspace_root")
-            or payload.get("workspaceRoot")
-            or ""
-        )
+        workspace_root, workspace_roots = normalize.extract_workspace_roots(payload)
         session_id = (
             payload.get("session_id")
             or payload.get("sessionId")
@@ -221,6 +216,7 @@ class PiAdapter(BaseAdapter):
             tool_name=tool_name,
             tool_args=tool_args,
             workspace_root=workspace_root,
+            workspace_roots=workspace_roots,
             runtime=self.runtime_name,
             conversation_id=conversation_id,
             raw_payload=payload,

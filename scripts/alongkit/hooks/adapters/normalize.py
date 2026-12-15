@@ -19,11 +19,69 @@ See [bug--claude-adapter-unmapped-tools].
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import replace
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from ..models import HookEvent
+
+#: Payload keys carrying a single workspace/working directory path.
+WORKSPACE_SINGLE_KEYS: Tuple[str, ...] = (
+    "cwd", "workspace_root", "workspaceRoot", "workdir",
+)
+
+#: Payload keys carrying a list of attached workspace/harness directories.
+WORKSPACE_LIST_KEYS: Tuple[str, ...] = (
+    "workspacePaths", "workspace_roots", "workspaceRoots",
+    "workspace_dirs", "working_directories",
+    "additional_directories", "additionalDirectories",
+)
+
+
+def extract_workspace_roots(
+    payload: Dict[str, Any],
+    tool_args: Optional[Dict[str, Any]] = None,
+    *,
+    prefer_list_primary: bool = False,
+) -> Tuple[str, List[str]]:
+    """Extract `(primary_workspace_root, deduplicated_workspace_roots)` from a hook payload.
+
+    Preserves adapter precedence (`prefer_list_primary=True` for Antigravity where
+    `workspacePaths[0]` is primary; `False` elsewhere where `cwd` is primary) while
+    retaining every attached harness folder in order.
+    """
+    single_vals: List[str] = []
+    for key in WORKSPACE_SINGLE_KEYS:
+        val = payload.get(key)
+        if isinstance(val, str) and val.strip():
+            single_vals.append(val.strip())
+    if tool_args:
+        for key in WORKSPACE_SINGLE_KEYS:
+            val = tool_args.get(key)
+            if isinstance(val, str) and val.strip():
+                single_vals.append(val.strip())
+
+    list_vals: List[str] = []
+    for key in WORKSPACE_LIST_KEYS:
+        raw = payload.get(key)
+        if isinstance(raw, (list, tuple)):
+            for item in raw:
+                if isinstance(item, str) and item.strip():
+                    list_vals.append(item.strip())
+        elif isinstance(raw, str) and raw.strip():
+            list_vals.append(raw.strip())
+
+    ordered_raw = (list_vals + single_vals) if prefer_list_primary else (single_vals + list_vals)
+    seen = set()
+    roots: List[str] = []
+    for item in ordered_raw:
+        key = os.path.normcase(os.path.normpath(os.path.expanduser(item)))
+        if key not in seen:
+            seen.add(key)
+            roots.append(item)
+    primary = roots[0] if roots else ""
+    return primary, roots
 
 WRITE_TOOLS: Tuple[str, ...] = (
     "write_to_file", "write_file", "replace_file_content", "edit_file", "patch_file", "create_file",

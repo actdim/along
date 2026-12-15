@@ -106,12 +106,9 @@ class AntigravityAdapter(BaseAdapter):
             tool_args.setdefault("OldString", tool_args["Target"])
         normalize.apply_multi_edit_content(tool_args)
 
-        workspace_root = ""
-        ws_paths = payload.get("workspacePaths", [])
-        if isinstance(ws_paths, list) and ws_paths:
-            workspace_root = str(ws_paths[0])
-        elif payload.get("cwd") or payload.get("workspace_root"):
-            workspace_root = str(payload.get("cwd") or payload.get("workspace_root") or "")
+        workspace_root, workspace_roots = normalize.extract_workspace_roots(
+            payload, prefer_list_primary=True
+        )
 
         subagent_id: Optional[str] = None
         subagent_role: Optional[str] = None
@@ -136,6 +133,7 @@ class AntigravityAdapter(BaseAdapter):
             tool_name=tool_name,
             tool_args=tool_args,
             workspace_root=workspace_root,
+            workspace_roots=workspace_roots,
             runtime=self.runtime_name,
             step_idx=payload.get("stepIdx"),
             conversation_id=payload.get("conversationId"),

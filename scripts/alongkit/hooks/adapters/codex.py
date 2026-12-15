@@ -211,13 +211,8 @@ class CodexAdapter(BaseAdapter):
                 tool_args.setdefault("CommandLine", tool_args[key])
                 break
 
-        # cwd, workspace_root, workdir -> workspace_root
-        workspace_root = ""
-        for key in ("cwd", "workspace_root", "workdir"):
-            val = payload.get(key) or tool_args.get(key)
-            if val:
-                workspace_root = str(val)
-                break
+        # cwd, workspace_root, workdir + workspace root lists
+        workspace_root, workspace_roots = normalize.extract_workspace_roots(payload, tool_args)
 
         # session_id, conversation_id, id -> conversation_id
         conversation_id: Optional[str] = None
@@ -232,6 +227,7 @@ class CodexAdapter(BaseAdapter):
             tool_name=tool_name,
             tool_args=tool_args,
             workspace_root=workspace_root,
+            workspace_roots=workspace_roots,
             runtime=self.runtime_name,
             conversation_id=conversation_id,
             raw_payload=payload,

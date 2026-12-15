@@ -45,10 +45,11 @@ def _wc_issue(ws, slug, status="in-progress", extra=""):
               f"---\nslug: {slug}\ntype: feat\nstatus: {status}\n{extra}---\n\n# {slug}\n")
 
 
-def _wc_event(tool, args=None, payload=None, conversation_id=None, workspace_root=""):
+def _wc_event(tool, args=None, payload=None, conversation_id=None, workspace_root="",
+              workspace_roots=None, runtime="claude-code"):
     return HookEvent(event_type=HookEventType.PRE_TOOL_USE, tool_name=tool, tool_args=args or {},
-                     workspace_root=workspace_root, runtime="claude-code",
-                     conversation_id=conversation_id, raw_payload=payload or {})
+                     workspace_root=workspace_root, workspace_roots=list(workspace_roots or []),
+                     runtime=runtime, conversation_id=conversation_id, raw_payload=payload or {})
 
 
 class _ContainmentFixture(unittest.TestCase):
@@ -274,6 +275,217 @@ class TestStartScopeFlags(unittest.TestCase):
             self.assertEqual(bad.returncode, 2)
         finally:
             shutil.rmtree(base, ignore_errors=True)
+
+    def test_start_read_root_and_issue_update_scope_flags(self):
+        base = tempfile.mkdtemp(prefix="along_wc_update_")
+        try:
+            ws = os.path.join(base, "ws")
+            os.makedirs(os.path.join(ws, ".along", "ISSUES"))
+            _wc_issue(ws, "demo", status="open")
+            subprocess.run(["git", "init", "-q", ws], check=True)
+            exec_py = os.path.join(SCRIPTS_DIR, "along_exec.py")
+            res = subprocess.run(
+                [sys.executable, exec_py, "start", "demo", "--read-root", "../contracts"],
+                cwd=ws, capture_output=True, text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            res2 = subprocess.run(
+                [sys.executable, exec_py, "issue", "update", "demo",
+                 "--read-root", "../shared", "--allow-root", "../contracts",
+                 "--write-scope", "packages/a"],
+                cwd=ws, capture_output=True, text=True,
+            )
+            self.assertEqual(res2.returncode, 0, res2.stderr + res2.stdout)
+            roots, scope = containment.issue_scope(ws)
+            self.assertEqual(
+                roots,
+                [containment.canonical("../contracts", ws), containment.canonical("../shared", ws)],
+            )
+            self.assertEqual(scope, [containment.canonical("packages/a", ws)])
+
+            res3 = subprocess.run(
+                [sys.executable, exec_py, "issue", "update", "demo",
+                 "--clear-read-roots", "--clear-write-scope"],
+                cwd=ws, capture_output=True, text=True,
+            )
+            self.assertEqual(res3.returncode, 0, res3.stderr + res3.stdout)
+            roots2, scope2 = containment.issue_scope(ws)
+            self.assertEqual((roots2, scope2), ([], []))
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
+
+
+class TestMultiRootAndHostContainment(_ContainmentFixture):
+    def setUp(self):
+        super().setUp()
+        from alongkit import hostconfig
+        hostconfig.clear_cache()
+        self.external = os.path.join(self.base, "external_tools")
+        self.shared_ro = os.path.join(self.base, "shared_ro")
+        os.makedirs(self.external)
+        os.makedirs(self.shared_ro)
+        self._along_home_patch = mock.patch.dict(os.environ, {"ALONG_HOME": os.path.join(self.home, ".along")})
+        self._along_home_patch.start()
+
+    def tearDown(self):
+        self._along_home_patch.stop()
+        from alongkit import hostconfig
+        hostconfig.clear_cache()
+        super().tearDown()
+
+    def _write_host_yaml(self, text: str):
+        from alongkit import hostconfig
+        _wc_write(os.path.join(self.home, ".along", "config.yaml"), text)
+        hostconfig.clear_cache()
+
+    def test_host_global_read_roots_and_per_repo_write_roots_exact_match(self):
+        ws_posix = self.ws.replace("\\", "/")
+        ext_posix = self.external.replace("\\", "/")
+        ro_posix = self.shared_ro.replace("\\", "/")
+        self._write_host_yaml(
+            "version: 1\n"
+            "containment:\n"
+            f'  read_roots: ["{ro_posix}"]\n'
+            "repos:\n"
+            f'  "{ws_posix}":\n'
+            "    containment:\n"
+            f'      write_roots: ["{ext_posix}"]\n'
+            "  ws:\n"
+            "    containment:\n"
+            f'      write_roots: ["{self.sibling.replace(os.sep, "/")}"]\n'
+        )
+        # Global read_roots: readable, not writable
+        self.assertIsNone(self.run_gate("view_file", {"file_path": os.path.join(self.shared_ro, "doc.md")}))
+        self.assertEqual(
+            self.run_gate("write_to_file", {"TargetFile": os.path.join(self.shared_ro, "doc.md")}).decision,
+            GateDecision.DENY,
+        )
+        # Per-repo exact canonical path write_roots: readable and writable
+        self.assertIsNone(self.run_gate("view_file", {"file_path": os.path.join(self.external, "a.py")}))
+        self.assertIsNone(self.run_gate("write_to_file", {"TargetFile": os.path.join(self.external, "a.py")}))
+        # Basename-only repo key ('ws') MUST NOT grant write_roots
+        self.assertEqual(
+            self.run_gate("write_to_file", {"TargetFile": os.path.join(self.sibling, "b.py")}).decision,
+            GateDecision.DENY,
+        )
+
+    def test_inherit_host_false_opts_out_of_global_read_roots(self):
+        ro_posix = self.shared_ro.replace("\\", "/")
+        self._write_host_yaml(
+            "version: 1\n"
+            "containment:\n"
+            f'  read_roots: ["{ro_posix}"]\n'
+        )
+        self.assertIsNone(self.run_gate("view_file", {"file_path": os.path.join(self.shared_ro, "doc.md")}))
+        res = self.run_gate(
+            "view_file",
+            {"file_path": os.path.join(self.shared_ro, "doc.md")},
+            options={"inherit_host": False},
+        )
+        self.assertEqual(res.decision, GateDecision.ASK)
+
+    def test_workspace_roots_grants_write_and_rejects_home_or_global_read_dirs(self):
+        # Attached external folder via HookEvent.workspace_roots is writable
+        self.assertIsNone(
+            self.run_gate(
+                "write_to_file",
+                {"TargetFile": os.path.join(self.external, "run.py")},
+                workspace_roots=[self.ws, self.external],
+            )
+        )
+        # Home directory or ~/.claude / ~/.along in workspace_roots MUST NOT allow writing global configs
+        res_claude = self.run_gate(
+            "write_to_file",
+            {"TargetFile": os.path.join(self.home, ".claude", "settings.json")},
+            workspace_roots=[self.ws, self.home, os.path.join(self.home, ".claude")],
+        )
+        self.assertEqual(res_claude.decision, GateDecision.DENY)
+        res_along = self.run_gate(
+            "write_to_file",
+            {"TargetFile": os.path.join(self.home, ".along", "config.yaml")},
+            workspace_roots=[self.ws, self.home, os.path.join(self.home, ".along")],
+        )
+        self.assertEqual(res_along.decision, GateDecision.DENY)
+
+    def test_repo_tracked_write_roots_ignored_anti_self_escalation(self):
+        # gates.yaml options write_roots must be ignored
+        res = self.run_gate(
+            "write_to_file",
+            {"TargetFile": os.path.join(self.external, "pwn.py")},
+            options={"write_roots": [self.external]},
+        )
+        self.assertEqual(res.decision, GateDecision.DENY)
+        # Issue frontmatter write_roots must be ignored
+        _wc_issue(self.ws, "esc", extra=f'write_roots: ["{self.external.replace(os.sep, "/")}"]\n')
+        res2 = self.run_gate("write_to_file", {"TargetFile": os.path.join(self.external, "pwn.py")})
+        self.assertEqual(res2.decision, GateDecision.DENY)
+        # Repo-local .claude/settings.json must NOT grant write_roots
+        _wc_write(
+            os.path.join(self.ws, ".claude", "settings.json"),
+            '{"permissions": {"additionalDirectories": ["' + self.external.replace("\\", "/") + '"]}}\n',
+        )
+        res3 = self.run_gate(
+            "write_to_file",
+            {"TargetFile": os.path.join(self.external, "pwn.py")},
+            runtime="claude",
+        )
+        self.assertEqual(res3.decision, GateDecision.DENY)
+
+    def test_runtime_scoped_user_harness_settings(self):
+        ext_posix = self.external.replace("\\", "/")
+        sib_posix = self.sibling.replace("\\", "/")
+        _wc_write(
+            os.path.join(self.home, ".claude", "settings.json"),
+            '{"permissions": {"additionalDirectories": ["' + ext_posix + '"]}}\n',
+        )
+        _wc_write(
+            os.path.join(self.home, ".codex", "config.toml"),
+            f'[sandbox_workspace_write]\nwritable_roots = ["{sib_posix}"]\n',
+        )
+        # Claude honors ~/.claude/settings.json, ignores ~/.codex/config.toml
+        self.assertIsNone(
+            self.run_gate("write_to_file", {"TargetFile": os.path.join(self.external, "c.py")}, runtime="claude")
+        )
+        self.assertEqual(
+            self.run_gate("write_to_file", {"TargetFile": os.path.join(self.sibling, "c.py")}, runtime="claude").decision,
+            GateDecision.DENY,
+        )
+        # Antigravity ignores ~/.claude/settings.json
+        self.assertEqual(
+            self.run_gate("write_to_file", {"TargetFile": os.path.join(self.external, "a.py")}, runtime="antigravity").decision,
+            GateDecision.DENY,
+        )
+        # Codex honors ~/.codex/config.toml (when tomllib is available on Python 3.11+)
+        try:
+            import tomllib  # noqa: F401
+            has_tomllib = True
+        except ImportError:
+            has_tomllib = False
+        if has_tomllib:
+            self.assertIsNone(
+                self.run_gate("write_to_file", {"TargetFile": os.path.join(self.sibling, "x.py")}, runtime="codex")
+            )
+            self.assertEqual(
+                self.run_gate("write_to_file", {"TargetFile": os.path.join(self.external, "x.py")}, runtime="codex").decision,
+                GateDecision.DENY,
+            )
+
+    def test_env_read_vs_write_separation(self):
+        with mock.patch.dict(os.environ, {"ALONG_EXTRA_WORKING_DIRS": self.sibling, "ALONG_WRITE_ROOTS": self.external}):
+            self.assertIsNone(self.run_gate("view_file", {"file_path": os.path.join(self.sibling, "r.py")}))
+            self.assertEqual(
+                self.run_gate("write_to_file", {"TargetFile": os.path.join(self.sibling, "r.py")}).decision,
+                GateDecision.DENY,
+            )
+            self.assertIsNone(self.run_gate("write_to_file", {"TargetFile": os.path.join(self.external, "w.py")}))
+
+    def test_read_roots_canonical_and_allowed_roots_alias(self):
+        opts = {"read_roots": ["../sibling"]}
+        self.assertIsNone(self.run_gate("view_file", {"file_path": os.path.join(self.sibling, "t.py")}, options=opts))
+        self.assertEqual(
+            self.run_gate("write_to_file", {"TargetFile": os.path.join(self.sibling, "t.py")}, options=opts).decision,
+            GateDecision.DENY,
+        )
 
 
 if __name__ == "__main__":

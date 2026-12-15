@@ -16,7 +16,7 @@ if __name__ == "__main__":
     )
 
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import functools
 import io
@@ -37,6 +37,7 @@ ALLOWED_TOP_LEVEL_KEYS: frozenset[str] = frozenset({
     "telemetry",
     "feedback",
     "context_roots",
+    "containment",
     "defaults",
     "service",
     "repos",
@@ -69,6 +70,9 @@ feedback:                      # along-feedback transports
     webhook: { enabled: false, url: "", headers: { Content-Type: application/json } }
 
 context_roots: []              # [{workspace: <dir>, root: <dir holding .along/>}]
+
+containment:                   # machine-wide read-only roots (absolute or ~/...); per-repo write_roots live under repos.<exact_path>.containment
+  read_roots: []
 
 defaults: {}                   # host operational defaults (rank "host-config"); along config set --scope host writes here
   # runtime: claude-code
@@ -127,6 +131,9 @@ DEFAULTS: Dict[str, Any] = {
         },
     },
     "context_roots": [],
+    "containment": {
+        "read_roots": [],
+    },
     "defaults": {},
     "service": {
         "host": "127.0.0.1",
@@ -147,6 +154,7 @@ DEFAULTS: Dict[str, Any] = {
 _MAPPING_SECTIONS: Tuple[str, ...] = (
     "telemetry",
     "feedback",
+    "containment",
     "defaults",
     "service",
     "repos",
@@ -187,6 +195,7 @@ class HostConfig:
     inference: Dict[str, Any]
     warnings: Tuple[str, ...]
     source: Literal["yaml", "legacy-json", "absent"]
+    containment: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -433,6 +442,52 @@ def _validate_service(val: Any, errors: List[str]) -> None:
                         errors.append(f"service.telegram.{lkey} must be a list.")
 
 
+def _is_abs_or_tilde(path: str) -> bool:
+    s = path.strip()
+    return bool(s) and (s.startswith("~") or os.path.isabs(s))
+
+
+def _validate_path_list(val: Any, prefix: str, errors: List[str]) -> None:
+    if val is None:
+        return
+    if not isinstance(val, Sequence) or isinstance(val, (str, bytes)):
+        errors.append(f"{prefix} must be a list of non-empty absolute or '~'-prefixed path strings.")
+        return
+    for idx, item in enumerate(val):
+        if not isinstance(item, str) or not item.strip():
+            errors.append(f"{prefix}[{idx}] must be a non-empty string.")
+        elif not _is_abs_or_tilde(item):
+            errors.append(f"{prefix}[{idx}] must be an absolute or '~'-prefixed path (got relative {item!r}).")
+
+
+def _validate_containment(
+    val: Any,
+    prefix: str,
+    errors: List[str],
+    *,
+    allow_write_roots: bool = False,
+    allow_inherit_host: bool = False,
+) -> None:
+    if val is None:
+        return
+    if not isinstance(val, Mapping):
+        errors.append(f"{prefix} must be a mapping.")
+        return
+    _validate_path_list(val.get("read_roots"), f"{prefix}.read_roots", errors)
+    _validate_path_list(val.get("allowed_roots"), f"{prefix}.allowed_roots", errors)
+    if "write_roots" in val and val["write_roots"] is not None:
+        if not allow_write_roots:
+            errors.append(
+                f"{prefix}.write_roots is not allowed globally; configure per-repo write_roots under "
+                "repos.<exact_path>.containment.write_roots."
+            )
+        else:
+            _validate_path_list(val.get("write_roots"), f"{prefix}.write_roots", errors)
+    if "inherit_host" in val and val["inherit_host"] is not None:
+        if not allow_inherit_host or not isinstance(val["inherit_host"], bool):
+            errors.append(f"{prefix}.inherit_host must be a boolean.")
+
+
 def _validate_repos(val: Any, errors: List[str]) -> None:
     if val is None:
         return
@@ -444,6 +499,14 @@ def _validate_repos(val: Any, errors: List[str]) -> None:
             errors.append(f"repos.{rkey} must be a mapping.")
         else:
             _validate_operational_block(rval, f"repos.{rkey}", errors)
+            if "containment" in rval:
+                _validate_containment(
+                    rval.get("containment"),
+                    f"repos.{rkey}.containment",
+                    errors,
+                    allow_write_roots=True,
+                    allow_inherit_host=True,
+                )
 
 
 def _validate_mapping_section(val: Any, name: str, errors: List[str]) -> None:
@@ -465,6 +528,7 @@ def validate_host_config(raw: Any) -> List[str]:
     _validate_telemetry(raw.get("telemetry"), errors)
     _validate_feedback(raw.get("feedback"), errors)
     _validate_context_roots(raw.get("context_roots"), errors)
+    _validate_containment(raw.get("containment"), "containment", errors)
     _validate_defaults(raw.get("defaults"), errors)
     _validate_service(raw.get("service"), errors)
     _validate_repos(raw.get("repos"), errors)
@@ -924,6 +988,7 @@ def load_host_config(
             inference=merged_absent["inference"],
             warnings=(),
             source="absent",
+            containment=merged_absent["containment"],
         )
 
     warnings: List[str] = []
@@ -967,6 +1032,7 @@ def load_host_config(
                 inference=merged["inference"],
                 warnings=tuple(warnings),
                 source="legacy-json",
+                containment=merged["containment"],
             )
 
         merged_absent = copy.deepcopy(DEFAULTS)
@@ -982,6 +1048,7 @@ def load_host_config(
             inference=merged_absent["inference"],
             warnings=tuple(warnings),
             source="absent",
+            containment=merged_absent["containment"],
         )
 
     if not migrate and os.path.isfile(json_path):
@@ -1027,7 +1094,69 @@ def load_host_config(
         inference=merged["inference"],
         warnings=tuple(warnings),
         source="yaml",
+        containment=merged["containment"],
     )
+
+
+def _extract_abs_paths(value: Any) -> List[str]:
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        return []
+    out: List[str] = []
+    for item in value:
+        if isinstance(item, str) and _is_abs_or_tilde(item):
+            out.append(item.strip())
+    return out
+
+
+def resolve_repo_containment(
+    repo_root: str,
+    hcfg: Optional[HostConfig] = None,
+    *,
+    global_dir: Optional[str] = None,
+    environ: Optional[Mapping[str, str]] = None,
+    inherit_host_override: Optional[bool] = None,
+) -> Tuple[List[str], List[str], bool]:
+    """Return `(read_roots, write_roots, inherit_host)` from `~/.along/config.yaml` for `repo_root`.
+
+    Per-repo `repos.<path>.containment` is matched strictly by exact canonical path (never by
+    basename or `default`/`*`) so unrelated repositories with the same folder name never
+    inherit another repository's external `write_roots`.
+    """
+    cfg = hcfg
+    if cfg is None:
+        try:
+            cfg = load_host_config(global_dir=global_dir, environ=environ, migrate=False)
+        except (HostConfigError, OSError, ValueError):
+            return [], [], True
+
+    target_canon = os.path.normcase(os.path.realpath(os.path.abspath(repo_root)))
+    repo_containment: Mapping[str, Any] = {}
+    if isinstance(cfg.repos, Mapping):
+        for raw_key, rval in cfg.repos.items():
+            if not isinstance(rval, Mapping):
+                continue
+            k_str = str(raw_key).strip()
+            if not k_str or k_str in ("default", "*") or not _is_abs_or_tilde(k_str):
+                continue
+            k_canon = os.path.normcase(os.path.realpath(os.path.abspath(os.path.expanduser(k_str))))
+            if k_canon == target_canon:
+                cand = rval.get("containment")
+                if isinstance(cand, Mapping):
+                    repo_containment = cand
+                break
+
+    inherit_host = repo_containment.get("inherit_host") is not False
+    if inherit_host_override is False:
+        inherit_host = False
+    read_roots: List[str] = []
+    if inherit_host and isinstance(cfg.containment, Mapping):
+        read_roots.extend(_extract_abs_paths(cfg.containment.get("read_roots")))
+        read_roots.extend(_extract_abs_paths(cfg.containment.get("allowed_roots")))
+    read_roots.extend(_extract_abs_paths(repo_containment.get("read_roots")))
+    read_roots.extend(_extract_abs_paths(repo_containment.get("allowed_roots")))
+
+    write_roots = _extract_abs_paths(repo_containment.get("write_roots"))
+    return read_roots, write_roots, inherit_host
 
 
 def edit_host_config(
@@ -1105,5 +1234,6 @@ __all__ = [
     "host_config_path",
     "load_host_config",
     "migrate_legacy_json",
+    "resolve_repo_containment",
     "validate_host_config",
 ]

@@ -416,9 +416,16 @@ def _evaluate_and_respond(
 
     effective_root = repo_root
     if not effective_root:
-        # The payload cwd is the shell's current directory; anchor on the session's project.
+        from alongkit.hooks import containment as hook_containment
+        touched = hook_containment.touched_paths(event)
+        target_path = touched[0][1] if touched else None
+        # The payload cwd is the shell's current directory; anchor across all workspace roots.
         effective_root = repo.find_hook_root(
-            event.workspace_root or os.getcwd(), os.environ.get("CLAUDE_PROJECT_DIR"))
+            event.workspace_root or os.getcwd(),
+            os.environ.get("CLAUDE_PROJECT_DIR"),
+            workspace_roots=event.workspace_roots,
+            target_path=target_path,
+        )
     if not effective_root:
         return _emit(hookpreflight.allow_response(runtime, event_name))
 

@@ -239,7 +239,7 @@ class DeepSeekHarnessAdapter(ClaudeCodeAdapter):
                     tool_args.setdefault("content", tool_args[key])
                     break
 
-        workspace_root = str(payload.get("cwd") or payload.get("workspace_root") or "")
+        workspace_root, workspace_roots = normalize.extract_workspace_roots(payload)
         session_id = payload.get("session_id") or payload.get("sessionId")
         conversation_id = str(session_id) if session_id else None
         self._event_type = effective_event_type
@@ -259,6 +259,7 @@ class DeepSeekHarnessAdapter(ClaudeCodeAdapter):
             tool_name=tool_name,
             tool_args=tool_args,
             workspace_root=workspace_root,
+            workspace_roots=workspace_roots,
             runtime=self.runtime_name,
             conversation_id=conversation_id,
             raw_payload=payload,

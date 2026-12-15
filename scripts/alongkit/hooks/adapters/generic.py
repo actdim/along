@@ -302,18 +302,8 @@ class GenericCliAdapter(BaseAdapter):
             elif "TargetFile" in tool_args and "CodeContent" in tool_args:
                 tool_name = "write_to_file"
 
-        # Extract workspace root
-        workspace_root = str(
-            payload.get("cwd")
-            or payload.get("workspace_root")
-            or payload.get("workspaceRoot")
-            or payload.get("workdir")
-            or ""
-        )
-        if not workspace_root:
-            ws_paths = payload.get("workspacePaths") or payload.get("workspace_roots") or []
-            if isinstance(ws_paths, list) and ws_paths:
-                workspace_root = str(ws_paths[0])
+        # Extract workspace root and attached workspace roots
+        workspace_root, workspace_roots = normalize.extract_workspace_roots(payload)
 
         session_id = (
             payload.get("session_id")
@@ -329,6 +319,7 @@ class GenericCliAdapter(BaseAdapter):
             tool_name=tool_name,
             tool_args=tool_args,
             workspace_root=workspace_root,
+            workspace_roots=workspace_roots,
             runtime=self.runtime_name,
             step_idx=payload.get("step_idx") or payload.get("stepIdx"),
             conversation_id=conversation_id,

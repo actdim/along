@@ -341,10 +341,13 @@ gates:
     description: "Keeps file, search and shell-cwd paths inside the workspace; writes outside are denied, reads outside undeclared roots ask (interactive) or are denied (autonomous)"
     event: PreToolUse
     tools: [write_to_file, write_file, replace_file_content, edit_file, patch_file, create_file, view_file, read_file, view_image, list_dir, list_directory, grep_search, grep, find_by_name, find_files, file_search, run_command, execute_command, bash, shell]
-    # Options (overridable in .along/rules/gates.yaml): allowed_roots, write_scope,
-    # on_violation (auto | ask | deny). See alongkit.hooks.containment.
-    allowed_roots: []
+    # Options (overridable in .along/rules/gates.yaml): read_roots (alias allowed_roots),
+    # write_scope, inherit_host (true | false), on_violation (auto | ask | deny).
+    # External write_roots are host/harness-only (~/.along/config.yaml repos.<exact_path>.containment).
+    # See alongkit.hooks.containment.
+    read_roots: []
     write_scope: []
+    inherit_host: true
     on_violation: auto
     rule:
       type: predicate

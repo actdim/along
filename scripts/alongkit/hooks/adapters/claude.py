@@ -130,7 +130,7 @@ class ClaudeCodeAdapter(BaseAdapter):
         if "command" in tool_args:
             tool_args.setdefault("CommandLine", tool_args["command"])
 
-        workspace_root = str(payload.get("cwd") or "")
+        workspace_root, workspace_roots = normalize.extract_workspace_roots(payload)
         session_id = payload.get("session_id")
         conversation_id = str(session_id) if session_id else None
         self._event_type = effective_event_type
@@ -159,6 +159,7 @@ class ClaudeCodeAdapter(BaseAdapter):
             tool_name=tool_name,
             tool_args=tool_args,
             workspace_root=workspace_root,
+            workspace_roots=workspace_roots,
             runtime=self.runtime_name,
             conversation_id=conversation_id,
             raw_payload=payload,

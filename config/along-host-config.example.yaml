@@ -15,6 +15,9 @@ feedback:                      # along-feedback transports
 
 context_roots: []              # [{workspace: <dir>, root: <dir holding .along/>}]
 
+containment:                   # machine-wide read-only roots (absolute or ~/...); per-repo write_roots live under repos.<exact_path>.containment
+  read_roots: []
+
 defaults: {}                   # host operational defaults (rank "host-config"); along config set --scope host writes here
   # runtime: claude-code
   # model: ""

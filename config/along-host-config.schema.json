@@ -63,6 +63,21 @@
         }
       }
     },
+    "containment": {
+      "type": "object",
+      "description": "Machine-wide read-only containment roots (absolute or ~-prefixed paths). Per-repo write_roots belong under repos.<exact_path>.containment.",
+      "properties": {
+        "read_roots": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "allowed_roots": {
+          "type": "array",
+          "description": "Backwards-compatible alias for read_roots.",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "defaults": {
       "type": "object",
       "properties": {
@@ -112,7 +127,29 @@
     },
     "repos": {
       "type": "object",
-      "additionalProperties": { "type": "object" }
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "containment": {
+            "type": "object",
+            "properties": {
+              "read_roots": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "allowed_roots": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "write_roots": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "inherit_host": { "type": "boolean" }
+            }
+          }
+        }
+      }
     },
     "legacy": {
       "type": "object",

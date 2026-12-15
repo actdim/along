@@ -502,6 +502,11 @@ def _issue_update(repo_root: str, args: List[str], today: str):
     parser.add_argument("--verify-tracked-by", default=None)
     parser.add_argument("--verify-checks", default=None)
     parser.add_argument("--verify-clear", action="store_true")
+    parser.add_argument("--read-root", action="append", default=[])
+    parser.add_argument("--allow-root", action="append", default=[])
+    parser.add_argument("--write-scope", action="append", default=[])
+    parser.add_argument("--clear-read-roots", action="store_true")
+    parser.add_argument("--clear-write-scope", action="store_true")
     parsed, extra = parser.parse_known_args(args[1:])
     check_unknown_args(extra, "along issue update")
 
@@ -568,6 +573,27 @@ def _issue_update(repo_root: str, args: List[str], today: str):
                 exit_code=2,
             )
         updates["verify"] = current_verify
+
+    fm_existing = issue.get("frontmatter") or {}
+    if parsed.clear_read_roots:
+        updates["read_roots"] = None
+        if "allowed_roots" in fm_existing:
+            updates["allowed_roots"] = None
+    else:
+        add_read_roots = [p for p in (parsed.read_root + parsed.allow_root) if p and str(p).strip()]
+        if add_read_roots:
+            cur_rr = fm_existing.get("read_roots") or []
+            cur_rr = [cur_rr] if isinstance(cur_rr, str) else [str(p) for p in cur_rr]
+            updates["read_roots"] = cur_rr + [p for p in add_read_roots if p not in cur_rr]
+
+    if parsed.clear_write_scope:
+        updates["write_scope"] = None
+    else:
+        add_write_scope = [p for p in parsed.write_scope if p and str(p).strip()]
+        if add_write_scope:
+            cur_ws = fm_existing.get("write_scope") or []
+            cur_ws = [cur_ws] if isinstance(cur_ws, str) else [str(p) for p in cur_ws]
+            updates["write_scope"] = cur_ws + [p for p in add_write_scope if p not in cur_ws]
 
     fpath, new_fm = entities.update_issue_frontmatter(repo_root, issue["slug"], updates)
     rel_path = repo.normalize_posix(repo.safe_relpath(fpath, repo_root))

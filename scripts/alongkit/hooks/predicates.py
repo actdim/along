@@ -308,7 +308,11 @@ def _bound_scope_covers(repo_root: str, key: Optional[str], rel_target: str) -> 
     fm = _issue_frontmatter(ctx, slug) if slug else None
     if not fm:
         return False
-    entries = containment._as_list(fm.get("write_scope")) + containment._as_list(fm.get("allowed_roots"))
+    entries = (
+        containment._as_list(fm.get("write_scope"))
+        + containment._as_list(fm.get("read_roots"))
+        + containment._as_list(fm.get("allowed_roots"))
+    )
     target = containment.canonical(os.path.join(repo_root, rel_target))
     return any(containment.is_within(target, containment.canonical(e, ctx)) for e in entries)
 
@@ -2620,19 +2624,26 @@ def check_workspace_containment(event: HookEvent, repo_root: str, options: Optio
     if not repo_root:
         return None
     from . import containment
-    policy = containment.build_policy(repo_root, options, conversation_id=event.conversation_id,
-                                      session_key=event_session_key(event))
+    policy = containment.build_policy(
+        repo_root,
+        options,
+        conversation_id=event.conversation_id,
+        session_key=event_session_key(event),
+        workspace_roots=event.workspace_roots,
+        runtime=event.runtime,
+    )
     base = event.workspace_root or repo_root
     bad = containment.violations(event, policy, base=base)
     if not bad:
         return None
     access, path = bad[0]
     what = {"write": "Write", "read": "Read", "cwd": "Shell working directory"}[access]
-    hint = ("declare it in allowed_roots (.along/rules/gates.yaml, issue frontmatter, "
-            "or 'along start <slug> --allow-root <path>')")
+    hint = ("declare it in read_roots (alias allowed_roots) via ~/.along/config.yaml, "
+            ".along/rules/gates.yaml, issue frontmatter, or 'along start <slug> --read-root <path>'")
     if access == "write":
-        hint = ("writes are limited to the workspace (and its write_scope), the temp dir and "
-                "runtime artifact dirs")
+        hint = ("writes are limited to the workspace (and its write_scope), configured external "
+                "write_roots (~/.along/config.yaml repos.<exact_path>.containment.write_roots or "
+                "harness workspace), the temp dir and runtime artifact dirs")
     reason = (f"Workspace containment violation [gate: workspace-containment]: {what} outside the "
               f"allowed scope: '{path}'. To allow it, {hint}.")
     if policy.is_secret(path):

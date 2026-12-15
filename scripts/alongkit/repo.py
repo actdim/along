@@ -302,25 +302,70 @@ def find_session_root(cwd: Optional[str] = None, project_dir: Optional[str] = No
     return find_repo_root(origin)
 
 
-def find_hook_root(cwd: Optional[str] = None, project_dir: Optional[str] = None) -> Optional[str]:
+def find_hook_root(
+    cwd: Optional[str] = None,
+    project_dir: Optional[str] = None,
+    workspace_roots: Optional[Iterable[str]] = None,
+    target_path: Optional[str] = None,
+) -> Optional[str]:
     """Along root a runtime hook evaluates against, or None when no Along context applies.
 
-    Like `find_session_root`, the session's project wins over the shell cwd; but only an
+    Like `find_session_root`, the session's project wins over the shell cwd; only an
     Along context counts (a real `.along/`, or a declared root), never a bare `AGENTS.md`
     or `.git`, so repositories that never adopted Along are left alone.
+
+    In multi-root workspaces (`workspace_roots`), inspects all attached folders instead of
+    stopping at the first one. When `target_path` is provided and lies inside a disjoint
+    Along context, routes to that enclosing context while preserving outer-repo precedence
+    for nested subprojects inside a single repo.
     """
-    origin = os.path.abspath(cwd or os.getcwd())
-    starts = []
+    origin = os.path.abspath(cwd or os.getcwd()) if (cwd or not workspace_roots) else ""
+    starts: List[str] = []
     if project_dir:
-        project = os.path.abspath(project_dir)
-        if os.path.isdir(project) and is_within(origin, project):
+        project = os.path.abspath(os.path.expanduser(project_dir))
+        if os.path.isdir(project) and (not origin or is_within(origin, project)):
             starts.append(project)
-    starts.append(origin)
+    if origin:
+        starts.append(origin)
+    if project_dir:
+        project = os.path.abspath(os.path.expanduser(project_dir))
+        if os.path.isdir(project) and project not in starts:
+            starts.append(project)
+    if workspace_roots:
+        for raw in workspace_roots:
+            if not raw or not str(raw).strip():
+                continue
+            cand = os.path.abspath(os.path.expanduser(str(raw).strip()))
+            if cand not in starts:
+                starts.append(cand)
+
+    ctx_roots: List[str] = []
+    seen_ctx = set()
     for start in starts:
         found = find_context(start)
         if found:
-            return found[0]
-    return None
+            key = os.path.normcase(canonical_path(found[0]))
+            if key not in seen_ctx:
+                seen_ctx.add(key)
+                ctx_roots.append(found[0])
+
+    if target_path and str(target_path).strip():
+        expanded = os.path.expanduser(str(target_path).strip())
+        if not os.path.isabs(expanded):
+            anchor = origin or (starts[0] if starts else os.getcwd())
+            expanded = os.path.join(anchor, expanded)
+        target_abs = os.path.abspath(expanded)
+        for ctx_root in ctx_roots:
+            if is_within(target_abs, ctx_root):
+                return ctx_root
+        if not ctx_roots:
+            target_dir = target_abs if os.path.isdir(target_abs) else os.path.dirname(target_abs)
+            if target_dir:
+                found_target = find_context(target_dir)
+                if found_target:
+                    return found_target[0]
+
+    return ctx_roots[0] if ctx_roots else None
 
 
 def find_state_dir(start_dir: Optional[str] = None) -> Optional[str]:

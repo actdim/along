@@ -4,6 +4,11 @@ All notable changes to this project, newest first.
 
 ## Unreleased
 
+### Features
+- **Multi-root workspace hook routing & host containment roots** (`feat--multi-root-workspace-and-containment`):
+  - Hook adapters (`antigravity`, `claude`, `codex`, `dsh`, `generic`/`opencode`, `pi`) and `hookpreflight` extract all attached harness folders into `HookEvent.workspace_roots`; `repo.find_hook_root`, `along_hook.py`, and `HookEngine` route disjoint multi-root workspaces by target path without dropping secondary Along repos.
+  - Added `~/.along/config.yaml` top-level `containment.read_roots` (machine-wide read-only) and exact-canonical-path `repos.<path>.containment` (`read_roots`, `write_roots`, `inherit_host`), runtime-scoped user-level Claude/Codex writable roots, anti-self-escalation isolation (repo-tracked files never grant `write_roots`), `GLOBAL_READ_DIRS` write protection, and `read_roots` canonical naming (with `allowed_roots` / `--allow-root` preserved as backwards-compatible aliases) across `along start` and `along issue update`.
+
 ### Breaking Changes
 - **Unified host config `~/.along/config.yaml` (breaking)**:
   - Consolidated `~/.along/config.json` and `~/.along/service.yaml` into one host YAML file `~/.along/config.yaml` (`config/along-host-config.example.yaml`, validated against `config/along-host-config.schema.json`), with secrets strictly in `~/.along/.env` referenced via `${env:NAME}` (literal secrets in YAML are refused).

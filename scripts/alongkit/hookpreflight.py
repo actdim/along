@@ -28,7 +28,7 @@ if __name__ == "__main__":
 
 import json
 import os
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import repo
 
@@ -42,11 +42,21 @@ READ_TOOLS: frozenset = frozenset({
 #: Payload keys naming the session's current directory, across runtimes.
 _CWD_KEYS = ("cwd", "workspace_root", "workspaceRoot", "workdir")
 
+#: Payload keys naming attached workspace/harness folder lists, across runtimes.
+_WORKSPACE_LIST_KEYS = (
+    "workspacePaths", "workspace_roots", "workspaceRoots",
+    "workspace_dirs", "working_directories",
+    "additional_directories", "additionalDirectories",
+)
+
 #: Tool argument keys naming the path a read or search targets.
 _PATH_KEYS = (
     "TargetFile", "target_file", "file_path", "FilePath", "Path", "notebook_path", "path",
     "AbsolutePath", "DirectoryPath", "SearchDirectory", "SearchPath", "Directory", "filename",
 )
+
+#: Tool argument keys naming a shell working directory.
+_SHELL_CWD_KEYS = ("Cwd", "cwd", "working_directory", "WorkingDirectory")
 
 #: Search tools whose `pattern`/`Pattern` may carry an absolute or `~` glob prefix.
 _SEARCH_TOOLS: frozenset = frozenset({
@@ -62,15 +72,54 @@ def _parse(raw_input: str) -> Optional[Dict[str, Any]]:
     return payload if isinstance(payload, dict) else None
 
 
+def payload_workspace_roots(payload: Dict[str, Any]) -> List[str]:
+    """Deduplicated list of all workspace/harness folders declared in `payload` (stdlib-only)."""
+    items: List[str] = []
+    for key in _CWD_KEYS:
+        val = payload.get(key)
+        if isinstance(val, str) and val.strip():
+            items.append(val.strip())
+    for list_key in _WORKSPACE_LIST_KEYS:
+        raw = payload.get(list_key)
+        if isinstance(raw, list):
+            for entry in raw:
+                if isinstance(entry, str) and entry.strip():
+                    items.append(entry.strip())
+        elif isinstance(raw, str) and raw.strip():
+            items.append(raw.strip())
+    seen = set()
+    out: List[str] = []
+    for item in items:
+        key = os.path.normcase(os.path.normpath(os.path.expanduser(item)))
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
+    return out
+
+
 def payload_cwd(payload: Dict[str, Any]) -> str:
     for key in _CWD_KEYS:
         if payload.get(key):
             return str(payload[key])
-    for list_key in ("workspacePaths", "workspace_roots"):
+    for list_key in _WORKSPACE_LIST_KEYS:
         paths = payload.get(list_key)
         if isinstance(paths, list) and paths:
             return str(paths[0])
     return ""
+
+
+def _target_path(payload: Dict[str, Any]) -> Optional[str]:
+    """First target file/directory path carried by the tool call, if any."""
+    _name, args = _tool(payload)
+    for key in _PATH_KEYS:
+        val = args.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    for key in _SHELL_CWD_KEYS:
+        val = args.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return None
 
 
 def _tool(payload: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
@@ -133,10 +182,17 @@ def preflight(raw_input: str, runtime: str, event_name: str,
     if payload is None:
         return None
     cwd = payload_cwd(payload)
+    ws_roots = payload_workspace_roots(payload)
+    target = _target_path(payload)
     if repo_root:
         root: Optional[str] = repo_root if repo.context_state_dir(repo_root) else None
     else:
-        root = repo.find_hook_root(cwd or os.getcwd(), project_dir)
+        root = repo.find_hook_root(
+            cwd or os.getcwd(),
+            project_dir,
+            workspace_roots=ws_roots,
+            target_path=target,
+        )
     if not root:
         return allow_response(runtime, event_name)
     if event_name == "PreToolUse" and is_workspace_read(payload, root, cwd):

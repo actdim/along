@@ -35,13 +35,13 @@ def _cli_approval_or_exit(repo_root: str, slug: str) -> str:
 
 def handle_start_command(repo_root: str, args: List[str]):
     if not args or args[0] in ("-h", "--help", "help"):
-        print("Usage: along start <slug> [--approved] [--worktree] [--profile <strict|standard|light>] [--allow-root <path>]... [--write-scope <path>]...")
+        print("Usage: along start <slug> [--approved] [--worktree] [--profile <strict|standard|light>] [--read-root <path>]... [--allow-root <path>]... [--write-scope <path>]...")
         print("  Atomically marks issue in-progress, initializes session blackboard, binds this")
         print("  agent session to the issue, and optionally creates an isolated worktree.")
         print("  The plan stays unapproved until the user approves it; --approved is for scripted runs.")
         print("  --profile sets the gate strictness profile (strict, standard, light) for this session.")
-        print("  --allow-root / --write-scope add to the issue's allowed_roots / write_scope")
-        print("  frontmatter, read by [gate: workspace-containment].")
+        print("  --read-root (alias --allow-root) / --write-scope add to the issue's read_roots /")
+        print("  write_scope frontmatter, read by [gate: workspace-containment].")
         return 0
 
     today = datetime.now().strftime("%Y-%m-%d")
@@ -58,7 +58,7 @@ def handle_start_command(repo_root: str, args: List[str]):
     else:
         profile_val = None
 
-    scope_flags: Dict[str, List[str]] = {"--allow-root": [], "--write-scope": []}
+    scope_flags: Dict[str, List[str]] = {"--read-root": [], "--allow-root": [], "--write-scope": []}
     i = 1
     while i < len(args):
         if args[i] in scope_flags:
@@ -244,11 +244,16 @@ def handle_start_command(repo_root: str, args: List[str]):
                         raise CommandError("\n".join(msg_lines), exit_code=1)
 
     updates: Dict[str, Any] = {"status": "in-progress", "updated": today}
-    for flag, key in (("--allow-root", "allowed_roots"), ("--write-scope", "write_scope")):
-        if scope_flags[flag]:
-            current = (issue.get("frontmatter") or {}).get(key) or []
-            current = [current] if isinstance(current, str) else [str(p) for p in current]
-            updates[key] = current + [p for p in scope_flags[flag] if p not in current]
+    read_root_args = scope_flags["--read-root"] + scope_flags["--allow-root"]
+    if read_root_args:
+        fm_existing = issue.get("frontmatter") or {}
+        current_rr = fm_existing.get("read_roots") or []
+        current_rr = [current_rr] if isinstance(current_rr, str) else [str(p) for p in current_rr]
+        updates["read_roots"] = current_rr + [p for p in read_root_args if p not in current_rr]
+    if scope_flags["--write-scope"]:
+        current_ws = (issue.get("frontmatter") or {}).get("write_scope") or []
+        current_ws = [current_ws] if isinstance(current_ws, str) else [str(p) for p in current_ws]
+        updates["write_scope"] = current_ws + [p for p in scope_flags["--write-scope"] if p not in current_ws]
     fpath, new_fm = entities.update_issue_frontmatter(repo_root, issue["slug"], updates)
     rel_path = repo.normalize_posix(repo.safe_relpath(fpath, repo_root))
     print(f"-> Marked issue in-progress: {rel_path}")

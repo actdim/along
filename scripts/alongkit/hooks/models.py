@@ -40,6 +40,7 @@ class HookEvent:
     tool_name: str = ""
     tool_args: Dict[str, Any] = field(default_factory=dict)
     workspace_root: str = ""
+    workspace_roots: List[str] = field(default_factory=list)
     runtime: str = "generic"
     step_idx: Optional[int] = None
     invocation_num: Optional[int] = None

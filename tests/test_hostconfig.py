@@ -262,5 +262,46 @@ class TestHostConfig(unittest.TestCase):
         self.assertTrue(any("repos" in e for e in errs))
 
 
+class TestHostContainmentValidation(unittest.TestCase):
+    def test_valid_containment_and_per_repo_containment(self):
+        raw = {
+            "version": 1,
+            "containment": {"read_roots": ["~/shared", "/opt/specs"]},
+            "repos": {
+                "/work/repo_a": {
+                    "containment": {
+                        "read_roots": ["/opt/extra"],
+                        "write_roots": ["/opt/tools"],
+                        "inherit_host": False,
+                    }
+                }
+            },
+        }
+        self.assertEqual(hostconfig.validate_host_config(raw), [])
+
+    def test_rejects_global_write_roots_and_relative_paths(self):
+        raw = {
+            "version": 1,
+            "containment": {
+                "read_roots": ["../relative"],
+                "write_roots": ["/opt/tools"],
+            },
+            "repos": {
+                "/work/repo_a": {
+                    "containment": {
+                        "write_roots": ["relative/dir"],
+                        "inherit_host": "no",
+                    }
+                }
+            },
+        }
+        errs = hostconfig.validate_host_config(raw)
+        joined = "\n".join(errs)
+        self.assertIn("containment.read_roots[0]", joined)
+        self.assertIn("containment.write_roots is not allowed globally", joined)
+        self.assertIn("repos./work/repo_a.containment.write_roots[0]", joined)
+        self.assertIn("repos./work/repo_a.containment.inherit_host", joined)
+
+
 if __name__ == "__main__":
     unittest.main()
