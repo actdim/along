@@ -45,3 +45,16 @@ service:                       # along daemon / dashboard service
   #     telegram_id: 123456789
 
 repos: {}                      # per-repo host overrides: <full path | dir basename | default>: {runtime, operators, ...}
+
+# inference:                   # host local inference endpoints (see docs/topic--local-inference.md)
+#   default: local
+#   endpoints:
+#     local:
+#       base_url: http://127.0.0.1:8080
+#       model: local
+#       context: 131072
+#       apis: [openai-chat, openai-responses, anthropic-messages]
+#       api_key_env: LLAMA_LOCAL_API_KEY
+#       health_path: /health
+#       ensure: ["llama-ensure", "qwen35-9b"]
+#       ensure_timeout: 300

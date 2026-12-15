@@ -152,11 +152,16 @@ class BaseRunner:
         env_passthrough: Optional[List[str]] = None,
         allow_adhoc: bool = False,
         effort: Optional[str] = None,
+        inference: Optional[Any] = None,
     ) -> None:
         self.repo_root = os.path.abspath(repo_root) if repo_root else (repo.find_repo_root() or os.getcwd())
         self.issue_slug = issue_slug
         self.run_id = str(run_id) if run_id is not None else uuid.uuid4().hex
-        self.model = _normalize_runner_opt(model)
+        self.inference = inference
+        norm_model = _normalize_runner_opt(model)
+        if norm_model is None and inference is not None:
+            norm_model = _normalize_runner_opt(getattr(inference, "model", None))
+        self.model = norm_model
         self.timeout = timeout
         self.binary_path = binary_path
         self.dry_run = bool(dry_run)
@@ -238,6 +243,45 @@ class BaseRunner:
                 f"ignoring effort='{self.effort}' (pass runtime-specific flags via args)\n"
             )
 
+    def _inference_args(self) -> List[str]:
+        if self.inference is None:
+            return []
+        raw_args = getattr(self.inference, "args", None)
+        return [str(a) for a in raw_args] if raw_args else []
+
+    def _inference_secret_keys(self) -> Set[str]:
+        if self.inference is None:
+            return set()
+        raw_secrets = getattr(self.inference, "secret_env", None)
+        return set(raw_secrets.keys()) if isinstance(raw_secrets, dict) else set()
+
+    def _inference_secret_values(self) -> Tuple[str, ...]:
+        if self.inference is None:
+            return ()
+        raw_secrets = getattr(self.inference, "secret_env", None)
+        if not isinstance(raw_secrets, dict):
+            return ()
+        return tuple(str(v) for v in raw_secrets.values() if v)
+
+    def _redact_env_mapping(self, mapping: Dict[str, str]) -> Dict[str, str]:
+        from .. import inference as inference_mod
+        secret_keys = self._inference_secret_keys()
+        secret_vals = self._inference_secret_values()
+        masked: Dict[str, str] = {}
+        for k, v in mapping.items():
+            if k in secret_keys:
+                masked[k] = "<redacted>"
+            else:
+                masked[k] = inference_mod.scrub_literal_secrets(str(v), secret_vals)
+        return masked
+
+    def _scrub_secret_literals(self, text: str) -> str:
+        vals = self._inference_secret_values()
+        if not vals:
+            return text
+        from .. import inference as inference_mod
+        return inference_mod.scrub_literal_secrets(text, vals)
+
     def build_command(self, prompt: Optional[str] = None) -> List[str]:
         """Construct the subprocess argument list for a headless run."""
         self._warn_unsupported_effort()
@@ -250,6 +294,7 @@ class BaseRunner:
         cmd = merge_args(cmd, r_args, self.VALUE_FLAGS)
         if self.extra_args:
             cmd = merge_args(cmd, self.extra_args, self.VALUE_FLAGS)
+        cmd.extend(self._inference_args())
         if not self.brief_via_stdin and prompt:
             cmd.append(prompt)
         return cmd
@@ -275,6 +320,13 @@ class BaseRunner:
         env["ALONG_OBSERVABILITY_SOURCES"] = f"{self.runtime}_runner,stdout_stream"
         if self.env_overrides:
             env.update(self.env_overrides)
+        if self.inference is not None:
+            inf_env = getattr(self.inference, "env", None)
+            if isinstance(inf_env, dict):
+                env.update({str(k): str(v) for k, v in inf_env.items()})
+            inf_secret = getattr(self.inference, "secret_env", None)
+            if isinstance(inf_secret, dict):
+                env.update({str(k): str(v) for k, v in inf_secret.items()})
         return env
 
     def parse_output(self, stdout: str, stderr: str, exit_code: int) -> Dict[str, Any]:
@@ -408,7 +460,11 @@ class BaseRunner:
                 return None
             try:
                 return handoff.write_transcript(
-                    self.repo_root, slug, effective_run_id, out_txt, err_txt
+                    self.repo_root,
+                    slug,
+                    effective_run_id,
+                    self._scrub_secret_literals(out_txt),
+                    self._scrub_secret_literals(err_txt),
                 )
             except OSError as exc:
                 print(
@@ -442,17 +498,20 @@ class BaseRunner:
 
             # 2. Handle dry-run preview
             if is_dry_run:
+                safe_cmd = [self._scrub_secret_literals(str(a)) for a in cmd]
+                safe_env = self._redact_env_mapping(env)
+                safe_overrides = self._redact_env_mapping(self.env_overrides or {})
                 dry_payload = {
                     "dry_run": True,
-                    "command": cmd,
+                    "command": safe_cmd,
                     "role": role,
                     "runtime": self.runtime,
                     "model": effective_model,
                     "effort": effective_effort,
                     "timeout": effective_timeout,
                     "stdin_bytes": len(brief.encode("utf-8")) if self.brief_via_stdin else 0,
-                    "env": env,
-                    "env_overrides": self.env_overrides or {},
+                    "env": safe_env,
+                    "env_overrides": safe_overrides,
                 }
                 stdout = json.dumps(dry_payload, indent=2)
                 stderr = ""
@@ -588,7 +647,9 @@ class BaseRunner:
                 else:
                     outcome = "done" if exit_code == 0 else "fail"
 
-            text_val = str(parsed.get("text") or "")
+            stdout = self._scrub_secret_literals(stdout)
+            stderr = self._scrub_secret_literals(stderr)
+            text_val = self._scrub_secret_literals(str(parsed.get("text") or ""))
 
             # 7. Collect changed files
             after_git = self._snapshot_git_status()
@@ -598,6 +659,8 @@ class BaseRunner:
 
             # 8. Check for handoff note
             effective_note = handoff_note or parsed.get("handoff_note")
+            if isinstance(effective_note, str):
+                effective_note = self._scrub_secret_literals(effective_note)
             if persist_run and not effective_note:
                 note_path = handoff.get_handoff_path(self.repo_root, slug)
                 if os.path.isfile(note_path):

@@ -68,6 +68,7 @@ class DeepSeekHarnessRunner(BaseRunner):
         timeout_seconds: Optional[Union[int, float]] = None,
         allow_adhoc: bool = False,
         effort: Optional[str] = None,
+        inference: Optional[Any] = None,
     ) -> None:
         raw_timeout = timeout if timeout is not None else timeout_seconds
         if raw_timeout is None:
@@ -88,6 +89,7 @@ class DeepSeekHarnessRunner(BaseRunner):
             env_passthrough=env_passthrough,
             allow_adhoc=allow_adhoc,
             effort=effort,
+            inference=inference,
         )
         self.brief_via_stdin = bool(brief_via_stdin)
         self.timeout_seconds = raw_timeout

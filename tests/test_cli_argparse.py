@@ -34,6 +34,7 @@ from alongkit import proc
 from alongkit.commands import (
     config,
     decision,
+    inference as inference_cmd,
     issue,
     milestone,
     scratch,
@@ -96,6 +97,10 @@ class TestCliArgparse(unittest.TestCase):
             (["config", "show", "--unknown"], "along config show"),
             (["config", "set", "--unknown"], "along config set"),
             (["config", "unset", "--unknown"], "along config unset"),
+            # inference
+            (["inference", "show", "--unknown"], "along inference show"),
+            (["inference", "ensure", "--unknown"], "along inference ensure"),
+            (["inference", "env", "--runtime", "claude", "--unknown"], "along inference env"),
         ]
 
         for argv, expected_prog in cases:
@@ -129,6 +134,7 @@ class TestCliArgparse(unittest.TestCase):
 
         parsers = {
             "config": config.build_parser(),
+            "inference": inference_cmd.build_parser(),
             "issue": issue.build_parser(),
             "milestone": milestone.build_parser(),
             "session": session.build_parser(),
@@ -168,6 +174,7 @@ class TestCliArgparse(unittest.TestCase):
         skill_files = glob.glob(os.path.join(REPO_ROOT, "skills", "*", "SKILL.md"))
         parsers = {
             "config": config.build_parser(),
+            "inference": inference_cmd.build_parser(),
             "issue": issue.build_parser(),
             "milestone": milestone.build_parser(),
             "session": session.build_parser(),

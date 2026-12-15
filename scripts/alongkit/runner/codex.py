@@ -24,6 +24,7 @@ class CodexRunner(BaseRunner):
     default_binary: str = "codex"
     cli_version: str = "0.158.0"
     brief_via_stdin: bool = True
+    SUPPORTED_STAGE_OPTIONS = frozenset({"inference"})
 
     RUNTIME_ENV_ALLOW: Set[str] = {
         "OPENAI_API_KEY",
@@ -68,6 +69,7 @@ class CodexRunner(BaseRunner):
         cmd = merge_args(cmd, r_args, self.VALUE_FLAGS)
         if self.extra_args:
             cmd = merge_args(cmd, self.extra_args, self.VALUE_FLAGS)
+        cmd.extend(self._inference_args())
         cmd.append("-")
         return cmd
 

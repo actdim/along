@@ -48,6 +48,7 @@ ROUTERS = {
     "telemetry": ["status", "flush"],
     "status": [],
     "config": ["show", "set", "unset"],
+    "inference": ["show", "ensure", "env"],
     "doctor": ["entities"],
 }
 

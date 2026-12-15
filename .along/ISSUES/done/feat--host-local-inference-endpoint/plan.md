@@ -254,3 +254,13 @@ and passes `OPENCODE_CONFIG=<path>` instead.
   with a sentinel test.
 - `merge_args` dropping Codex `-c`: inference args are appended after merging; tested.
 - Deleting the Qwen2.5-Coder file is irreversible: last in Step 1, after the operator confirms in chat.
+
+## Revision 2 (2026-12-15T16:44:59Z, along plan revise)
+
+Reason: Align plan with along run CLI command, LLMHost folder rename, and verified Pi/Qwen3.5 findings
+
+### Revision 3 corrections (applied during execution)
+- Host launcher directory renamed from `D:\Tools\LlamaCPP` to `D:\Tools\LLMHost`, authorized under `[gate: multi-root-workspace-and-containment]` via `~/.along/config.yaml`.
+- CLI execution command corrected from `along ops` to `along run` (`scripts/along_exec.py` routes `"run"` -> `scripts/alongkit/commands/ops.py` `handle_run_command`).
+- Empirical check confirmed `pi 1.8.0` ignores `OPENAI_BASE_URL` for custom models; `pi` is refused with `InferenceUnsupported` and `feat--pi-custom-endpoint-support` filed.
+- Patched Qwen3.5 template (`models\qwen3.5-chat-template.jinja`) handles mid-conversation `system`/`developer` messages.

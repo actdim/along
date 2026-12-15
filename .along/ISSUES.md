@@ -1,7 +1,6 @@
 # Active Issues
 
 ## Active
-- [ ] `(feat)` [host-local-inference-endpoint](ISSUES/feat--host-local-inference-endpoint.md) - plan approved
 - [ ] `(spike)` [acp-runtime-hook-parity](ISSUES/spike--acp-runtime-hook-parity.md) - plan approved
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 
@@ -53,6 +52,7 @@
 - [ ] `(feat)` [operational-assets-and-playbooks](ISSUES/feat--operational-assets-and-playbooks.md)
 - [ ] `(feat)` [orchestrator-delegated-subagents](ISSUES/feat--orchestrator-delegated-subagents.md)
 - [ ] `(feat)` [per-model-rework-metrics](ISSUES/feat--per-model-rework-metrics.md)
+- [ ] `(feat)` [pi-custom-endpoint-support](ISSUES/feat--pi-custom-endpoint-support.md)
 - [ ] `(feat)` [planning-fields-and-ordering-gates](ISSUES/feat--planning-fields-and-ordering-gates.md)
 - [ ] `(feat)` [run-telemetry-projection](ISSUES/feat--run-telemetry-projection.md)
 - [ ] `(feat)` [session-commit-binding](ISSUES/feat--session-commit-binding.md)
@@ -73,8 +73,8 @@
 
 ## Done (recent)
 - [x] `(feat)` [multi-root-workspace-and-containment](ISSUES/done/feat--multi-root-workspace-and-containment.md)
+- [x] `(feat)` [host-local-inference-endpoint](ISSUES/done/feat--host-local-inference-endpoint.md)
 - [x] `(feat)` [explicit-runtime-config-and-cli](ISSUES/done/feat--explicit-runtime-config-and-cli.md)
 - [x] `(debt)` [unified-host-config-yaml](ISSUES/done/debt--unified-host-config-yaml.md)
 - [x] `(bug)` [scratch-restart-and-denial-dedup](ISSUES/done/bug--scratch-restart-and-denial-dedup.md)
-- [x] `(bug)` [gate-issue-prefix-missing-spike](ISSUES/done/bug--gate-issue-prefix-missing-spike.md)
-<!-- 401 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 402 older completed issue(s) archived in .along/ISSUES/done/ -->

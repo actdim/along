@@ -31,6 +31,7 @@ from alongkit.commands import (
     handle_gates_command,
     handle_git_command,
     handle_history_command,
+    handle_inference_command,
     handle_issue_command,
     handle_lint_command,
     handle_milestone_command,
@@ -123,6 +124,7 @@ Lifecycle Commands (project hooks):
 Entity Management Commands:
   status         Instant terminal summary of repository state, active issues, and recent sessions
   config         Inspect or set operational runtime, model, and effort defaults (show|set|unset)
+  inference      Inspect, ensure, or emit environment for host local inference endpoints (show|ensure|env)
   doctor         Validate .along/ structure, .gitattributes, and ADR headers (--entities for entity graph; --entities --fix drops dangling milestone fields)
   start          Mark issue in-progress, initialize blackboard, bind this agent session [--approved] [--worktree]
   plan draft     [<slug>]  Scaffold or validate .along/ISSUES/<key>/plan.md and set plan_status: needs-approval
@@ -326,6 +328,7 @@ def main():
     native_routers = {
         "status": handle_status_command,
         "config": handle_config_command,
+        "inference": handle_inference_command,
         "doctor": handle_doctor_command,
         "telemetry": handle_telemetry_command,
         "issue": handle_issue_command,

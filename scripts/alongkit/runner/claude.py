@@ -25,6 +25,7 @@ class ClaudeCodeRunner(BaseRunner):
     default_binary: str = "claude"
     cli_version: str = "2.1.228"
     brief_via_stdin: bool = True
+    SUPPORTED_STAGE_OPTIONS = frozenset({"inference"})
 
     RUNTIME_ENV_ALLOW: Set[str] = {
         "ANTHROPIC_API_KEY",
@@ -68,6 +69,7 @@ class ClaudeCodeRunner(BaseRunner):
         cmd = merge_args(cmd, r_args, self.VALUE_FLAGS)
         if self.extra_args:
             cmd = merge_args(cmd, self.extra_args, self.VALUE_FLAGS)
+        cmd.extend(self._inference_args())
         return cmd
 
     def parse_output(self, stdout: str, stderr: str, exit_code: int) -> Dict[str, Any]:

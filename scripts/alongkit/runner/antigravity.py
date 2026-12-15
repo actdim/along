@@ -48,6 +48,7 @@ class AntigravityRunner(BaseRunner):
         env_passthrough: Optional[List[str]] = None,
         allow_adhoc: bool = False,
         effort: Optional[str] = None,
+        inference: Optional[Any] = None,
     ) -> None:
         super().__init__(
             repo_root=repo_root,
@@ -63,6 +64,7 @@ class AntigravityRunner(BaseRunner):
             env_passthrough=env_passthrough,
             allow_adhoc=allow_adhoc,
             effort=effort,
+            inference=inference,
         )
         self.otel_endpoint = otel_endpoint
 

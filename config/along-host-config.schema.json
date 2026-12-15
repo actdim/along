@@ -157,7 +157,45 @@
     },
     "inference": {
       "type": "object",
-      "description": "Local inference endpoint definitions (owned by host-local-inference-endpoint)."
+      "description": "Host local inference endpoint descriptors.",
+      "properties": {
+        "default": { "type": "string", "minLength": 1 },
+        "endpoints": {
+          "type": "object",
+          "patternProperties": {
+            "^[a-z0-9][a-z0-9_-]*$": {
+              "type": "object",
+              "required": ["base_url", "model", "context", "apis"],
+              "properties": {
+                "base_url": { "type": "string", "pattern": "^https?://" },
+                "model": { "type": "string", "minLength": 1 },
+                "context": { "type": "integer", "minimum": 1 },
+                "apis": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "enum": ["openai-chat", "openai-responses", "anthropic-messages"]
+                  }
+                },
+                "api_key_env": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "health_path": { "type": "string", "pattern": "^/" },
+                "ensure": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "ensure_timeout": { "type": "number", "exclusiveMinimum": 0 }
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

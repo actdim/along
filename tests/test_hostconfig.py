@@ -303,5 +303,56 @@ class TestHostContainmentValidation(unittest.TestCase):
         self.assertIn("repos./work/repo_a.containment.inherit_host", joined)
 
 
+class TestHostInferenceValidation(unittest.TestCase):
+    def test_valid_inference_config_accepted(self) -> None:
+        raw = {
+            "version": 1,
+            "inference": {
+                "default": "local",
+                "endpoints": {
+                    "local": {
+                        "base_url": "http://127.0.0.1:8080",
+                        "model": "local",
+                        "context": 131072,
+                        "apis": ["openai-chat", "openai-responses", "anthropic-messages"],
+                        "api_key_env": "LLAMA_LOCAL_API_KEY",
+                        "health_path": "/health",
+                        "ensure": ["ensure-tool", "qwen35-9b"],
+                        "ensure_timeout": 300,
+                    }
+                },
+            },
+        }
+        self.assertEqual(hostconfig.validate_host_config(raw), [])
+
+    def test_invalid_inference_fields_rejected(self) -> None:
+        raw = {
+            "version": 1,
+            "inference": {
+                "default": "missing-ep",
+                "endpoints": {
+                    "Bad Name": {"base_url": "ftp://localhost", "model": "", "context": 0, "apis": []},
+                    "good-ep": {
+                        "base_url": "http://127.0.0.1:8080",
+                        "model": "m",
+                        "context": -5,
+                        "apis": ["bogus-api"],
+                        "health_path": "health",
+                        "ensure": "not-a-list.ps1",
+                        "ensure_timeout": 0,
+                    },
+                },
+            },
+        }
+        errs = "\n".join(hostconfig.validate_host_config(raw))
+        self.assertIn("inference.endpoints key 'Bad Name'", errs)
+        self.assertIn("inference.default 'missing-ep'", errs)
+        self.assertIn("inference.endpoints.good-ep.context", errs)
+        self.assertIn("inference.endpoints.good-ep.apis[0]", errs)
+        self.assertIn("inference.endpoints.good-ep.health_path", errs)
+        self.assertIn("inference.endpoints.good-ep.ensure", errs)
+        self.assertIn("inference.endpoints.good-ep.ensure_timeout", errs)
+
+
 if __name__ == "__main__":
     unittest.main()

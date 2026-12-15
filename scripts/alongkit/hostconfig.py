@@ -101,6 +101,19 @@ service:                       # along daemon / dashboard service
   #     telegram_id: 123456789
 
 repos: {}                      # per-repo host overrides: <full path | dir basename | default>: {runtime, operators, ...}
+
+# inference:                   # host local inference endpoints (see docs/topic--local-inference.md)
+#   default: local
+#   endpoints:
+#     local:
+#       base_url: http://127.0.0.1:8080
+#       model: local
+#       context: 131072
+#       apis: [openai-chat, openai-responses, anthropic-messages]
+#       api_key_env: LLAMA_LOCAL_API_KEY
+#       health_path: /health
+#       ensure: ["llama-ensure", "qwen35-9b"]
+#       ensure_timeout: 300
 """
 
 DEFAULTS: Dict[str, Any] = {
@@ -509,6 +522,98 @@ def _validate_repos(val: Any, errors: List[str]) -> None:
                 )
 
 
+_INFERENCE_ENDPOINT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+INFERENCE_APIS: Tuple[str, ...] = ("openai-chat", "openai-responses", "anthropic-messages")
+
+
+def _validate_inference_endpoint(name: str, ep: Any, errors: List[str]) -> None:
+    prefix = f"inference.endpoints.{name}"
+    if not isinstance(ep, Mapping):
+        errors.append(f"{prefix} must be a mapping.")
+        return
+
+    base_url = ep.get("base_url")
+    if not isinstance(base_url, str) or not base_url.strip():
+        errors.append(f"{prefix}.base_url must be a non-empty http(s):// URL string.")
+    else:
+        from urllib.parse import urlsplit
+        parts = urlsplit(base_url.strip())
+        if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+            errors.append(f"{prefix}.base_url must be an http(s):// URL with host, got {base_url!r}.")
+
+    model = ep.get("model")
+    if not isinstance(model, str) or not model.strip():
+        errors.append(f"{prefix}.model must be a non-empty string.")
+
+    context = ep.get("context")
+    if not _is_int(context) or context <= 0:
+        errors.append(f"{prefix}.context must be a positive integer.")
+
+    apis = ep.get("apis")
+    if not isinstance(apis, Sequence) or isinstance(apis, (str, bytes)) or not apis:
+        errors.append(f"{prefix}.apis must be a non-empty list of wire API names.")
+    else:
+        for idx, item in enumerate(apis):
+            if not isinstance(item, str) or item not in INFERENCE_APIS:
+                errors.append(
+                    f"{prefix}.apis[{idx}] must be one of {list(INFERENCE_APIS)}, got {item!r}."
+                )
+
+    if "health_path" in ep and ep["health_path"] is not None:
+        hp = ep["health_path"]
+        if not isinstance(hp, str) or not hp.startswith("/"):
+            errors.append(f"{prefix}.health_path must be a string starting with '/'.")
+
+    if "ensure" in ep and ep["ensure"] is not None:
+        ens = ep["ensure"]
+        if isinstance(ens, (str, bytes)) or not isinstance(ens, Sequence) or len(ens) == 0:
+            errors.append(f"{prefix}.ensure must be a non-empty argv list of strings (no shell string).")
+        else:
+            for idx, arg in enumerate(ens):
+                if not isinstance(arg, str) or not arg.strip():
+                    errors.append(f"{prefix}.ensure[{idx}] must be a non-empty string.")
+
+    if "ensure_timeout" in ep and ep["ensure_timeout"] is not None:
+        et = ep["ensure_timeout"]
+        if not _is_number(et) or et <= 0:
+            errors.append(f"{prefix}.ensure_timeout must be a positive number.")
+
+
+def _validate_inference(val: Any, errors: List[str]) -> None:
+    if val is None:
+        return
+    if not isinstance(val, Mapping):
+        errors.append("inference must be a mapping.")
+        return
+    if not val:
+        return
+
+    endpoints = val.get("endpoints")
+    if endpoints is not None and not isinstance(endpoints, Mapping):
+        errors.append("inference.endpoints must be a mapping.")
+        return
+
+    ep_names: set[str] = set()
+    if isinstance(endpoints, Mapping):
+        for raw_name, ep in endpoints.items():
+            if not isinstance(raw_name, str) or not _INFERENCE_ENDPOINT_RE.match(raw_name):
+                errors.append(
+                    f"inference.endpoints key {raw_name!r} must match ^[a-z0-9][a-z0-9_-]*$."
+                )
+                continue
+            ep_names.add(raw_name)
+            _validate_inference_endpoint(raw_name, ep, errors)
+
+    if "default" in val and val["default"] is not None:
+        default_name = val["default"]
+        if not isinstance(default_name, str) or not default_name.strip():
+            errors.append("inference.default must be a non-empty endpoint name.")
+        elif default_name not in ep_names:
+            errors.append(
+                f"inference.default '{default_name}' must name an existing entry under inference.endpoints."
+            )
+
+
 def _validate_mapping_section(val: Any, name: str, errors: List[str]) -> None:
     if val is not None and not isinstance(val, Mapping):
         errors.append(f"{name} must be a mapping.")
@@ -533,7 +638,7 @@ def validate_host_config(raw: Any) -> List[str]:
     _validate_service(raw.get("service"), errors)
     _validate_repos(raw.get("repos"), errors)
     _validate_mapping_section(raw.get("legacy"), "legacy", errors)
-    _validate_mapping_section(raw.get("inference"), "inference", errors)
+    _validate_inference(raw.get("inference"), errors)
 
     for dotted, bad_val in check_env_var_names(raw):
         errors.append(

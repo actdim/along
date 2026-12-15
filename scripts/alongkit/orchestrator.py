@@ -1192,6 +1192,7 @@ class PipelineOrchestrator:
         self.execution_log: List[Dict[str, Any]] = []
         self._active_process: Optional[subprocess.Popen] = None
         self._env_map = envcfg.load_env_vars(repo_root=self.repo_root, extra_dirs=(self.config_dir,))
+        self._ensured_endpoints: Dict[str, Any] = {}
 
         if resolved_cp_path:
             self.checkpoint_file: Optional[str] = resolved_cp_path
@@ -1523,6 +1524,20 @@ class PipelineOrchestrator:
         excerpt = source_text[max(0, matches[-1].start() - 120): matches[-1].end() + 240].strip()
         return False, f"Stage returned VERDICT: FAIL ({excerpt})"
 
+    def _resolve_stage_inference(self, stage: Dict[str, Any], runtime: str) -> Any:
+        from . import inference as inference_mod
+        raw_inf = stage.get("inference")
+        ep_arg = None if raw_inf is True else str(raw_inf).strip()
+        ep = inference_mod.resolve(ep_arg)
+        if ep.name in self._ensured_endpoints:
+            ensured_ep = self._ensured_endpoints[ep.name]
+        else:
+            ensured_ep = inference_mod.ensure(ep)
+            self._ensured_endpoints[ep.name] = ensured_ep
+        merged_env = dict(service_config.load_service_env(repo_root=self.repo_root))
+        merged_env.update(self._env_map)
+        return inference_mod.runtime_launch(runtime, ensured_ep, env_map=merged_env)
+
     def _instantiate_stage_runner(
         self,
         stage: Dict[str, Any],
@@ -1564,6 +1579,8 @@ class PipelineOrchestrator:
         }
         if stage.get("base_url"):
             runner_kwargs["base_url"] = str(stage["base_url"])
+        if stage.get("inference"):
+            runner_kwargs["inference"] = self._resolve_stage_inference(stage, runtime)
 
         if not self.runner_factory and runtime in ("antigravity", "agy"):
             from .runner.antigravity import AntigravityRunner
@@ -1592,12 +1609,16 @@ class PipelineOrchestrator:
             runner_cls = AntigravityRunner if runtime in ("antigravity", "agy") else RUNNER_MAP.get(runtime)
             if runner_cls is None:
                 continue
-            for option in ("base_url",):
+            for option in ("base_url", "inference"):
                 if stage.get(option) and option not in runner_cls.SUPPORTED_STAGE_OPTIONS:
                     return (
                         f"Stage '{stage.get('id')}': option '{option}' is not supported by runtime "
                         f"'{runtime}'"
                     )
+            if stage.get("base_url") and stage.get("inference"):
+                return (
+                    f"Stage '{stage.get('id')}': options 'base_url' and 'inference' are mutually exclusive"
+                )
         return None
 
     def _detect_run_needs_input(self, rc: int, out_txt: str, err_txt: str) -> Tuple[bool, str]:
@@ -1681,6 +1702,7 @@ class PipelineOrchestrator:
     def run(self) -> Dict[str, Any]:
         """Execute all configured pipeline stages sequentially with bounded on_fail loops."""
         run_start = time.monotonic()
+        self._ensured_endpoints = {}
         stages = list(self.config.get("stages") or [])
         id_to_index = {str(st["id"]): idx for idx, st in enumerate(stages)}
         attempt_counts: Dict[str, int] = {}

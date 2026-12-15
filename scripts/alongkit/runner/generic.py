@@ -39,6 +39,7 @@ class GenericCliRunner(BaseRunner):
         env_passthrough: Optional[List[str]] = None,
         allow_adhoc: bool = False,
         effort: Optional[str] = None,
+        inference: Optional[Any] = None,
     ) -> None:
         super().__init__(
             repo_root=repo_root,
@@ -54,6 +55,7 @@ class GenericCliRunner(BaseRunner):
             env_passthrough=env_passthrough,
             allow_adhoc=allow_adhoc,
             effort=effort,
+            inference=inference,
         )
         self.command_template = list(command_template) if command_template is not None else None
         self.stdout_lines: List[str] = []

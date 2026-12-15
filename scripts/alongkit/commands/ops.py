@@ -247,6 +247,9 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
             elif arg in ("--binary", "-b") and i + 1 < len(sub_args):
                 binary = sub_args[i + 1]
                 i += 2
+            elif arg == "--inference" or arg.startswith("--inference="):
+                sys.stderr.write("[Along Error] runtime 'antigravity' has no custom endpoint support.\n")
+                return 2
             elif arg in ("-h", "--help", "help"):
                 print("Usage: along run antigravity [options] [-- <agent-args...>]")
                 print("Options:")
@@ -306,6 +309,8 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
         brief = "Execute assigned issue tasks."
         role = "implementer"
         base_url = None
+        use_inference = False
+        inference_name: Optional[str] = None
         pass_args: List[str] = []
 
         i = 0
@@ -351,6 +356,18 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
             elif arg in ("--base-url",) and i + 1 < len(sub_args):
                 base_url = sub_args[i + 1]
                 i += 2
+            elif arg == "--inference":
+                use_inference = True
+                if i + 1 < len(sub_args) and not sub_args[i + 1].startswith("-"):
+                    inference_name = sub_args[i + 1]
+                    i += 2
+                else:
+                    inference_name = None
+                    i += 1
+            elif arg.startswith("--inference="):
+                use_inference = True
+                inference_name = arg.split("=", 1)[1].strip() or None
+                i += 1
             elif arg in ("-h", "--help", "help"):
                 print(f"Usage: along run {target_subcmd} [options] [-- <extra-args...>]")
                 print("Options:")
@@ -364,6 +381,7 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
                 print("  -b, --binary <path>    Explicit path to CLI binary")
                 print("  -p, --brief <text>     Brief or prompt text for headless execution")
                 print("  -r, --role <name>      Role profile (scout, architect, implementer, reviewer)")
+                print("  --inference [<name>]   Use host local inference endpoint from ~/.along/config.yaml")
                 if supports_base_url:
                     print("  --base-url <url>       Local Ollama/vLLM base URL endpoint (OPENAI_BASE_URL)")
                 return 0
@@ -386,6 +404,32 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
             "allow_adhoc": allow_adhoc,
             "extra_args": pass_args,
         }
+        if use_inference and base_url:
+            sys.stderr.write("[Along Error] --inference and --base-url are mutually exclusive.\n")
+            return 2
+
+        if use_inference:
+            from alongkit import hostconfig, inference as inference_mod
+            if inference_mod.canonical_runtime_name(target_subcmd) not in inference_mod.RUNTIME_API_MAP:
+                sys.stderr.write(f"[Along Error] runtime '{target_subcmd}' has no custom endpoint support.\n")
+                return 2
+            try:
+                ep = inference_mod.resolve(inference_name)
+            except (hostconfig.HostConfigError, inference_mod.InferenceNotConfigured) as exc:
+                sys.stderr.write(f"[Along Error] {exc}\n")
+                return 2
+            try:
+                ep = inference_mod.ensure(ep)
+            except inference_mod.InferenceUnavailable as exc:
+                sys.stderr.write(f"[Along Error] {exc}\n")
+                return 1
+            try:
+                launch = inference_mod.runtime_launch(target_subcmd, ep)
+            except inference_mod.InferenceUnsupported as exc:
+                sys.stderr.write(f"[Along Error] {exc}\n")
+                return 2
+            runner_kwargs["inference"] = launch
+
         if base_url:
             if not supports_base_url:
                 sys.stderr.write(f"[Along Error] --base-url is not supported by runtime '{target_subcmd}'.\n")

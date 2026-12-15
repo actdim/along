@@ -77,7 +77,7 @@ chmod +x install.sh
 | Language & platform rule packs (`rules/`) | `<provider home>/rules/` | Copied over the destination, never replacing the directory. |
 | Engines and `alongkit/` | `~/.along/bin/` | The shared package travels with the engines. |
 | OpenCode commands | `~/.config/opencode/commands/along-*.md` | Generated from the same `SKILL.md` bodies. |
-| Default configuration | `~/.along/config.yaml` | Seeded only when absent (or unmigrated `config.json`); yours afterwards. |
+| Default configuration | `~/.along/config.yaml` | Seeded only when absent (or unmigrated `config.json`); yours afterwards (holds host defaults, containment roots, and `inference:` endpoints; see [Host Local Inference Endpoints](./topic--local-inference.md)). |
 | Install manifest | `~/.along/install-manifest.json` | Version, target homes, and every file the install wrote. |
 
 Both installers write exactly the same artifact set; `tests/test_installers.py` runs each

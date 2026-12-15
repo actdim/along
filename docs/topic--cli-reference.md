@@ -151,6 +151,21 @@ Inspects and configures operational execution defaults (`runtime`, `model`, `eff
   along config migrate
   ```
 
+### `along inference`
+Inspects, ensures, and exports launch environments for host local inference endpoints configured under `inference:` in `~/.along/config.yaml` (`scripts/alongkit/commands/inference.py`). Secret key values resolved from `api_key_env` are never printed or returned in JSON payloads.
+- **Subcommands**:
+  - `show [<name>] [--health] [--json]`: Display configured endpoints, `default` marker, `source`, and `api_key_env` status (`set` / `unset` / `none`). Health is probed only when `--health` is passed.
+  - `ensure [<name>] [--json]`: Check `health_path`; if unhealthy, execute the endpoint's `ensure` argv command, apply any single-line JSON descriptor overrides on stdout, and poll until healthy. Exits `0` on readiness, `1` if ensure/health fails, `2` if unconfigured or unknown endpoint.
+  - `env --runtime <claude|codex|opencode|pi> [<name>] [--format json|sh|ps1] [--no-ensure]`: Ensure endpoint readiness (unless `--no-ensure`) and emit environment overrides, `secret_refs` (never secret values), CLI `args`, and resolved `model`. Exits `2` for refused runtimes (including `pi`, `antigravity`, `deepseek`, `generic`) or when the endpoint lacks the runtime's wire API.
+- **Usage**:
+  ```bash
+  along inference show
+  along inference show --health --json
+  along inference ensure --json
+  along inference env --runtime claude --format ps1 --no-ensure
+  along inference env --runtime codex --format json --no-ensure
+  ```
+
 ### `along doctor`
 Validates repository compliance with the Along protocol. Audits `.along/` directory layout, `.gitattributes` merge drivers, and ADR header formatting.
 - **Host configuration section**: validates `~/.along/config.yaml` against `config/along-host-config.schema.json` (triggering lazy migration if only `config.json` is present), fails on YAML syntax errors, schema violations, or literal secrets (printing key paths only, never values), and warns on stale `config.json` alongside `config.yaml`, leftover `service.yaml|yml|json`, unknown top-level keys, or unmapped `legacy:` keys.
@@ -732,6 +747,7 @@ Parameters:
 - `--run-id <id>`: Set an explicit 32-character run ID for telemetry grouping.
 - `-e`, `--endpoint <url>`: Target OpenTelemetry OTLP/HTTP traces endpoint.
 - `-b`, `--binary <path>`: Explicit path to the Antigravity binary executable.
+- `--inference [<name>]`: Supported on `claude`, `codex`, and `opencode` runs (`along run <runtime> --inference [<name>]`); resolves `~/.along/config.yaml`, ensures readiness, injects runtime launch env/args, and refuses unsupported runtimes or missing APIs with exit `2`. Mutually exclusive with `--base-url`. See [Host Local Inference Endpoints](./topic--local-inference.md).
 
 #### 2. Lifecycle Command Proxy
 Intercepts shell commands, evaluating the `PreToolUse` shell gates (`cli_safety` warnings, `destructive_command`, commit gates) before executing:

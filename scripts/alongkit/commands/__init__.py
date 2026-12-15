@@ -20,6 +20,7 @@ from .decision import handle_decision_command
 from .doctor import handle_doctor_command
 from .env import handle_env_command
 from .gates import handle_gates_command, handle_git_command, handle_lint_command
+from .inference import handle_inference_command
 from .issue import handle_issue_command
 from .lifecycle import (
     handle_history_command,
@@ -54,6 +55,7 @@ __all__ = [
     "handle_gates_command",
     "handle_git_command",
     "handle_history_command",
+    "handle_inference_command",
     "handle_issue_command",
     "handle_lint_command",
     "handle_milestone_command",

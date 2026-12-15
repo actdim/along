@@ -39,7 +39,7 @@ class OpenCodeRunner(BaseRunner):
     cli_version: str = along_runtime.OPENCODE_MIN_VERSION
     brief_via_stdin: bool = False
     supports_base_url: bool = True
-    SUPPORTED_STAGE_OPTIONS = frozenset({"base_url"})
+    SUPPORTED_STAGE_OPTIONS = frozenset({"base_url", "inference"})
 
     RUNTIME_ENV_ALLOW: Set[str] = {
         "OPENAI_API_KEY",
@@ -68,6 +68,7 @@ class OpenCodeRunner(BaseRunner):
         env_passthrough: Optional[List[str]] = None,
         allow_adhoc: bool = False,
         effort: Optional[str] = None,
+        inference: Optional[Any] = None,
     ) -> None:
         super().__init__(
             repo_root=repo_root,
@@ -83,8 +84,9 @@ class OpenCodeRunner(BaseRunner):
             env_passthrough=env_passthrough,
             allow_adhoc=allow_adhoc,
             effort=effort,
+            inference=inference,
         )
-        self.base_url = base_url or os.environ.get("OPENAI_BASE_URL")
+        self.base_url = base_url or (os.environ.get("OPENAI_BASE_URL") if inference is None else None)
         self._checked_version: Optional[str] = None
         self._prompt_temp_file: Optional[str] = None
 
@@ -157,6 +159,7 @@ class OpenCodeRunner(BaseRunner):
         cmd = merge_args(cmd, r_args, self.VALUE_FLAGS)
         if self.extra_args:
             cmd = merge_args(cmd, self.extra_args, self.VALUE_FLAGS)
+        cmd.extend(self._inference_args())
         if prompt:
             if self._needs_prompt_file(prompt):
                 file_arg = self._prompt_temp_file or "<temp-prompt.md>"

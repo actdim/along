@@ -1,0 +1,115 @@
+---
+protocol: along
+slug: local-inference
+title: Host Local Inference Endpoints
+type: architecture
+created: 2026-12-15
+updated: 2026-12-15
+tags: [inference, local-llm, host-config, runners, orchestration, acp, testing]
+sources:
+  - path: scripts/alongkit/inference.py
+  - path: scripts/alongkit/hostconfig.py
+  - path: scripts/alongkit/commands/inference.py
+  - path: config/along-host-config.schema.json
+  - path: config/along-host-config.example.yaml
+  - path: tests/conformance/acp_probe.py
+  - path: tests/support/local_inference.py
+---
+
+# Host Local Inference Endpoints
+
+`alongkit.inference` lets host operators configure local or private model endpoints once in `~/.along/config.yaml` and route supported Along runtimes (`claude`, `codex`, `opencode`) cleanly without committing host paths, GPU parameters, or API keys to any repository.
+
+---
+
+## 1. System Topology & Overview
+
+Repositories using Along remain completely decoupled from how a host serves models (for example llama.cpp, Ollama, vLLM, or a dedicated model-host wrapper):
+
+- **"OpenAI-compatible" is not sufficient alone**: Claude Code speaks Anthropic Messages (`anthropic-messages`), Codex CLI speaks OpenAI Responses (`openai-responses`), and OpenCode speaks OpenAI Chat Completions (`openai-chat`). A single local gateway (such as `llama-server`) can serve all three on one port, so every endpoint declares its supported `apis` list explicitly and Along refuses runtimes whose wire API is missing.
+- **No secrets in YAML**: Endpoint descriptors never hold raw tokens (`api_key:` is rejected by `hostconfig.check_secrets`). When authentication is enabled, `api_key_env` names a variable whose value lives in `~/.along/.env` or the process environment. When absent or unset, Along supplies the non-secret placeholder `local-no-key`.
+
+---
+
+## 2. Core Components & Engine Implementation (`~/.along/config.yaml`)
+
+Define endpoints under `inference:` in `~/.along/config.yaml` (validated by `config/along-host-config.schema.json` and `hostconfig._validate_inference`):
+
+```yaml
+inference:
+  default: local
+  endpoints:
+    local:
+      base_url: http://127.0.0.1:8080        # base origin without trailing /v1
+      model: local                           # model identifier sent by runtimes
+      context: 131072                        # positive integer context length
+      apis: [openai-chat, openai-responses, anthropic-messages]
+      api_key_env: LLAMA_LOCAL_API_KEY       # optional env var name; secret lives in ~/.along/.env
+      health_path: /health                   # optional (default: /health)
+      ensure: ["llama-ensure", "qwen35-9b"]  # optional argv list (no shell strings)
+      ensure_timeout: 300                    # optional positive seconds (default: 300)
+```
+
+Validation rules:
+- Endpoint names match `^[a-z0-9][a-z0-9_-]*$`.
+- `default`, when set, must name an existing key in `inference.endpoints`.
+- `base_url` must be an `http://` or `https://` URL with host.
+- `model` must be a non-empty string; `context` a positive integer.
+- `apis` must be a non-empty subset of `{openai-chat, openai-responses, anthropic-messages}`.
+- `ensure`, when set, must be a non-empty argv list of non-empty strings (shell strings are rejected).
+- `health_path` must start with `/`; `ensure_timeout` must be a positive number.
+
+---
+
+## 3. Data Flow & Execution Workflow (`ensure` & Runtime Launch)
+
+When `along inference ensure [<name>]` (or `--inference`) runs:
+1. Along probes `GET <base_url><health_path>` (HTTP 2xx = healthy). Healthy endpoints return immediately without running `ensure`.
+2. If unhealthy and `ensure` is omitted, `InferenceUnavailable` is raised.
+3. Otherwise Along executes the `ensure` argv directly without a shell (`ensure_timeout` deadline).
+4. **JSON stdout descriptor override**: if the last non-empty stdout line from `ensure` is a JSON object, any present keys among `base_url`, `model`, `context`, `apis`, and `profile` override the static fields for this invocation so launchers can report the real context window of the active profile. All other stdout text is ignored; stderr is preserved (with secrets redacted) on errors.
+5. Along polls `health_path` every 2 seconds until 2xx within `ensure_timeout`.
+
+Launcher scripts typically accept requests without restarting when the requested profile is already healthy, and emit a single compact JSON line on stdout with diagnostics directed to stderr.
+
+---
+
+## 4. Invariants & Failure Modes (Runtime Mapping & Redaction)
+
+`inference.runtime_launch(runtime, endpoint, env_map)` computes a `Launch(env, secret_env, secret_refs, args, model)` object:
+
+| Runtime | Wire API Required | Injected Env / Args |
+| :--- | :--- | :--- |
+| `claude`, `claude-code` | `anthropic-messages` | `ANTHROPIC_BASE_URL=<base_url>`, `ANTHROPIC_AUTH_TOKEN` (via `secret_env` when `api_key_env` resolves), `ANTHROPIC_API_KEY=""`, `ANTHROPIC_MODEL` + family/subagent model vars = `<model>`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS=<context>`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `API_TIMEOUT_MS=600000` |
+| `codex` | `openai-responses` | `secret_env[api_key_env]` (or `ALONG_LOCAL_INFERENCE_KEY=local-no-key`), appended `-c` args: `model_provider=along-local`, `model_providers.along-local.{name,base_url=<base_url>/v1,wire_api=responses,env_key}`, `model_context_window=<context>` |
+| `opencode` | `openai-chat` | `OPENCODE_CONFIG_CONTENT` inline JSON declaring provider `along-local` (`@ai-sdk/openai-compatible`, `baseURL: <base_url>/v1`, `apiKey: "{env:<var>}"`, `models.<model>.limit`), `model: along-local/<model>` |
+| `pi`, `antigravity`, `deepseek`, `generic`, others | - | Refused with `InferenceUnsupported` (CLI exit code `2`) |
+
+*(Note: installed Pi CLI ignores `OPENAI_BASE_URL` for custom model identifiers; dedicated `models.json` / `LLAMA_BASE_URL` wiring is tracked separately.)*
+
+Secret safety:
+- `Launch.secret_env` is excluded from `repr(Launch)`, `str(Launch)`, and `along inference env` outputs (which emit `secret_refs` var names only).
+- `BaseRunner`, `along run --inference`, `PipelineOrchestrator`, and `tests/conformance/acp_probe.py` apply `secret_env` only to the spawned child process environment while masking dry-run payloads, run records, transcripts, and ACP fixtures as `<redacted>`.
+- `BaseRunner.build_command()` appends `Launch.args` after `merge_args()` so multiple Codex `-c` flags are preserved alongside role defaults.
+
+---
+
+## 5. CLI, Pipelines, ACP Probe & Live Tests
+
+- **Inspect / ensure / export env**:
+  - `along inference show [--health] [--json]`
+  - `along inference ensure [<name>] [--json]`
+  - `along inference env --runtime <rt> [<name>] [--format json|sh|ps1] [--no-ensure]`
+  See [Along CLI Command Reference](./topic--cli-reference.md).
+- **Direct runner execution**: `along run <runtime> --inference [<name>]` (`--inference` is mutually exclusive with `--base-url`).
+- **Pipelines**: Set `inference: true` or `inference: <name>` on agent stages (`ClaudeCodeRunner`, `CodexRunner`, `OpenCodeRunner`). `PipelineOrchestrator` ensures each referenced endpoint once per pipeline run and validates stage option compatibility up front. See [Multi-Runtime Orchestration](./topic--multi-runtime-orchestration.md).
+- **ACP conformance probe**: `python tests/conformance/acp_probe.py run --runtime claude --repo <path> --scenario create --inference local` (`--inference` is mutually exclusive with `--cmd`; for `codex`, `acp_probe` writes an isolated temporary `CODEX_HOME/config.toml` because `@agentclientprotocol/codex-acp` ignores `-c` CLI flags).
+- **Opt-in live tests**: Use `require_local_inference(runtime=...)` from `tests/support/local_inference.py`. Default `python .along/scripts/test.py` runs remain hermetic and skip live tests unless `ALONG_LIVE_INFERENCE=1` is set.
+
+---
+
+## 6. Model & Host Chat Template Guidance
+
+- **Agent loops**: Prefer dense ~9B GPU-resident weights with 128K context (`q8_0` KV cache), thinking/reasoning disabled (`--reasoning off`), and low sampling temperature (e.g. `0.2`) for reliable tool schemas and low latency.
+- **Plumbing smoke tests**: Lightweight CPU models (e.g. Qwen3.5-4B or Gemma-4-E2B at 32K context) verify wiring without tying up VRAM, though smaller weights are less reliable in multi-turn tool loops.
+- **Chat template caveat**: Headless agent CLIs (Claude Code, Codex) frequently inject mid-conversation `system` or `developer` messages during compaction and reminders. Standard upstream Qwen3.5 templates raise `System message must be at the beginning.`; apply a patched chat template in your host server configuration when using Qwen3.5 models.
