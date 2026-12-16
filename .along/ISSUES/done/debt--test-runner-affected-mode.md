@@ -3,14 +3,16 @@ protocol: along
 protocol_version: "4.9.1"
 slug: test-runner-affected-mode
 type: debt
-status: open
+status: done
+completed: 2026-12-16
 priority: medium
 created: 2026-12-12
-updated: 2026-12-12
+updated: 2026-12-16
 agent: claude-code
 tags: [tests, verify]
 blocked_by: []
 related: []
+plan_status: approved
 ---
 
 # Repo test.py ignores ALONG_ATTRIBUTED_FILES and always runs the full suite
@@ -31,6 +33,6 @@ Stop gate accepts, but the choice of files is then up to the agent.
 - REQ-2: When a changed file cannot be mapped, the runner MUST fall back to the full suite and say why.
 
 ## Acceptance Criteria
-- [ ] `along test` under an `affected` policy runs a subset when only test or probe files changed.
-- [ ] Fallback to the full suite is printed with the unmapped file.
-- [ ] Affected tests pass.
+- [x] `along test` under an `affected` policy runs a subset when only test or probe files changed.
+- [x] Fallback to the full suite is printed with the unmapped file.
+- [x] Affected tests pass.

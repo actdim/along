@@ -13,7 +13,6 @@
 - [ ] `(debt)` [daemon-run-record-retention](ISSUES/debt--daemon-run-record-retention.md)
 - [ ] `(debt)` [dashboard-retire-risk-spike-views](ISSUES/debt--dashboard-retire-risk-spike-views.md)
 - [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
-- [ ] `(debt)` [test-runner-affected-mode](ISSUES/debt--test-runner-affected-mode.md)
 - [ ] `(debt)` [test-temp-dir-leak](ISSUES/debt--test-temp-dir-leak.md)
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
 - [ ] `(debt)` [unified-repo-config-yaml](ISSUES/debt--unified-repo-config-yaml.md) - plan approved
@@ -74,9 +73,9 @@
 - [ ] `(task)` [require-python-311](ISSUES/task--require-python-311.md)
 
 ## Done (recent)
+- [x] `(debt)` [test-runner-affected-mode](ISSUES/done/debt--test-runner-affected-mode.md)
 - [x] `(feat)` [multi-root-workspace-and-containment](ISSUES/done/feat--multi-root-workspace-and-containment.md)
 - [x] `(feat)` [host-local-inference-endpoint](ISSUES/done/feat--host-local-inference-endpoint.md)
 - [x] `(bug)` [projection-protection-nested-subprojects](ISSUES/done/bug--projection-protection-nested-subprojects.md)
 - [x] `(feat)` [explicit-runtime-config-and-cli](ISSUES/done/feat--explicit-runtime-config-and-cli.md)
-- [x] `(debt)` [unified-host-config-yaml](ISSUES/done/debt--unified-host-config-yaml.md)
-<!-- 403 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 404 older completed issue(s) archived in .along/ISSUES/done/ -->
