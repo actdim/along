@@ -4,10 +4,15 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from unittest import mock
 
 if not os.environ.get("ALONG_TEST_RUNNER"):
     raise SystemExit(
@@ -117,9 +122,17 @@ class TestTestRunnerHelpers(unittest.TestCase):
 
 
 class TestTestRunnerSubprocessExecution(unittest.TestCase):
-    def _run_test_runner(self, args: list[str]) -> subprocess.CompletedProcess:
+    def _run_test_runner(
+        self,
+        args: list[str],
+        extra_env: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess:
         cmd = [sys.executable, TEST_SCRIPT] + args
         env = dict(os.environ, ALONG_TEST_RUNNER="1")
+        for key in ("ALONG_TEST_MODE", "ALONG_TEST_SCOPE", "ALONG_ATTRIBUTED_FILES"):
+            env.pop(key, None)
+        if extra_env:
+            env.update(extra_env)
         return subprocess.run(
             cmd,
             cwd=REPO_ROOT,
@@ -152,6 +165,233 @@ class TestTestRunnerSubprocessExecution(unittest.TestCase):
         res = self._run_test_runner(["test_cli_chdir.py", "-k", "nonexistent_pattern_12345"])
         self.assertNotEqual(res.returncode, 0, "test.py must exit non-zero when pattern matches 0 tests")
         self.assertIn("No tests collected", res.stdout + res.stderr)
+
+    def test_affected_mode_runs_subset_for_changed_test_and_probe(self):
+        fd, attr_path = tempfile.mkstemp(prefix="along-attr-test-", suffix=".txt")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(".along/ISSUES/debt--test-runner-affected-mode.md\n")
+                handle.write("tests/conformance/acp_probe.py\n")
+                handle.write("tests/test_cli_chdir.py\n")
+            res = self._run_test_runner(
+                ["-q"],
+                extra_env={
+                    "ALONG_TEST_MODE": "affected",
+                    "ALONG_ATTRIBUTED_FILES": attr_path,
+                },
+            )
+        finally:
+            if os.path.exists(attr_path):
+                os.unlink(attr_path)
+
+        combined = res.stdout + res.stderr
+        self.assertEqual(res.returncode, 0, f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}")
+        self.assertIn("-> [affected] Running ", combined)
+        self.assertIn("tests/test_acp_probe_logger.py", combined)
+        self.assertIn("tests/test_cli_chdir.py", combined)
+        self.assertIn("tests/test_alongkit.py", combined)
+        self.assertIn("tests/test_zz_hermetic_suite.py", combined)
+        self.assertNotIn("falling back to full suite", combined)
+
+    def test_explicit_cli_target_overrides_affected_mode(self):
+        res = self._run_test_runner(
+            ["tests/test_cli_chdir.py::TestCliChdir::test_chdir_chained"],
+            extra_env={
+                "ALONG_TEST_MODE": "affected",
+                "ALONG_ATTRIBUTED_FILES": "",
+            },
+        )
+        combined = res.stdout + res.stderr
+        self.assertEqual(res.returncode, 0, f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}")
+        self.assertIn("Ran 1 test", combined)
+        self.assertNotIn("falling back to full suite", combined)
+
+
+class TestAffectedModeResolution(unittest.TestCase):
+    """Unit tests for affected-mode file-to-test mapping [debt--test-runner-affected-mode]."""
+
+    def test_changed_test_files_include_self_and_guards(self):
+        targets, reason = test_runner._resolve_affected_tests(
+            REPO_ROOT,
+            ["tests/test_cli_chdir.py", ".along/ISSUES/debt--sample.md", ".along/ISSUES.md"],
+        )
+        self.assertEqual(reason, "")
+        self.assertIsNotNone(targets)
+        self.assertEqual(
+            targets,
+            [
+                "tests/test_alongkit.py",
+                "tests/test_cli_chdir.py",
+                "tests/test_zz_hermetic_suite.py",
+            ],
+        )
+
+    def test_changed_probe_file_maps_to_probe_test_and_guards(self):
+        targets, reason = test_runner._resolve_affected_tests(
+            REPO_ROOT,
+            ["tests/conformance/acp_probe.py"],
+        )
+        self.assertEqual(reason, "")
+        self.assertIsNotNone(targets)
+        self.assertIn("tests/test_acp_probe_logger.py", targets)
+        self.assertIn("tests/test_alongkit.py", targets)
+        self.assertIn("tests/test_zz_hermetic_suite.py", targets)
+        self.assertNotIn("tests/test_test_runner.py", targets)
+
+    def test_changed_test_runner_hook_maps_to_runner_test(self):
+        targets, reason = test_runner._resolve_affected_tests(
+            REPO_ROOT,
+            [".along/scripts/test.py"],
+        )
+        self.assertEqual(reason, "")
+        self.assertIsNotNone(targets)
+        self.assertEqual(
+            targets,
+            [
+                "tests/test_alongkit.py",
+                "tests/test_test_runner.py",
+                "tests/test_zz_hermetic_suite.py",
+            ],
+        )
+
+    def test_changed_doc_file_maps_to_doc_tests(self):
+        targets, reason = test_runner._resolve_affected_tests(
+            REPO_ROOT,
+            ["README.md"],
+        )
+        self.assertEqual(reason, "")
+        self.assertIsNotNone(targets)
+        self.assertIn("tests/test_sanitizer.py", targets)
+        self.assertIn("tests/test_alongkit.py", targets)
+        self.assertIn("tests/test_zz_hermetic_suite.py", targets)
+
+    def test_changed_script_module_maps_transitively_in_synthetic_repo(self):
+        tmp_repo = tempfile.mkdtemp(prefix="along-affected-graph-")
+        try:
+            os.makedirs(os.path.join(tmp_repo, "scripts", "alongkit"), exist_ok=True)
+            os.makedirs(os.path.join(tmp_repo, "tests"), exist_ok=True)
+            with open(os.path.join(tmp_repo, "scripts", "alongkit", "__init__.py"), "w", encoding="utf-8") as h:
+                h.write("")
+            with open(os.path.join(tmp_repo, "scripts", "alongkit", "leaf.py"), "w", encoding="utf-8") as h:
+                h.write("VALUE = 1\n")
+            with open(os.path.join(tmp_repo, "scripts", "alongkit", "mid.py"), "w", encoding="utf-8") as h:
+                h.write("from . import leaf\n")
+            with open(os.path.join(tmp_repo, "scripts", "along_tool.py"), "w", encoding="utf-8") as h:
+                h.write("from alongkit import mid\n")
+            with open(os.path.join(tmp_repo, "tests", "test_mid.py"), "w", encoding="utf-8") as h:
+                h.write("from alongkit import mid\n")
+            with open(os.path.join(tmp_repo, "tests", "test_tool_cli.py"), "w", encoding="utf-8") as h:
+                h.write('SCRIPT = "along_tool.py"\n')
+            with open(os.path.join(tmp_repo, "tests", "test_unrelated.py"), "w", encoding="utf-8") as h:
+                h.write("import os\n")
+            with open(os.path.join(tmp_repo, "tests", "test_alongkit.py"), "w", encoding="utf-8") as h:
+                h.write("import unittest\n")
+
+            targets, reason = test_runner._resolve_affected_tests(
+                tmp_repo,
+                ["scripts/alongkit/leaf.py"],
+            )
+            self.assertEqual(reason, "")
+            self.assertEqual(
+                targets,
+                [
+                    "tests/test_alongkit.py",
+                    "tests/test_mid.py",
+                    "tests/test_tool_cli.py",
+                ],
+            )
+        finally:
+            shutil.rmtree(tmp_repo, ignore_errors=True)
+
+    def test_unmapped_files_trigger_fallback_with_file_names(self):
+        for unmapped in ("pyproject.toml", "tests/conftest.py", ".along/rules/gates.yaml", "unknown/file.txt"):
+            targets, reason = test_runner._resolve_affected_tests(
+                REPO_ROOT,
+                ["tests/test_cli_chdir.py", unmapped],
+            )
+            self.assertIsNone(targets, f"Expected fallback for {unmapped}")
+            self.assertIn(unmapped, reason)
+
+    def test_worktree_prefixed_attributed_paths_strip_active_worktree(self):
+        with tempfile.TemporaryDirectory(prefix="along-wt-test-") as tmp:
+            wt_root = os.path.join(tmp, ".along", "worktrees", "my-slug")
+            os.makedirs(os.path.join(wt_root, "tests"), exist_ok=True)
+            os.makedirs(os.path.join(wt_root, ".along", "scripts"), exist_ok=True)
+            with open(os.path.join(wt_root, ".along", "scripts", "test.py"), "w", encoding="utf-8") as h:
+                h.write("# test\n")
+            with open(os.path.join(wt_root, "tests", "test_test_runner.py"), "w", encoding="utf-8") as h:
+                h.write("import unittest\n")
+            with open(os.path.join(wt_root, "tests", "test_alongkit.py"), "w", encoding="utf-8") as h:
+                h.write("import unittest\n")
+
+            targets, reason = test_runner._resolve_affected_tests(
+                wt_root,
+                [
+                    ".along/worktrees/my-slug/.along/scripts/test.py",
+                    ".along/worktrees/my-slug/tests/test_test_runner.py",
+                    ".along/ISSUES/debt--my-slug/plan.md",
+                ],
+            )
+            self.assertEqual(reason, "")
+            self.assertEqual(targets, ["tests/test_alongkit.py", "tests/test_test_runner.py"])
+
+    def test_empty_or_inert_only_triggers_fallback(self):
+        targets, reason = test_runner._resolve_affected_tests(REPO_ROOT, [])
+        self.assertIsNone(targets)
+        self.assertTrue(reason)
+
+        targets2, reason2 = test_runner._resolve_affected_tests(
+            REPO_ROOT,
+            [".along/ISSUES/debt--test-runner-affected-mode.md", "docs/INDEX.md"],
+        )
+        self.assertIsNone(targets2)
+        self.assertTrue(reason2)
+
+    def test_main_fallback_prints_unmapped_file_and_records_full(self):
+        fd, attr_path = tempfile.mkstemp(prefix="along-attr-fallback-", suffix=".txt")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write("tests/test_cli_chdir.py\n")
+                handle.write("pyproject.toml\n")
+
+            fake_result = mock.Mock(testsRun=5, durations=[])
+            fake_result.wasSuccessful.return_value = True
+            fake_suite = mock.Mock()
+            fake_suite.countTestCases.return_value = 5
+
+            buf = io.StringIO()
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "ALONG_TEST_MODE": "affected",
+                    "ALONG_ATTRIBUTED_FILES": attr_path,
+                    "ALONG_NO_XDIST": "1",
+                },
+                clear=False,
+            ):
+                with (
+                    mock.patch.object(sys, "argv", [TEST_SCRIPT, "-q"]),
+                    mock.patch.object(test_runner.gates, "syntax_gate", return_value=True),
+                    mock.patch.object(unittest.TestLoader, "discover", return_value=fake_suite) as mock_discover,
+                    mock.patch.object(test_runner.TimingTestRunner, "run", return_value=fake_result),
+                    mock.patch.object(test_runner.testruns, "tree_hash", return_value="deadbeef"),
+                    mock.patch.object(test_runner.testruns, "record_run") as mock_record,
+                    redirect_stdout(buf),
+                ):
+                    with self.assertRaises(SystemExit) as cm:
+                        test_runner.main()
+
+            self.assertEqual(cm.exception.code, 0)
+            out = buf.getvalue()
+            self.assertIn("pyproject.toml", out)
+            self.assertIn("falling back to full suite", out)
+            mock_discover.assert_called_once()
+            self.assertEqual(mock_discover.call_args.kwargs.get("pattern"), "test_*.py")
+            mock_record.assert_called_once()
+            self.assertEqual(mock_record.call_args.kwargs.get("mode"), "full")
+        finally:
+            if os.path.exists(attr_path):
+                os.unlink(attr_path)
 
 
 if __name__ == "__main__":
