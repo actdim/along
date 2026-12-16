@@ -7,6 +7,7 @@
 ## Backlog
 - [ ] `(bug)` [codex-hooks-not-enforced](ISSUES/bug--codex-hooks-not-enforced.md) - plan approved
 - [ ] `(bug)` [init-relative-hook-command](ISSUES/bug--init-relative-hook-command.md) - plan approved
+- [ ] `(bug)` [worktree-lifecycle-context-gaps](ISSUES/bug--worktree-lifecycle-context-gaps.md)
 - [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
 - [ ] `(debt)` [canonical-path-gate-expansion](ISSUES/debt--canonical-path-gate-expansion.md)
 - [ ] `(debt)` [compose-style-env-references](ISSUES/debt--compose-style-env-references.md) - plan approved
