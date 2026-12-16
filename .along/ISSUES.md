@@ -1,7 +1,6 @@
 # Active Issues
 
 ## Active
-- [ ] `(bug)` [codex-hooks-not-enforced](ISSUES/bug--codex-hooks-not-enforced.md) - plan approved
 - [ ] `(spike)` [acp-runtime-hook-parity](ISSUES/spike--acp-runtime-hook-parity.md) - plan approved
 - [ ] `(task)` [llmhost-concurrency-lock-and-scoping](ISSUES/task--llmhost-concurrency-lock-and-scoping.md) - plan: needs approval
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
@@ -85,7 +84,7 @@
 ## Done (recent)
 - [x] `(debt)` [test-runner-affected-mode](ISSUES/done/debt--test-runner-affected-mode.md)
 - [x] `(bug)` [init-relative-hook-command](ISSUES/done/bug--init-relative-hook-command.md)
+- [x] `(bug)` [codex-hooks-not-enforced](ISSUES/done/bug--codex-hooks-not-enforced.md)
 - [x] `(feat)` [multi-root-workspace-and-containment](ISSUES/done/feat--multi-root-workspace-and-containment.md)
 - [x] `(feat)` [host-local-inference-endpoint](ISSUES/done/feat--host-local-inference-endpoint.md)
-- [x] `(bug)` [projection-protection-nested-subprojects](ISSUES/done/bug--projection-protection-nested-subprojects.md)
-<!-- 405 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 406 older completed issue(s) archived in .along/ISSUES/done/ -->
