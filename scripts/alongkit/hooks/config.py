@@ -15,10 +15,11 @@ from datetime import datetime, timezone
 import json
 import os
 import re
+import shlex
 import sys
 from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
-from .. import attribution, repo, textio
+from .. import attribution, repo, service_config, textio
 from ..telemetry.redactor import Redactor
 from .adapters.normalize import SHELL_TOOLS, WRITE_TOOLS
 from .models import GateResult, HookEvent, HookEventType
@@ -332,13 +333,90 @@ def _format_hook_script_path(script_path: str) -> str:
     return script_path
 
 
-def get_hook_command(runtime: str, event: str, is_global: bool = False) -> str:
+def resolve_installed_hook_script(
+    repo_root: Optional[str] = None,
+    is_global: bool = False,
+) -> Optional[str]:
+    """Resolve an existing `along_hook.py` script path for runtime hook commands.
+
+    - Local installs in the Along dev repository keep relative `"scripts/along_hook.py"`.
+    - Global installs and local installs in consumer repositories resolve an existing
+      installed `along_hook.py`: `<ALONG_HOME or ~/.along>/bin/along_hook.py`, then
+      `repo.resolve_tool_script("along_hook.py", ...)`.
+    Returns None when no runnable script exists on disk.
+    """
+    if not is_global and repo_root and repo.is_dev_repo(repo_root):
+        dev_script = os.path.join(repo_root, "scripts", "along_hook.py")
+        if os.path.isfile(dev_script):
+            return "scripts/along_hook.py"
+
+    global_dir = service_config.resolve_global_dir() or repo.global_along_dir()
+    if global_dir:
+        installed_hook = os.path.abspath(os.path.join(global_dir, "bin", "along_hook.py"))
+        if os.path.isfile(installed_hook):
+            return installed_hook
+
+    # Do not pass a consumer repo_root into resolve_tool_script, or a stale workaround
+    # `<consumer>/scripts/along_hook.py` could be selected instead of the installed engine.
+    search_root = repo_root if (repo_root and repo.is_dev_repo(repo_root)) else None
+    resolved = repo.resolve_tool_script("along_hook.py", search_root)
+    if resolved and os.path.isfile(resolved):
+        return resolved
+    return None
+
+
+def get_hook_command(
+    runtime: str,
+    event: str,
+    is_global: bool = False,
+    repo_root: Optional[str] = None,
+) -> str:
     """Generate command string for a runtime lifecycle hook."""
-    if not is_global:
-        return f"python scripts/along_hook.py --runtime {runtime} --event {event}"
-    script_path = os.path.expanduser("~/.along/bin/along_hook.py")
-    formatted_path = _format_hook_script_path(script_path)
+    script_path = resolve_installed_hook_script(repo_root=repo_root, is_global=is_global)
+    if not script_path:
+        raise FileNotFoundError(
+            "Cannot locate installed along_hook.py script "
+            "(checked ALONG_HOME/bin/along_hook.py and Along tool search paths)."
+        )
+    formatted_path = (
+        script_path
+        if script_path == "scripts/along_hook.py"
+        else _format_hook_script_path(script_path)
+    )
     return f"python {formatted_path} --runtime {runtime} --event {event}"
+
+
+#: Runtimes whose global hooks are installed/refreshed automatically by installers and
+#: consumer `along init`. Cursor global hooks remain opt-in (`along hook install --runtime cursor --global`).
+GLOBAL_DEFAULT_HOOK_RUNTIMES: Tuple[str, ...] = (
+    "antigravity",
+    "claude",
+    "codex",
+    "opencode",
+    "dsh",
+    "pi",
+)
+
+
+def install_global_default_hooks(
+    repo_root: Optional[str] = None,
+    dry_run: bool = False,
+) -> Tuple[bool, List[Tuple[str, str, str]]]:
+    """Install or refresh global hooks for every non-opt-in runtime."""
+    installers: Tuple[Tuple[str, Callable[..., Tuple[str, str]]], ...] = (
+        ("antigravity", install_antigravity_hooks),
+        ("claude", install_claude_hooks),
+        ("codex", install_codex_hooks),
+        ("opencode", install_opencode_hooks),
+        ("dsh", install_dsh_hooks),
+        ("pi", install_pi_hooks),
+    )
+    results: List[Tuple[str, str, str]] = []
+    for rt, fn in installers:
+        status, msg = fn(repo_root=repo_root, dry_run=dry_run, is_global=True)
+        results.append((rt, status, msg))
+    all_ok = all(status in ("installed", "present", "dry-run") for _, status, _ in results)
+    return all_ok, results
 
 
 _RUNTIME_TOOL_UNION_CACHE: Dict[Tuple[str, int, Optional[str]], Tuple[str, ...]] = {}
@@ -666,17 +744,52 @@ def audit_manifest_coverage(
     }
 
 
-def audit_installed_hook_manifests(
+def _extract_hook_script_token(command: str) -> Optional[str]:
+    """Return the raw `along_hook.py` path token from a hook command string, or None."""
+    if not command or not isinstance(command, str):
+        return None
+    try:
+        tokens = shlex.split(command, posix=False)
+    except ValueError:
+        tokens = command.split()
+    for raw_tok in tokens:
+        tok = raw_tok.strip()
+        if (tok.startswith('"') and tok.endswith('"')) or (tok.startswith("'") and tok.endswith("'")):
+            tok = tok[1:-1]
+        norm = tok.replace("\\", "/").lower()
+        if norm == "along_hook.py" or norm.endswith("/along_hook.py"):
+            return tok
+    if "along_hook.py" in command.lower():
+        match = re.search(r"""(?:["']([^"']*along_hook\.py)["']|(\S*along_hook\.py))""", command, re.IGNORECASE)
+        if match:
+            return match.group(1) or match.group(2)
+    return None
+
+
+def extract_hook_script_path(command: str, base_dir: Optional[str] = None) -> Optional[str]:
+    """Parse and resolve the `along_hook.py` script path referenced by `command`."""
+    token = _extract_hook_script_token(command)
+    if not token:
+        return None
+    expanded = os.path.expanduser(token)
+    if os.path.isabs(expanded) or re.match(r"^[A-Za-z]:[/\\]", expanded):
+        return os.path.normpath(expanded)
+    if base_dir:
+        return os.path.normpath(os.path.join(base_dir, expanded))
+    return os.path.normpath(expanded)
+
+
+def _iter_command_manifest_candidates(
     repo_root: Optional[str] = None,
-    gates_file: Optional[str] = None,
-) -> List[Dict[str, Any]]:
-    """Inspect every installed Along hook manifest (global and local) for stale/narrow matchers."""
+    include_dsh_patch: bool = False,
+) -> List[Tuple[str, str, bool, str]]:
+    """Return (runtime, path, is_project, remediation) entries for installed manifests."""
     home = os.path.expanduser("~")
-    candidates: List[Tuple[str, str, str]] = [
-        ("antigravity", os.path.join(home, ".gemini", "config", "hooks.json"), "along hook install --runtime antigravity --global"),
-        ("claude", os.path.join(home, ".claude", "settings.json"), "along hook install --runtime claude --global"),
-        ("codex", os.path.join(home, ".codex", "hooks.json"), "along hook install --runtime codex --global"),
-        ("cursor", os.path.join(home, ".cursor", "hooks.json"), "along hook install --runtime cursor --global"),
+    candidates: List[Tuple[str, str, bool, str]] = [
+        ("antigravity", os.path.join(home, ".gemini", "config", "hooks.json"), False, "along hook install --runtime antigravity --global"),
+        ("claude", os.path.join(home, ".claude", "settings.json"), False, "along hook install --runtime claude --global"),
+        ("codex", os.path.join(home, ".codex", "hooks.json"), False, "along hook install --runtime codex --global"),
+        ("cursor", os.path.join(home, ".cursor", "hooks.json"), False, "along hook install --runtime cursor --global"),
     ]
     dsh_base = os.environ.get("DSH_HOME") or os.path.join(home, ".dsh")
     dsh_profiles = os.path.join(dsh_base, "profiles")
@@ -685,21 +798,178 @@ def audit_installed_hook_manifests(
             for entry in sorted(os.listdir(dsh_profiles)):
                 cand = os.path.join(dsh_profiles, entry, DSH_HOOKS_FILE_NAME)
                 if os.path.isfile(cand):
-                    candidates.append(("dsh", cand, "along hook install --runtime dsh --global"))
+                    candidates.append(("dsh", cand, False, "along hook install --runtime dsh --global"))
+                if include_dsh_patch:
+                    patch_cand = os.path.join(dsh_profiles, entry, "cordis.patch.yml")
+                    if os.path.isfile(patch_cand):
+                        candidates.append(("dsh", patch_cand, False, "along hook install --runtime dsh --global"))
         except OSError:
             pass
+
+    if repo_root:
+        is_dev = repo.is_dev_repo(repo_root)
+        for rt, rel in (
+            ("antigravity", os.path.join(".agents", "hooks.json")),
+            ("claude", os.path.join(".claude", "settings.json")),
+            ("claude", os.path.join(".claude", "settings.local.json")),
+            ("codex", os.path.join(".codex", "hooks.json")),
+            ("cursor", os.path.join(".cursor", "hooks.json")),
+            ("dsh", os.path.join(".dsh", DSH_HOOKS_FILE_NAME)),
+        ):
+            remediation = (
+                f"along hook install --runtime {rt}"
+                if is_dev
+                else f"along update (or along init) to purge consumer project hooks, or along hook install --runtime {rt}"
+            )
+            candidates.append((rt, os.path.join(repo_root, rel), True, remediation))
+        if include_dsh_patch:
+            remediation = (
+                "along hook install --runtime dsh"
+                if is_dev
+                else "along update (or along init) to purge consumer project hooks, or along hook install --runtime dsh"
+            )
+            candidates.append(("dsh", os.path.join(repo_root, ".dsh", "cordis.patch.yml"), True, remediation))
+    return candidates
+
+
+def _iter_manifest_event_commands(runtime_name: str, data: Any) -> List[Tuple[str, str]]:
+    """Yield (event_name, command) pairs from a parsed hook manifest JSON payload."""
+    if not isinstance(data, dict):
+        return []
+    events_map: Any = None
+    if runtime_name == "antigravity":
+        events_map = data.get("along-runtime-gates")
+    elif runtime_name == "codex":
+        events_map = data.get("hooks") if isinstance(data.get("hooks"), dict) else data
+    else:
+        events_map = data.get("hooks")
+    if not isinstance(events_map, dict):
+        return []
+
+    pairs: List[Tuple[str, str]] = []
+    for event_name, entries in events_map.items():
+        if isinstance(entries, str):
+            pairs.append((str(event_name), entries))
+            continue
+        if not isinstance(entries, list):
+            continue
+        for item in entries:
+            for cmd in hook_entry_commands(item):
+                pairs.append((str(event_name), cmd))
+    return pairs
+
+
+def audit_hook_command_paths(repo_root: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Audit installed project and global Along hook manifests for missing/invalid script paths."""
+    is_dev = bool(repo_root and repo.is_dev_repo(repo_root))
+    candidates = _iter_command_manifest_candidates(repo_root=repo_root, include_dsh_patch=True)
+
+    findings: List[Dict[str, Any]] = []
+    seen_paths = set()
+    for rt, path, is_project, remediation in candidates:
+        norm = os.path.normcase(os.path.abspath(path))
+        if norm in seen_paths or not os.path.isfile(path):
+            continue
+        seen_paths.add(norm)
+
+        if path.endswith(".yml"):
+            try:
+                from .. import bootstrap
+                ruamel = bootstrap.require("ruamel.yaml")
+                yaml = ruamel.YAML()
+                content = textio.read_text(path, strict=False)
+                if not content.strip():
+                    continue
+                try:
+                    loaded = yaml.load(content)
+                except ruamel.yaml.YAMLError:
+                    continue
+            except (ImportError, OSError, ValueError):
+                continue
+            entries = loaded if isinstance(loaded, list) else ([loaded] if isinstance(loaded, dict) else [])
+            for item in entries:
+                if not (isinstance(item, dict) and item.get("id") == "along-hooks-bridge"):
+                    continue
+                cfg = item.get("config")
+                cfg_path = cfg.get("configPath") if isinstance(cfg, dict) else None
+                if not isinstance(cfg_path, str) or not cfg_path.strip():
+                    findings.append({
+                        "runtime": rt,
+                        "scope": "project" if is_project else "global",
+                        "manifest_path": path,
+                        "event": "cordis.patch.yml",
+                        "command": "configPath: <unset>",
+                        "missing_script": "<unset>",
+                        "remediation": remediation,
+                    })
+                    continue
+                raw_cfg = cfg_path.strip()
+                expanded = os.path.expanduser(raw_cfg)
+                is_abs = os.path.isabs(expanded) or bool(re.match(r"^[A-Za-z]:[/\\]", expanded))
+                if is_abs:
+                    resolved = os.path.normpath(expanded)
+                elif is_project and repo_root:
+                    resolved = os.path.normpath(os.path.join(repo_root, expanded))
+                else:
+                    resolved = os.path.normpath(os.path.join(os.path.dirname(path), expanded))
+                if not os.path.isfile(resolved) or (not is_project and not is_abs):
+                    findings.append({
+                        "runtime": rt,
+                        "scope": "project" if is_project else "global",
+                        "manifest_path": path,
+                        "event": "cordis.patch.yml",
+                        "command": f"configPath: {raw_cfg}",
+                        "missing_script": resolved,
+                        "remediation": remediation,
+                    })
+            continue
+
+        try:
+            content = textio.read_text(path, strict=False)
+            if not content.strip():
+                continue
+            data = json.loads(content)
+        except (OSError, ValueError):
+            continue
+
+        base_dir = repo_root if is_project else None
+        for event_name, cmd in _iter_manifest_event_commands(rt, data):
+            raw_token = _extract_hook_script_token(cmd)
+            if not raw_token:
+                continue
+            expanded_token = os.path.expanduser(raw_token)
+            raw_is_abs = os.path.isabs(expanded_token) or bool(re.match(r"^[A-Za-z]:[/\\]", expanded_token))
+            resolved_script = extract_hook_script_path(cmd, base_dir=base_dir)
+            missing = not resolved_script or not os.path.isfile(resolved_script)
+            spurious_rel_consumer = is_project and not is_dev and not raw_is_abs
+            rel_in_global = (not is_project) and (not raw_is_abs)
+            if missing or spurious_rel_consumer or rel_in_global:
+                findings.append({
+                    "runtime": rt,
+                    "scope": "project" if is_project else "global",
+                    "manifest_path": path,
+                    "event": event_name,
+                    "command": cmd,
+                    "missing_script": resolved_script or raw_token,
+                    "remediation": remediation,
+                })
+    return findings
+
+
+def audit_installed_hook_manifests(
+    repo_root: Optional[str] = None,
+    gates_file: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Inspect every installed Along hook manifest (global and local) for stale/narrow matchers."""
+    home = os.path.expanduser("~")
+    candidates: List[Tuple[str, str, str]] = [
+        (rt, path, f"along hook install --runtime {rt}" + ("" if is_proj else " --global"))
+        for rt, path, is_proj, _ in _iter_command_manifest_candidates(repo_root=repo_root, include_dsh_patch=False)
+    ]
     pi_base = os.environ.get("PI_CODING_AGENT_DIR") or os.path.join(home, ".pi", "agent")
     candidates.append(("pi", os.path.join(pi_base, "extensions", "along-gates.ts"), "along hook install --runtime pi --global"))
     if repo_root:
-        candidates.extend([
-            ("antigravity", os.path.join(repo_root, ".agents", "hooks.json"), "along hook install --runtime antigravity"),
-            ("claude", os.path.join(repo_root, ".claude", "settings.json"), "along hook install --runtime claude"),
-            ("claude", os.path.join(repo_root, ".claude", "settings.local.json"), "along hook install --runtime claude"),
-            ("codex", os.path.join(repo_root, ".codex", "hooks.json"), "along hook install --runtime codex"),
-            ("cursor", os.path.join(repo_root, ".cursor", "hooks.json"), "along hook install --runtime cursor"),
-            ("dsh", os.path.join(repo_root, ".dsh", DSH_HOOKS_FILE_NAME), "along hook install --runtime dsh"),
-            ("pi", os.path.join(repo_root, ".pi", "extensions", "along-gates.ts"), "along hook install --runtime pi"),
-        ])
+        candidates.append(("pi", os.path.join(repo_root, ".pi", "extensions", "along-gates.ts"), "along hook install --runtime pi"))
 
     results: List[Dict[str, Any]] = []
     seen_paths = set()
@@ -727,6 +997,7 @@ def audit_installed_hook_manifests(
 def get_antigravity_hook_manifest(
     is_global: bool = False,
     gates_file: Optional[str] = None,
+    repo_root: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Canonical hook configuration dictionary for Google Antigravity."""
     pre_matcher = build_pre_tool_matcher(ANTIGRAVITY_PRE_TOOL_ALIASES, gates_file=gates_file)
@@ -739,7 +1010,7 @@ def get_antigravity_hook_manifest(
                     "hooks": [
                         {
                             "type": "command",
-                            "command": get_hook_command("antigravity", "PreToolUse", is_global=is_global),
+                            "command": get_hook_command("antigravity", "PreToolUse", is_global=is_global, repo_root=repo_root),
                             "timeout": 15,
                         }
                     ],
@@ -751,7 +1022,7 @@ def get_antigravity_hook_manifest(
                     "hooks": [
                         {
                             "type": "command",
-                            "command": get_hook_command("antigravity", "PostToolUse", is_global=is_global),
+                            "command": get_hook_command("antigravity", "PostToolUse", is_global=is_global, repo_root=repo_root),
                             "timeout": 15,
                         }
                     ],
@@ -787,7 +1058,10 @@ def install_antigravity_hooks(
         except (OSError, ValueError) as exc:
             return "failed", f"left {hooks_file} alone: cannot parse JSON ({exc})"
 
-    spec = get_antigravity_hook_manifest(is_global=is_global)
+    try:
+        spec = get_antigravity_hook_manifest(is_global=is_global, repo_root=repo_root)
+    except FileNotFoundError as exc:
+        return "failed", str(exc)
     gate_key = "along-runtime-gates"
     if existing.get(gate_key) == spec[gate_key]:
         return "present", f"{hooks_file}: already up to date"
@@ -869,13 +1143,34 @@ def _strip_along_hooks(entries: List[Any]) -> Tuple[List[Any], bool]:
     return kept, modified
 
 
-def _claude_entry(event: str, matcher: Optional[str], is_global: bool) -> Dict[str, Any]:
+def _strip_hooks_container(hooks_dict: Dict[str, Any]) -> bool:
+    """Strip Along hook entries from every event list in a hooks container."""
+    modified = False
+    for ev in list(hooks_dict.keys()):
+        ev_list = hooks_dict[ev]
+        if isinstance(ev_list, list):
+            new_list, ev_modified = _strip_along_hooks(ev_list)
+            if ev_modified:
+                modified = True
+                if new_list:
+                    hooks_dict[ev] = new_list
+                else:
+                    del hooks_dict[ev]
+    return modified
+
+
+def _claude_entry(
+    event: str,
+    matcher: Optional[str],
+    is_global: bool,
+    repo_root: Optional[str] = None,
+) -> Dict[str, Any]:
     entry: Dict[str, Any] = {}
     if matcher:
         entry["matcher"] = matcher
     entry["hooks"] = [{
         "type": "command",
-        "command": get_hook_command("claude", event, is_global=is_global),
+        "command": get_hook_command("claude", event, is_global=is_global, repo_root=repo_root),
         "timeout": CLAUDE_HOOK_TIMEOUT,
     }]
     return entry
@@ -884,6 +1179,7 @@ def _claude_entry(event: str, matcher: Optional[str], is_global: bool) -> Dict[s
 def get_claude_hook_manifest(
     is_global: bool = False,
     gates_file: Optional[str] = None,
+    repo_root: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Canonical hook configuration for Anthropic Claude Code (.claude/settings.json).
 
@@ -893,12 +1189,12 @@ def get_claude_hook_manifest(
     pre_matcher = build_pre_tool_matcher(CLAUDE_PRE_TOOL_ALIASES, gates_file=gates_file) if gates_file else CLAUDE_PRE_TOOL_MATCHER
     post_matcher = build_post_tool_matcher(CLAUDE_POST_TOOL_ALIASES, gates_file=gates_file) if gates_file else CLAUDE_POST_TOOL_MATCHER
     return {
-        "PreToolUse": [_claude_entry("PreToolUse", pre_matcher, is_global)],
-        "PostToolUse": [_claude_entry("PostToolUse", post_matcher, is_global)],
-        "Stop": [_claude_entry("Stop", None, is_global)],
+        "PreToolUse": [_claude_entry("PreToolUse", pre_matcher, is_global, repo_root=repo_root)],
+        "PostToolUse": [_claude_entry("PostToolUse", post_matcher, is_global, repo_root=repo_root)],
+        "Stop": [_claude_entry("Stop", None, is_global, repo_root=repo_root)],
         # Timestamp of the user's last message: CLI plan approval and gate bypasses are
         # checked against it. [bug--plan-approval-self-and-lost]
-        "UserPromptSubmit": [_claude_entry("UserPromptSubmit", None, is_global)],
+        "UserPromptSubmit": [_claude_entry("UserPromptSubmit", None, is_global, repo_root=repo_root)],
     }
 
 
@@ -928,7 +1224,10 @@ def install_claude_hooks(
         except (OSError, ValueError) as exc:
             return "failed", f"left {settings_file} alone: cannot parse JSON ({exc})"
 
-    spec = get_claude_hook_manifest(is_global=is_global)
+    try:
+        spec = get_claude_hook_manifest(is_global=is_global, repo_root=repo_root)
+    except FileNotFoundError as exc:
+        return "failed", str(exc)
     existing_hooks = existing.get("hooks")
     if not isinstance(existing_hooks, dict):
         existing_hooks = {}
@@ -976,6 +1275,7 @@ def install_claude_hooks(
 def get_codex_hook_manifest(
     is_global: bool = False,
     gates_file: Optional[str] = None,
+    repo_root: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Canonical hook configuration dictionary for OpenAI Codex (.codex/hooks.json)."""
     pre_matcher = build_pre_tool_matcher(CODEX_PRE_TOOL_ALIASES, gates_file=gates_file)
@@ -985,18 +1285,18 @@ def get_codex_hook_manifest(
             "PreToolUse": [
                 {
                     "matcher": pre_matcher,
-                    "command": get_hook_command("codex", "PreToolUse", is_global=is_global),
+                    "command": get_hook_command("codex", "PreToolUse", is_global=is_global, repo_root=repo_root),
                 }
             ],
             "PostToolUse": [
                 {
                     "matcher": post_matcher,
-                    "command": get_hook_command("codex", "PostToolUse", is_global=is_global),
+                    "command": get_hook_command("codex", "PostToolUse", is_global=is_global, repo_root=repo_root),
                 }
             ],
             "Stop": [
                 {
-                    "command": get_hook_command("codex", "Stop", is_global=is_global),
+                    "command": get_hook_command("codex", "Stop", is_global=is_global, repo_root=repo_root),
                 }
             ],
         }
@@ -1029,7 +1329,10 @@ def install_codex_hooks(
         except (OSError, ValueError) as exc:
             return "failed", f"left {hooks_file} alone: cannot parse JSON ({exc})"
 
-    spec = get_codex_hook_manifest(is_global=is_global)
+    try:
+        spec = get_codex_hook_manifest(is_global=is_global, repo_root=repo_root)
+    except FileNotFoundError as exc:
+        return "failed", str(exc)
     spec_hooks = spec.get("hooks", {})
 
     hooks_container: Dict[str, Any]
@@ -1079,6 +1382,7 @@ def install_codex_hooks(
 def get_cursor_hook_manifest(
     is_global: bool = False,
     gates_file: Optional[str] = None,
+    repo_root: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Canonical hook configuration dictionary for Cursor (.cursor/hooks.json).
 
@@ -1095,23 +1399,23 @@ def get_cursor_hook_manifest(
             "preToolUse": [
                 {
                     "matcher": pre_matcher,
-                    "command": get_hook_command("cursor", "PreToolUse", is_global=is_global),
+                    "command": get_hook_command("cursor", "PreToolUse", is_global=is_global, repo_root=repo_root),
                 }
             ],
             "postToolUse": [
                 {
                     "matcher": post_matcher,
-                    "command": get_hook_command("cursor", "PostToolUse", is_global=is_global),
+                    "command": get_hook_command("cursor", "PostToolUse", is_global=is_global, repo_root=repo_root),
                 }
             ],
             "stop": [
                 {
-                    "command": get_hook_command("cursor", "Stop", is_global=is_global),
+                    "command": get_hook_command("cursor", "Stop", is_global=is_global, repo_root=repo_root),
                 }
             ],
             "beforeSubmitPrompt": [
                 {
-                    "command": get_hook_command("cursor", "UserPromptSubmit", is_global=is_global),
+                    "command": get_hook_command("cursor", "UserPromptSubmit", is_global=is_global, repo_root=repo_root),
                 }
             ],
         },
@@ -1144,7 +1448,10 @@ def install_cursor_hooks(
         except (OSError, ValueError) as exc:
             return "failed", f"left {hooks_file} alone: cannot parse JSON ({exc})"
 
-    spec = get_cursor_hook_manifest(is_global=is_global)
+    try:
+        spec = get_cursor_hook_manifest(is_global=is_global, repo_root=repo_root)
+    except FileNotFoundError as exc:
+        return "failed", str(exc)
     spec_hooks = spec.get("hooks", {})
 
     changed = False
@@ -1339,13 +1646,18 @@ DSH_POST_TOOL_MATCHER: str = build_post_tool_matcher(
 DSH_HOOKS_FILE_NAME: str = "along-hooks.json"
 
 
-def _dsh_entry(event: str, matcher: Optional[str], is_global: bool) -> Dict[str, Any]:
+def _dsh_entry(
+    event: str,
+    matcher: Optional[str],
+    is_global: bool,
+    repo_root: Optional[str] = None,
+) -> Dict[str, Any]:
     entry: Dict[str, Any] = {}
     if matcher:
         entry["matcher"] = matcher
     entry["hooks"] = [{
         "type": "command",
-        "command": get_hook_command("dsh", event, is_global=is_global),
+        "command": get_hook_command("dsh", event, is_global=is_global, repo_root=repo_root),
         "timeout": CLAUDE_HOOK_TIMEOUT,
     }]
     return entry
@@ -1354,6 +1666,7 @@ def _dsh_entry(event: str, matcher: Optional[str], is_global: bool) -> Dict[str,
 def get_dsh_hook_manifest(
     is_global: bool = False,
     gates_file: Optional[str] = None,
+    repo_root: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Hooks file mounted into DeepSeek Harness by the Claude-dialect bridge.
 
@@ -1371,18 +1684,26 @@ def get_dsh_hook_manifest(
     )
     return {
         "hooks": {
-            "PreToolUse": [_dsh_entry("PreToolUse", pre_matcher, is_global)],
-            "PostToolUse": [_dsh_entry("PostToolUse", post_matcher, is_global)],
-            "Stop": [_dsh_entry("Stop", None, is_global)],
-            "UserPromptSubmit": [_dsh_entry("UserPromptSubmit", None, is_global)],
+            "PreToolUse": [_dsh_entry("PreToolUse", pre_matcher, is_global, repo_root=repo_root)],
+            "PostToolUse": [_dsh_entry("PostToolUse", post_matcher, is_global, repo_root=repo_root)],
+            "Stop": [_dsh_entry("Stop", None, is_global, repo_root=repo_root)],
+            "UserPromptSubmit": [_dsh_entry("UserPromptSubmit", None, is_global, repo_root=repo_root)],
         }
     }
 
 
-def _write_dsh_hooks_file(path: str, is_global: bool = False,
-                          dry_run: bool = False) -> Tuple[str, str]:
+def _write_dsh_hooks_file(
+    path: str,
+    is_global: bool = False,
+    dry_run: bool = False,
+    repo_root: Optional[str] = None,
+) -> Tuple[str, str]:
     """Write the hooks file the bridge mounts, idempotently."""
-    payload = json.dumps(get_dsh_hook_manifest(is_global=is_global), indent=2) + "\n"
+    try:
+        manifest = get_dsh_hook_manifest(is_global=is_global, repo_root=repo_root)
+    except FileNotFoundError as exc:
+        return "failed", str(exc)
+    payload = json.dumps(manifest, indent=2) + "\n"
     if os.path.isfile(path):
         try:
             existing = textio.read_text(path, strict=False)
@@ -1444,9 +1765,13 @@ def install_dsh_hooks(
                 "configPath": config_path,
             },
         }
-        hooks_status, hooks_message = _write_dsh_hooks_file(hooks_file, is_global=is_global, dry_run=dry_run)
+        hooks_status, hooks_message = _write_dsh_hooks_file(
+            hooks_file, is_global=is_global, dry_run=dry_run, repo_root=repo_root
+        )
         messages.append(hooks_message)
         statuses.append(hooks_status)
+        if hooks_status == "failed":
+            continue
         patch_file = os.path.join(cdir, "cordis.patch.yml")
         existing_entries: List[Any] = []
         if os.path.isfile(patch_file):
@@ -1621,18 +1946,7 @@ def purge_local_along_hooks(repo_root: str, recursive: bool = True, dry_run: boo
                 content = textio.read_text(claude_settings, strict=False)
                 data = json.loads(content) if content.strip() else {}
                 if isinstance(data, dict) and "hooks" in data and isinstance(data["hooks"], dict):
-                    modified = False
-                    for ev in list(data["hooks"].keys()):
-                        ev_list = data["hooks"][ev]
-                        if isinstance(ev_list, list):
-                            new_list, ev_modified = _strip_along_hooks(ev_list)
-                            if ev_modified:
-                                modified = True
-                                if new_list:
-                                    data["hooks"][ev] = new_list
-                                else:
-                                    del data["hooks"][ev]
-                    if modified:
+                    if _strip_hooks_container(data["hooks"]):
                         if not data["hooks"]:
                             del data["hooks"]
                         if not data:
@@ -1655,18 +1969,7 @@ def purge_local_along_hooks(repo_root: str, recursive: bool = True, dry_run: boo
                 data = json.loads(content) if content.strip() else {}
                 if isinstance(data, dict):
                     hooks_dict = data.get("hooks", data)
-                    modified = False
-                    for ev in list(hooks_dict.keys()):
-                        ev_list = hooks_dict[ev]
-                        if isinstance(ev_list, list):
-                            new_list, ev_modified = _strip_along_hooks(ev_list)
-                            if ev_modified:
-                                modified = True
-                                if new_list:
-                                    hooks_dict[ev] = new_list
-                                else:
-                                    del hooks_dict[ev]
-                    if modified:
+                    if isinstance(hooks_dict, dict) and _strip_hooks_container(hooks_dict):
                         if "hooks" in data and not data["hooks"]:
                             del data["hooks"]
                         if not data or (len(data) == 1 and "hooks" in data and not data["hooks"]):
@@ -1688,18 +1991,7 @@ def purge_local_along_hooks(repo_root: str, recursive: bool = True, dry_run: boo
                 content = textio.read_text(cursor_hooks, strict=False)
                 data = json.loads(content) if content.strip() else {}
                 if isinstance(data, dict) and "hooks" in data and isinstance(data["hooks"], dict):
-                    modified = False
-                    for ev in list(data["hooks"].keys()):
-                        ev_list = data["hooks"][ev]
-                        if isinstance(ev_list, list):
-                            new_list, ev_modified = _strip_along_hooks(ev_list)
-                            if ev_modified:
-                                modified = True
-                                if new_list:
-                                    data["hooks"][ev] = new_list
-                                else:
-                                    del data["hooks"][ev]
-                    if modified:
+                    if _strip_hooks_container(data["hooks"]):
                         if not data["hooks"]:
                             del data["hooks"]
                         keys_left = [k for k in data.keys() if k != "version"]
@@ -1727,8 +2019,78 @@ def purge_local_along_hooks(repo_root: str, recursive: bool = True, dry_run: boo
             except (OSError, ValueError):
                 pass
 
-        # 6. Purge workaround scripts/along_hook.py or .along/scripts/along_hook.py in consumer repos
+        # 6. Purge OpenCode, DSH, and workaround along_hook.py scripts in consumer repos
         if not repo.is_dev_repo(ctx):
+            for oc_name in ("along-gates.js", "along-opencode-plugin.js"):
+                oc_plugin = os.path.join(ctx, ".opencode", "plugins", oc_name)
+                if os.path.isfile(oc_plugin):
+                    try:
+                        content = textio.read_text(oc_plugin, strict=False)
+                        if "along-gates" in content or "along_hook.py" in content or "AlongPlugin" in content:
+                            if not dry_run:
+                                os.remove(oc_plugin)
+                            actions.append(f"removed {oc_plugin}")
+                    except (OSError, ValueError):
+                        pass
+
+            dsh_hooks = os.path.join(ctx, ".dsh", DSH_HOOKS_FILE_NAME)
+            if os.path.isfile(dsh_hooks):
+                try:
+                    content = textio.read_text(dsh_hooks, strict=False)
+                    data = json.loads(content) if content.strip() else {}
+                    if isinstance(data, dict):
+                        hooks_dict = data.get("hooks", data)
+                        if isinstance(hooks_dict, dict) and _strip_hooks_container(hooks_dict):
+                            if "hooks" in data and not data["hooks"]:
+                                del data["hooks"]
+                            if not data:
+                                if not dry_run:
+                                    os.remove(dsh_hooks)
+                                actions.append(f"removed {dsh_hooks}")
+                            else:
+                                if not dry_run:
+                                    textio.write_text(dsh_hooks, json.dumps(data, indent=2) + "\n", newline="\n")
+                                actions.append(f"cleaned Along hooks from {dsh_hooks}")
+                except (OSError, ValueError):
+                    pass
+
+            dsh_patch = os.path.join(ctx, ".dsh", "cordis.patch.yml")
+            if os.path.isfile(dsh_patch):
+                try:
+                    from .. import bootstrap
+                    ruamel = bootstrap.require("ruamel.yaml")
+                    yaml = ruamel.YAML()
+                    yaml.default_flow_style = False
+                    content = textio.read_text(dsh_patch, strict=False)
+                    if content.strip():
+                        try:
+                            loaded = yaml.load(content)
+                        except ruamel.yaml.YAMLError:
+                            loaded = None
+                        if isinstance(loaded, list):
+                            kept = [
+                                item for item in loaded
+                                if not (isinstance(item, dict) and item.get("id") == "along-hooks-bridge")
+                            ]
+                            if len(kept) != len(loaded):
+                                if not kept:
+                                    if not dry_run:
+                                        os.remove(dsh_patch)
+                                    actions.append(f"removed {dsh_patch}")
+                                else:
+                                    if not dry_run:
+                                        import io
+                                        buf = io.StringIO()
+                                        yaml.dump(kept, buf)
+                                        textio.write_text(dsh_patch, buf.getvalue(), newline="\n")
+                                    actions.append(f"cleaned along-hooks-bridge from {dsh_patch}")
+                        elif isinstance(loaded, dict) and loaded.get("id") == "along-hooks-bridge":
+                            if not dry_run:
+                                os.remove(dsh_patch)
+                            actions.append(f"removed {dsh_patch}")
+                except (ImportError, OSError, ValueError, TypeError, KeyError, AttributeError):
+                    pass
+
             for candidate_script in [
                 os.path.join(ctx, "scripts", "along_hook.py"),
                 os.path.join(ctx, ".along", "scripts", "along_hook.py"),

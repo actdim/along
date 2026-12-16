@@ -32,43 +32,58 @@ class TestUpdateAndHooksHardening(unittest.TestCase):
 
     def test_global_hook_manifests(self):
         """Global manifests must generate direct script paths without fragile python -c."""
-        expanded_path = os.path.expanduser("~/.along/bin/along_hook.py")
-        if sys.platform == "win32":
-            expanded_path = expanded_path.replace("\\", "/")
-        # Antigravity
-        ag_manifest = hook_config.get_antigravity_hook_manifest(is_global=True)
-        self.assertIn("along-runtime-gates", ag_manifest)
-        pre_tool_cmd = ag_manifest["along-runtime-gates"]["PreToolUse"][0]["hooks"][0]["command"]
-        self.assertIn("along_hook.py", pre_tool_cmd)
-        self.assertIn(expanded_path, pre_tool_cmd)
-        self.assertNotIn("python -c", pre_tool_cmd)
-        self.assertIn("--runtime antigravity", pre_tool_cmd)
+        with tempfile.TemporaryDirectory() as tmp:
+            along_home = os.path.join(tmp, "along_home")
+            bin_dir = os.path.join(along_home, "bin")
+            os.makedirs(bin_dir, exist_ok=True)
+            hook_file = os.path.join(bin_dir, "along_hook.py")
+            textio.write_text(hook_file, "#!/usr/bin/env python3\n")
+            expected_path = hook_file.replace("\\", "/") if sys.platform == "win32" else hook_file
 
-        # Claude
-        claude_manifest = hook_config.get_claude_hook_manifest(is_global=True)
-        self.assertIn("PreToolUse", claude_manifest)
-        claude_pre = claude_manifest["PreToolUse"][0]["hooks"][0]
-        self.assertEqual(claude_pre["type"], "command")
-        self.assertIn("--runtime claude", claude_pre["command"])
-        self.assertIn(expanded_path, claude_pre["command"])
-        self.assertNotIn("python -c", claude_pre["command"])
+            with mock.patch.dict(os.environ, {"ALONG_HOME": along_home, "HOME": tmp, "USERPROFILE": tmp}):
+                # Antigravity
+                ag_manifest = hook_config.get_antigravity_hook_manifest(is_global=True)
+                self.assertIn("along-runtime-gates", ag_manifest)
+                pre_tool_cmd = ag_manifest["along-runtime-gates"]["PreToolUse"][0]["hooks"][0]["command"]
+                self.assertIn("along_hook.py", pre_tool_cmd)
+                self.assertIn(expected_path, pre_tool_cmd)
+                self.assertNotIn("python -c", pre_tool_cmd)
+                self.assertIn("--runtime antigravity", pre_tool_cmd)
 
-        # Codex
-        codex_manifest = hook_config.get_codex_hook_manifest(is_global=True)
-        self.assertIn("hooks", codex_manifest)
-        self.assertIn("PreToolUse", codex_manifest["hooks"])
-        self.assertIn("--runtime codex", codex_manifest["hooks"]["PreToolUse"][0]["command"])
-        self.assertIn(expanded_path, codex_manifest["hooks"]["PreToolUse"][0]["command"])
-        self.assertNotIn("python -c", codex_manifest["hooks"]["PreToolUse"][0]["command"])
+                # Claude
+                claude_manifest = hook_config.get_claude_hook_manifest(is_global=True)
+                self.assertIn("PreToolUse", claude_manifest)
+                claude_pre = claude_manifest["PreToolUse"][0]["hooks"][0]
+                self.assertEqual(claude_pre["type"], "command")
+                self.assertIn("--runtime claude", claude_pre["command"])
+                self.assertIn(expected_path, claude_pre["command"])
+                self.assertNotIn("python -c", claude_pre["command"])
 
-        # Cursor
-        cursor_manifest = hook_config.get_cursor_hook_manifest(is_global=True)
-        self.assertIn("hooks", cursor_manifest)
-        self.assertIn("preToolUse", cursor_manifest["hooks"])
-        self.assertIn("--runtime cursor", cursor_manifest["hooks"]["preToolUse"][0]["command"])
-        # Verify no literal quotes wrap the script path on Windows when no spaces exist
-        if sys.platform == "win32" and " " not in expanded_path:
-            self.assertNotIn(f'"{expanded_path}"', pre_tool_cmd)
+                # Codex
+                codex_manifest = hook_config.get_codex_hook_manifest(is_global=True)
+                self.assertIn("hooks", codex_manifest)
+                self.assertIn("PreToolUse", codex_manifest["hooks"])
+                self.assertIn("--runtime codex", codex_manifest["hooks"]["PreToolUse"][0]["command"])
+                self.assertIn(expected_path, codex_manifest["hooks"]["PreToolUse"][0]["command"])
+                self.assertNotIn("python -c", codex_manifest["hooks"]["PreToolUse"][0]["command"])
+
+                # Cursor
+                cursor_manifest = hook_config.get_cursor_hook_manifest(is_global=True)
+                self.assertIn("hooks", cursor_manifest)
+                self.assertIn("preToolUse", cursor_manifest["hooks"])
+                self.assertIn("--runtime cursor", cursor_manifest["hooks"]["preToolUse"][0]["command"])
+                # Verify no literal quotes wrap the script path on Windows when no spaces exist
+                if sys.platform == "win32" and " " not in expected_path:
+                    self.assertNotIn(f'"{expected_path}"', pre_tool_cmd)
+
+            # Fallback when ALONG_HOME/bin/along_hook.py is absent still resolves an existing script
+            empty_along = os.path.join(tmp, "empty_along")
+            os.makedirs(empty_along, exist_ok=True)
+            with mock.patch.dict(os.environ, {"ALONG_HOME": empty_along, "HOME": tmp, "USERPROFILE": tmp}):
+                fallback_cmd = hook_config.get_hook_command("claude", "PreToolUse", is_global=True)
+                extracted = hook_config.extract_hook_script_path(fallback_cmd)
+                self.assertIsNotNone(extracted)
+                self.assertTrue(os.path.isfile(extracted), f"Fallback script missing: {extracted}")
 
     def test_global_hook_command_has_no_backslashes(self):
         """Git Bash strips backslashes, so a global hook command must use forward slashes only."""
@@ -292,16 +307,25 @@ class TestUpdateAndHooksHardening(unittest.TestCase):
             cl_settings = os.path.join(tmp, ".claude", "settings.json")
             cx_hooks = os.path.join(tmp, ".codex", "hooks.json")
             cr_hooks = os.path.join(tmp, ".cursor", "hooks.json")
+            oc_plugin = os.path.join(tmp, ".opencode", "plugins", "along-gates.js")
+            dsh_hooks = os.path.join(tmp, ".dsh", "along-hooks.json")
+            dsh_patch = os.path.join(tmp, ".dsh", "cordis.patch.yml")
             workaround1 = os.path.join(tmp, "scripts", "along_hook.py")
             workaround2 = os.path.join(tmp, ".along", "scripts", "along_hook.py")
 
-            for p in [ag_hooks, cl_settings, cx_hooks, cr_hooks, workaround1, workaround2]:
+            for p in [ag_hooks, cl_settings, cx_hooks, cr_hooks, oc_plugin, dsh_hooks, dsh_patch, workaround1, workaround2]:
                 os.makedirs(os.path.dirname(p), exist_ok=True)
 
             textio.write_text(ag_hooks, json.dumps({"along-runtime-gates": {"pre_tool": "python foo"}}))
             textio.write_text(cl_settings, json.dumps({"hooks": {"PreToolUse": [{"command": "python ../scripts/along_hook.py"}]}}))
             textio.write_text(cx_hooks, json.dumps({"hooks": {"PreToolUse": [{"command": "python ../scripts/along_hook.py"}]}}))
             textio.write_text(cr_hooks, json.dumps({"version": 1, "hooks": {"preToolUse": [{"command": "python ../scripts/along_hook.py"}]}}))
+            textio.write_text(oc_plugin, 'export default { id: "along-gates" };\n')
+            textio.write_text(dsh_hooks, json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "python scripts/along_hook.py"}]}]}}))
+            textio.write_text(
+                dsh_patch,
+                "- id: along-hooks-bridge\n  name: '@deepseek-ai/dsh-hooks-claude-code'\n  config:\n    configPath: ./.dsh/along-hooks.json\n",
+            )
             textio.write_text(workaround1, "# workaround 1\n")
             textio.write_text(workaround2, "# workaround 2\n")
 
@@ -309,6 +333,9 @@ class TestUpdateAndHooksHardening(unittest.TestCase):
             dry_actions = purge_local_along_hooks(tmp, dry_run=True)
             self.assertTrue(len(dry_actions) > 0)
             self.assertTrue(os.path.exists(ag_hooks))
+            self.assertTrue(os.path.exists(oc_plugin))
+            self.assertTrue(os.path.exists(dsh_hooks))
+            self.assertTrue(os.path.exists(dsh_patch))
             self.assertTrue(os.path.exists(workaround1))
 
             # Real purge
@@ -323,6 +350,9 @@ class TestUpdateAndHooksHardening(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.dirname(cx_hooks)), "Must preserve .codex dir to protect active processes")
             self.assertFalse(os.path.exists(cr_hooks), "Must remove .cursor/hooks.json")
             self.assertTrue(os.path.exists(os.path.dirname(cr_hooks)), "Must preserve .cursor dir to protect active processes")
+            self.assertFalse(os.path.exists(oc_plugin), "Must remove .opencode/plugins/along-gates.js")
+            self.assertFalse(os.path.exists(dsh_hooks), "Must remove .dsh/along-hooks.json")
+            self.assertFalse(os.path.exists(dsh_patch), "Must remove .dsh/cordis.patch.yml")
             self.assertFalse(os.path.exists(workaround1), "Must remove scripts/along_hook.py")
             self.assertFalse(os.path.exists(os.path.dirname(workaround1)), "Must remove empty scripts dir")
             self.assertFalse(os.path.exists(workaround2), "Must remove .along/scripts/along_hook.py")
@@ -365,8 +395,20 @@ class TestUpdateAndHooksHardening(unittest.TestCase):
                     ]
                 }
             }))
+            dsh_patch = os.path.join(tmp, ".dsh", "cordis.patch.yml")
+            os.makedirs(os.path.dirname(dsh_patch), exist_ok=True)
+            textio.write_text(
+                dsh_patch,
+                "- id: along-hooks-bridge\n  name: '@deepseek-ai/dsh-hooks-claude-code'\n  config:\n    configPath: ./.dsh/along-hooks.json\n"
+                "- id: user-custom-plugin\n  name: '@user/custom-plugin'\n",
+            )
 
             purge_local_along_hooks(tmp, dry_run=False)
+
+            self.assertTrue(os.path.exists(dsh_patch))
+            dsh_patch_text = textio.read_text(dsh_patch)
+            self.assertNotIn("along-hooks-bridge", dsh_patch_text)
+            self.assertIn("user-custom-plugin", dsh_patch_text)
 
             self.assertTrue(os.path.exists(cl_settings))
             with open(cl_settings, "r", encoding="utf-8") as f:

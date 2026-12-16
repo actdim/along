@@ -597,6 +597,7 @@ def runtime_report(repo_root: str, agent: str) -> Dict[str, Any]:
         "explanation": why,
         "narrowing": hook_config.get_runtime_hook_narrowing(agent),
         "manifest_audits": hook_config.audit_installed_hook_manifests(repo_root),
+        "hook_command_audits": hook_config.audit_hook_command_paths(repo_root),
         "python": ".".join(str(p) for p in sys.version_info[:3]),
         "python_supported": python_supported(),
         "stale_index_lock": stale_index_lock(repo_root),

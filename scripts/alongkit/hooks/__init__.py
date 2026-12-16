@@ -7,24 +7,30 @@ from __future__ import annotations
 
 from .adapters import get_adapter
 from .config import (
+    GLOBAL_DEFAULT_HOOK_RUNTIMES,
     HookMode,
     HooksConfig,
+    audit_hook_command_paths,
     audit_installed_hook_manifests,
     audit_manifest_coverage,
+    extract_hook_script_path,
     get_antigravity_hook_manifest,
     get_claude_hook_manifest,
     get_codex_hook_manifest,
     get_cursor_hook_manifest,
     get_dsh_hook_manifest,
+    get_hook_command,
     get_runtime_hook_narrowing,
     install_antigravity_hooks,
     install_claude_hooks,
     install_codex_hooks,
     install_cursor_hooks,
     install_dsh_hooks,
+    install_global_default_hooks,
     install_pi_hooks,
     load_config,
     purge_local_along_hooks,
+    resolve_installed_hook_script,
     runtime_gate_tool_union,
 )
 from .engine import HookEngine, evaluate_event
@@ -32,6 +38,7 @@ from .gates import BaseGate, CliSafetyGate, ProjectionProtectionGate, Typography
 from .models import GateDecision, GateResult, HookEvent, HookEventType
 
 __all__ = [
+    "GLOBAL_DEFAULT_HOOK_RUNTIMES",
     "HookEventType",
     "GateDecision",
     "HookEvent",
@@ -40,8 +47,12 @@ __all__ = [
     "HooksConfig",
     "load_config",
     "runtime_gate_tool_union",
+    "audit_hook_command_paths",
     "audit_manifest_coverage",
     "audit_installed_hook_manifests",
+    "extract_hook_script_path",
+    "get_hook_command",
+    "resolve_installed_hook_script",
     "get_runtime_hook_narrowing",
     "get_antigravity_hook_manifest",
     "install_antigravity_hooks",
@@ -53,6 +64,7 @@ __all__ = [
     "install_cursor_hooks",
     "get_dsh_hook_manifest",
     "install_dsh_hooks",
+    "install_global_default_hooks",
     "install_pi_hooks",
     "purge_local_along_hooks",
     "BaseGate",

@@ -11,8 +11,9 @@ cannot skip a step:
 - `.along/` skeleton (create-only, existing state is never overwritten).
 - Root VISION.md reconciled into `.along/VISION.md` (moved, deduplicated, or merged
   under a `needs-restructure` marker); links to it repointed.
-- Pipeline: `along rules attach`, `along git setup`, `along hook install --runtime all`,
-  `along migrate --apply` (each can be skipped).
+- Pipeline: `along rules attach`, `along git setup`, runtime hook setup (local dev hooks in the
+  Along repo; consumer repos purge stale project hooks, install/refresh global default hooks,
+  and reconcile commit attribution), `along migrate --apply` (each can be skipped).
 
 Judgment work stays with the agent (see skills/along-init/SKILL.md): decomposing an
 imported VISION section, routing root notes, filling Project specifics, and the
@@ -262,6 +263,46 @@ def scaffold_vision(mig, root, report, nested=False):
     write_if_missing(mig, along_vision, scaffold.vision_template(), report, root)
 
 
+def _run_consumer_hook_pipeline(root, args, report):
+    """For consumer repositories: purge broken/stale local hooks, ensure global hooks, reconcile attribution."""
+    from alongkit.hooks.config import (
+        install_global_default_hooks,
+        purge_local_along_hooks,
+        reconcile_attribution,
+    )
+
+    if args.dry_run:
+        report["pipeline"].append({"step": "hook purge", "status": "would run"})
+        report["pipeline"].append({"step": "hook install (global)", "status": "would run"})
+        report["pipeline"].append({"step": "hook attribution", "status": "would run"})
+        return
+
+    if not args.json:
+        print("-> hook purge...")
+    purged = purge_local_along_hooks(root)
+    if not args.json:
+        for item in purged:
+            print(f"   [OK] Cleaned local hook artifact: {item}")
+    report["pipeline"].append({"step": "hook purge", "status": "ok"})
+
+    if not args.json:
+        print("-> hook install (global)...")
+    all_ok, hook_results = install_global_default_hooks(repo_root=root, dry_run=False)
+    if not args.json:
+        for _rt, _status, msg in hook_results:
+            print(f"-> [Along Hook] {msg}")
+    report["pipeline"].append({"step": "hook install (global)", "status": "ok" if all_ok else "exit 1"})
+
+    if not args.json:
+        print("-> hook attribution...")
+    attr_results = reconcile_attribution(repo_root=root, dry_run=False)
+    attr_ok = all(status != "failed" for status, _ in attr_results)
+    if not args.json:
+        for _status, msg in attr_results:
+            print(f"-> [Along Attribution] {msg}")
+    report["pipeline"].append({"step": "hook attribution", "status": "ok" if attr_ok else "exit 1"})
+
+
 def run_pipeline(root, args, report):
     """The CLI steps an agent used to forget. Each one is idempotent."""
     along_exec = os.path.join(SCRIPTS_DIR, "along_exec.py")
@@ -270,11 +311,10 @@ def run_pipeline(root, args, report):
         steps.append(("rules attach", [sys.executable, along_exec, "rules", "attach"]))
     if not args.no_git and scaffold.is_git_boundary(root):
         steps.append(("git setup", [sys.executable, along_exec, "git", "setup"]))
-    if not args.no_hooks:
+    is_dev = repo.is_dev_repo(root)
+    if not args.no_hooks and is_dev:
         steps.append(("hook install", [sys.executable, along_exec, "hook", "install", "--runtime", "all"]))
-    if not args.no_migrate:
-        steps.append(("migrate", [sys.executable, os.path.join(SCRIPTS_DIR, "migrate_protocol.py"),
-                                  root, "--apply"]))
+
     for name, cmd in steps:
         if args.dry_run:
             report["pipeline"].append({"step": name, "status": "would run"})
@@ -287,6 +327,23 @@ def run_pipeline(root, args, report):
         else:
             code = proc.run_passthrough(cmd, cwd=root)
         report["pipeline"].append({"step": name, "status": "ok" if code == 0 else f"exit {code}"})
+
+    if not args.no_hooks and not is_dev:
+        _run_consumer_hook_pipeline(root, args, report)
+
+    if not args.no_migrate:
+        migrate_cmd = [sys.executable, os.path.join(SCRIPTS_DIR, "migrate_protocol.py"), root, "--apply"]
+        if args.dry_run:
+            report["pipeline"].append({"step": "migrate", "status": "would run"})
+        else:
+            if not args.json:
+                print("-> migrate...")
+            if args.json:
+                res = proc.run_capture(migrate_cmd, cwd=root)
+                code = res.returncode
+            else:
+                code = proc.run_passthrough(migrate_cmd, cwd=root)
+            report["pipeline"].append({"step": "migrate", "status": "ok" if code == 0 else f"exit {code}"})
 
 
 def print_report(report):

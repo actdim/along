@@ -43,6 +43,14 @@ def _doctor_runtime_checks(repo_root: str, errors: int, warnings: int) -> Tuple[
             warnings += 1
 
     from alongkit.hooks import config as hook_config
+    for broken in (report.get("hook_command_audits") or []):
+        print(
+            f"[FAIL] {broken['runtime']} hook ({broken['event']}) in {broken['manifest_path']} "
+            f"points to missing or invalid script '{broken['missing_script']}'. "
+            f"Run '{broken['remediation']}'."
+        )
+        errors += 1
+
     manifest_audits = report.get("manifest_audits") or []
     cursor_manifest_present = False
     for audit in manifest_audits:

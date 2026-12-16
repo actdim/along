@@ -8,7 +8,7 @@ updated: 2026-11-25
 tags: [skills, commands, reference, runners, lifecycle, automation, multi-agent, cursor]
 sources:
   - path: skills/along-init/SKILL.md
-    hash: "5733c112a7f841f9375ac2dcbcf310a2887844313bab618ee98b9e405dc202db"
+    hash: "8c72b0d9c6098d08d038f46d049eeba926db66185b9bc3d6da65bacfcf606fbd"
   - path: skills/along-kb-sync/SKILL.md
     hash: "de21b4bfb49f9c19ee803123814309bf476f64272aca45dd790e76b13b8407c3"
   - path: skills/along-update/SKILL.md

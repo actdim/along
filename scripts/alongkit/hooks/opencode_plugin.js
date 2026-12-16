@@ -63,6 +63,14 @@ function extractSessionId(input, output, event) {
   return sid || activeSessionId;
 }
 
+function resolveAlongHomeDir() {
+  const envHome = process.env.ALONG_HOME;
+  if (envHome && typeof envHome === "string" && envHome.trim()) {
+    return path.resolve(envHome.trim());
+  }
+  return path.join(os.homedir(), ".along");
+}
+
 function findAlongHook(projectDir) {
   if (projectDir) {
     const local = path.join(projectDir, "scripts", "along_hook.py");
@@ -76,8 +84,20 @@ function findAlongHook(projectDir) {
   const cwdDotAlong = path.join(cwd, ".along", "scripts", "along_hook.py");
   if (fs.existsSync(cwdDotAlong)) return cwdDotAlong;
 
+  const envHome = process.env.ALONG_HOME;
+  if (envHome && typeof envHome === "string" && envHome.trim()) {
+    const envHook = path.join(path.resolve(envHome.trim()), "bin", "along_hook.py");
+    if (fs.existsSync(envHook)) return envHook;
+  }
+
   const globalHook = path.join(os.homedir(), ".along", "bin", "along_hook.py");
   if (fs.existsSync(globalHook)) return globalHook;
+
+  const fallbackHook = process.env.ALONG_HOOK_SCRIPT;
+  if (fallbackHook && typeof fallbackHook === "string" && fallbackHook.trim()) {
+    const resolvedFallback = path.resolve(fallbackHook.trim());
+    if (fs.existsSync(resolvedFallback)) return resolvedFallback;
+  }
 
   return null;
 }
@@ -94,6 +114,7 @@ function resolvePythonCommand(projectDir) {
 
   const candidates = [
     projectDir ? path.join(projectDir, ".along", "venv", pyExe) : null,
+    path.join(resolveAlongHomeDir(), "venv", pyExe),
     path.join(os.homedir(), ".along", "venv", pyExe),
   ].filter(Boolean);
 
@@ -119,7 +140,7 @@ function resolvePythonCommand(projectDir) {
 
 function logDiagnostic(msg) {
   try {
-    const diagDir = path.join(os.homedir(), ".along", "diagnostics");
+    const diagDir = path.join(resolveAlongHomeDir(), "diagnostics");
     fs.mkdirSync(diagDir, { recursive: true });
     const logFile = path.join(diagDir, "opencode-hook.log");
     const line = `[${new Date().toISOString()}] ${msg}\n`;

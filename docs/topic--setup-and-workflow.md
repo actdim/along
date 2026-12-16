@@ -216,7 +216,7 @@ along init
 4. `.gitattributes`: Configures `merge=union` for `.along/HISTORY.md` and `.along/DECISIONS.md` to prevent merge collisions across branches.
 5. `.along/`: Creates the persistent repository memory skeleton (`ISSUES/`, `DECISIONS/`, `MILESTONES/`, `SESSIONS/`, `docs/`; `GLOSSARY.md` and the `VISION.md` skeleton at the repository root - a nested context under a FULL ancestor creates them on first use).
 6. `VISION.md`: A root `VISION.md` is moved into `.along/VISION.md` (or merged under a `needs-restructure` marker the agent resolves); there is never a second copy.
-7. Pipeline: rule packs (`along rules attach`), git merge drivers (`along git setup`), runtime hooks (`along hook install --runtime all`, which writes local `.cursor/hooks.json` alongside the other runtimes unless `--no-hooks` is passed), and migration (`along migrate --apply`).
+7. Pipeline: rule packs (`along rules attach`), git merge drivers (`along git setup`), runtime hooks (unless `--no-hooks` is passed, consumer repositories purge stale local hooks, install/refresh global default hooks excluding opt-in Cursor global hooks, and reconcile commit attribution; only the Along dev repo installs local `along hook install --runtime all`), and migration (`along migrate --apply`).
 
 The agent then works through the report's `AGENT ACTIONS` (imported VISION section, root notes such as `ROADMAP.md`, `## Project specifics`) and, on a re-run, asks the `RE-RUN QUESTIONS`. See [Along CLI Command Reference](./topic--cli-reference.md).
 
