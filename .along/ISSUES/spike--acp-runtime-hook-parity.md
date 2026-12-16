@@ -10,7 +10,7 @@ updated: 2026-12-14
 agent: claude-code
 tags: [acp, runtime, hooks, spike]
 milestone: v5.0.0-agent-run-protocol-and-observability
-blocked_by: []
+blocked_by: [bug--init-relative-hook-command, bug--codex-hooks-not-enforced]
 related: [feat--acp-runtime-bridge, spike--headless-runtimes-on-linux]
 plan_status: approved
 verify: {tests: affected, reason: Spike changes only the hand-run ACP probe and its hermetic test; run tests for the touched files}

@@ -12,6 +12,7 @@ tags: [acp, runtime, bridge, orchestrator, events, antigravity]
 milestone: v5.0.0-agent-run-protocol-and-observability
 blocked_by: [spike--acp-runtime-hook-parity, bug--orchestration-runner-reliability]
 related: [feat--explicit-runtime-config-and-cli, feat--agent-execution-gate-telegram, feat--run-telemetry-projection, feat--orchestrator-delegated-subagents, feat--autonomous-multi-runtime-mvp]
+plan_status: approved
 ---
 
 # ACP runtime bridge and unified run event model (Antigravity first)

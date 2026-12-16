@@ -9,8 +9,9 @@ created: 2026-12-12
 updated: 2026-12-12
 agent: claude-code
 tags: [hooks, codex, risk]
-blocked_by: []
+blocked_by: [bug--init-relative-hook-command]
 related: [spike--acp-runtime-hook-parity]
+plan_status: approved
 ---
 
 # Along gates are not enforced in Codex: hooks.json entries are ignored

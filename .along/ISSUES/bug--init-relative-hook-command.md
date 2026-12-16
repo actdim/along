@@ -11,6 +11,7 @@ agent: claude-code
 tags: [hooks, init]
 blocked_by: []
 related: [spike--acp-runtime-hook-parity]
+plan_status: approved
 ---
 
 # along init writes repo-relative hook command that breaks consumer repos

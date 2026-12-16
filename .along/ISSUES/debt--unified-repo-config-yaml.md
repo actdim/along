@@ -9,8 +9,9 @@ created: 2026-12-15
 updated: 2026-12-15
 agent: claude-code
 tags: [config, migration, repo-config]
-blocked_by: []
+blocked_by: [debt--compose-style-env-references]
 related: [debt--unified-host-config-yaml, debt--compose-style-env-references]
+plan_status: approved
 ---
 
 # One repo config file: .along/config.yaml, one migration shared with host
