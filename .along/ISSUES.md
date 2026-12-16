@@ -6,7 +6,6 @@
 
 ## Backlog
 - [ ] `(bug)` [codex-hooks-not-enforced](ISSUES/bug--codex-hooks-not-enforced.md) - plan approved
-- [ ] `(bug)` [init-relative-hook-command](ISSUES/bug--init-relative-hook-command.md) - plan approved
 - [ ] `(bug)` [worktree-lifecycle-context-gaps](ISSUES/bug--worktree-lifecycle-context-gaps.md)
 - [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
 - [ ] `(debt)` [canonical-path-gate-expansion](ISSUES/debt--canonical-path-gate-expansion.md)
@@ -75,8 +74,8 @@
 
 ## Done (recent)
 - [x] `(debt)` [test-runner-affected-mode](ISSUES/done/debt--test-runner-affected-mode.md)
+- [x] `(bug)` [init-relative-hook-command](ISSUES/done/bug--init-relative-hook-command.md)
 - [x] `(feat)` [multi-root-workspace-and-containment](ISSUES/done/feat--multi-root-workspace-and-containment.md)
 - [x] `(feat)` [host-local-inference-endpoint](ISSUES/done/feat--host-local-inference-endpoint.md)
 - [x] `(bug)` [projection-protection-nested-subprojects](ISSUES/done/bug--projection-protection-nested-subprojects.md)
-- [x] `(feat)` [explicit-runtime-config-and-cli](ISSUES/done/feat--explicit-runtime-config-and-cli.md)
-<!-- 404 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 405 older completed issue(s) archived in .along/ISSUES/done/ -->

@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: init-relative-hook-command
 type: bug
-status: open
+status: done
+completed: 2026-12-16
 priority: high
 created: 2026-12-12
-updated: 2026-12-12
+updated: 2026-12-16
 agent: claude-code
 tags: [hooks, init]
 blocked_by: []
@@ -38,6 +39,6 @@ broken copy. `hooks/config.py` already purges workaround `scripts/along_hook.py`
   points to an existing script.
 
 ## Acceptance Criteria
-- [ ] Fresh `along init` in a non-dev repo leaves no hook command pointing to `scripts/along_hook.py`.
-- [ ] `along doctor` flags a broken project hook command.
-- [ ] Regression test for REQ-3 passes; `python .along/scripts/test.py -q` passes.
+- [x] Fresh `along init` in a non-dev repo leaves no hook command pointing to `scripts/along_hook.py`.
+- [x] `along doctor` flags a broken project hook command.
+- [x] Regression test for REQ-3 passes; `python .along/scripts/test.py -q` passes.
