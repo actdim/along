@@ -28,9 +28,12 @@ bootstrap.ensure_deps()
 
 from alongkit import session, textio
 from alongkit.hooks import traceability
+import hermetic
 from hermetic import make_repo_fixture
 
-CLEAN_ENV = {k: v for k, v in os.environ.items()
+_ISO_ENV = hermetic.isolated_home_env()
+_ISO_ENV["ALONG_HOME"] = os.path.join(_ISO_ENV["HOME"], ".along")
+CLEAN_ENV = {k: v for k, v in _ISO_ENV.items()
              if k not in session.SESSION_ENV_VARS and k != "ALONG_PROFILE"}
 
 

@@ -62,10 +62,15 @@ class TestUpdateAndHooksHardening(unittest.TestCase):
                 # Codex
                 codex_manifest = hook_config.get_codex_hook_manifest(is_global=True)
                 self.assertIn("hooks", codex_manifest)
-                self.assertIn("PreToolUse", codex_manifest["hooks"])
-                self.assertIn("--runtime codex", codex_manifest["hooks"]["PreToolUse"][0]["command"])
-                self.assertIn(expected_path, codex_manifest["hooks"]["PreToolUse"][0]["command"])
-                self.assertNotIn("python -c", codex_manifest["hooks"]["PreToolUse"][0]["command"])
+                for ev in ("PreToolUse", "PostToolUse", "Stop", "UserPromptSubmit"):
+                    self.assertIn(ev, codex_manifest["hooks"])
+                    entry = codex_manifest["hooks"][ev][0]
+                    self.assertNotIn("command", entry)
+                    self.assertEqual(entry["hooks"][0]["type"], "command")
+                    self.assertIn("--runtime codex", entry["hooks"][0]["command"])
+                    self.assertIn(f"--event {ev}", entry["hooks"][0]["command"])
+                    self.assertIn(expected_path, entry["hooks"][0]["command"])
+                    self.assertNotIn("python -c", entry["hooks"][0]["command"])
 
                 # Cursor
                 cursor_manifest = hook_config.get_cursor_hook_manifest(is_global=True)

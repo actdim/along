@@ -3,7 +3,7 @@
 alongkit.hooks.adapters.codex - OpenAI Codex hook protocol adapter.
 
 Translates OpenAI Codex JSON stdin payloads to canonical HookEvent, and GateResult
-to process exit codes and stderr feedback.
+to Codex structured JSON stdout responses (immune to Windows shell exit-code coercion).
 """
 
 from __future__ import annotations
@@ -13,7 +13,8 @@ from typing import Any, Dict, Optional, Tuple
 
 from .base import BaseAdapter
 from . import normalize
-from ..models import GateResult, HookEvent, HookEventType
+from .. import patchparse
+from ..models import GateDecision, GateResult, HookEvent, HookEventType
 
 
 EVENT_TYPE_MAP: Dict[str, HookEventType] = {
@@ -23,6 +24,8 @@ EVENT_TYPE_MAP: Dict[str, HookEventType] = {
     "post_tool_use": HookEventType.POST_TOOL_USE,
     "Stop": HookEventType.STOP,
     "stop": HookEventType.STOP,
+    "UserPromptSubmit": HookEventType.USER_PROMPT_SUBMIT,
+    "user_prompt_submit": HookEventType.USER_PROMPT_SUBMIT,
 }
 
 TOOL_NAME_MAP: Dict[str, str] = {
@@ -39,6 +42,7 @@ TOOL_NAME_MAP: Dict[str, str] = {
     "patch": "replace_file_content",
     "patch_file": "replace_file_content",
     "apply_patch": "replace_file_content",
+    "functions.apply_patch": "replace_file_content",
     "run_command": "run_command",
     "execute_command": "execute_command",
     "shell": "run_command",
@@ -98,6 +102,10 @@ class CodexAdapter(BaseAdapter):
 
     runtime_name: str = "codex"
 
+    def __init__(self) -> None:
+        self._event_type: Optional[HookEventType] = None
+        self._stop_hook_active: bool = False
+
     def parse(self, raw_input: str, event_type: HookEventType = HookEventType.PRE_TOOL_USE) -> HookEvent:
         payload: Dict[str, Any] = {}
         if raw_input and raw_input.strip():
@@ -154,13 +162,17 @@ class CodexAdapter(BaseAdapter):
                     break
 
         tool_args: Dict[str, Any] = {}
+        is_patch_tool = raw_tool_name in ("apply_patch", "functions.apply_patch", "patch", "patch_file")
         if isinstance(raw_params, str) and raw_params.strip():
             try:
                 parsed_params = json.loads(raw_params)
                 if isinstance(parsed_params, dict):
                     tool_args = dict(parsed_params)
+                elif is_patch_tool or patchparse.looks_like_patch(raw_params):
+                    tool_args = {"patch": raw_params}
             except json.JSONDecodeError:
-                pass
+                if is_patch_tool or patchparse.looks_like_patch(raw_params):
+                    tool_args = {"patch": raw_params}
         elif isinstance(raw_params, dict):
             tool_args = dict(raw_params)
 
@@ -171,11 +183,62 @@ class CodexAdapter(BaseAdapter):
                 "AbsolutePath", "DirectoryPath", "SearchPath", "SearchDirectory", "Directory",
                 "filename", "CodeContent", "Content", "content", "text", "code", "file_text",
                 "ReplacementContent", "Replacement", "new_string", "replacement", "new_content",
-                "patch", "edits", "ReplacementChunks", "command", "cmd", "script",
+                "patch", "input", "diff", "changes", "edits", "ReplacementChunks", "command", "cmd", "script",
             ):
                 if k in payload:
                     tool_args = dict(payload)
                     break
+
+        # Parse V4A / unified patch payloads and shell apply_patch invocations
+        patch_ops = []
+        if tool_name in normalize.SHELL_TOOLS:
+            for key in ("CommandLine", "command", "cmd", "script"):
+                raw_cmd = tool_args.get(key)
+                if isinstance(raw_cmd, str) and raw_cmd.strip():
+                    patch_ops = patchparse.parse_shell_apply_patch(raw_cmd)
+                    if patch_ops:
+                        break
+        elif is_patch_tool or any(k in tool_args for k in ("patch", "input", "diff", "changes")):
+            for key in ("patch", "input", "diff", "command", "cmd"):
+                raw_patch = tool_args.get(key)
+                if isinstance(raw_patch, str) and raw_patch.strip():
+                    patch_ops = patchparse.parse_patch_operations(raw_patch)
+                    if patch_ops:
+                        break
+            if not patch_ops and "changes" in tool_args:
+                patch_ops = patchparse.parse_structured_changes(tool_args.get("changes"))
+
+        if patch_ops:
+            target_files = []
+            seen_targets = set()
+            deleted_files = []
+            seen_deleted = set()
+            added_parts = []
+            for pop in patch_ops:
+                for cand in (pop.path, pop.move_to):
+                    if cand and cand not in seen_targets:
+                        seen_targets.add(cand)
+                        target_files.append(cand)
+                if pop.op == "delete" and pop.path and pop.path not in seen_deleted:
+                    seen_deleted.add(pop.path)
+                    deleted_files.append(pop.path)
+                if pop.added_text:
+                    added_parts.append(pop.added_text)
+            if target_files:
+                tool_args.setdefault("TargetFile", target_files[0])
+                tool_args["TargetFiles"] = target_files
+            if deleted_files:
+                tool_args["DeletedFiles"] = deleted_files
+            tool_args["PatchOps"] = [
+                {"op": pop.op, "path": pop.path, "move_to": pop.move_to, "added_text": pop.added_text}
+                for pop in patch_ops
+            ]
+            combined_added = "\n".join(added_parts)
+            tool_args["ReplacementContent"] = combined_added
+            if tool_name == "replace_file_content" or tool_name in normalize.SHELL_TOOLS:
+                tool_args["content"] = combined_added
+            else:
+                tool_args.setdefault("content", combined_added)
 
         # Normalize arguments:
         # Path, file_path, path, filePath, AbsolutePath, ... -> TargetFile
@@ -196,7 +259,12 @@ class CodexAdapter(BaseAdapter):
 
         # edits / ReplacementChunks / Replacement / new_string / replacement -> ReplacementContent (and content)
         normalize.apply_multi_edit_content(tool_args)
-        for key in ("Replacement", "new_string", "replacement", "new_content", "patch"):
+        fallback_repl_keys = (
+            ("Replacement", "new_string", "replacement", "new_content")
+            if patch_ops
+            else ("Replacement", "new_string", "replacement", "new_content", "patch")
+        )
+        for key in fallback_repl_keys:
             if key in tool_args and tool_args[key] is not None:
                 tool_args.setdefault("ReplacementContent", tool_args[key])
                 if tool_name == "replace_file_content":
@@ -222,6 +290,9 @@ class CodexAdapter(BaseAdapter):
                 conversation_id = str(val)
                 break
 
+        self._event_type = effective_event_type
+        self._stop_hook_active = bool(payload.get("stop_hook_active"))
+
         return HookEvent(
             event_type=effective_event_type,
             tool_name=tool_name,
@@ -234,7 +305,41 @@ class CodexAdapter(BaseAdapter):
         )
 
     def format_response(self, result: GateResult) -> Tuple[int, str]:
-        """Format GateResult into Codex exit code and message."""
-        if result.is_denied:
-            return 2, result.reason or "Operation rejected by Along protocol gate."
+        """Format GateResult into Codex JSON stdout output (exit 0).
+
+        On Windows, Codex wraps hook commands via `powershell.exe -Command`, which
+        coerces exit code 2 to 1 (causing Codex to treat denials as hook errors and
+        fail open). Emitting Codex's documented JSON schema on stdout with exit 0
+        enforces blocks across both Unix and Windows shells.
+        """
+        if result.is_denied or result.decision in (GateDecision.ASK, GateDecision.FORCE_ASK):
+            reason = (result.reason or "").strip() or "Operation rejected by Along protocol gate."
+            ev = self._event_type
+            if ev in (None, HookEventType.PRE_TOOL_USE):
+                return 0, json.dumps({
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "deny",
+                        "permissionDecisionReason": reason,
+                    }
+                })
+            if ev == HookEventType.STOP:
+                if self._stop_hook_active:
+                    return 0, json.dumps({"systemMessage": f"[Along] Not enforced again this turn: {reason}"})
+                return 0, json.dumps({"decision": "block", "reason": reason})
+            if ev in (HookEventType.POST_TOOL_USE, HookEventType.USER_PROMPT_SUBMIT):
+                return 0, json.dumps({"decision": "block", "reason": reason})
+            return 2, reason
+
+        if result.notice:
+            ev = self._event_type
+            if ev in (HookEventType.PRE_TOOL_USE, HookEventType.POST_TOOL_USE, HookEventType.USER_PROMPT_SUBMIT):
+                return 0, json.dumps({
+                    "systemMessage": result.notice,
+                    "hookSpecificOutput": {
+                        "hookEventName": ev.value,
+                        "additionalContext": result.notice,
+                    },
+                })
+            return 0, json.dumps({"systemMessage": result.notice})
         return 0, ""

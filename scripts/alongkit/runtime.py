@@ -195,6 +195,38 @@ def claude_hook_status(repo_root: Optional[str] = None) -> Tuple[str, List[str]]
     return "missing", []
 
 
+def codex_hook_status(repo_root: Optional[str] = None) -> Tuple[str, List[str]]:
+    """('ok' | 'flat' | 'invalid' | 'missing', files) for Along hooks in Codex hooks.json."""
+    from .hooks.config import audit_codex_hook_format
+
+    files = [os.path.join(os.path.expanduser("~"), ".codex", "hooks.json")]
+    if repo_root:
+        files.append(os.path.join(repo_root, ".codex", "hooks.json"))
+
+    flat_files: List[str] = []
+    invalid_files: List[str] = []
+    for path in files:
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                data = json.loads(handle.read() or "{}")
+        except (OSError, ValueError):
+            continue
+        fmt = audit_codex_hook_format(data)
+        if not fmt["has_along_hooks"]:
+            continue
+        if fmt["valid"]:
+            return "ok", []
+        if fmt["flat_entries"]:
+            flat_files.append(path)
+        else:
+            invalid_files.append(path)
+    if flat_files:
+        return "flat", flat_files
+    if invalid_files:
+        return "invalid", invalid_files
+    return "missing", []
+
+
 def heartbeat_path(repo_root: str) -> str:
     from . import repo
     return os.path.join(repo.diagnostics_dir(repo_root), "hook_heartbeat.json")
@@ -345,13 +377,13 @@ def along_hooks_registered(runtime: str, repo_root: Optional[str] = None) -> boo
     """True when Along's hook entry point is registered for `runtime` (user or project)."""
     if runtime == "claude-code":
         return claude_hook_status(repo_root)[0] == "ok"
+    if runtime == "codex":
+        return codex_hook_status(repo_root)[0] == "ok"
     if runtime == "opencode":
         return bool(opencode_plugin_audit(repo_root)["valid"])
     home = os.path.expanduser("~")
     candidates: List[str] = []
-    if runtime == "codex":
-        candidates = [os.path.join(home, ".codex", "hooks.json")]
-    elif runtime == "antigravity":
+    if runtime == "antigravity":
         candidates = [os.path.join(home, ".gemini", "config", "hooks.json")]
         if repo_root:
             candidates.append(os.path.join(repo_root, ".agents", "hooks.json"))
@@ -426,6 +458,14 @@ def enforcement_level(runtime: str, repo_root: Optional[str] = None) -> Tuple[st
         if status == "flat":
             return ADVISORY, ("Along hooks for claude-code use the legacy flat schema, which Claude Code "
                               f"ignores ({', '.join(files)}). Run 'along hook install --runtime claude --global'.")
+    if runtime == "codex":
+        status, files = codex_hook_status(repo_root)
+        if status == "flat":
+            return ADVISORY, ("Along hooks for codex use the flat schema, which Codex "
+                              f"ignores ({', '.join(files)}). Run 'along hook install --runtime codex --global'.")
+        if status == "invalid":
+            return ADVISORY, ("Along hooks for codex are incomplete or target a non-codex runtime "
+                              f"({', '.join(files)}). Run 'along hook install --runtime codex --global'.")
     if runtime == "cursor":
         return ADVISORY, (
             "cursor supports optional hooks (run 'along hook install --runtime cursor'); "
@@ -598,6 +638,7 @@ def runtime_report(repo_root: str, agent: str) -> Dict[str, Any]:
         "narrowing": hook_config.get_runtime_hook_narrowing(agent),
         "manifest_audits": hook_config.audit_installed_hook_manifests(repo_root),
         "hook_command_audits": hook_config.audit_hook_command_paths(repo_root),
+        "codex_hook_audits": hook_config.audit_installed_codex_hooks(repo_root),
         "python": ".".join(str(p) for p in sys.version_info[:3]),
         "python_supported": python_supported(),
         "stale_index_lock": stale_index_lock(repo_root),

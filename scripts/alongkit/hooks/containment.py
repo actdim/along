@@ -428,11 +428,19 @@ def touched_paths(event: HookEvent) -> List[Tuple[str, str]]:
     args = event.tool_args or {}
     tool = event.tool_name
     out: List[Tuple[str, str]] = []
+    seen = set()
     if tool in SHELL_TOOLS:
         for key in CWD_ARG_KEYS:
             if args.get(key):
                 out.append(("cwd", str(args[key])))
                 break
+        for list_key in ("TargetFiles", "target_files"):
+            values = args.get(list_key)
+            if isinstance(values, (list, tuple)):
+                for item in values:
+                    if isinstance(item, str) and item.strip() and item not in seen:
+                        seen.add(item)
+                        out.append(("write", item))
         return out
     if tool in WRITE_TOOLS:
         access = "write"
@@ -440,12 +448,19 @@ def touched_paths(event: HookEvent) -> List[Tuple[str, str]]:
         access = "read"
     else:
         return out
-    seen = set()
     for key in PATH_ARG_KEYS:
         value = args.get(key)
         if isinstance(value, str) and value.strip() and value not in seen:
             seen.add(value)
             out.append((access, value))
+    if tool in WRITE_TOOLS:
+        for list_key in ("TargetFiles", "target_files"):
+            values = args.get(list_key)
+            if isinstance(values, (list, tuple)):
+                for item in values:
+                    if isinstance(item, str) and item.strip() and item not in seen:
+                        seen.add(item)
+                        out.append((access, item))
     if tool in SEARCH_TOOLS:
         for key in ("pattern", "Pattern"):
             base = _glob_base(str(args.get(key) or ""))

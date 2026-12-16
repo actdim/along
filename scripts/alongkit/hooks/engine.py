@@ -7,6 +7,7 @@ Coordinates gate evaluation, respects shadow vs enforce modes, and logs telemetr
 
 from __future__ import annotations
 
+from dataclasses import replace
 import os
 import sys
 from typing import List, Optional
@@ -92,6 +93,13 @@ class HookEngine:
                 "audit",
             )
 
+        has_embedded_patch = (
+            event.event_type == HookEventType.PRE_TOOL_USE
+            and event.tool_name in normalize.SHELL_TOOLS
+            and bool(event.tool_args.get("TargetFiles") or event.tool_args.get("DeletedFiles"))
+        )
+        eval_events = [event, replace(event, tool_name="patch_file")] if has_embedded_patch else [event]
+
         for gate in self.gates:
             if not self.config.is_enabled(gate.name):
                 continue
@@ -99,37 +107,39 @@ class HookEngine:
             if hasattr(gate, "repo_root") and getattr(gate, "repo_root") is None:
                 setattr(gate, "repo_root", effective_root)
 
-            result = gate.evaluate(event)
-            if not result.is_allowed:
-                gate_mode = self.config.get_gate_mode(gate.name)
-                record_audit_entry(effective_root, event, result, gate_mode)
+            for cur_event in eval_events:
+                result = gate.evaluate(cur_event)
+                if not result.is_allowed:
+                    gate_mode = self.config.get_gate_mode(gate.name)
+                    record_audit_entry(effective_root, event, result, gate_mode)
 
-                if self.config.is_enforcing(gate.name):
-                    record_gate_denial(event, effective_root, result.gate_name or gate.name, result.reason,
-                                       procedural=_is_procedural(gate))
-                    if result.decision in (GateDecision.ASK, GateDecision.FORCE_ASK):
-                        if is_auto:
-                            # Autonomous profile: no gate returns interactive ask.
-                            # General ask decisions become deny with a clear actionable reason.
-                            return GateResult(
-                                decision=GateDecision.DENY,
-                                reason=result.reason or "Operation rejected: interactive confirmation is disabled under autonomous profile.",
-                                gate_name=result.gate_name or gate.name,
-                                exit_code=2,
-                            )
-                        # Runtimes with a native ask keep it; the rest cannot prompt.
-                        if not can_ask(event.runtime):
-                            return GateResult(
-                                decision=GateDecision.DENY,
-                                reason=result.reason or "Operation rejected: plan approval required before code mutations.",
-                                gate_name=result.gate_name or gate.name,
-                                exit_code=2,
-                            )
-                    return result
-                else:
-                    # Shadow mode: print warning to stderr and continue
-                    sys.stderr.write(f"[ALONG HOOK: SHADOW] Would block execution ({result.decision.value}): {result.reason}\n")
-                    sys.stderr.flush()
+                    if self.config.is_enforcing(gate.name):
+                        record_gate_denial(event, effective_root, result.gate_name or gate.name, result.reason,
+                                           procedural=_is_procedural(gate))
+                        if result.decision in (GateDecision.ASK, GateDecision.FORCE_ASK):
+                            if is_auto:
+                                # Autonomous profile: no gate returns interactive ask.
+                                # General ask decisions become deny with a clear actionable reason.
+                                return GateResult(
+                                    decision=GateDecision.DENY,
+                                    reason=result.reason or "Operation rejected: interactive confirmation is disabled under autonomous profile.",
+                                    gate_name=result.gate_name or gate.name,
+                                    exit_code=2,
+                                )
+                            # Runtimes with a native ask keep it; the rest cannot prompt.
+                            if not can_ask(event.runtime):
+                                return GateResult(
+                                    decision=GateDecision.DENY,
+                                    reason=result.reason or "Operation rejected: plan approval required before code mutations.",
+                                    gate_name=result.gate_name or gate.name,
+                                    exit_code=2,
+                                )
+                        return result
+                    else:
+                        # Shadow mode: print warning to stderr and continue
+                        sys.stderr.write(f"[ALONG HOOK: SHADOW] Would block execution ({result.decision.value}): {result.reason}\n")
+                        sys.stderr.flush()
+                        break
 
         # Under autonomous profile, check escalation list for operations not guarded by previous gates (PreToolUse only)
         if event.event_type == HookEventType.PRE_TOOL_USE and profiles.autonomous_from_env():

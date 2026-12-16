@@ -240,6 +240,53 @@ def _extract_target_file(event: HookEvent) -> str:
     )
 
 
+def _extract_target_files(event: HookEvent) -> List[str]:
+    """Return all unique non-empty target file paths carried by `event` in order."""
+    args = event.tool_args or {}
+    paths: List[str] = []
+    seen = set()
+
+    def _add(val: Any) -> None:
+        if isinstance(val, str) and val.strip():
+            s = val.strip()
+            if s not in seen:
+                seen.add(s)
+                paths.append(s)
+
+    primary = _extract_target_file(event)
+    if primary:
+        _add(primary)
+    for key in ("TargetFiles", "target_files"):
+        raw = args.get(key)
+        if isinstance(raw, (list, tuple)):
+            for item in raw:
+                _add(item)
+        elif isinstance(raw, str):
+            _add(raw)
+    return paths
+
+
+def _patch_added_content_for(event: HookEvent, target: str, repo_root: str) -> Optional[str]:
+    """Return per-file `added_text` from `PatchOps` when present, else None."""
+    ops = (event.tool_args or {}).get("PatchOps")
+    if not isinstance(ops, list) or not ops:
+        return None
+    target_rel = _repo_relative(target, repo_root) or repo.normalize_posix(target)
+    parts: List[str] = []
+    for item in ops:
+        if not isinstance(item, dict):
+            continue
+        for p in (item.get("path"), item.get("move_to")):
+            if not p:
+                continue
+            p_rel = _repo_relative(str(p), repo_root) or repo.normalize_posix(str(p))
+            if p_rel == target_rel or repo.normalize_posix(str(p)) == repo.normalize_posix(target):
+                if item.get("added_text"):
+                    parts.append(str(item["added_text"]))
+                break
+    return "\n".join(parts)
+
+
 def _extract_content(event: HookEvent) -> str:
     from .adapters.normalize import extract_multi_edit_text
 
@@ -772,33 +819,7 @@ def record_tool_activity(event: HookEvent, repo_root: str) -> Optional[str]:
     if event.tool_name in ("write_to_file", "write_file", "replace_file_content", "edit_file", "patch_file", "create_file"):
         if event.event_type != HookEventType.POST_TOOL_USE:
             return
-        rel = _repo_relative(_extract_target_file(event), repo_root)
-        if rel:
-            norm_rel = repo.normalize_posix(rel)
-            writes = trace.setdefault("turn_writes", [])
-            if norm_rel not in writes:
-                writes.append(norm_rel)
-            trace["turn_writes"] = writes[-500:]
-        # Every repository edit goes into the bound issue's execution trace, except the
-        # blackboard and diagnostics themselves [bug--session-records-not-captured].
-        if rel and not _matches_pattern(rel, list(TRACE_EXCLUDED_PATTERNS)):
-            # Ledger first (source of truth for attribution), then the readable trace
-            # [feat--parallel-session-closeout].
-            record = session.record_event(repo_root, key, "edit", repo.normalize_posix(rel))
-            if record:
-                # The hook projects the same record onto the runner's span (fail-open).
-                event.ledger_event = record
-            session.trace_event(repo_root, key, f"edit {repo.normalize_posix(rel)}", collapse=True)
-        if rel and verify.is_test_inert_path(rel, verify.test_inert_globs(repo_root)):
-            pass
-        elif rel and is_source_edit(rel):
-            trace["last_edit_time"] = now_iso
-            edited = trace.get("edited_files", [])
-            if rel not in edited:
-                edited.append(rel)
-            trace["edited_files"] = edited[-200:]
-        elif rel and is_doc_edit(rel):
-            trace["last_doc_edit_time"] = now_iso
+        _record_write_targets(event, repo_root, trace, key, now_iso)
         save_activity_trace(repo_root, trace, key)
 
     # Track test executions
@@ -808,6 +829,7 @@ def record_tool_activity(event: HookEvent, repo_root: str) -> Optional[str]:
             trace["shell_pending"] = {"snap": turnstate.snapshot(repo_root) or {}}
             save_activity_trace(repo_root, trace, key)
         elif event.event_type == HookEventType.POST_TOOL_USE:
+            changed_trace = False
             pending = trace.pop("shell_pending", None)
             if isinstance(pending, dict):
                 writes = trace.setdefault("turn_writes", [])
@@ -816,6 +838,11 @@ def record_tool_activity(event: HookEvent, repo_root: str) -> Optional[str]:
                     if norm_p not in writes:
                         writes.append(norm_p)
                 trace["turn_writes"] = writes[-500:]
+                changed_trace = True
+            if _extract_target_files(event):
+                _record_write_targets(event, repo_root, trace, key, now_iso)
+                changed_trace = True
+            if changed_trace:
                 save_activity_trace(repo_root, trace, key)
             return None
 
@@ -865,6 +892,54 @@ def record_tool_activity(event: HookEvent, repo_root: str) -> Optional[str]:
                 "has a lifecycle test hook. Run 'python .along/scripts/test.py' (or /along-test) instead."
             )
         return None
+
+
+def _record_write_targets(
+    event: HookEvent,
+    repo_root: str,
+    trace: Dict[str, Any],
+    key: Optional[str],
+    now_iso: str,
+) -> None:
+    """Record every non-deleted target file on PostToolUse in turn_writes, ledger, and activity trace."""
+    deleted_raw = (event.tool_args or {}).get("DeletedFiles") or (event.tool_args or {}).get("deleted_files") or []
+    if isinstance(deleted_raw, str):
+        deleted_raw = [deleted_raw]
+    deleted_rels = {
+        repo.normalize_posix(r)
+        for d in deleted_raw
+        for r in [_repo_relative(str(d), repo_root)]
+        if r
+    }
+    deleted_norm = {repo.normalize_posix(str(d)) for d in deleted_raw if d}
+    inert_globs = verify.test_inert_globs(repo_root)
+
+    for target in _extract_target_files(event):
+        rel = _repo_relative(target, repo_root)
+        if not rel:
+            continue
+        norm_rel = repo.normalize_posix(rel)
+        if norm_rel in deleted_rels or repo.normalize_posix(target) in deleted_norm:
+            continue
+        writes = trace.setdefault("turn_writes", [])
+        if norm_rel not in writes:
+            writes.append(norm_rel)
+        trace["turn_writes"] = writes[-500:]
+        if not _matches_pattern(rel, list(TRACE_EXCLUDED_PATTERNS)):
+            record = session.record_event(repo_root, key, "edit", norm_rel)
+            if record:
+                event.ledger_event = record
+            session.trace_event(repo_root, key, f"edit {norm_rel}", collapse=True)
+        if verify.is_test_inert_path(rel, inert_globs):
+            pass
+        elif is_source_edit(rel):
+            trace["last_edit_time"] = now_iso
+            edited = trace.get("edited_files", [])
+            if rel not in edited:
+                edited.append(rel)
+            trace["edited_files"] = edited[-200:]
+        elif is_doc_edit(rel):
+            trace["last_doc_edit_time"] = now_iso
 
 
 def _repo_relative(target: str, repo_root: str) -> Optional[str]:
@@ -939,16 +1014,22 @@ def check_typography(event: HookEvent, repo_root: str, **kwargs: Any) -> Optiona
     if not content:
         return None
 
-    target_file = _extract_target_file(event)
-    if target_file:
-        norm_path = repo.normalize_posix(target_file)
-        segments = norm_path.split("/")
-        if any(seg in sanitizer.LOCALIZED_DIRS for seg in segments):
+    targets = _extract_target_files(event)
+    target_file = targets[0] if targets else ""
+    if targets:
+        governed_targets = []
+        for t in targets:
+            norm_path = repo.normalize_posix(t)
+            segments = norm_path.split("/")
+            if any(seg in sanitizer.LOCALIZED_DIRS for seg in segments):
+                continue
+            _, ext = os.path.splitext(norm_path)
+            if ext and ext.lower() not in GOVERNED_TYPOGRAPHY_SUFFIXES:
+                continue
+            governed_targets.append(t)
+        if not governed_targets:
             return None
-
-        _, ext = os.path.splitext(norm_path)
-        if ext and ext.lower() not in GOVERNED_TYPOGRAPHY_SUFFIXES:
-            return None
+        target_file = governed_targets[0]
 
     hits = typography.findings(content)
     if not hits:
@@ -977,22 +1058,18 @@ def check_typography(event: HookEvent, repo_root: str, **kwargs: Any) -> Optiona
 
 def check_projection_protection(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
     """Disallow manual edits to compiled views (.along/ISSUES.md, docs/INDEX.md)."""
-    target = _extract_target_file(event)
-    if not target:
-        return None
-
-    norm_path = repo.normalize_posix(target).lower()
-    is_protected = any(
-        norm_path == p or norm_path.endswith("/" + p)
-        for p in PROTECTED_PROJECTIONS
-    )
-
-    if is_protected:
-        return (
-            f"Projection Protection Violation: Direct manual edits to '{target}' are forbidden. "
-            "The Single Source of Truth (SSOT) is atomic files in '.along/ISSUES/' or 'docs/'. "
-            "Modify atomic files and run 'along issue sync' or 'along kb sync' to recompile."
+    for target in _extract_target_files(event):
+        norm_path = repo.normalize_posix(target).lower()
+        is_protected = any(
+            norm_path == p or norm_path.endswith("/" + p)
+            for p in PROTECTED_PROJECTIONS
         )
+        if is_protected:
+            return (
+                f"Projection Protection Violation: Direct manual edits to '{target}' are forbidden. "
+                "The Single Source of Truth (SSOT) is atomic files in '.along/ISSUES/' or 'docs/'. "
+                "Modify atomic files and run 'along issue sync' or 'along kb sync' to recompile."
+            )
     return None
 
 
@@ -1010,22 +1087,17 @@ def check_rule_pack_protection(event: HookEvent, repo_root: str, **kwargs: Any) 
     Shell commands are not predicted: a rule pack changed by any means fails its header hash
     at commit (`gitgates.check_rule_packs`). [debt--gate-simplification]
     """
-    target = _extract_target_file(event)
-    rel = _repo_relative(target, repo_root) if target else None
-    if not rel or not is_rule_pack_path(rel):
-        return None
-    return (
-        f"Rule Pack Protection Violation [gate: rule-pack-protection]: '{rel}' is a managed Along "
-        f"rule pack. {_RULE_PACK_REMEDIATION}"
-    )
+    for target in _extract_target_files(event):
+        rel = _repo_relative(target, repo_root)
+        if rel and is_rule_pack_path(rel):
+            return (
+                f"Rule Pack Protection Violation [gate: rule-pack-protection]: '{rel}' is a managed Along "
+                f"rule pack. {_RULE_PACK_REMEDIATION}"
+            )
+    return None
 
 
-def check_doc_manual_lock(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
-    """Disallows modifying documentation marked with write_policy: manual without explicit intent."""
-    target = _extract_target_file(event)
-    if not target:
-        return None
-
+def _check_doc_manual_lock_target(event: HookEvent, target: str, repo_root: str) -> Optional[str]:
     rel_target = _repo_relative(target, repo_root)
     if rel_target is None:
         return None
@@ -1099,35 +1171,41 @@ def check_doc_manual_lock(event: HookEvent, repo_root: str, **kwargs: Any) -> Op
     )
 
 
+def check_doc_manual_lock(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
+    """Disallows modifying documentation marked with write_policy: manual without explicit intent."""
+    for target in _extract_target_files(event):
+        err = _check_doc_manual_lock_target(event, target, repo_root)
+        if err:
+            return err
+    return None
+
+
 def check_doc_routing_compliance(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
     """Inspect writes to README.md and AGENTS.md to enforce Documentation Routing Tree [gate: doc-routing-compliance]."""
     from .. import repochecks
 
-    target = _extract_target_file(event)
-    if not target:
-        return None
+    for target in _extract_target_files(event):
+        base_name = posixpath.basename(repo.normalize_posix(target)).lower()
+        if base_name not in ("readme.md", "agents.md"):
+            continue
 
-    base_name = posixpath.basename(repo.normalize_posix(target)).lower()
-    if base_name not in ("readme.md", "agents.md"):
-        return None
+        rel_target = _repo_relative(target, repo_root) or target
+        per_file_content = _patch_added_content_for(event, target, repo_root)
+        content = per_file_content if per_file_content is not None else _extract_content(event)
+        if event.tool_name in ("replace_file_content", "edit_file", "patch_file"):
+            abs_target = os.path.normpath(target if os.path.isabs(target) else os.path.join(repo_root, target))
+            if os.path.isfile(abs_target):
+                try:
+                    existing = textio.read_text(abs_target, strict=False)
+                    target_chunk = event.tool_args.get("TargetContent") or event.tool_args.get("old_string") or ""
+                    if target_chunk and target_chunk in existing:
+                        content = existing.replace(target_chunk, content, 1)
+                except OSError:
+                    pass
 
-    rel_target = _repo_relative(target, repo_root) or target
-
-    content = _extract_content(event)
-    if event.tool_name in ("replace_file_content", "edit_file", "patch_file"):
-        abs_target = os.path.normpath(target if os.path.isabs(target) else os.path.join(repo_root, target))
-        if os.path.isfile(abs_target):
-            try:
-                existing = textio.read_text(abs_target, strict=False)
-                target_chunk = event.tool_args.get("TargetContent") or event.tool_args.get("old_string") or ""
-                if target_chunk and target_chunk in existing:
-                    content = existing.replace(target_chunk, content, 1)
-            except OSError:
-                pass
-
-    findings = repochecks.check_doc_routing_compliance([rel_target], lambda _: content, {})
-    if findings:
-        return f"Write rejected by [gate: doc-routing-compliance]: {findings[0][1]}"
+        findings = repochecks.check_doc_routing_compliance([rel_target], lambda _: content, {})
+        if findings:
+            return f"Write rejected by [gate: doc-routing-compliance]: {findings[0][1]}"
     return None
 
 
@@ -1193,6 +1271,19 @@ def check_entity_deletion_protection(event: HookEvent, repo_root: str, **kwargs:
     if tool in _DELETE_TOOL_NAMES:
         for p in _extract_all_target_paths(event):
             if _is_protected_deletion_target(p):
+                return (
+                    "Entity file deletion rejected by [gate: entity-deletion-protection]: "
+                    "Deleting an issue, ADR or milestone file is forbidden. "
+                    "Use 'along issue supersede' / 'along issue rename' (split: supersede into several keys)."
+                )
+
+    # 1b. Patch deletions (e.g. Codex apply_patch `*** Delete File:`)
+    deleted_files = (event.tool_args or {}).get("DeletedFiles") or (event.tool_args or {}).get("deleted_files")
+    if isinstance(deleted_files, str):
+        deleted_files = [deleted_files]
+    if isinstance(deleted_files, (list, tuple)):
+        for p in deleted_files:
+            if p and _is_protected_deletion_target(str(p)):
                 return (
                     "Entity file deletion rejected by [gate: entity-deletion-protection]: "
                     "Deleting an issue, ADR or milestone file is forbidden. "
@@ -1699,30 +1790,37 @@ def check_mutation_authorization(event: HookEvent, repo_root: str, options: Opti
             denial = check_approval_record_shell_write(event, repo_root)
             if denial:
                 return denial
+            if not _extract_target_files(event):
+                return None
+        elif tool not in WRITE_TOOLS:
             return None
-        if tool not in WRITE_TOOLS:
+        changed = []
+        for target in _extract_target_files(event):
+            rel_target = _repo_relative(target, repo_root)
+            # Outside the repository root (brain artifacts, temporary directories): not ours.
+            if rel_target is None:
+                continue
+            # The records this gate trusts are written by the along CLI, never by a file tool,
+            # bound session or not. [bug--plan-approval-self-approval-bypass]
+            if _matches_in_context(rel_target, repo_root, list(APPROVAL_RECORD_PATTERNS)):
+                return (
+                    f"PLAN_REQUIRED [gate: require-plan-approval]: '{rel_target}' is an approval record "
+                    "(session binding or blackboard state). It is written only by the along CLI "
+                    "('along start', 'along plan approve', 'along scratch ...'), never by a file tool."
+                )
+            if _sets_plan_approved(event, rel_target, repo_root, raw_target=target):
+                return (
+                    f"PLAN_REQUIRED [gate: require-plan-approval]: '{rel_target}' would set plan_status: approved. "
+                    "Only 'along plan approve <slug>' sets it, after the user's explicit yes to the plan; "
+                    "set needs-approval and show the plan to the user."
+                )
+            if not (
+                _matches_in_context(rel_target, repo_root, list(MUTATION_WHITELIST_PATTERNS))
+                or closeout.is_compiled_projection(rel_target, repo_root)
+            ):
+                changed.append(rel_target)
+        if not changed:
             return None
-        rel_target = _repo_relative(_extract_target_file(event), repo_root)
-        # Outside the repository root (brain artifacts, temporary directories): not ours.
-        if rel_target is None:
-            return None
-        # The records this gate trusts are written by the along CLI, never by a file tool,
-        # bound session or not. [bug--plan-approval-self-approval-bypass]
-        if _matches_in_context(rel_target, repo_root, list(APPROVAL_RECORD_PATTERNS)):
-            return (
-                f"PLAN_REQUIRED [gate: require-plan-approval]: '{rel_target}' is an approval record "
-                "(session binding or blackboard state). It is written only by the along CLI "
-                "('along start', 'along plan approve', 'along scratch ...'), never by a file tool."
-            )
-        if _sets_plan_approved(event, rel_target, repo_root):
-            return (
-                f"PLAN_REQUIRED [gate: require-plan-approval]: '{rel_target}' would set plan_status: approved. "
-                "Only 'along plan approve <slug>' sets it, after the user's explicit yes to the plan; "
-                "set needs-approval and show the plan to the user."
-            )
-        if _matches_in_context(rel_target, repo_root, list(MUTATION_WHITELIST_PATTERNS)) or closeout.is_compiled_projection(rel_target, repo_root):
-            return None
-        changed = [rel_target]
     elif event.event_type == HookEventType.STOP:
         trace_key = event_session_key(event)
         trace = load_activity_trace(repo_root, trace_key)
@@ -1886,11 +1984,18 @@ def _ticket_context(repo_root: str, rel: str) -> str:
     return os.path.join(repo_root, head) if head else repo_root
 
 
-def _sets_plan_approved(event: HookEvent, rel_target: str, repo_root: str) -> bool:
+def _sets_plan_approved(
+    event: HookEvent,
+    rel_target: str,
+    repo_root: str,
+    raw_target: Optional[str] = None,
+) -> bool:
     """A file-tool write to a ticket that adds `plan_status: approved` it does not have yet."""
     if not _is_ticket(rel_target, repo_root):
         return False
-    if not _PLAN_APPROVED_RE.search(_extract_content(event) or str(event.tool_args.get("new_string") or "")):
+    per_file = _patch_added_content_for(event, raw_target or rel_target, repo_root)
+    written_text = per_file if per_file is not None else (_extract_content(event) or str(event.tool_args.get("new_string") or ""))
+    if not _PLAN_APPROVED_RE.search(written_text):
         return False
     path = os.path.join(repo_root, rel_target)
     try:
@@ -1939,14 +2044,12 @@ def _is_plan_governed(rel: str, repo_root: str) -> bool:
     return not _is_along_state(rel)
 
 
-def check_active_issue(event: HookEvent, repo_root: str, exclude_paths: Optional[List[str]] = None, **kwargs: Any) -> Optional[str]:
-    """Enforce that code modifications occur under an in-progress issue bound to the session."""
-    target = _extract_target_file(event)
-    if not target or not repo_root:
-        return None
-
-    excludes = exclude_paths or ["docs/**", "CHANGELOG.md"]
-
+def _check_active_issue_target(
+    event: HookEvent,
+    target: str,
+    repo_root: str,
+    excludes: List[str],
+) -> Optional[str]:
     # Outside the repository root (brain artifacts, temp files, another drive): not ours.
     rel_target = _repo_relative(target, repo_root)
     if rel_target is None:
@@ -2043,6 +2146,18 @@ def check_active_issue(event: HookEvent, repo_root: str, exclude_paths: Optional
     return None
 
 
+def check_active_issue(event: HookEvent, repo_root: str, exclude_paths: Optional[List[str]] = None, **kwargs: Any) -> Optional[str]:
+    """Enforce that code modifications occur under an in-progress issue bound to the session."""
+    if not repo_root:
+        return None
+    excludes = exclude_paths or ["docs/**", "CHANGELOG.md"]
+    for target in _extract_target_files(event):
+        err = _check_active_issue_target(event, target, repo_root, excludes)
+        if err:
+            return err
+    return None
+
+
 def check_team_step_active(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
     """A role-based (along-team) blackboard allows source edits only inside an in-progress step.
 
@@ -2050,8 +2165,12 @@ def check_team_step_active(event: HookEvent, repo_root: str, **kwargs: Any) -> O
     """
     if not repo_root or event.event_type != HookEventType.PRE_TOOL_USE:
         return None
-    rel = _repo_relative(_extract_target_file(event), repo_root)
-    if not rel or "/.along/" in f"/{rel.lower()}":
+    non_along_rels = []
+    for target in _extract_target_files(event):
+        rel = _repo_relative(target, repo_root)
+        if rel and "/.along/" not in f"/{rel.lower()}":
+            non_along_rels.append(rel)
+    if not non_along_rels:
         return None
     ctx, slug = session.resolve_bound(repo_root, event_session_key(event))
     st = session.load_state(ctx, slug) if slug else None
@@ -2064,7 +2183,7 @@ def check_team_step_active(event: HookEvent, repo_root: str, **kwargs: Any) -> O
             if nxt else f"'along scratch update {slug} --step <N> --step-status in-progress'")
     return (
         f"along-team Step Violation [gate: team-step-active]: '{slug}' runs the along-team step loop, "
-        f"but no step is in progress, so '{rel}' may not be edited. Start the step first with {hint}, "
+        f"but no step is in progress, so '{non_along_rels[0]}' may not be edited. Start the step first with {hint}, "
         f"or record a single-agent fallback: 'along scratch fallback {slug} --reason \"...\"'."
     )
 
@@ -2564,19 +2683,7 @@ def _bound_subproject_owns_root_entity(repo_root: str, rel_path: str, key: Optio
     return repo.canonical_relpath(ctx, repo_root)
 
 
-def check_subproject_boundary(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
-    """Enforce subproject localization [gate: subproject-boundary].
-
-    1. A source edit inside a subproject that has its own `.along/` needs an issue of that
-       subproject bound to the session, or a root umbrella issue with a child there
-       (`parent: <root key>`). Decided from the edited path, not the process cwd.
-       See [feat--subproject-boundary-by-active-issue].
-    2. Entities are not written to the root `.along/` while working inside a subproject.
-    """
-    target = _extract_target_file(event)
-    if not target or not repo_root:
-        return None
-
+def _check_subproject_boundary_target(event: HookEvent, target: str, repo_root: str) -> Optional[str]:
     rel = _repo_relative(target, repo_root)
     if rel and not rel.lower().startswith(".along/"):
         ctx = subproject_context(repo_root, rel)
@@ -2611,6 +2718,24 @@ def check_subproject_boundary(event: HookEvent, repo_root: str, **kwargs: Any) -
                 f"on the bound issue's parent chain (its umbrella) are allowed, "
                 f"or list it in the root umbrella issue ('children: [<sub>:<child key>]')."
             )
+    return None
+
+
+def check_subproject_boundary(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
+    """Enforce subproject localization [gate: subproject-boundary].
+
+    1. A source edit inside a subproject that has its own `.along/` needs an issue of that
+       subproject bound to the session, or a root umbrella issue with a child there
+       (`parent: <root key>`). Decided from the edited path, not the process cwd.
+       See [feat--subproject-boundary-by-active-issue].
+    2. Entities are not written to the root `.along/` while working inside a subproject.
+    """
+    if not repo_root:
+        return None
+    for target in _extract_target_files(event):
+        err = _check_subproject_boundary_target(event, target, repo_root)
+        if err:
+            return err
     return None
 
 
@@ -2797,39 +2922,7 @@ def _has_workspace_node_modules(worktree_dir: str, primary_repo: Optional[str] =
     return False
 
 
-def check_worktree_env_readiness(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
-    """Verify that if operating inside a Git worktree, environment dependencies are linked."""
-    target = _extract_target_file(event)
-    cwd = os.getcwd()
-    check_dir = None
-
-    if target:
-        target_abs = target if os.path.isabs(target) else os.path.normpath(os.path.join(cwd, target))
-        enclosing = _find_enclosing_git_root(target_abs)
-        if not enclosing or not worktree.is_worktree(enclosing):
-            return None
-        check_dir = enclosing
-    else:
-        cmd = _extract_command(event)
-        if cmd:
-            if _is_recovery_command(cmd):
-                return None
-            eff_dir, is_nav = _effective_command_dir(cmd, cwd)
-            if is_nav:
-                return None
-            enclosing = _find_enclosing_git_root(eff_dir)
-            if not enclosing or not worktree.is_worktree(enclosing):
-                return None
-            check_dir = enclosing
-
-    if not check_dir:
-        enclosing = _find_enclosing_git_root(cwd)
-        if enclosing and worktree.is_worktree(enclosing):
-            check_dir = enclosing
-
-    if not check_dir:
-        return None
-
+def _check_worktree_dir_readiness(check_dir: str, repo_root: str) -> Optional[str]:
     meta = worktree.inspect_git_dir(check_dir)
     primary_repo = meta.get("primary_repo") or repo_root
     gitdir = meta.get("gitdir") or "unknown"
@@ -2884,6 +2977,50 @@ def check_worktree_env_readiness(event: HookEvent, repo_root: str, **kwargs: Any
                     )
         except (OSError, json.JSONDecodeError):
             pass
+
+    return None
+
+
+def check_worktree_env_readiness(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
+    """Verify that if operating inside a Git worktree, environment dependencies are linked."""
+    targets = _extract_target_files(event)
+    cwd = os.getcwd()
+    check_dirs: List[str] = []
+    seen_dirs = set()
+
+    if targets:
+        for target in targets:
+            target_abs = target if os.path.isabs(target) else os.path.normpath(os.path.join(cwd, target))
+            enclosing = _find_enclosing_git_root(target_abs)
+            if enclosing and worktree.is_worktree(enclosing):
+                norm = os.path.normcase(os.path.abspath(enclosing))
+                if norm not in seen_dirs:
+                    seen_dirs.add(norm)
+                    check_dirs.append(enclosing)
+        if not check_dirs:
+            return None
+    else:
+        cmd = _extract_command(event)
+        if cmd:
+            if _is_recovery_command(cmd):
+                return None
+            eff_dir, is_nav = _effective_command_dir(cmd, cwd)
+            if is_nav:
+                return None
+            enclosing = _find_enclosing_git_root(eff_dir)
+            if not enclosing or not worktree.is_worktree(enclosing):
+                return None
+            check_dirs.append(enclosing)
+
+    if not check_dirs:
+        enclosing = _find_enclosing_git_root(cwd)
+        if enclosing and worktree.is_worktree(enclosing):
+            check_dirs.append(enclosing)
+
+    for check_dir in check_dirs:
+        err = _check_worktree_dir_readiness(check_dir, repo_root)
+        if err:
+            return err
 
     return None
 

@@ -294,7 +294,7 @@ gates:
     title: "Entity File Deletion Protection"
     description: "Blocks deleting issue, ADR or milestone files; use along issue supersede / along issue rename"
     event: PreToolUse
-    tools: [delete_file, remove_file, unlink, delete, file_delete, remove, run_command, execute_command, bash, shell]
+    tools: [delete_file, remove_file, unlink, delete, file_delete, remove, replace_file_content, patch_file, edit_file, run_command, execute_command, bash, shell]
     rule:
       type: predicate
       handler: alongkit.hooks.predicates.check_entity_deletion_protection

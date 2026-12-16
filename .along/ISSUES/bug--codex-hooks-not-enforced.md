@@ -3,10 +3,10 @@ protocol: along
 protocol_version: "4.9.1"
 slug: codex-hooks-not-enforced
 type: bug
-status: open
+status: in-progress
 priority: high
 created: 2026-12-12
-updated: 2026-12-12
+updated: 2026-12-16
 agent: claude-code
 tags: [hooks, codex, risk]
 blocked_by: [bug--init-relative-hook-command]
@@ -43,4 +43,4 @@ To be confirmed against the Codex hooks schema of the installed version.
 ## Acceptance Criteria
 - [ ] `codex exec` edit of `.along/ISSUES.md` in a probe repo is denied by `[gate: projection-protection]`.
 - [ ] `tests/conformance/acp_probe.py run --runtime codex --scenario deny` shows a `deny` event and an unchanged projection.
-- [ ] Regression test for the manifest format; affected tests pass.
+- [x] Regression test for the manifest format; affected tests pass.

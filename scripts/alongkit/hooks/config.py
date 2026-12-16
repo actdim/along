@@ -450,6 +450,7 @@ CLAUDE_POST_TOOL_ALIASES: Tuple[str, ...] = (
 CODEX_PRE_TOOL_ALIASES: Tuple[str, ...] = (
     "write_file", "WriteFile", "Write", "create_file", "CreateFile",
     "edit_file", "EditFile", "Edit", "patch", "patch_file", "apply_patch",
+    "functions\\.apply_patch", "mcp__.*",
     "shell", "exec", "execute", "bash", "Bash", "powershell", "PowerShell", "cmd",
     "read_file", "ReadFile", "Read", "view_image", "ViewImage",
     "list_dir", "ListDir", "list_directory", "ListDirectory", "LS",
@@ -462,6 +463,7 @@ CODEX_PRE_TOOL_ALIASES: Tuple[str, ...] = (
 CODEX_POST_TOOL_ALIASES: Tuple[str, ...] = (
     "write_file", "WriteFile", "Write", "create_file", "CreateFile",
     "edit_file", "EditFile", "Edit", "patch", "patch_file", "apply_patch",
+    "functions\\.apply_patch", "mcp__.*",
     "shell", "exec", "execute", "bash", "Bash", "powershell", "PowerShell", "cmd",
 )
 CURSOR_PRE_TOOL_ALIASES: Tuple[str, ...] = (
@@ -732,7 +734,7 @@ def audit_manifest_coverage(
 
     narrowing = get_runtime_hook_narrowing(rt)
     explicit_missing_matcher = (rt == "cursor" and has_hook and any(m is None for m in matchers))
-    return {
+    result: Dict[str, Any] = {
         "runtime": rt,
         "has_hook": has_hook,
         "required_tools": list(required),
@@ -742,6 +744,9 @@ def audit_manifest_coverage(
         "is_superset": has_hook and not missing and not unmatched_aliases and not explicit_missing_matcher,
         "narrowing": narrowing,
     }
+    if rt == "codex":
+        result["codex_format"] = audit_codex_hook_format(manifest)
+    return result
 
 
 def _extract_hook_script_token(command: str) -> Optional[str]:
@@ -1159,21 +1164,33 @@ def _strip_hooks_container(hooks_dict: Dict[str, Any]) -> bool:
     return modified
 
 
+def _nested_hook_entry(
+    runtime: str,
+    event: str,
+    matcher: Optional[str],
+    is_global: bool,
+    repo_root: Optional[str] = None,
+    timeout: int = 30,
+) -> Dict[str, Any]:
+    """Build a nested hook entry `{matcher?, hooks: [{type, command, timeout}]}`."""
+    entry: Dict[str, Any] = {}
+    if matcher:
+        entry["matcher"] = matcher
+    entry["hooks"] = [{
+        "type": "command",
+        "command": get_hook_command(runtime, event, is_global=is_global, repo_root=repo_root),
+        "timeout": timeout,
+    }]
+    return entry
+
+
 def _claude_entry(
     event: str,
     matcher: Optional[str],
     is_global: bool,
     repo_root: Optional[str] = None,
 ) -> Dict[str, Any]:
-    entry: Dict[str, Any] = {}
-    if matcher:
-        entry["matcher"] = matcher
-    entry["hooks"] = [{
-        "type": "command",
-        "command": get_hook_command("claude", event, is_global=is_global, repo_root=repo_root),
-        "timeout": CLAUDE_HOOK_TIMEOUT,
-    }]
-    return entry
+    return _nested_hook_entry("claude", event, matcher, is_global, repo_root=repo_root, timeout=CLAUDE_HOOK_TIMEOUT)
 
 
 def get_claude_hook_manifest(
@@ -1272,35 +1289,82 @@ def install_claude_hooks(
 
 
 
+#: Seconds OpenAI Codex waits for one Along hook process before it gives up on it.
+CODEX_HOOK_TIMEOUT: int = 30
+
+#: Lifecycle events required in an OpenAI Codex hooks.json manifest.
+CODEX_REQUIRED_EVENTS: Tuple[str, ...] = ("PreToolUse", "PostToolUse", "Stop", "UserPromptSubmit")
+
+_CODEX_ROOT_EVENT_KEYS: FrozenSet[str] = frozenset({
+    "PreToolUse", "PostToolUse", "Stop", "UserPromptSubmit",
+    "SessionStart", "pre_tool_use", "post_tool_use", "stop", "user_prompt_submit",
+})
+_HOOK_RUNTIME_FLAG_RE = re.compile(r"(?:^|\s)--runtime(?:\s+|=)([^\s\"']+)")
+
+
+def _extract_hook_runtime_flag(command: str) -> Optional[str]:
+    match = _HOOK_RUNTIME_FLAG_RE.search(command or "")
+    return match.group(1).strip().lower() if match else None
+
+
+def _codex_entry(
+    event: str,
+    matcher: Optional[str],
+    is_global: bool,
+    repo_root: Optional[str] = None,
+) -> Dict[str, Any]:
+    return _nested_hook_entry("codex", event, matcher, is_global, repo_root=repo_root, timeout=CODEX_HOOK_TIMEOUT)
+
+
 def get_codex_hook_manifest(
     is_global: bool = False,
     gates_file: Optional[str] = None,
     repo_root: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Canonical hook configuration dictionary for OpenAI Codex (.codex/hooks.json)."""
+    """Canonical hook configuration dictionary for OpenAI Codex (.codex/hooks.json).
+
+    Codex CLI (0.172+) reads the nested schema `{matcher?, hooks: [{type, command, timeout}]}`
+    under top-level `hooks`; flat `{matcher, command}` entries are silently ignored.
+    """
     pre_matcher = build_pre_tool_matcher(CODEX_PRE_TOOL_ALIASES, gates_file=gates_file)
     post_matcher = build_post_tool_matcher(CODEX_POST_TOOL_ALIASES, gates_file=gates_file)
     return {
         "hooks": {
-            "PreToolUse": [
-                {
-                    "matcher": pre_matcher,
-                    "command": get_hook_command("codex", "PreToolUse", is_global=is_global, repo_root=repo_root),
-                }
-            ],
-            "PostToolUse": [
-                {
-                    "matcher": post_matcher,
-                    "command": get_hook_command("codex", "PostToolUse", is_global=is_global, repo_root=repo_root),
-                }
-            ],
-            "Stop": [
-                {
-                    "command": get_hook_command("codex", "Stop", is_global=is_global, repo_root=repo_root),
-                }
-            ],
+            "PreToolUse": [_codex_entry("PreToolUse", pre_matcher, is_global, repo_root=repo_root)],
+            "PostToolUse": [_codex_entry("PostToolUse", post_matcher, is_global, repo_root=repo_root)],
+            "Stop": [_codex_entry("Stop", None, is_global, repo_root=repo_root)],
+            "UserPromptSubmit": [_codex_entry("UserPromptSubmit", None, is_global, repo_root=repo_root)],
         }
     }
+
+
+def _reconcile_nested_along_entries(
+    cur_list: List[Any],
+    expected_hook: Dict[str, Any],
+) -> List[Any]:
+    """Replace flat/stale Along entries in `cur_list` with one `expected_hook`, keeping foreign hooks."""
+    new_list: List[Any] = []
+    inserted = False
+    for item in cur_list:
+        if not is_along_hook_entry(item):
+            new_list.append(item)
+            continue
+        inner = item.get("hooks") if isinstance(item, dict) else None
+        if isinstance(inner, list) and "command" not in item:
+            foreign = [
+                h for h in inner
+                if not (isinstance(h, dict) and "along_hook.py" in str(h.get("command", "")))
+            ]
+        else:
+            foreign = []
+        if not inserted:
+            new_list.append(expected_hook)
+            inserted = True
+        if foreign:
+            new_list.append({**item, "hooks": foreign})
+    if not inserted:
+        new_list.append(expected_hook)
+    return new_list
 
 
 def install_codex_hooks(
@@ -1335,38 +1399,56 @@ def install_codex_hooks(
         return "failed", str(exc)
     spec_hooks = spec.get("hooks", {})
 
-    hooks_container: Dict[str, Any]
-    if "hooks" in existing and isinstance(existing["hooks"], dict):
-        hooks_container = existing["hooks"]
-    elif any(k in existing for k in ("PreToolUse", "PostToolUse", "Stop")):
-        hooks_container = existing
-    else:
-        if not isinstance(existing.get("hooks"), dict):
-            existing["hooks"] = {}
-        hooks_container = existing["hooks"]
-
     changed = False
+    if not isinstance(existing.get("hooks"), dict):
+        existing["hooks"] = {}
+        if existing:
+            changed = True
+    hooks_container: Dict[str, Any] = existing["hooks"]
+
+    # Migrate root-level event arrays (e.g. files written without outer "hooks" wrapper).
+    for root_key in list(existing.keys()):
+        if root_key == "hooks":
+            continue
+        root_val = existing[root_key]
+        is_event_list = isinstance(root_val, list) and (
+            root_key in _CODEX_ROOT_EVENT_KEYS
+            or any(is_along_hook_entry(item) for item in root_val)
+        )
+        if not is_event_list:
+            continue
+        dest = hooks_container.get(root_key)
+        if not isinstance(dest, list):
+            hooks_container[root_key] = list(root_val)
+        else:
+            hooks_container[root_key] = list(dest) + list(root_val)
+        del existing[root_key]
+        changed = True
+
+    # Scrub Along entries from any stray event keys outside CODEX_REQUIRED_EVENTS.
+    for ev in list(hooks_container.keys()):
+        if ev in spec_hooks:
+            continue
+        ev_list = hooks_container[ev]
+        if isinstance(ev_list, list):
+            kept, ev_mod = _strip_along_hooks(ev_list)
+            if ev_mod:
+                changed = True
+                if kept:
+                    hooks_container[ev] = kept
+                else:
+                    del hooks_container[ev]
+
     for event_name, hook_list in spec_hooks.items():
         cur_list = hooks_container.get(event_name)
         if not isinstance(cur_list, list):
             cur_list = []
             hooks_container[event_name] = cur_list
             changed = True
-
-        for expected_hook in hook_list:
-            matched_idx = -1
-            for idx, item in enumerate(cur_list):
-                if is_along_hook_entry(item, event_name):
-                    matched_idx = idx
-                    break
-
-            if matched_idx >= 0:
-                if cur_list[matched_idx] != expected_hook:
-                    cur_list[matched_idx] = expected_hook
-                    changed = True
-            else:
-                cur_list.append(expected_hook)
-                changed = True
+        new_list = _reconcile_nested_along_entries(cur_list, hook_list[0])
+        if new_list != cur_list:
+            hooks_container[event_name] = new_list
+            changed = True
 
     if not changed:
         return "present", f"{hooks_file}: already up to date"
@@ -1376,7 +1458,183 @@ def install_codex_hooks(
 
     os.makedirs(codex_dir, exist_ok=True)
     textio.write_text(hooks_file, json.dumps(existing, indent=2) + "\n", newline="\n")
-    return "installed", f"updated {hooks_file} with Along hooks"
+    return "installed", f"updated {hooks_file} with Along hooks (in Codex 0.172+, trust updated hooks via '/hooks' or pass --dangerously-bypass-hook-trust for codex exec)"
+
+
+def audit_codex_hook_format(manifest: Any) -> Dict[str, Any]:
+    """Validate Codex hooks.json schema, `--runtime codex` invocation, and required events."""
+    flat_entries: List[str] = []
+    wrong_runtime: List[Dict[str, str]] = []
+    root_level_events: List[str] = []
+    valid_nested_events: set = set()
+    has_along_hooks = False
+
+    if not isinstance(manifest, dict):
+        return {
+            "valid": False,
+            "has_along_hooks": False,
+            "flat_entries": flat_entries,
+            "wrong_runtime": wrong_runtime,
+            "missing_events": list(CODEX_REQUIRED_EVENTS),
+            "root_level_events": root_level_events,
+        }
+
+    event_sources: List[Tuple[str, Any, bool]] = []
+    hooks_block = manifest.get("hooks")
+    if isinstance(hooks_block, dict):
+        for ev, entries in hooks_block.items():
+            event_sources.append((str(ev), entries, False))
+
+    for k, val in manifest.items():
+        if k == "hooks":
+            continue
+        if isinstance(val, list) and (k in _CODEX_ROOT_EVENT_KEYS or any(is_along_hook_entry(i) for i in val)):
+            root_level_events.append(str(k))
+            event_sources.append((str(k), val, True))
+
+    for ev, entries, is_root in event_sources:
+        if not isinstance(entries, list):
+            continue
+        for item in entries:
+            if not is_along_hook_entry(item):
+                continue
+            has_along_hooks = True
+            inner = item.get("hooks") if isinstance(item, dict) else None
+            if isinstance(item, dict) and "command" in item:
+                if ev not in flat_entries:
+                    flat_entries.append(ev)
+                cmd = str(item.get("command", ""))
+                rt_flag = _extract_hook_runtime_flag(cmd)
+                if rt_flag != "codex":
+                    wrong_runtime.append({"event": ev, "runtime": rt_flag or "<unset>", "command": cmd})
+            elif isinstance(inner, list):
+                for hook in inner:
+                    if not isinstance(hook, dict):
+                        continue
+                    cmd = str(hook.get("command", ""))
+                    if "along_hook.py" not in cmd:
+                        continue
+                    rt_flag = _extract_hook_runtime_flag(cmd)
+                    if rt_flag != "codex":
+                        wrong_runtime.append({"event": ev, "runtime": rt_flag or "<unset>", "command": cmd})
+                    elif ev in CODEX_REQUIRED_EVENTS and hook.get("type") == "command" and not is_root:
+                        valid_nested_events.add(ev)
+            else:
+                if ev not in flat_entries:
+                    flat_entries.append(ev)
+
+    missing_events = [ev for ev in CODEX_REQUIRED_EVENTS if ev not in valid_nested_events]
+    valid = (
+        has_along_hooks
+        and not flat_entries
+        and not wrong_runtime
+        and not root_level_events
+        and not missing_events
+    )
+    return {
+        "valid": valid,
+        "has_along_hooks": has_along_hooks,
+        "flat_entries": flat_entries,
+        "wrong_runtime": wrong_runtime,
+        "missing_events": missing_events,
+        "root_level_events": root_level_events,
+    }
+
+
+def is_codex_project_trusted(repo_root: str, home: Optional[str] = None) -> bool:
+    """True when ~/.codex/config.toml explicitly records `trust_level = 'trusted'` for `repo_root`."""
+    if not repo_root:
+        return False
+    home_dir = home or os.path.expanduser("~")
+    config_path = os.path.join(home_dir, ".codex", "config.toml")
+    if not os.path.isfile(config_path):
+        return False
+    projects: Any = None
+    try:
+        import tomllib
+    except ImportError:
+        tomllib = None
+    if tomllib is not None:
+        try:
+            with open(config_path, "rb") as fh:
+                data = tomllib.load(fh)
+            projects = data.get("projects") if isinstance(data, dict) else None
+        except (OSError, ValueError, TypeError):
+            return False
+    else:
+        projects = {}
+        try:
+            current_proj: Optional[str] = None
+            for raw_line in textio.read_text(config_path, strict=False).splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("["):
+                    m = re.match(r'^\[projects\.(?:"([^"]+)"|\'([^\']+)\')\]$', line)
+                    current_proj = (m.group(1) or m.group(2)) if m else None
+                    continue
+                if current_proj and "=" in line:
+                    k, v = line.split("=", 1)
+                    if k.strip() == "trust_level":
+                        projects[current_proj] = {"trust_level": v.strip().strip("\"'")}
+        except OSError:
+            return False
+    if not isinstance(projects, dict):
+        return False
+    for proj_path, meta in projects.items():
+        if not isinstance(meta, dict):
+            continue
+        if str(meta.get("trust_level", "")).strip().lower() != "trusted":
+            continue
+        raw_proj = str(proj_path)
+        if raw_proj.startswith("\\\\?\\"):
+            raw_proj = raw_proj[4:]
+        if repo._same_path(raw_proj, repo_root):
+            return True
+    return False
+
+
+def audit_installed_codex_hooks(repo_root: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Audit installed global and local Codex hooks.json files for schema, runtime, and trust issues."""
+    home = os.path.expanduser("~")
+    candidates: List[Tuple[str, bool, str]] = [
+        (os.path.join(home, ".codex", "hooks.json"), False, "along hook install --runtime codex --global"),
+    ]
+    if repo_root:
+        is_dev = repo.is_dev_repo(repo_root)
+        local_rem = (
+            "along hook install --runtime codex"
+            if is_dev
+            else "along update (or along init) to purge consumer project hooks, or along hook install --runtime codex"
+        )
+        candidates.append((os.path.join(repo_root, ".codex", "hooks.json"), True, local_rem))
+
+    findings: List[Dict[str, Any]] = []
+    seen = set()
+    for path, is_project, remediation in candidates:
+        norm = os.path.normcase(os.path.abspath(path))
+        if norm in seen or not os.path.isfile(path):
+            continue
+        seen.add(norm)
+        try:
+            content = textio.read_text(path, strict=False)
+            if not content.strip():
+                continue
+            data = json.loads(content)
+        except (OSError, ValueError):
+            continue
+        fmt = audit_codex_hook_format(data)
+        if not fmt["has_along_hooks"]:
+            continue
+        untrusted_local = bool(is_project and repo_root and not is_codex_project_trusted(repo_root, home=home))
+        if fmt["valid"] and not untrusted_local:
+            continue
+        fmt["path"] = path
+        fmt["scope"] = "project" if is_project else "global"
+        fmt["remediation"] = remediation
+        fmt["untrusted_local"] = untrusted_local
+        findings.append(fmt)
+    return findings
 
 
 def get_cursor_hook_manifest(

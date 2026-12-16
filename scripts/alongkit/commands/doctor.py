@@ -51,6 +51,44 @@ def _doctor_runtime_checks(repo_root: str, errors: int, warnings: int) -> Tuple[
         )
         errors += 1
 
+    for cx_audit in (report.get("codex_hook_audits") or []):
+        path = cx_audit["path"]
+        remediation = cx_audit["remediation"]
+        if cx_audit.get("flat_entries"):
+            evs = ", ".join(cx_audit["flat_entries"])
+            print(
+                f"[FAIL] codex hooks in {path} use flat schema ignored by Codex (events: {evs}). "
+                f"Run '{remediation}'."
+            )
+            errors += 1
+        if cx_audit.get("wrong_runtime"):
+            details = ", ".join(f"{w['event']}=--runtime {w['runtime']}" for w in cx_audit["wrong_runtime"])
+            print(
+                f"[FAIL] codex hooks in {path} call non-codex runtime ({details}). "
+                f"Run '{remediation}'."
+            )
+            errors += 1
+        if cx_audit.get("root_level_events"):
+            evs = ", ".join(cx_audit["root_level_events"])
+            print(
+                f"[FAIL] codex hooks in {path} place events at top level instead of under 'hooks' ({evs}). "
+                f"Run '{remediation}'."
+            )
+            errors += 1
+        if cx_audit.get("missing_events"):
+            evs = ", ".join(cx_audit["missing_events"])
+            print(
+                f"[FAIL] codex hooks in {path} are missing required Codex hook event(s) ({evs}). "
+                f"Run '{remediation}'."
+            )
+            errors += 1
+        if cx_audit.get("untrusted_local"):
+            print(
+                f"[WARN] Local .codex/hooks.json at {path} is untrusted in ~/.codex/config.toml; "
+                "Codex skips local hooks until trusted (prefer global ~/.codex/hooks.json)."
+            )
+            warnings += 1
+
     manifest_audits = report.get("manifest_audits") or []
     cursor_manifest_present = False
     for audit in manifest_audits:

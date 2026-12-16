@@ -382,8 +382,10 @@ class TestSiblingRuntimePayloadsAndAdapters(unittest.TestCase):
             "tool_input": {"file_path": "~/.ssh/id_ed25519"},
             "cwd": self.ws,
         })
-        self.assertEqual(res_read.returncode, 2)
-        self.assertIn("workspace-containment", res_read.stderr.decode("utf-8"))
+        self.assertEqual(res_read.returncode, 0, res_read.stderr.decode("utf-8"))
+        out_read = json.loads(res_read.stdout.decode("utf-8"))
+        self.assertEqual(out_read["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("workspace-containment", out_read["hookSpecificOutput"]["permissionDecisionReason"])
 
         res_del = self._invoke("codex", {
             "hook_event_name": "PreToolUse",
@@ -391,8 +393,10 @@ class TestSiblingRuntimePayloadsAndAdapters(unittest.TestCase):
             "tool_input": {"file_path": ".along/ISSUES/bug--sample.md"},
             "cwd": self.ws,
         })
-        self.assertEqual(res_del.returncode, 2)
-        self.assertIn("entity-deletion-protection", res_del.stderr.decode("utf-8"))
+        self.assertEqual(res_del.returncode, 0, res_del.stderr.decode("utf-8"))
+        out_del = json.loads(res_del.stdout.decode("utf-8"))
+        self.assertEqual(out_del["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("entity-deletion-protection", out_del["hookSpecificOutput"]["permissionDecisionReason"])
 
     def test_claude_ls_and_agent_payloads_enforced(self):
         res_ls = self._invoke("claude", {
