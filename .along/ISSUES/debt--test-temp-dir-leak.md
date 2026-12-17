@@ -9,8 +9,9 @@ created: 2026-12-12
 updated: 2026-12-12
 agent: claude-code
 tags: [tests, hermetic]
-blocked_by: []
-related: []
+blocked_by: [bug--test-runs-pollute-global-diagnostics]
+related: [feat--repo-test-along-home]
+plan_status: needs-approval
 ---
 
 # Test suite leaves temp fixture directories behind

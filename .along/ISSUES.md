@@ -25,7 +25,7 @@
 - [ ] `(debt)` [dashboard-retire-risk-spike-views](ISSUES/debt--dashboard-retire-risk-spike-views.md)
 - [ ] `(debt)` [external-runtime-inspection-gaps](ISSUES/debt--external-runtime-inspection-gaps.md) - plan: needs approval
 - [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
-- [ ] `(debt)` [test-temp-dir-leak](ISSUES/debt--test-temp-dir-leak.md)
+- [ ] `(debt)` [test-temp-dir-leak](ISSUES/debt--test-temp-dir-leak.md) - plan: needs approval
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
 - [ ] `(debt)` [unified-repo-config-yaml](ISSUES/debt--unified-repo-config-yaml.md) - plan approved
 - [ ] `(docs)` [arxiv-academic-paper-preprint](ISSUES/docs--arxiv-academic-paper-preprint.md)
