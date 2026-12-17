@@ -3,7 +3,7 @@
   "scenario": "handshake",
   "permission": "allow",
   "command": "npx -y @agentclientprotocol/codex-acp@2.14.0",
-  "started": "2026-12-12T00:11:51+00:00",
+  "started": "2026-12-16T21:29:42+00:00",
   "os": "win32",
   "agent_info": {
     "name": "@agentclientprotocol/codex-acp",

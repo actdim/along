@@ -1,13 +1,14 @@
 # Active Issues
 
 ## Active
-- [ ] `(spike)` [acp-runtime-hook-parity](ISSUES/spike--acp-runtime-hook-parity.md) - plan approved
 - [ ] `(task)` [llmhost-concurrency-lock-and-scoping](ISSUES/task--llmhost-concurrency-lock-and-scoping.md) - plan approved
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 
 ## Backlog
+- [ ] `(bug)` [codex-acp-headless-gaps](ISSUES/bug--codex-acp-headless-gaps.md)
 - [ ] `(bug)` [doctor-hangs-on-submodules](ISSUES/bug--doctor-hangs-on-submodules.md)
 - [ ] `(bug)` [ledger-missing-events-dir](ISSUES/bug--ledger-missing-events-dir.md)
+- [ ] `(bug)` [linux-container-acp-hook-gaps](ISSUES/bug--linux-container-acp-hook-gaps.md)
 - [ ] `(bug)` [nested-subproject-test-run](ISSUES/bug--nested-subproject-test-run.md)
 - [ ] `(bug)` [projection-protection-false-positive-staged](ISSUES/bug--projection-protection-false-positive-staged.md)
 - [ ] `(bug)` [stop-hook-denial-loop](ISSUES/bug--stop-hook-denial-loop.md)
@@ -18,7 +19,9 @@
 - [ ] `(debt)` [compose-style-env-references](ISSUES/debt--compose-style-env-references.md) - plan approved
 - [ ] `(debt)` [daemon-run-record-retention](ISSUES/debt--daemon-run-record-retention.md)
 - [ ] `(debt)` [dashboard-retire-risk-spike-views](ISSUES/debt--dashboard-retire-risk-spike-views.md)
+- [ ] `(debt)` [external-runtime-inspection-gaps](ISSUES/debt--external-runtime-inspection-gaps.md)
 - [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
+- [ ] `(debt)` [issues-md-budget-overflow](ISSUES/debt--issues-md-budget-overflow.md)
 - [ ] `(debt)` [test-temp-dir-leak](ISSUES/debt--test-temp-dir-leak.md)
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
 - [ ] `(debt)` [unified-repo-config-yaml](ISSUES/debt--unified-repo-config-yaml.md) - plan approved
@@ -65,6 +68,7 @@
 - [ ] `(feat)` [pi-custom-endpoint-support](ISSUES/feat--pi-custom-endpoint-support.md)
 - [ ] `(feat)` [plan-approval-denial-storm](ISSUES/feat--plan-approval-denial-storm.md)
 - [ ] `(feat)` [planning-fields-and-ordering-gates](ISSUES/feat--planning-fields-and-ordering-gates.md)
+- [ ] `(feat)` [repo-test-along-home](ISSUES/feat--repo-test-along-home.md)
 - [ ] `(feat)` [run-telemetry-projection](ISSUES/feat--run-telemetry-projection.md)
 - [ ] `(feat)` [session-commit-binding](ISSUES/feat--session-commit-binding.md)
 - [ ] `(feat)` [subagent-execution-discipline](ISSUES/feat--subagent-execution-discipline.md)
@@ -83,9 +87,9 @@
 - [ ] `(task)` [require-python-311](ISSUES/task--require-python-311.md)
 
 ## Done (recent)
+- [x] `(spike)` [acp-runtime-hook-parity](ISSUES/done/spike--acp-runtime-hook-parity.md)
 - [x] `(debt)` [test-runner-affected-mode](ISSUES/done/debt--test-runner-affected-mode.md)
 - [x] `(bug)` [init-relative-hook-command](ISSUES/done/bug--init-relative-hook-command.md)
 - [x] `(bug)` [codex-hooks-not-enforced](ISSUES/done/bug--codex-hooks-not-enforced.md)
 - [x] `(feat)` [multi-root-workspace-and-containment](ISSUES/done/feat--multi-root-workspace-and-containment.md)
-- [x] `(feat)` [host-local-inference-endpoint](ISSUES/done/feat--host-local-inference-endpoint.md)
-<!-- 406 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 407 older completed issue(s) archived in .along/ISSUES/done/ -->

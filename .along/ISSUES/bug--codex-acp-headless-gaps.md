@@ -1,0 +1,36 @@
+---
+protocol: along
+protocol_version: "4.9.1"
+slug: codex-acp-headless-gaps
+type: bug
+status: open
+priority: high
+created: 2026-12-17
+updated: 2026-12-17
+agent: antigravity
+tags: [codex, acp, hooks, inference, docker]
+milestone: v5.0.0-agent-run-protocol-and-observability
+blocked_by: []
+related: [spike--acp-runtime-hook-parity, feat--acp-runtime-bridge, feat--harness-config-only-routing]
+---
+
+# codex-acp skips untrusted or isolated hooks.json and breaks on local Guardian Review and Docker bwrap
+
+## Problem
+
+Measured during `spike--acp-runtime-hook-parity` (`@agentclientprotocol/codex-acp@2.14.0`, bundled `codex-cli 0.176.1`):
+
+1. Codex `0.172+` skips `hooks.json` unless `hooks.state.<key>.trusted_hash` is recorded in `config.toml` via interactive `/hooks`. `codex-acp` `_codex/hooks/list` filters on `hook.source === "sessionFlags"` and cannot list or trust user hooks (`"source": "user"` in `~/.codex/hooks.json`), and `codex-acp` has no `--dangerously-bypass-hook-trust` CLI flag.
+2. When Along/probe launches `codex-acp` with an isolated `CODEX_HOME` (e.g. `acp_probe.py --inference local`), `CODEX_HOME` contains only `config.toml` with no `hooks.json` and no trust state, so all Along hooks are skipped (`hook_events: []`).
+3. Default ACP mode `agent` ("Auto review") triggers Codex Guardian Review, which sends `response_format`/`json_schema` alongside `tools` to the Responses API and fails with HTTP 400 (`Cannot use response_format or json_schema with tools.`) on `llama.cpp` (`local`), blocking tool execution unless `mode` is set to `workspace-write`.
+4. On Linux inside standard unprivileged Docker containers (`security_opt: no-new-privileges:true`), `codex-acp` `workspace-write` invokes bundled `bwrap`, which fails on every tool call (`bwrap: No permissions to create a new namespace`, requiring `kernel.unprivileged_userns_clone=1`).
+
+## Requirements
+- REQ-1: `AcpBridge` / `AcpRunner` for Codex MUST configure `mode: workspace-write` (not `agent` Auto review) when running against local OpenAI-compatible inference endpoints that reject `response_format` + `tools`.
+- REQ-2: Codex ACP runs MUST either provision trusted hook configuration (`sessionFlags` or `codex_hooks` / documented trust) or route headless/untrusted Linux Docker runs through the `oneshot` fallback (`codex exec --dangerously-bypass-hook-trust` or `codex app-server` native bridge per `ADR-2026-12-09--acp-first-runtime-bridge`).
+- REQ-3: Linux container runs for Codex MUST document or handle unprivileged `bwrap` namespace limits (e.g. `agent-full-access` inside Docker isolation or container userns configuration).
+
+## Acceptance Criteria
+- [ ] Local inference runs with Codex do not hit Guardian Review HTTP 400 on tool calls.
+- [ ] Headless/Docker Codex runs never fail open on Along gates (`projection_protection` enforces or fallback transport is enforced).
+- [ ] Automated tests passing (`python .along/scripts/test.py -q`).

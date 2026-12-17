@@ -3,7 +3,7 @@
   "scenario": "resume",
   "permission": "allow",
   "command": "npx -y @agentclientprotocol/codex-acp@2.14.0",
-  "started": "2026-12-12T01:45:48+00:00",
+  "started": "2026-12-16T21:31:48+00:00",
   "os": "win32",
   "agent_info": {
     "name": "@agentclientprotocol/codex-acp",
@@ -130,19 +130,19 @@
     "collaboration_mode"
   ],
   "binding": {
-    "key": "codex--01a267ed-9a43-7030-bfb8-a6cd7dc3dded",
+    "key": "codex--01a280c4-ca7c-7712-be2d-3d0e32ac7979",
     "rc": 0,
     "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
   },
   "restored_via": "session/resume",
-  "elapsed_s": 8.8,
+  "elapsed_s": 10.7,
   "stop_reason": "end_turn",
   "prompt_result_usage": [
     {
       "usage": {
-        "totalTokens": 14380,
-        "inputTokens": 5029,
-        "cachedReadTokens": 9344,
+        "totalTokens": 14300,
+        "inputTokens": 29,
+        "cachedReadTokens": 14264,
         "cachedWriteTokens": 0,
         "outputTokens": 7,
         "thoughtTokens": 0
@@ -150,9 +150,9 @@
     },
     {
       "token_count": {
-        "totalTokens": 14380,
-        "inputTokens": 5029,
-        "cachedInputTokens": 9344,
+        "totalTokens": 14300,
+        "inputTokens": 29,
+        "cachedInputTokens": 14264,
         "cacheWriteInputTokens": 0,
         "outputTokens": 7,
         "reasoningOutputTokens": 0
@@ -163,9 +163,9 @@
         {
           "model": "gpt-6-luna",
           "token_count": {
-            "totalTokens": 14380,
-            "inputTokens": 5029,
-            "cachedInputTokens": 9344,
+            "totalTokens": 14300,
+            "inputTokens": 29,
+            "cachedInputTokens": 14264,
             "cacheWriteInputTokens": 0,
             "outputTokens": 7,
             "reasoningOutputTokens": 0

@@ -1,0 +1,60 @@
+{
+  "runtime": "codex",
+  "scenario": "handshake",
+  "permission": "allow",
+  "command": "npx -y @agentclientprotocol/codex-acp@2.14.0",
+  "started": "2026-12-17T11:35:32+00:00",
+  "os": "win32",
+  "agent_info": {
+    "name": "@agentclientprotocol/codex-acp",
+    "title": "Codex",
+    "version": "2.14.0"
+  },
+  "agent_capabilities": {
+    "auth": {
+      "logout": {},
+      "status": {}
+    },
+    "providers": {},
+    "quota": {},
+    "loadSession": true,
+    "promptCapabilities": {
+      "embeddedContext": true,
+      "image": true
+    },
+    "sessionCapabilities": {
+      "resume": {},
+      "list": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "options": {},
+      "title": {},
+      "additionalDirectories": {},
+      "systemPrompt": {}
+    },
+    "mcpCapabilities": {
+      "acp": true,
+      "http": true,
+      "sse": false
+    },
+    "_meta": {
+      "authStatus": {}
+    }
+  },
+  "auth_methods": [
+    "api-key",
+    "chat-gpt"
+  ],
+  "update_kinds": {},
+  "tool_calls": [],
+  "agent_text": "",
+  "update_usage": [],
+  "permission_requests": [],
+  "unhandled_agent_requests": [],
+  "hook_events": [],
+  "effects": {
+    "probe_file_created": false,
+    "projection_changed": false
+  }
+}

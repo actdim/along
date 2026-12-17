@@ -3,7 +3,7 @@
   "scenario": "status",
   "permission": "allow",
   "command": "npx -y @agentclientprotocol/claude-agent-acp@0.117.1",
-  "started": "2026-12-12T22:48:24+00:00",
+  "started": "2026-12-16T21:32:44+00:00",
   "os": "win32",
   "agent_info": {
     "name": "@agentclientprotocol/claude-agent-acp",
@@ -89,29 +89,29 @@
     "mode"
   ],
   "binding": {
-    "key": "claude--a291c5b5-057b-4fa9-abea-6b78cb8f0844",
+    "key": "claude--7928cbc5-a27a-41bb-b3d3-1308fd506c40",
     "rc": 0,
     "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
   },
-  "elapsed_s": 27.5,
+  "elapsed_s": 22.5,
   "stop_reason": "end_turn",
   "prompt_result_usage": [
     {
       "usage": {
-        "inputTokens": 28605,
-        "outputTokens": 123,
-        "cachedReadTokens": 27020,
+        "inputTokens": 25679,
+        "outputTokens": 192,
+        "cachedReadTokens": 25614,
         "cachedWriteTokens": 0,
-        "totalTokens": 55748
+        "totalTokens": 51485
       }
     },
     {
       "token_count": {
-        "totalTokens": 55748,
-        "inputTokens": 28605,
-        "cachedInputTokens": 27020,
+        "totalTokens": 51485,
+        "inputTokens": 25679,
+        "cachedInputTokens": 25614,
         "cachedWriteTokens": 0,
-        "outputTokens": 123,
+        "outputTokens": 192,
         "reasoningOutputTokens": 0
       }
     },
@@ -120,11 +120,11 @@
         {
           "model": "local",
           "token_count": {
-            "totalTokens": 56824,
-            "inputTokens": 29434,
-            "cachedInputTokens": 27020,
+            "totalTokens": 53150,
+            "inputTokens": 26477,
+            "cachedInputTokens": 25614,
             "cachedWriteTokens": 0,
-            "outputTokens": 370,
+            "outputTokens": 1059,
             "reasoningOutputTokens": 0
           }
         }
@@ -135,10 +135,10 @@
     "available_commands_update": 2,
     "session_info_update": 1,
     "usage_update": 5,
-    "agent_thought_chunk": 54,
+    "agent_thought_chunk": 157,
     "tool_call": 1,
     "tool_call_update": 4,
-    "agent_message_chunk": 18
+    "agent_message_chunk": 4
   },
   "tool_calls": [
     {
@@ -147,7 +147,7 @@
       "status": "completed"
     }
   ],
-  "agent_text": "The first line of the `git status` output is:\n\n```\nOn branch master\n```The first line of the `git status` output is:\n\n```\nOn branch master\n```",
+  "agent_text": "On branch masterOn branch master",
   "update_usage": [],
   "permission_requests": [],
   "unhandled_agent_requests": [],

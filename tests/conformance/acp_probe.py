@@ -803,10 +803,7 @@ def setup_repo(repo: Path | None, slug: str = DEFAULT_SLUG,
         ["git", "config", "user.email", "probe@example.invalid"],
         ["git", "add", "-A"],
         ["git", "commit", "-q", "-m", "chore: probe repository"],
-        # No project hooks: runtimes use the global hooks of the Along install, as in any
-        # consumer repo. Project hooks written by `along init` point to `scripts/along_hook.py`,
-        # which exists only in the Along repo [bug--init-relative-hook-command].
-        ["along", "init", str(repo), "--profile", "standard", "--no-migrate", "--no-hooks"],
+        ["along", "init", str(repo), "--profile", "standard", "--no-migrate"],
         ["along", "issue", "create", "task", slug, "--title", "ACP probe target", "--no-milestone"],
         lambda: _fill_probe_issue(repo, slug),
         ["along", "plan", "draft", slug],

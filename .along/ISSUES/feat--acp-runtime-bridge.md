@@ -48,10 +48,13 @@ per-provider conformance tests.
   fail-closed on timeout; unattended runs MUST NOT rely on bypass flags where the agent offers ACP modes.
 - REQ-5: The bridge MUST set the Along session key and run id in the agent environment before launch, so
   hook ledger events and stream events of the run correlate (`ADR-2026-12-09--run-telemetry-dual-source`).
-- REQ-6: Rollout order follows the verdict of `spike--acp-runtime-hook-parity`; default order: Antigravity
-  (`agy acp`), OpenCode (`opencode acp`), Kimi, then Claude Code (`claude-agent-acp`) and Codex
-  (`codex-acp`); the one-shot runners stay selectable as a fallback per runtime until that runtime passes
-  conformance.
+- REQ-6: Rollout order follows the verdict of `spike--acp-runtime-hook-parity`:
+  1. OpenCode (`opencode acp`; requires `@opencode/cli >= 2.3.2` for V2 `along-gates.js` plugin, bridge normalizes Stop `-32603` error);
+  2. Claude Code (`npx -y @agentclientprotocol/claude-agent-acp@0.117.1`; requires `python3` resolution in Linux hook commands);
+  3. Antigravity (`agy acp`; Windows subscription only, headless Linux `agy 1.5.32` is blocked without Google login and has no local-model path);
+  4. Codex (`npx -y @agentclientprotocol/codex-acp@2.14.0`; pre-trusted Windows host hooks and `workspace-write` mode on local endpoints, falling back to `oneshot` `codex exec --dangerously-bypass-hook-trust` on headless Linux/untrusted `CODEX_HOME` until `bug--codex-acp-headless-gaps` and `bug--linux-container-acp-hook-gaps` resolve);
+  `pi` (`1.8.0`) has no ACP support and stays on `oneshot` / `pi rpc` (`feat--pi-custom-endpoint-support`).
+  One-shot runners stay selectable as a fallback per runtime until that runtime passes conformance.
 - REQ-7: Each bridged runtime MUST have a conformance test that replays recorded ACP traffic (NDJSON) and
   asserts the produced run events, with no network and no installed agent.
 - REQ-8: Runtime registration MUST be data-driven (runtime name, transport, launch command, preflight

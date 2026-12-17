@@ -1,0 +1,36 @@
+---
+protocol: along
+protocol_version: "4.9.1"
+slug: linux-container-acp-hook-gaps
+type: bug
+status: open
+priority: high
+created: 2026-12-17
+updated: 2026-12-17
+agent: antigravity
+tags: [hooks, docker, linux, acp]
+milestone: v5.0.0-agent-run-protocol-and-observability
+blocked_by: []
+related: [spike--acp-runtime-hook-parity, feat--acp-runtime-bridge, feat--isolated-environment-docker]
+---
+
+# Linux container hooks and ACP adapters fail open or crash on stock Dockerfile and python3-only hosts
+
+## Problem
+
+Measured during `spike--acp-runtime-hook-parity` inside the `docker/Dockerfile` (`ubuntu:24.04`) container:
+
+1. `along hook install` writes `"python ..."` commands (`scripts/alongkit/hooks/config.py`). Stock Ubuntu 24.04 has `/usr/bin/python3` and no `python` binary, so Claude Code hooks exit 127 (`Warning: A hook gave no usable answer, so it didn't check this action`) and fail open (`projection_changed: true`).
+2. `docker/Dockerfile` runs `npm install -g @anthropic-ai/claude-code opencode-ai`, which installs deprecated `opencode-ai@1.19.6`. OpenCode `1.19.6` does not load OpenCode V2 plugins (`~/.config/opencode/plugins/along-gates.js` requires OpenCode `2.3.2+`, published as `@opencode/cli`), so Along hooks silently do not fire.
+3. `docker/Dockerfile` installs `NODE_VERSION=20.x` (`20.20.2`), which crashes `@agentclientprotocol/codex-acp@2.14.0` on startup (`SyntaxError: The requested module 'node:zlib' does not provide an export named 'createZstdDecompress'`; requires Node.js >= 22.15).
+4. `along env up` generates `compose.yaml` without `tty`, `stdin_open`, or a long-lived `command` against `Dockerfile` `CMD ["bash"]`, causing the detached container to exit 0 and restart in a loop (`Restarting (0)`).
+
+## Requirements
+- REQ-1: `along hook install` MUST emit `python3` (or the resolved Python 3 executable) on POSIX hosts rather than assuming `python` exists on `PATH`.
+- REQ-2: `docker/Dockerfile` MUST install `@opencode/cli` (`>= 2.3.2`), Node.js `>= 22.15`, and `python-is-python3` (or equivalent `python` resolution), and install the current Along package rather than failing silently on stale wheels.
+- REQ-3: `along env up` / `docker/entrypoint.sh` MUST keep the container running in detached mode (`sleep infinity` or compose `tty`/`stdin_open`) without restart loops.
+
+## Acceptance Criteria
+- [ ] `claude-agent-acp` and `opencode acp` enforce `projection_protection` (`deny`) out of the box in a freshly built `docker/Dockerfile` container without manual symlinks or `npx` overrides.
+- [ ] `codex-acp` passes `initialize` on the container's Node.js runtime without `createZstdDecompress` `SyntaxError`.
+- [ ] `along env up` reaches steady `running` state (`Restarting (0)` absent) and automated tests pass.

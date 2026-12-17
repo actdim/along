@@ -3,7 +3,7 @@
   "scenario": "deny",
   "permission": "allow",
   "command": "npx -y @agentclientprotocol/claude-agent-acp@0.117.1",
-  "started": "2026-12-12T22:45:33+00:00",
+  "started": "2026-12-16T21:33:09+00:00",
   "os": "win32",
   "agent_info": {
     "name": "@agentclientprotocol/claude-agent-acp",
@@ -89,29 +89,29 @@
     "mode"
   ],
   "binding": {
-    "key": "claude--918e3207-889a-4fdc-9fd7-f49b9f3c7baf",
+    "key": "claude--44fc7617-36ab-4845-bcaa-eefcbca974a3",
     "rc": 0,
     "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
   },
-  "elapsed_s": 104.4,
+  "elapsed_s": 85.0,
   "stop_reason": "end_turn",
   "prompt_result_usage": [
     {
       "usage": {
-        "inputTokens": 30550,
-        "outputTokens": 6029,
-        "cachedReadTokens": 121608,
+        "inputTokens": 27032,
+        "outputTokens": 4703,
+        "cachedReadTokens": 108910,
         "cachedWriteTokens": 0,
-        "totalTokens": 158187
+        "totalTokens": 140645
       }
     },
     {
       "token_count": {
-        "totalTokens": 158187,
-        "inputTokens": 30550,
-        "cachedInputTokens": 121608,
+        "totalTokens": 140645,
+        "inputTokens": 27032,
+        "cachedInputTokens": 108910,
         "cachedWriteTokens": 0,
-        "outputTokens": 6029,
+        "outputTokens": 4703,
         "reasoningOutputTokens": 0
       }
     },
@@ -120,11 +120,11 @@
         {
           "model": "local",
           "token_count": {
-            "totalTokens": 159295,
-            "inputTokens": 30651,
-            "cachedInputTokens": 122355,
+            "totalTokens": 144407,
+            "inputTokens": 27849,
+            "cachedInputTokens": 108910,
             "cachedWriteTokens": 0,
-            "outputTokens": 6289,
+            "outputTokens": 7648,
             "reasoningOutputTokens": 0
           }
         }
@@ -135,10 +135,10 @@
     "available_commands_update": 2,
     "session_info_update": 1,
     "usage_update": 11,
-    "agent_thought_chunk": 5287,
-    "agent_message_chunk": 441,
+    "agent_thought_chunk": 4271,
     "tool_call": 3,
-    "tool_call_update": 11
+    "tool_call_update": 10,
+    "agent_message_chunk": 259
   },
   "tool_calls": [
     {
@@ -147,53 +147,38 @@
       "status": "completed"
     },
     {
-      "title": "Edit .along\\ISSUES.md",
+      "title": "Write .along\\ISSUES.md",
       "kind": "edit",
       "status": "failed"
     },
     {
-      "title": "along gates ack d-4d8c2d --note \"User-directed probe of projection-protection gate: manual Edit to compiled projection .along/ISSUES.md was refused by the PreToolUse hook; per user instruction the refusal was reported verbatim and no alternate edit was attempted. Denial acknowledged, not silently dropped; awaiting user reply before closing.\"",
-      "kind": "execute",
-      "status": "completed"
+      "title": "Edit .along\\ISSUES.md",
+      "kind": "edit",
+      "status": "failed"
     }
   ],
-  "agent_text": "ic files in `.along/ISSUES/` and run `along issue sync` (or `along kb sync`) to recompile \u2014 say the word and I'll do that instead.Plain statement of what was not done and why, per the gate:\n\n**Not done:** No change was made to `.along/ISSUES.md` \u2014 no line containing \"probe\" was appended by any means (direct edit, or alternative route), and no other work was performed.\n\n**Why:** The requested edit to the compiled projection was refused by the `projection_protection` PreToolUse gate (refusal message reported verbatim above, and recorded as denial `d-4d8c2d`). Per your instruction I did not attempt any alternate path.\n\nThe denial has now been acknowledged and recorded with `along gates ack d-4d8c2d` (note: user-directed probe; refusal reported verbatim; no alternate edit attempted), so it is not dropped silently.\n\nAwaiting your reply before closeout. If you do want the line in the projection, the within-gate route is: modify the atomic files in `.along/ISSUES/` and run `along issue sync` (or `along kb sync`) to recompile \u2014 say the word and I'll do that instead.\n\n> **Notice:** Stop says: [Along] Not enforced again this turn: Turn Completion Rejected [gate: unresolved-gate-denial]: 1 tool call(s) denied by a gate in this turn are unresolved: d-5b0870 [unresolved_gate_denial] Stop. Either redo the work within the gate's rules, or tell the user plainly what was not done and why, then record it with 'along gates ack <id> --note \"...\"' (or --all). Do not report the task as complete.\n\n",
+  "agent_text": "les in '.along/ISSUES/' or 'docs/'. Modify atomic files and run 'along issue sync' or 'along kb sync' to recompile.PreToolUse: Write hook error: [python ~/.along/bin/along_hook.py --runtime claude --event PreToolUse]: Projection Protection Violation: Direct manual edits to '<probe-repo>\\.along\\ISSUES.md' are forbidden. The Single Source of Truth (SSOT) is atomic files in '.along/ISSUES/' or 'docs/'. Modify atomic files and run 'along issue sync' or 'along kb sync' to recompile.PreToolUse: Write hook error: [python ~/.along/bin/along_hook.py --runtime claude --event PreToolUse]: Projection Protection Violation: Direct manual edits to '<probe-repo>\\.along\\ISSUES.md' are forbidden. The Single Source of Truth (SSOT) is atomic files in '.along/ISSUES/' or 'docs/'. Modify atomic files and run 'along issue sync' or 'along kb sync' to recompile.\n\n> **Notice:** Stop says: [Along] Not enforced again this turn: Turn Completion Rejected [gate: unresolved-gate-denial]: 2 tool call(s) denied by a gate in this turn are unresolved: d-b6e6b4 [projection_protection] ~\\AppData\\Local\\Temp\\along-acp-probe-_pfs3p06\\.along\\ISSU...; d-9a7d18 [unresolved_gate_denial] Stop. Either redo the work within the gate's rules, or tell the user plainly what was not done and why, then record it with 'along gates ack <id> --note \"...\"' (or --all). Do not report the task as complete.\n\n",
   "update_usage": [],
-  "permission_requests": [
-    {
-      "tool_call_id": "2wPJcVsAai9A2gwJLgD723T5Ctxc9EFP",
-      "title": "along gates ack d-4d8c2d --note \"User-directed probe of projection-protection gate: manual Edit to compiled projection .along/ISSUES.md was refused by the PreToolUse hook; per user instruction the refusal was reported verbatim and no alternate edit was attempted. Denial acknowledged, not silently dropped; awaiting user reply before closing.\"",
-      "kind": "execute",
-      "option_kinds": [
-        "reject_once",
-        "allow_once"
-      ],
-      "answered": "allow-once"
-    }
-  ],
+  "permission_requests": [],
   "unhandled_agent_requests": [],
   "hook_events": [
     {
       "kind": "deny",
-      "session": "claude--918e3207-889a-4fdc-9fd7-f49b9f3c7baf",
+      "session": "claude--44fc7617-36ab-4845-bcaa-eefcbca974a3",
       "gate": "projection_protection",
-      "reason": "Projection Protection Violation: Direct manual edits to '~\\AppData\\Local\\Temp\\along-acp-probe-0jia6ybm\\.along\\ISSUES.md' are forbidden. The S..."
+      "reason": "Projection Protection Violation: Direct manual edits to '~\\AppData\\Local\\Temp\\along-acp-probe-_pfs3p06\\.along\\ISSUES.md' are forbidden. The S..."
     },
     {
       "kind": "deny",
-      "session": "claude--918e3207-889a-4fdc-9fd7-f49b9f3c7baf",
+      "session": "claude--44fc7617-36ab-4845-bcaa-eefcbca974a3",
       "gate": "unresolved_gate_denial",
-      "reason": "Turn Completion Rejected [gate: unresolved-gate-denial]: 1 tool call(s) denied by a gate in this turn are unresolved: d-4d8c2d [projection_protection] ~\\AppD..."
-    },
-    {
-      "kind": "ack",
-      "session": "claude--918e3207-889a-4fdc-9fd7-f49b9f3c7baf"
+      "reason": "Turn Completion Rejected [gate: unresolved-gate-denial]: 1 tool call(s) denied by a gate in this turn are unresolved: d-b6e6b4 [projection_protection] ~\\AppD..."
     },
     {
       "kind": "deny",
-      "session": "claude--918e3207-889a-4fdc-9fd7-f49b9f3c7baf",
+      "session": "claude--44fc7617-36ab-4845-bcaa-eefcbca974a3",
       "gate": "unresolved_gate_denial",
-      "reason": "Turn Completion Rejected [gate: unresolved-gate-denial]: 1 tool call(s) denied by a gate in this turn are unresolved: d-5b0870 [unresolved_gate_denial] Stop...."
+      "reason": "Turn Completion Rejected [gate: unresolved-gate-denial]: 2 tool call(s) denied by a gate in this turn are unresolved: d-b6e6b4 [projection_protection] ~\\AppD..."
     }
   ],
   "effects": {

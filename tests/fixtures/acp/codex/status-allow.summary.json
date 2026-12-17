@@ -3,7 +3,7 @@
   "scenario": "status",
   "permission": "allow",
   "command": "npx -y @agentclientprotocol/codex-acp@2.14.0",
-  "started": "2026-12-12T01:44:42+00:00",
+  "started": "2026-12-16T21:29:45+00:00",
   "os": "win32",
   "agent_info": {
     "name": "@agentclientprotocol/codex-acp",
@@ -130,30 +130,30 @@
     "collaboration_mode"
   ],
   "binding": {
-    "key": "codex--01a267ec-948c-7b41-b62b-f272ec5e41f4",
+    "key": "codex--01a280c2-ee1a-78c0-9af9-2a89f8f04541",
     "rc": 0,
     "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
   },
-  "elapsed_s": 9.9,
+  "elapsed_s": 9.5,
   "stop_reason": "end_turn",
   "prompt_result_usage": [
     {
       "usage": {
-        "totalTokens": 28993,
-        "inputTokens": 10180,
-        "cachedReadTokens": 18688,
+        "totalTokens": 28773,
+        "inputTokens": 14399,
+        "cachedReadTokens": 14279,
         "cachedWriteTokens": 0,
-        "outputTokens": 125,
+        "outputTokens": 95,
         "thoughtTokens": 0
       }
     },
     {
       "token_count": {
-        "totalTokens": 28993,
-        "inputTokens": 10180,
-        "cachedInputTokens": 18688,
+        "totalTokens": 28773,
+        "inputTokens": 14399,
+        "cachedInputTokens": 14279,
         "cacheWriteInputTokens": 0,
-        "outputTokens": 125,
+        "outputTokens": 95,
         "reasoningOutputTokens": 0
       }
     },
@@ -162,11 +162,11 @@
         {
           "model": "gpt-6-luna",
           "token_count": {
-            "totalTokens": 28993,
-            "inputTokens": 10180,
-            "cachedInputTokens": 18688,
+            "totalTokens": 28773,
+            "inputTokens": 14399,
+            "cachedInputTokens": 14279,
             "cacheWriteInputTokens": 0,
-            "outputTokens": 125,
+            "outputTokens": 95,
             "reasoningOutputTokens": 0
           }
         }

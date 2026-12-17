@@ -132,3 +132,154 @@ Order in Line A: #3 (resumes ONLY after `bug--init-relative-hook-command` and `b
 | REQ-2 permissions, modes, usage, resume | 2b, 3 |
 | REQ-3 Windows and Linux (container + headless `agy` auth) | 2b, 3 |
 | REQ-4 per-runtime verdict, `feat--acp-runtime-bridge` rollout order, closeout | 4 |
+
+## Revision 3 (2026-12-16, requirement change agreed with the maintainer)
+
+Reason: The maintainer will not spend the subscription token on Linux to unblock `agy`, and wants local-model
+coverage for the codex and pi rows. This revision supersedes Step 3's `agy` item and adds Steps 2c and 2d. Steps
+not named here are unchanged from Revision 2.
+
+### Changed requirements
+- **REQ-3 (Linux, agy): BLOCKED, not measured.** Linux `agy acp` needs a Google account login inside the
+  container. No local-model path exists through `agy acp`. Do NOT run the `agy` Linux scenarios, do NOT spend
+  the maintainer's subscription token on Linux, and do NOT automate or store credentials. Record the blocker
+  reason in the spike issue `## Results: Linux` section and keep the `agy` Linux row as `BLOCKED`.
+- **REQ-3 (Windows, agy and codex): subscription runs are labelled "Windows, subscription".** They use the
+  maintainer's own cloud login, so they are cloud-model results. Never present them as local-model results.
+- **REQ-5 (new): `codex-acp` on a local OpenAI-compatible endpoint (llama.cpp, `along-local`,
+  `wire_api = "responses"`).** Same dimensions as REQ-1 and REQ-2. The probe already has this path
+  (`acp_probe.py`, `_codex_acp_config_toml`, `run_probe(..., inference=...)`).
+- **REQ-6 (new): `pi`.** First check whether the installed `pi` speaks ACP. `pi --mode rpc` is NOT ACP. If it
+  does not, record `pi` as not applicable and point to `feat--pi-custom-endpoint-support` and
+  `feat--interactive-harness-inference-launch`.
+- **REQ-7 (new, out of scope): Antigravity SDK.** `google-antigravity` with `LocalOpenAIAgentConfig` is not an
+  ACP server and is not measured here. Any SDK-based ACP adapter needs its own issue. Its results must never be
+  attributed to `agy acp`.
+
+### Added steps
+
+### Step 2c: `codex-acp` local-model run on Windows (REQ-5)
+- **Changes**: `tests/fixtures/acp/codex-local/` (redacted NDJSON), `.along/ISSUES/spike--acp-runtime-hook-parity.md`.
+- Run `handshake`, `status`, `create`, `deny`, `cancel`, `resume`, `subagent` through `acp_probe.py` with the
+  local llama.cpp endpoint (`inference` set). Record the same matrix as the Windows codex row. Keep the
+  fixture directory separate from the subscription `codex/` fixtures.
+- Record the exact endpoint wire API and model name, with no secrets.
+
+### Step 2d: `pi` ACP check (REQ-6)
+- Check whether the installed `pi` answers `initialize` over ACP. If it does, run the same scenarios and record
+  them. If it does not, write `not applicable (no ACP)` with the version and the command output that shows it.
+
+### Revised Step 3 (Linux)
+- Run only the Linux container scenarios that do not need a cloud login: `claude-agent-acp` via a local endpoint
+  (`host.docker.internal`) and `opencode acp` via its configured local provider.
+- `codex-acp` on Linux: the endpoint comes from Along inference config (`~/.along/config.yaml`,
+  `inference.endpoints.<name>`), exactly as on Windows. Any OpenAI-compatible endpoint is valid: the local
+  llama.cpp one (REQ-5) or a cloud one such as DeepSeek. Codex's own login (`~/.codex/auth.json`) is NOT used
+  on Linux and no Linux run depends on it. How the container picks up the host's Along config is a separate
+  question to check during the run; it is not a reason to fall back to the Codex login.
+- `agy` on Linux: BLOCKED, see above. Do not run it.
+- Acceptance for Linux: the matrix covers only the rows that ran. Rows that did not run are marked BLOCKED or
+  NOT RUN, with the reason.
+
+### Outcome changes (Step 4)
+- The verdict table has rows for `codex-local` (REQ-5) and `pi` (REQ-6, or N/A). `agy` Linux is BLOCKED.
+- `agy` verdicts are labelled subscription (Windows) and BLOCKED (Linux). No local-model verdict for `agy` is
+  possible in this spike. A local `agy` path would need a new issue (REQ-7).
+
+### Status
+- Plan approval: this revision changes scope, so the maintainer must re-confirm the plan before any step of
+  Revision 3 runs (`along plan approve` after their yes). Until then, Steps 2c, 2d and the revised Step 3 do not run.
+
+## Revision 4 (2026-12-17, inference routing rule and scope expansion, agreed with the maintainer)
+
+Reason: The maintainer requires that every harness Along launches (tests, WebDev, orchestration, the ACP probe,
+Windows and Linux) runs only through the Along inference config, and that the maintainer can switch that config
+between a local and a cloud model without code changes. This revision makes that rule part of this spike instead
+of separate tickets. It supersedes the Revision 3 wording on Codex auth and absorbs the scope of
+`feat--interactive-harness-inference-launch` and `feat--pi-custom-endpoint-support` for the runtimes listed below.
+Those two tickets are not closed here; the maintainer decides their status after this spike.
+
+### Routing rule (normative for all steps and all code this spike touches)
+1. Along runs every harness only through the inference config in `~/.along/config.yaml`
+   (`inference.endpoints.<name>`, `default`). Along reads the selected endpoint, adapts it to the specific
+   harness (`claude`, `codex`, `opencode`, `pi`, `dsh`), and launches the harness through it.
+2. The endpoint may be local (llama.cpp) or cloud (for example DeepSeek, or any OpenAI-compatible service).
+   Switching the model or provider means editing that config. No code, test or probe change is needed.
+3. A harness must never use its own login or subscription as the inference source: no `~/.codex/auth.json`, no
+   Google/ChatGPT account login, no OAuth, no host authentication. Along removes host variables that would carry
+   such authentication before it spawns the harness, as `_child_env` does in `acp_probe.py`.
+4. The same rule applies on Windows and Linux, in tests, in the ACP probe, in WebDev, and in orchestration.
+   The Linux container receives the same Along config as the host. How it receives it is a step to verify (Step 3).
+5. Explicit exception: `agy` (Antigravity) cannot be routed through the Along config in this codebase. Its runs use
+   the maintainer's subscription on Windows only and are labelled as such. `agy` on Linux is BLOCKED. This
+   exception is not general permission for other harnesses to use a subscription.
+
+### Added scope
+- **Step 5: Config-only launch for every harness (`pi`, `dsh`, plus recheck of `claude`, `codex`, `opencode`).**
+  - `pi`: generate a run-scoped `PI_CODING_AGENT_DIR/models.json` from the selected endpoint. Never edit the
+    global `~/.pi/agent/models.json`. Remove the temp dir after the run. Result of Step 2d decides whether this
+    also applies to ACP (if `pi` speaks ACP) or only to the non-ACP runner.
+  - `dsh`: verify the wire API it needs, map `DEEPSEEK_BASE_URL` / `DEEPSEEK_API_KEY` / model from the Along
+    endpoint, and refuse cleanly if the endpoint lacks that wire API.
+  - `claude`, `codex`, `opencode`: confirm that `--inference` is the only source for ACP and runner launches.
+    Remove any code path that reads a harness login cache.
+  - Interactive launch (`along <harness> --inference <name>` in the working directory) for the same five
+    harnesses. This is the scope of `feat--interactive-harness-inference-launch` REQ-1 and REQ-2.
+- **Step 6: Enforcement tests (hermetic, collected by the default run).**
+  - A runner or probe call with no inference endpoint for a routed harness fails with a non-zero exit and does not
+    fall back to a login.
+  - Host auth variables are removed from the child environment for every routed harness.
+  - No code path reads `~/.codex/auth.json` or the pi/opencode/dsh global config.
+  - `--dry-run` does not call `ensure`; secrets are redacted in dry-run payloads, run records and fixtures.
+- **Step 7: Documentation (same change as the code, not later).**
+  - Update `docs/topic--local-inference.md`, `docs/topic--multi-runtime-orchestration.md` and the runtime docs
+    so they state the routing rule and the `agy` exception in the same words as this revision.
+  - Check `doc-manual-lock` and `doc-routing-compliance` before editing; if a gate blocks the edit, record the
+    blocker in the spike and ask the maintainer. Do not bypass gates.
+
+### Changed acceptance
+- [ ] Every routed harness (`claude`, `codex`, `opencode`, `pi`, `dsh`) runs on Windows and Linux only through
+      the Along inference config, with a local endpoint and one cloud endpoint each where the harness supports it.
+- [ ] Step 6 tests pass in the default run.
+- [ ] Docs in Step 7 state the same rule, with the `agy` exception, and the rule matches the code.
+- [ ] `agy` rows are labelled "subscription, Windows" and "BLOCKED, Linux"; no other harness has a subscription row.
+
+### Status
+- Plan approval: this revision adds implementation scope and a routing rule. The maintainer must re-confirm before
+  Step 5 or later runs. Steps 2c, 2d and the revised Step 3 wait for the same approval.
+- **Superseded by Revision 5** (the Steps 5-7 scope and their tests and docs moved out of this spike).
+
+## Revision 5 (2026-12-17, split agreed with the maintainer; supersedes Revision 4 scope)
+
+Reason: Routing implementation (Revision 4 Steps 5-7) is a feature, not a measurement. It is blocked by
+`debt--compose-style-env-references` (the config schema changes from `api_key_env` to `${VAR}`), so doing it inside
+this spike would be rewritten later. It now lives in `feat--harness-config-only-routing`, blocked by that debt.
+This spike stays a measurement spike and closes after its verdict is written.
+
+### Scope of this spike (unchanged files, no production code)
+- Steps 1, 2 and 2b are done or unchanged.
+- Step 2c (`codex-acp` local-model run on Windows, REQ-5) and Step 2d (`pi` ACP check, REQ-6) run as in Revision 3.
+- Revised Step 3 (Linux) runs as in Revision 3: `claude-agent-acp` via `host.docker.internal`, `opencode` via its
+  configured local provider, `codex-acp` via the Along inference config (`--inference`, never `~/.codex/auth.json`),
+  `agy` BLOCKED.
+- Step 4 (verdict, rollout order, closeout) as in Revision 2, with the Revision 3 `agy` labelling.
+
+### Routing rule for the spike's runs (applies to 2c, 2d, 3; no code change)
+- Every run uses the Along inference config (`~/.along/config.yaml`, `--inference <name>`). The probe never reads a
+  harness login cache. The implementation of the rule for all harnesses is in `feat--harness-config-only-routing`.
+- `agy` on Windows is the only subscription run, labelled "Windows, subscription". `agy` on Linux is BLOCKED.
+
+### Cloud endpoint
+- The host config has only the `local` endpoint today. Live cloud runs are not part of this spike. The spike
+  records only local-endpoint results. If the maintainer adds a cloud endpoint with a key later, a re-run is a new
+  revision.
+
+### Mode and verification
+- `Execution Mode: Direct`. The spike touches the probe, fixtures and the spike issue. It does not touch
+  production inference, runner or CLI code, so Role-Based is not required.
+- `verify` stays `{tests: affected}`: the spike changes only `tests/conformance/` and fixtures, and its hermetic
+  logger test is the check.
+
+### Status
+- Plan approval: this revision needs the maintainer's yes (`along plan approve acp-runtime-hook-parity`). Until then
+  no step of Revision 5 runs.

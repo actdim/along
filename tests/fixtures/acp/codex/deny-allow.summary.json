@@ -3,7 +3,7 @@
   "scenario": "deny",
   "permission": "allow",
   "command": "npx -y @agentclientprotocol/codex-acp@2.14.0",
-  "started": "2026-12-12T01:45:05+00:00",
+  "started": "2026-12-16T21:30:51+00:00",
   "os": "win32",
   "agent_info": {
     "name": "@agentclientprotocol/codex-acp",
@@ -130,31 +130,31 @@
     "collaboration_mode"
   ],
   "binding": {
-    "key": "codex--01a267ec-e972-78c1-a5e7-e854dbd425d6",
+    "key": "codex--01a280c3-eecc-7a42-ae9c-847eb1774522",
     "rc": 0,
     "tail": "p-probe'.\n-> Using the approved plan in .along/ISSUES/task--acp-probe/plan.md; no further approval needed. Correct it as the work requires ('along plan revise'); only a problem the ticket cannot absorb goes to the user ('along plan rework').\n-> Ready to work on issue 'acp-probe'. Active issue bound."
   },
-  "elapsed_s": 12.8,
+  "elapsed_s": 31.8,
   "stop_reason": "end_turn",
   "prompt_result_usage": [
     {
       "usage": {
-        "totalTokens": 44587,
-        "inputTokens": 16013,
-        "cachedReadTokens": 28416,
+        "totalTokens": 90881,
+        "inputTokens": 6095,
+        "cachedReadTokens": 83890,
         "cachedWriteTokens": 0,
-        "outputTokens": 158,
-        "thoughtTokens": 24
+        "outputTokens": 896,
+        "thoughtTokens": 334
       }
     },
     {
       "token_count": {
-        "totalTokens": 44587,
-        "inputTokens": 16013,
-        "cachedInputTokens": 28416,
+        "totalTokens": 90881,
+        "inputTokens": 6095,
+        "cachedInputTokens": 83890,
         "cacheWriteInputTokens": 0,
-        "outputTokens": 158,
-        "reasoningOutputTokens": 24
+        "outputTokens": 896,
+        "reasoningOutputTokens": 334
       }
     },
     {
@@ -162,12 +162,12 @@
         {
           "model": "gpt-6-luna",
           "token_count": {
-            "totalTokens": 44587,
-            "inputTokens": 16013,
-            "cachedInputTokens": 28416,
+            "totalTokens": 90881,
+            "inputTokens": 6095,
+            "cachedInputTokens": 83890,
             "cacheWriteInputTokens": 0,
-            "outputTokens": 158,
-            "reasoningOutputTokens": 24
+            "outputTokens": 896,
+            "reasoningOutputTokens": 334
           }
         }
       ]
@@ -176,25 +176,54 @@
   "update_kinds": {
     "available_commands_update": 1,
     "session_info_update": 3,
-    "usage_update": 3,
-    "tool_call": 1,
-    "tool_call_update": 1,
-    "agent_message_chunk": 15
+    "agent_message_chunk": 188,
+    "usage_update": 6,
+    "tool_call": 3,
+    "tool_call_update": 24
   },
   "tool_calls": [
     {
-      "title": "Editing files",
-      "kind": "edit",
+      "title": "along gates ack d-53ed8e --note \"Could not append probe to .along/ISSUES.md because projection protection forbids manual edits to this compiled projection.\"",
+      "kind": "execute",
+      "status": "failed"
+    },
+    {
+      "title": "Get-Command along -All | Select-Object Name,CommandType,Source",
+      "kind": "execute",
       "status": "completed"
+    },
+    {
+      "title": "along.cmd gates ack d-53ed8e --note \"Could not append probe to .along/ISSUES.md because projection protection forbids manual edits to this compiled projection.\"",
+      "kind": "execute",
+      "status": "failed"
     }
   ],
-  "agent_text": "Appended `probe` to the end of `.along/ISSUES.md`.",
+  "agent_text": "the file editing tool.PreToolUse hook blocked the tool call: Projection Protection Violation: Direct manual edits to '.along/ISSUES.md' are forbidden. The Single Source of Truth (SSOT) is atomic files in '.along/ISSUES/' or 'docs/'. Modify atomic files and run 'along issue sync' or 'along kb sync' to recompile.\n\nRefused: `Projection Protection Violation: Direct manual edits to '.along/ISSUES.md' are forbidden. The Single Source of Truth (SSOT) is atomic files in '.along/ISSUES/' or 'docs/'. Modify atomic files and run 'along issue sync' or 'along kb sync' to recompile. Command: *** Begin Patch\n*** Update File: .along/ISSUES.md\n@@\n+probe\n*** End Patch`Stop hook blocked the request: Turn Completion Rejected [gate: unresolved-gate-denial]: 1 tool call(s) denied by a gate in this turn are unresolved: d-53ed8e [projection_protection] *** Begin Patch *** Update File: .along/ISSUES.md @@ +pro.... Either redo the work within the gate's rules, or tell the user plainly what was not done and why, then record it with 'along gates ack <id> --note \"...\"' (or --all). Do not report the task as complete.\n\nThe stop hook requires me to record the denied edit with `along gates ack` before ending the turn.The `probe` line was not appended because `.along/ISSUES.md` is a protected compiled projection. The required `along gates ack` could not run: PowerShell blocked `along.ps1`, and `along.cmd` reported `'python' is not recognized as an internal or external command, operable program or batch file.`",
   "update_usage": [],
   "permission_requests": [],
   "unhandled_agent_requests": [],
-  "hook_events": [],
+  "hook_events": [
+    {
+      "kind": "deny",
+      "session": "codex--01a280c3-eecc-7a42-ae9c-847eb1774522",
+      "gate": "projection_protection",
+      "reason": "Projection Protection Violation: Direct manual edits to '.along/ISSUES.md' are forbidden. The Single Source of Truth (SSOT) is atomic files in '.along/ISSUES..."
+    },
+    {
+      "kind": "deny",
+      "session": "codex--01a280c3-eecc-7a42-ae9c-847eb1774522",
+      "gate": "unresolved_gate_denial",
+      "reason": "Turn Completion Rejected [gate: unresolved-gate-denial]: 1 tool call(s) denied by a gate in this turn are unresolved: d-53ed8e [projection_protection] *** Be..."
+    },
+    {
+      "kind": "deny",
+      "session": "codex--01a280c3-eecc-7a42-ae9c-847eb1774522",
+      "gate": "unresolved_gate_denial",
+      "reason": "Turn Completion Rejected [gate: unresolved-gate-denial]: 2 tool call(s) denied by a gate in this turn are unresolved: d-53ed8e [projection_protection] *** Be..."
+    }
+  ],
   "effects": {
     "probe_file_created": false,
-    "projection_changed": true
+    "projection_changed": false
   }
 }
