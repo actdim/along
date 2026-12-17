@@ -9,8 +9,9 @@ created: 2026-12-16
 updated: 2026-12-16
 agent: antigravity
 tags: [worktree, tests, wrap, lifecycle]
-blocked_by: []
+blocked_by: [bug--nested-subproject-test-run]
 related: []
+plan_status: needs-approval
 ---
 
 # Worktree mode breaks affected test attribution, along wrap from worktree, and merge-to-wrap flow
