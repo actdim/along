@@ -12,7 +12,7 @@
 - [ ] `(bug)` [doctor-hangs-on-submodules](ISSUES/bug--doctor-hangs-on-submodules.md) - plan: needs approval
 - [ ] `(bug)` [gate-approval-baseline-false-positive](ISSUES/bug--gate-approval-baseline-false-positive.md) - plan: needs approval
 - [ ] `(bug)` [ledger-missing-events-dir](ISSUES/bug--ledger-missing-events-dir.md) - plan: needs approval
-- [ ] `(bug)` [linux-container-acp-hook-gaps](ISSUES/bug--linux-container-acp-hook-gaps.md)
+- [ ] `(bug)` [linux-container-acp-hook-gaps](ISSUES/bug--linux-container-acp-hook-gaps.md) - plan: needs approval
 - [ ] `(bug)` [nested-subproject-test-run](ISSUES/bug--nested-subproject-test-run.md)
 - [ ] `(bug)` [projection-protection-false-positive-staged](ISSUES/bug--projection-protection-false-positive-staged.md)
 - [ ] `(bug)` [stop-hook-denial-loop](ISSUES/bug--stop-hook-denial-loop.md)

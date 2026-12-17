@@ -10,8 +10,9 @@ updated: 2026-12-17
 agent: antigravity
 tags: [hooks, docker, linux, acp]
 milestone: v5.0.0-agent-run-protocol-and-observability
-blocked_by: []
-related: [spike--acp-runtime-hook-parity, feat--acp-runtime-bridge, feat--isolated-environment-docker]
+blocked_by: [feat--repo-test-along-home]
+related: [spike--acp-runtime-hook-parity, feat--acp-runtime-bridge, feat--isolated-environment-docker, bug--codex-acp-headless-gaps]
+plan_status: needs-approval
 ---
 
 # Linux container hooks and ACP adapters fail open or crash on stock Dockerfile and python3-only hosts
@@ -34,6 +35,8 @@ Measured during `spike--acp-runtime-hook-parity` inside the `docker/Dockerfile` 
 - **Q1 (`along hook install` Python command on POSIX)**: Should `get_hook_command()` emit `python3` / resolved `sys.executable` on POSIX hosts in addition to adding `python-is-python3` inside `docker/Dockerfile`?
 - **Q2 (`along` installation inside `docker/Dockerfile`)**: Replace `pip3 install --no-cache-dir --break-system-packages actdim-along 2>/dev/null || true` with explicit local-source install or verified package install so stale/failed installs cannot pass silently?
 - **Q3 (Keep-alive mechanism for `along env up`)**: Keep container alive via `sleep infinity` in `generate_compose_yaml()`, `Dockerfile` `CMD`, or `tty: true` + `stdin_open: true`?
+
+Proposed defaults (2026-12-17, see `plan.md`): Q1 `python3` on POSIX, `python` on Windows; Q2 install from build-context source via `install.sh --target=all`, build fails on error; Q3 compose `command: ["sleep", "infinity"]`.
 
 ## Acceptance Criteria
 - [ ] `claude-agent-acp` and `opencode acp` enforce `projection_protection` (`deny`) out of the box in a freshly built `docker/Dockerfile` container without manual symlinks or `npx` overrides.
