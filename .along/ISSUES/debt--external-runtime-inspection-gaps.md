@@ -10,8 +10,9 @@ updated: 2026-12-17
 agent: antigravity
 tags: [hooks, containment, doctor, security, runtimes]
 milestone: v5.0.0-agent-run-protocol-and-observability
-blocked_by: []
+blocked_by: [bug--containment-grep-regex-as-path, debt--unified-repo-config-yaml, bug--doctor-hangs-on-submodules]
 related: [bug--codex-hooks-not-enforced, spike--acp-runtime-hook-parity, bug--codex-acp-headless-gaps, bug--linux-container-acp-hook-gaps]
+plan_status: needs-approval
 ---
 
 # Prevent agent reads of external package caches and runtime shims
