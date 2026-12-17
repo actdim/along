@@ -10,7 +10,8 @@ updated: 2026-12-16
 agent: claude-code
 tags: [gates, projections, pre-commit]
 blocked_by: []
-related: []
+related: [bug--projection-protection-nested-subprojects]
+plan_status: needs-approval
 ---
 
 # projection_protection flags valid along issue sync output in staged mode (External Children)
