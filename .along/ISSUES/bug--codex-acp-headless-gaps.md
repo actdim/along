@@ -10,8 +10,9 @@ updated: 2026-12-17
 agent: antigravity
 tags: [codex, acp, hooks, inference, docker]
 milestone: v5.0.0-agent-run-protocol-and-observability
-blocked_by: []
+blocked_by: [debt--compose-style-env-references, feat--repo-test-along-home, bug--linux-container-acp-hook-gaps]
 related: [spike--acp-runtime-hook-parity, feat--acp-runtime-bridge, feat--harness-config-only-routing]
+plan_status: needs-approval
 ---
 
 # codex-acp skips untrusted or isolated hooks.json and breaks on local Guardian Review and Docker bwrap
@@ -34,6 +35,8 @@ Measured during `spike--acp-runtime-hook-parity` (`@agentclientprotocol/codex-ac
 - **Q1 (Automated hook trust vs fallback)**: For isolated `CODEX_HOME` (`--inference`) and headless Docker, should Along programmatically seed `hooks.state.<key>.trusted_hash` into generated `CODEX_HOME/config.toml` if supported by Codex CLI, or keep `codex exec --dangerously-bypass-hook-trust` / evaluate `codex app-server` native bridge until upstream `@agentclientprotocol/codex-acp` fixes `_codex/hooks/list` (`source === "sessionFlags"`)?
 - **Q2 (Docker `bwrap` failure)**: In unprivileged Docker containers (`workspace-write` fails on `bwrap` namespace creation), should containerized Codex runs default to `agent-full-access` relying on OS container + `init-firewall.sh` isolation, or require userns configuration on the container?
 - **Q3 (Local inference mode forcing)**: Should `AcpBridge` and `acp_probe` unconditionally set `mode: workspace-write` (bypassing Guardian Review HTTP 400 `response_format` + `tools`) whenever targeting a local OpenAI-compatible inference endpoint?
+
+Proposed defaults (2026-12-17, see `plan.md`): Q1 no trust-hash seeding, one-shot `--dangerously-bypass-hook-trust` on an isolated `CODEX_HOME` carrying Along hooks, Codex over ACP off until upstream fix; Q2 full access only inside the Along container (`ALONG_CONTAINER=1`); Q3 never the ACP `agent` mode. Note: `AcpBridge` / `AcpRunner` do not exist yet (feat--acp-runtime-bridge, Order 23); this issue ships the library contract they consume.
 
 ## Acceptance Criteria
 - [ ] Local inference runs with Codex do not hit Guardian Review HTTP 400 on tool calls.
