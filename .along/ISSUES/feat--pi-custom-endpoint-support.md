@@ -9,8 +9,10 @@ created: 2026-12-15
 updated: 2026-12-15
 agent: antigravity
 tags: [inference, pi, runner]
-blocked_by: []
-related: [feat--host-local-inference-endpoint]
+blocked_by: [debt--compose-style-env-references, bug--codex-acp-headless-gaps]
+related: [feat--host-local-inference-endpoint, feat--interactive-harness-inference-launch]
+parent: feat--harness-config-only-routing
+plan_status: needs-approval
 ---
 
 # Support custom local endpoints for Pi runner
@@ -28,6 +30,8 @@ Empirical verification during `feat--host-local-inference-endpoint` showed that 
 - Verified during `spike--acp-runtime-hook-parity` (`REQ-6`): `pi` `1.8.0` has no ACP mode (`--mode rpc` is Pi JSON RPC only), so Pi runs strictly through this custom endpoint runner (`PiRunner` / `alongkit.inference`).
 - Schema alignment: `api_key_env` in REQ-2 becomes `api_key: "${VAR}"` once `debt--compose-style-env-references` lands.
 - **Open Question**: Confirm whether this ticket is implemented standalone right after `debt--compose-style-env-references`, or merged/superseded into `feat--harness-config-only-routing` (which includes `pi` `PI_CODING_AGENT_DIR/models.json`).
+
+Proposed default (2026-12-17, see `plan.md`): standalone child of `feat--harness-config-only-routing` (`parent:` set), implemented after the parent's Phase A; `along inference env --runtime pi` writes non-secret files to `<ALONG_HOME>/inference/pi/<endpoint>/`.
 
 ## Acceptance Criteria
 
