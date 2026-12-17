@@ -8,7 +8,7 @@
 
 ## Backlog
 - [ ] `(bug)` [codex-acp-headless-gaps](ISSUES/bug--codex-acp-headless-gaps.md) - plan: needs approval
-- [ ] `(bug)` [containment-grep-regex-as-path](ISSUES/bug--containment-grep-regex-as-path.md)
+- [ ] `(bug)` [containment-grep-regex-as-path](ISSUES/bug--containment-grep-regex-as-path.md) - plan: needs approval
 - [ ] `(bug)` [doctor-hangs-on-submodules](ISSUES/bug--doctor-hangs-on-submodules.md)
 - [ ] `(bug)` [gate-approval-baseline-false-positive](ISSUES/bug--gate-approval-baseline-false-positive.md)
 - [ ] `(bug)` [ledger-missing-events-dir](ISSUES/bug--ledger-missing-events-dir.md)
