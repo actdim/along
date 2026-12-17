@@ -10,9 +10,9 @@ updated: 2026-12-09
 agent: claude-code
 tags: [acp, runtime, bridge, orchestrator, events, antigravity]
 milestone: v5.0.0-agent-run-protocol-and-observability
-blocked_by: [spike--acp-runtime-hook-parity, bug--orchestration-runner-reliability]
-related: [feat--explicit-runtime-config-and-cli, feat--agent-execution-gate-telegram, feat--run-telemetry-projection, feat--orchestrator-delegated-subagents, feat--autonomous-multi-runtime-mvp]
-plan_status: approved
+blocked_by: [debt--unified-repo-config-yaml, feat--repo-test-along-home, bug--linux-container-acp-hook-gaps, bug--codex-acp-headless-gaps, feat--harness-config-only-routing]
+related: [spike--acp-runtime-hook-parity, bug--orchestration-runner-reliability, task--orchestration-runner-reliability-followup, feat--explicit-runtime-config-and-cli, feat--agent-execution-gate-telegram, feat--run-telemetry-projection, feat--orchestrator-delegated-subagents, feat--autonomous-multi-runtime-mvp]
+plan_status: needs-approval
 ---
 
 # ACP runtime bridge and unified run event model (Antigravity first)
@@ -80,3 +80,7 @@ per-provider conformance tests.
 - **Q1 (Codex headless/Linux transport)**: Keep `oneshot` fallback (`codex exec --dangerously-bypass-hook-trust`) initially for headless Linux / untrusted `CODEX_HOME`, or pull `bug--codex-acp-headless-gaps` ahead of enabling Codex ACP in `AcpBridge`?
 - **Q2 (Local-test infrastructure)**: Should bridge conformance / Docker integration tests wait for `feat--repo-test-along-home` (`tests/along-home/`) and `bug--linux-container-acp-hook-gaps` before enabling Docker/Linux test targets, while replay NDJSON unit tests run offline immediately?
 - **Q3 (Sibling follow-up)**: Confirm status of `task--orchestration-runner-reliability-followup` (coord with `feat--explicit-runtime-config-and-cli`, already done) and live Windows dashboard cancel test before or alongside `feat--acp-runtime-bridge`.
+
+## Open questions (plan revision 2, 2026-12-17)
+- Proposed answers in `plan.md`: Q1 Codex defaults to `oneshot` except where hooks are trusted; Q2 replay tests run offline now, new recordings and Docker targets wait for the blockers above; Q3 the follow-up only needs the manual Windows cancel check (Order 22, soft prerequisite).
+- New: the acceptance criterion "run an issue role on Antigravity through `agy acp` end to end" conflicts with the spike (agy works only on Windows with a subscription login). Proposed: run the end-to-end check on `opencode` with host local inference, keep `agy` as a Windows manual check, and drop "(Antigravity first)" from the title.

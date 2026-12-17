@@ -1,113 +1,211 @@
-# Plan: ACP runtime bridge and unified run event model (Antigravity first)
+# Plan: ACP runtime bridge and unified run event model (revision 2, post-spike)
 
 Execution Mode: Role-Based
+Order: 23
+Depends on: `debt--unified-repo-config-yaml` (8, the only repo config reader), `feat--repo-test-along-home` (16, config for opt-in probe recordings), `bug--linux-container-acp-hook-gaps` (17) and `bug--codex-acp-headless-gaps` (18) (decide which runtimes may default to ACP on Linux and for Codex), `feat--harness-config-only-routing` (19, the single inference launch resolver the bridge calls). Soft: `task--orchestration-runner-reliability-followup` (22, manual cancel baseline).
+Touches: `scripts/alongkit/acp/__init__.py` (new), `scripts/alongkit/acp/events.py` (new), `scripts/alongkit/acp/client.py` (new), `scripts/alongkit/acp/models.py` (new), `scripts/alongkit/runner/acp_runner.py` (new), `scripts/alongkit/runner/registry.py` (new), `scripts/alongkit/runner/__init__.py`, `scripts/alongkit/orchestrator.py`, `scripts/alongkit/orchestration_profiles.py`, `scripts/alongkit/service_config.py`, `scripts/alongkit/commands/config.py`, `scripts/alongkit/commands/orchestrator.py`, `scripts/alongkit/commands/ops.py`, `scripts/alongkit/daemon.py`, `scripts/alongkit/handoff.py`, `scripts/alongkit/session.py`, `scripts/alongkit/hooks/escalation.py`, `scripts/along_hook.py`, `dashboard/api/runs_api.py`, `pyproject.toml`, `docs/topic--agent-run-protocol.md`, `docs/topic--multi-runtime-orchestration.md`, `docs/topic--cli-reference.md`, tests listed per step
 
-Order in Line A: #4 (starts after `spike--acp-runtime-hook-parity` closes and records final Linux + Codex verdicts; `bug--orchestration-runner-reliability` and `feat--explicit-runtime-config-and-cli` are already completed in `done/`)
+## What changed in revision 2 (2026-12-17)
+- Rollout order and per-runtime conditions now follow the closed `spike--acp-runtime-hook-parity` verdict:
+  opencode, then claude (`claude-agent-acp`), then agy, then codex. The ticket title "Antigravity first" is
+  stale: `agy acp` works only on Windows with the maintainer's subscription login (the one exception to
+  "no per-harness login") and is BLOCKED on headless Linux (`-32000 Authentication required`). The end-to-end
+  smoke run moves from `agy` to `opencode` on host-configured local inference; `agy` stays a Windows manual check.
+- `blocked_by` was `[spike--acp-runtime-hook-parity, bug--orchestration-runner-reliability]`, both done. It is
+  replaced with the real prerequisites from the global order (header above).
+- Config follows the settled model: no new reader of `.along/config.json`; repo policy keys through
+  `repoconfig.load_repo_config()`; inference and secrets only from the host config (`~/.along/config.yaml`,
+  `~/.along/.env`) with Compose `${VAR}` references and plain keys (`api_key: "${X}"`, no `*_env`, no `${env:...}`).
+- Corrected stale paths: run records and stream events live in `.along/.daemon/runs/<run_id>.{json,events.jsonl,
+  checkpoint.json,agent.json}` (`daemon.get_run_record_path` / `get_run_events_path` / `get_run_agent_path`,
+  `scripts/alongkit/daemon.py` ~139-156), not under `.along/.session/<slug>/runs/`. Only the transcript is per
+  session: `handoff.get_transcript_path` -> `.along/.session/<slug>/runs/<run_id>.transcript.log`
+  (`scripts/alongkit/handoff.py` ~202).
+- Conformance replays use the fixtures the spike already recorded (`tests/fixtures/acp/{opencode,claude,agy,codex,
+  codex-local}/*.ndjson` with `*.summary.json`); new recordings use `tests/conformance/acp_probe.py` with
+  `ALONG_HOME` pointing at a temp copy of `tests/along-home/` (`feat--repo-test-along-home`), never the real `~/.along`.
+- A fifth duplicated runtime list was found: `inference.RUNTIME_API_MAP` / `RUNTIME_ALIASES`
+  (`scripts/alongkit/inference.py` ~47, ~339). The registry references it instead of copying it; `inference.py`
+  itself is owned by `feat--harness-config-only-routing` (Order 19).
 
-## Scope & Architecture
+## Problem & Root Cause (verified in code, 2026-12-17)
+- Runtimes are one-shot CLI processes parsed after exit (`scripts/alongkit/runner/*.py`, `BaseRunner.execute_run`),
+  so there is no live per-item event model, no session resume and permissions are bypassed by flags.
+- Runtime lists are duplicated in five places: `runner/__init__.py:25` `RUNNER_MAP` (no `antigravity`/`agy`),
+  `orchestrator.py:46` `ORCHESTRATOR_RUNTIMES`, `orchestration_profiles.py:37` `VALID_RUNTIMES` (both without
+  `antigravity`/`agy`), `service_config.py:626` `_get_runner_class()` (maps `antigravity`/`agy` to the IDE launcher
+  `AntigravityRunner`), `inference.py:47` `RUNTIME_API_MAP`. `commands/config.py:245` validates against
+  `ORCHESTRATOR_RUNTIMES`, `commands/orchestrator.py:40` against `VALID_RUNTIMES`, `commands/ops.py:204` builds its
+  own list from `RUNNER_MAP`.
+- Stage events are `schema: 1` dicts with key `event` (`orchestrator.py` ~209-240 `CrossRuntimeOrchestrator._emit_event`,
+  ~1223-1250 `PipelineOrchestrator._emit_event`), folded by `daemon._fold_events` (~355) and read by
+  `dashboard/api/runs_api.py` (~219). There is no `seq`.
+- `hooks/escalation.py` has only the in-memory `set_escalation_handler()` (~58); no file channel yet
+  (`feat--agent-execution-gate-telegram` is open, plan approved, not in the global order).
+- `pyproject.toml` core `dependencies` is only `ruamel.yaml>=0.18`; the `agent-client-protocol` package pulls
+  `pydantic`, so it cannot be a core dependency (`ADR-2026-10-29--along-core-and-dash-extra`).
 
-### Critical Architectural Decisions & Guardrails
+## Design / Decisions
+1. **Stdlib transport, optional SDK.** `scripts/alongkit/acp/client.py` implements stdio JSON-RPC 2.0 (framing,
+   requests, notifications, agent-to-client requests) with `subprocess`, `threading`, `queue`, hardened from
+   `tests/conformance/acp_probe.py` (`AcpClient` ~342-475, `kill_tree` ~321, `_child_env` ~309,
+   `ProbeRedactor` with `RE_EMAIL` ~104-175, `compact_chunks` ~191). An `acp` extra
+   (`agent-client-protocol`) in `pyproject.toml` is used only by `acp/models.py` to validate payloads when
+   installed; the core path never imports it.
+2. **Run event schema 2** (`acp/events.py`): envelope `{schema: 2, seq, ts, run_id, session_key, slug, stage_id,
+   role, runtime, kind, turn_id, item_id, data}` with `seq` 1..N per run. Kinds: `run.started`, `stage.started`,
+   `stage.completed`, `stage.failed`, `stage.retrying`, `run.needs_input`, `run.finished`, `session.initialized`
+   (capabilities, modes, agent version), `turn.started`, `turn.completed` (`stop_reason`), `turn.cancelled`,
+   `message.delta`/`message.completed`, `thought.delta`/`thought.completed`, `tool_call.started`/`updated`/`completed`,
+   `plan.updated`, `file_change`, `permission.requested`/`resolved`, `question.opened`, `usage.updated`, `error`.
+   Readers (`daemon._fold_events`, `runs_api`) accept `schema: 1` and `schema: 2`. Stream file stays
+   `daemon.get_run_events_path()`; persisted transcript is `<run_id>.transcript.ndjson` next to the existing
+   `.transcript.log` from `handoff.get_transcript_path()`.
+3. **Escalation channel** (REQ-4): if `feat--agent-execution-gate-telegram` has not landed when this starts, Step 3
+   lands only its transport-independent file channel in `hooks/escalation.py`, with the exact Revision 2 record
+   of that plan (`{schema: 1, req_id, run_id, issue_slug, source: "hook" | "acp", kind: "tool" | "question" | "plan",
+   op_type, tool_name, redacted_detail, redacted_command, options, created_at, expires_at}` and decision
+   `{schema: 1, req_id, decision, option_id, user_id, username, decided_at}`), directory
+   `ALONG_ESCALATION_DIR=<repo>/.along/.daemon/escalations/<run_id>`, env keys `ALONG_ESCALATION_DIR`,
+   `ALONG_ESCALATION_TIMEOUT`, `ALONG_DAEMON_RUN_ID`. Fail closed on timeout (`reject_once` in ACP, DENY in hooks);
+   `allow_always` is never chosen automatically; withdrawn on `session/cancel`.
+4. **One runtime registry** (`runner/registry.py`, REQ-8): `RuntimeSpec(canonical_name, aliases, default_transport,
+   acp_command, acp_pinned_package, hook_runtime, oneshot_runner_cls, preflight_binary, role_modes, inference_api,
+   min_versions)`. `inference_api` is read from `inference.RUNTIME_API_MAP` (not copied). The IDE launcher
+   `runner/antigravity.py` (`along run antigravity`) stays separate from the headless `agy acp` spec.
+5. **Rollout per the spike verdict** (REQ-6), as registry defaults:
 
-1. **Core Dependency Invariant (`ADR-2026-10-29--along-core-and-dash-extra` vs REQ-2 SDK wording)**:
-   - `pyproject.toml` and `alongkit.bootstrap.RUNTIME_DEPENDENCIES` enforce a strict invariant (checked by tests): **Along Core depends ONLY on `ruamel.yaml>=0.18`**.
-   - The PyPI `agent-client-protocol` package pulls `pydantic>=2.0` (`pydantic-core` binary wheel), which is currently isolated to the optional `[dash]` extra. Adding `agent-client-protocol` to Core `dependencies` would break zero-extra CLI/hook installs.
-   - **Resolution**:
-     - Implement the stdio JSON-RPC 2.0 transport, framing, capability handshake, and ACP method/notification protocol (`initialize`, `session/new`, `session/set_mode`, `session/prompt`, `session/cancel`, `session/resume`, `session/load`, `session/update`, `session/request_permission`) in `scripts/alongkit/acp/` using pure Python stdlib (`subprocess`, `threading`, `queue`, `dataclasses`), hardened from `tests/conformance/acp_probe.py`.
-     - Declare `acp = ["agent-client-protocol>=0.1.0"]` under `[project.optional-dependencies]` in `pyproject.toml` (and include `actdim-along[acp]` in `all` and `dev`). When `agent-client-protocol` is installed, `alongkit.acp.models` validates wire payloads against the official SDK models (satisfies conformance and REQ-2); when absent in minimal Core installs, the stdlib dataclass codec runs identically with zero external dependencies.
+   | Order | Runtime | Default transport | Conditions |
+   | :--- | :--- | :--- | :--- |
+   | 1 | `opencode` (`opencode acp`) | acp | `opencode >= 2.3.2` for the V2 `along-gates.js` plugin, checked in preflight (older fails open: fall back to oneshot with a warning). Stop denials arrive as JSON-RPC `-32603` on `session/prompt`: normalized (Design 7). |
+   | 2 | `claude` (`npx -y @agentclientprotocol/claude-agent-acp@0.117.1`) | acp | Hooks need `python3` resolution on POSIX (fixed by Order 17); preflight refuses ACP on POSIX when the installed hook command cannot run. |
+   | 3 | `antigravity`/`agy` (`agy acp`) | acp on Windows only | Subscription login (the documented exception); on Linux preflight reports BLOCKED and the runtime is not selectable. No local-model path. |
+   | 4 | `codex` (`npx -y @agentclientprotocol/codex-acp@2.14.0`) | decided by Order 18 | ACP only where hooks are trusted (pre-trusted host `~/.codex/hooks.json`, or the trust mechanism Order 18 lands); otherwise oneshot. Contract from Order 18: the registry reads `runtime_home.CODEX_ACP_HOOKS_TRUSTED` (False until upstream codex-acp trusts user hooks) to pick the transport, and every Codex ACP session sets its mode from `runtime_home.codex_sandbox_mode()`; the ACP `agent` mode is never used. Local endpoints use mode `workspace-write` (Guardian Review HTTP 400 in `agent` mode). Node `>= 22.15` checked in preflight. |
+   | n/a | `pi`, `deepseek`/`dsh`, `generic` | oneshot | `pi 1.8.0` has no ACP; routing via `feat--harness-config-only-routing`. |
 
-2. **Decoupling Escalation IPC from `feat--agent-execution-gate-telegram` (REQ-4)**:
-   - `feat--agent-execution-gate-telegram` is still in Backlog (`scripts/alongkit/hooks/escalation.py` currently has only in-memory `set_escalation_handler()`, no `FileEscalationHandler` or `ALONG_ESCALATION_DIR`).
-   - To avoid an ordering deadlock with `feat--agent-execution-gate-telegram`, Step 3 of THIS plan lands the transport-independent file-based escalation IPC in `scripts/alongkit/hooks/escalation.py` using the exact Revision 2 schema agreed in `feat--agent-execution-gate-telegram/plan.md`:
-     - `ESCALATION_ENV_KEYS = ("ALONG_ESCALATION_DIR", "ALONG_ESCALATION_TIMEOUT", "ALONG_DAEMON_RUN_ID")`
-     - Request file `<ALONG_ESCALATION_DIR>/esc_<12hex>.request.json`: `{schema: 1, req_id, run_id, issue_slug, source: "hook" | "acp", kind: "tool" | "question" | "plan", op_type, tool_name, redacted_detail, redacted_command, options, created_at, expires_at}` (<= 64-byte `callback_data` budget preserved).
-     - Decision file `<ALONG_ESCALATION_DIR>/esc_<12hex>.decision.json` written atomically (`O_CREAT | O_EXCL`): `{schema: 1, req_id, decision: "approve" | "reject", option_id, user_id, username, decided_at}`.
-     - Both `along_hook.py` (when `ALONG_ESCALATION_DIR` is set) and `AcpBridge` (`session/request_permission` and agent questions) call the same `FileEscalationHandler` / `write_escalation_request` + `await_escalation_decision` helpers, failing closed on timeout (`reject_once` / `cancelled` in ACP, `GateDecision.DENY` in hooks) and scrubbing pending escalation state if `session/cancel` withdraws the request.
-
-3. **Data-Driven Runtime Registry (`scripts/alongkit/runner/registry.py`, REQ-8)**:
-   - Today runtime lists are duplicated across 4 places (and Antigravity is missing from 3 of them!):
-     1. `runner/__init__.py` `RUNNER_MAP` (lacks `antigravity` / `agy`);
-     2. `orchestrator.py:46` `ORCHESTRATOR_RUNTIMES` (lacks `antigravity` / `agy` / `kimi`);
-     3. `orchestration_profiles.py:37` `VALID_RUNTIMES` (lacks `antigravity` / `agy` / `kimi`);
-     4. `service_config.py:626` `_get_runner_class()` (special-cases `antigravity`/`agy` -> IDE `AntigravityRunner`!).
-   - Replace all four with one declarative registry `scripts/alongkit/runner/registry.py` (`RuntimeSpec` entries: `canonical_name`, `aliases`, `default_transport: "acp" | "oneshot"`, `acp_command`, `acp_pinned_package`, `hook_runtime`, `oneshot_runner_cls`, `preflight_binary`, `role_modes`, `supports_custom_inference`, `env_scrub_host_vars`).
-   - Keep `AntigravityIdeLauncher` (current `runner/antigravity.py` GUI launcher used by `along run antigravity`) distinct from the orchestrator's headless `AcpRunner` for `antigravity` / `agy` (`agy acp`), while allowing `--transport acp|oneshot` (or per-runtime config `transport: oneshot`) as an instant fallback per REQ-6.
-
-4. **Unified Run Event Model & Assembler (`scripts/alongkit/acp/events.py`, REQ-1, REQ-3, REQ-5)**:
-   - One versioned NDJSON event stream per run at `.along/.session/<slug>/runs/<run_id>.events.jsonl` (`schema: 2`, backward-compatible reader in `daemon.py` `_fold_events` and dashboard `runs_api.py` for `schema: 1` records):
-     - Envelope: `{schema: 2, seq: int (1..N monotonic per run_id), ts: ISO8601, run_id: str, session_key: str, slug: str, stage_id: Optional[str], role: Optional[str], runtime: str, kind: str, turn_id: Optional[str], item_id: Optional[str], data: dict}`.
-     - Event `kind`s:
-       - Lifecycle / orchestrator stage events (unifying `CrossRuntimeOrchestrator._emit_event` and `PipelineOrchestrator`): `run.started`, `stage.started`, `stage.completed`, `stage.failed`, `stage.retrying`, `run.needs_input`, `run.finished`.
-       - Bridge session & turn events: `session.initialized` (records agent `capabilities`, modes, version), `turn.started`, `turn.completed` (`stop_reason`), `turn.cancelled`.
-       - Item events (mapped from ACP `session/update` + minted `item_id` when agent omits one): `message.delta` / `message.completed` (compacted in persisted transcript, streamed incrementally to SSE), `thought.delta` / `thought.completed`, `tool_call.started`, `tool_call.updated` / `tool_call.completed`, `plan.updated`, `file_change`, `permission.requested`, `permission.resolved`, `question.opened`, `usage.updated`, `error`.
-   - **Pre-launch Session Key & Correlation (REQ-5, `ADR-2026-12-09--run-telemetry-dual-source`)**:
-     - Note a subtle detail discovered in `spike--acp-runtime-hook-parity`: over ACP, `agy`, `opencode`, and `claude-agent-acp` pass their ACP `sessionId` into native hook payloads (`<hook_runtime>--<ACP sessionId>`), while `ALONG_SESSION_ID` / `ALONG_SESSION_RUNTIME` / `ALONG_ISSUE_SLUG` / `ALONG_DAEMON_RUN_ID` in child env bind CLI subcommands (`along test`, `along gates ack`) and fallback runtimes.
-     - Therefore: before `session/prompt`, after `session/new` (or `session/resume`) returns `acp_session_id`, `AcpBridge` ALSO writes/updates `.along/.session/bindings/<hook_runtime>--<acp_session_id>.json` bound to `(slug, approved, run_id)` AND sets `ALONG_ISSUE_SLUG`, `ALONG_DAEMON_RUN_ID`, `ALONG_ESCALATION_DIR` in the child process environment before launch! That guarantees 100% correlation between `<hook_runtime>--<acp_session_id>` ledger events and the run's stream events!
-   - **Stop-Gate Normalization**:
-     - Per the Windows spike table, OpenCode returns JSON-RPC `-32603` on `session/prompt` when an Along Stop hook blocks, whereas Claude feeds the Stop hook error back to the model. `AcpBridge` inspects `-32603` + recent Stop denial in the session ledger/activity trace and either delivers one corrective continuation prompt (bounded to 1 retry, matching `stop_hook_active`) or records a clean `turn.completed` / `stage.failed` gate reason rather than an opaque RPC crash.
+   Oneshot stays selectable per runtime (`--transport oneshot`, role/stage `transport: oneshot`, repo
+   `runtimes.<name>.transport`) until that runtime passes its conformance replay.
+6. **Config (settled model).** Repo policy: `runtimes.<name>.transport` and role/stage `transport` in
+   `.along/config.yaml`, read only through `repoconfig.load_repo_config()` (Order 8) and the orchestration
+   profile loader; no new key in `.along/config.json`. Inference: the bridge asks the Order 19 resolver (built on
+   `inference.runtime_launch`, `scripts/alongkit/inference.py` ~345) for the child env of the selected host
+   endpoint; keys come from `inference.endpoints.<name>.api_key: "${VAR}"` in `~/.along/config.yaml` with values in
+   `~/.along/.env`. Run-scoped adapter files (the Codex `CODEX_HOME/config.toml`, as in
+   `acp_probe._codex_acp_config_toml` ~580) hold no secret values: the key is passed by env only, and the temp dir
+   is removed after the run.
+7. **Correlation and Stop normalization** (REQ-5). Before launch the child env gets `ALONG_ISSUE_SLUG`,
+   `ALONG_DAEMON_RUN_ID`, `ALONG_ESCALATION_DIR`; host agent vars are scrubbed (`_HOST_AGENT_VARS` /
+   `_HOST_AGENT_VAR_PREFIXES`, probe ~268-307). Right after `session/new` / `session/resume` the bridge writes the
+   binding `<hook_runtime>--<acp_session_id>` (as `acp_probe.bind_probe_session` ~561 does) so native hook ledger
+   events join the run. On `-32603` from `session/prompt` with a Stop denial newer than the turn start in the
+   session ledger, the bridge sends one corrective continuation prompt (bounded to 1, like `stop_hook_active`),
+   then records `stage.failed` with the gate reason instead of an RPC crash.
 
 ## Steps
 
-### Step 1: Versioned Run Event Schema, Assembler, and Dual-Schema Stream Reader (REQ-1)
-- **Files**: `scripts/alongkit/acp/__init__.py` (new), `scripts/alongkit/acp/events.py` (new), `docs/topic--agent-run-protocol.md` (new or updated), `tests/test_run_event_schema.py` (new).
-- Define `RunEvent`, `RunEventAssembler` (monotonic `seq` counter with atomic append + optional in-memory listener callback for daemon SSE live push, text-chunk coalescing buffer for disk hygiene, `Redactor` + email/home scrubbing), and validator `validate_run_event()`.
-- Express `CrossRuntimeOrchestrator` and `PipelineOrchestrator` stage events through `RunEventAssembler` while keeping `_fold_events` in `daemon.py` and dashboard SSE endpoints reading both `schema: 1` (historical runs) and `schema: 2`.
-- Verify `session.unrecorded_files()` (`session.py:1984-1988`) already permits `runs/*.json`, `runs/*.events.jsonl`, `runs/*.checkpoint.json`; add `runs/*.transcript.ndjson` (or `.transcript.log`) to `unrecorded_files()` allowlist so `along wrap` never blocks on persisted ACP transcripts!
+### Step 1: Run event schema 2, assembler and dual-schema readers (REQ-1, REQ-3)
+**Files**: `scripts/alongkit/acp/__init__.py`, `scripts/alongkit/acp/events.py`, `scripts/alongkit/orchestrator.py`,
+`scripts/alongkit/daemon.py`, `dashboard/api/runs_api.py`, `scripts/alongkit/session.py`, `tests/test_run_event_schema.py` (new)
+- `RunEvent`, `RunEventAssembler` (monotonic `seq`, append under `textio.file_lock`, optional listener for the
+  daemon live push, text-delta coalescing for the persisted transcript, `telemetry.redactor.Redactor` plus e-mail
+  scrubbing), `validate_run_event()`.
+- Both `_emit_event` methods in `orchestrator.py` emit through the assembler (schema 2, same `run_id`);
+  `daemon._fold_events` and `runs_api` read schema 1 and 2.
+- `session.unrecorded_files()` (~1938-1993) accepts `runs/*.transcript.log` and `runs/*.transcript.ndjson`, so
+  `along wrap` does not stop on persisted transcripts (test for both suffixes).
 
-### Step 2: Stdlib ACP Client Transport, Handshake, Session Lifecycle & Resume (REQ-2, REQ-3, REQ-5)
-- **Files**: `scripts/alongkit/acp/client.py` (new), `scripts/alongkit/acp/models.py` (new, optional `agent-client-protocol` SDK bridge), `scripts/alongkit/runner/acp_runner.py` (new), `scripts/alongkit/handoff.py`, `pyproject.toml`, `tests/test_acp_client.py` (new).
-- Implement `AcpStdioClient` & `AcpRunner(BaseRunner)`:
-  - Host environment scrubbing (`_HOST_AGENT_VARS` / `_HOST_AGENT_VAR_PREFIXES` so parent Claude/Antigravity vars never poison child adapters) + `BaseRunner.ENV_ALLOW` + `inference.runtime_launch()` wiring.
-  - Process-tree management (`<run_id>.agent.json` sidecar PID registration + `proc.kill_process_tree` on `BaseException` / cancel, preserving `bug--orchestration-runner-reliability` guarantees).
-  - `initialize` -> record `agentCapabilities`, `agentInfo`, `authMethods` into `run_record["acp_capabilities"]`.
-  - Session creation or resume: when `resume=True` and checkpoint/run record holds `acp_session_id` and agent advertises `loadSession` / `session/resume`, call `session/resume` (or `session/load`), falling back cleanly to `session/new` with brief context if the agent rejects stale session state.
-  - System brief & mode setup: pass `cwd=worktree_or_repo_root`, registered MCP servers (if any), Along role brief (via `_meta` systemPrompt append when supported + prompt turn), and role-appropriate non-bypass ACP mode (`session/set_mode`: e.g. `read-only` / `plan` for `scout` and `reviewer`, `accept-edits` / `workspace-write` / `auto` for `implementer` so shell calls still trigger `session/request_permission` and native `PreToolUse` hooks always run!).
-  - Bind `<hook_runtime>--<acp_session_id>` to the active issue in `.along/.session/bindings/` immediately after `session/new` so every native hook event correlates with `run_id` (REQ-5).
-  - Persist redacted append-only NDJSON transcript (`<run_id>.transcript.ndjson`) and summary `.transcript.log`, streaming `RunEvent`s live to `<run_id>.events.jsonl`.
+### Step 2: ACP client, `AcpRunner`, handshake, modes, resume (REQ-2, REQ-3, REQ-5)
+**Files**: `scripts/alongkit/acp/client.py`, `scripts/alongkit/acp/models.py`, `scripts/alongkit/runner/acp_runner.py`,
+`scripts/alongkit/handoff.py`, `pyproject.toml`, `tests/test_acp_client.py` (new)
+- `AcpStdioClient` and `AcpRunner(BaseRunner)`: env from `BaseRunner.ENV_ALLOW` (`runner/base.py` ~127) plus the
+  Order 19 launch env, host-agent scrub, `<run_id>.agent.json` sidecar and `proc.kill_process_tree`
+  (`proc.py` ~453) on cancel, timeout and `BaseException`; handshake timeout separate from turn timeout (`npx`
+  cold start).
+- `initialize` -> `run_record["acp_capabilities"]` (agent info, capabilities, modes, auth methods; e-mail redacted).
+- `session/new` with `cwd`, MCP servers, the Along role brief (via `_meta` system prompt append where advertised,
+  else the first prompt turn); `session/set_mode` from `RuntimeSpec.role_modes` (non-bypass modes only: `plan` /
+  `read-only` for scout and reviewer, `acceptEdits` / `accept-edits` / `auto` / `workspace-write` for implementer).
+- Resume: when the run record has `acp_session_id` and the agent advertises `loadSession` / `resume`, call
+  `session/resume` (or `session/load`), else `session/new` with the brief.
+- Transcript `<run_id>.transcript.ndjson` (redacted, compacted) plus the existing `.transcript.log` summary.
 
-### Step 3: Unified File-Based Escalation Routing for ACP Permissions & Questions (REQ-4)
-- **Files**: `scripts/alongkit/hooks/escalation.py`, `scripts/along_hook.py`, `scripts/alongkit/acp/client.py`, `dashboard/api/runs_api.py` (if live run status exposes pending escalations), `tests/test_acp_escalation.py` (new).
-- Implement `ESCALATION_ENV_KEYS`, `FileEscalationHandler`, `write_escalation_request()`, and `await_escalation_decision()` in `alongkit.hooks.escalation` (if not already landed by `feat--agent-execution-gate-telegram`), auto-wired in `along_hook.py` when `ALONG_ESCALATION_DIR` is set.
-- Route ACP `session/request_permission` requests in `AcpStdioClient` through `write_escalation_request(source="acp", kind="tool", options=...)` -> `await_escalation_decision()`:
-  - Map `"approve"` (or explicit `option_id`) to `allow_once` (never `allow_always` by default in autonomous mode), `"reject"` or timeout to `reject_once` (fail-closed).
-  - On `session/cancel` or process exit while waiting, mark the escalation file withdrawn (`status: "withdrawn"`) so late operator clicks cannot apply to dead turns.
-- Route structured agent questions into `.along/.session/<slug>/questions/<id>.md` + `source="acp", kind="question"` escalation record, transitioning the run cleanly to `needs-input` when interactive answer is required across restarts.
+### Step 3: File escalation channel for permissions and questions (REQ-4)
+**Files**: `scripts/alongkit/hooks/escalation.py`, `scripts/along_hook.py`, `scripts/alongkit/acp/client.py`,
+`scripts/alongkit/runner/base.py` (`ENV_ALLOW` gets the three escalation keys), `tests/test_acp_escalation.py` (new)
+- Skip the escalation.py part if `feat--agent-execution-gate-telegram` has already landed it; otherwise add
+  `FileEscalationHandler`, `write_escalation_request()`, `await_escalation_decision()` per Design 3, wired in
+  `along_hook.py` when `ALONG_ESCALATION_DIR` is set.
+- `session/request_permission` -> request with `source: "acp"`, `kind: "tool"`; approve -> `allow_once` (or the
+  chosen `option_id`), reject or timeout -> `reject_once`; on cancel the request is marked withdrawn.
+- Agent questions -> `.along/.session/<slug>/questions/<id>.md` (already allowed by `unrecorded_files`) plus a
+  `kind: "question"` request; the run moves to `needs-input`.
 
-### Step 4: Data-Driven Runtime Registry, Rollout Order & One-Shot Fallback (REQ-6, REQ-8)
-- **Files**: `scripts/alongkit/runner/registry.py` (new), `scripts/alongkit/runner/__init__.py`, `scripts/alongkit/orchestrator.py`, `scripts/alongkit/orchestration_profiles.py`, `scripts/alongkit/service_config.py`, `scripts/alongkit/commands/config.py`, `tests/test_runtime_registry.py` (new).
-- Centralize all runtime metadata in `runner/registry.py`:
-  - Runtimes registered following the final verdict of `spike--acp-runtime-hook-parity` (default rollout order: `opencode` via `opencode acp` [`@opencode/cli >= 2.3.2`], `claude`/`claude-code` via pinned `@agentclientprotocol/claude-agent-acp@0.117.1`, `antigravity`/`agy` via `agy acp` [Windows subscription only; Linux auth-blocked], `codex` via pinned `@agentclientprotocol/codex-acp@2.14.0` [pre-trusted Windows host hooks and `workspace-write` for local inference; `oneshot` fallback on headless Linux/untrusted `CODEX_HOME` per `bug--codex-acp-headless-gaps`], `kimi` if present, plus `deepseek`/`dsh`, `pi` [no ACP], `generic` on `oneshot` until ACP conformance fixtures exist).
-  - Derive `ORCHESTRATOR_RUNTIMES`, `VALID_RUNTIMES`, `RUNNER_MAP`, `along config set --runtime` choices, and `service_config.preflight_runtime()` (checking `agy`, `opencode`, `npx`+`claude`, `npx`+`codex`, etc.) from `registry.py`.
-  - Support explicit transport selection (`transport: "acp" | "oneshot"` in role/stage config and `--transport acp|oneshot` on `along orchestrate`) so one-shot runners remain selectable per runtime as a fallback (REQ-6).
+### Step 4: Runtime registry, transport selection, preflight (REQ-6, REQ-8)
+**Files**: `scripts/alongkit/runner/registry.py`, `scripts/alongkit/runner/__init__.py`, `scripts/alongkit/orchestrator.py`,
+`scripts/alongkit/orchestration_profiles.py`, `scripts/alongkit/service_config.py`, `scripts/alongkit/commands/config.py`,
+`scripts/alongkit/commands/orchestrator.py`, `scripts/alongkit/commands/ops.py`, `tests/test_runtime_registry.py` (new)
+- Registry entries per Design 5; `RUNNER_MAP`, `ORCHESTRATOR_RUNTIMES`, `VALID_RUNTIMES`, `_get_runner_class`,
+  `commands/config.py` validation, `commands/orchestrator.py` `--runtime` choices and `commands/ops.py` lists are
+  derived from it. The existing names stay importable (derived tuples), so callers and tests keep working.
+- `--transport acp|oneshot` on `along orchestrate` (issue and pipeline), role/stage `transport`, repo
+  `runtimes.<name>.transport` via `repoconfig.load_repo_config()`; precedence CLI > stage/role > repo > registry default.
+- `service_config.preflight_runtime()` (~677) checks the spec: binary or `npx` cache, minimum versions, OS
+  (agy: Windows only), Codex hook trust as decided by Order 18, POSIX hook command runnable (Order 17). A failed
+  ACP preflight with an available oneshot runner falls back with a visible warning; never silently.
 
-### Step 5: Recorded NDJSON Conformance Replay Suite, Dashboard/Daemon Live Stream & Docs (REQ-3, REQ-7)
-- **Files**: `tests/test_acp_conformance_replay.py` (new), `tests/fixtures/acp/<runtime>/*.ndjson`, `scripts/alongkit/daemon.py`, `dashboard/api/runs_api.py`, `docs/topic--multi-runtime-orchestration.md`, `docs/topic--cli-reference.md`.
-- Build a hermetic fake stdio ACP replayer (`tests/test_acp_conformance_replay.py`) that feeds recorded NDJSON fixtures from `tests/fixtures/acp/{agy,opencode,claude,codex}/` into `AcpRunner` over real stdio pipes (zero network, zero installed agent binaries!) and asserts:
-  - Handshake capabilities recorded;
-  - Exact `RunEvent` sequence (`seq` 1..N, tool calls, compacted/streamed messages, token usage normalization, permission request -> escalation file -> response, cancel, and `session/resume`);
-  - Stop-gate JSON-RPC `-32603` normalization (OpenCode fixture) and ledger session-key binding.
-- Verify `RunnerDaemon` and dashboard SSE stream incremental `schema: 2` tool/message progress events during an active stage, and run an end-to-end smoke check with `along orchestrate --runtime antigravity` (`agy acp`).
-- Update `docs/topic--multi-runtime-orchestration.md`, `docs/topic--agent-run-protocol.md`, and `docs/topic--cli-reference.md`; run `along kb-sync`.
+### Step 5: Conformance replay, live stream, docs (REQ-3, REQ-7)
+**Files**: `tests/test_acp_conformance_replay.py` (new), `tests/fixtures/acp/*` (read only; new recordings only
+through the probe), `scripts/alongkit/daemon.py`, `dashboard/api/runs_api.py`, `docs/topic--agent-run-protocol.md`,
+`docs/topic--multi-runtime-orchestration.md`, `docs/topic--cli-reference.md`
+- A fake stdio agent replays the recorded client<-agent messages of each fixture into `AcpRunner` over real pipes
+  (no network, no installed agent) and asserts: handshake recorded, the `RunEvent` sequence (`seq` 1..N, tool calls,
+  messages, usage), permission -> escalation file -> answer, cancel, resume, the opencode `-32603` Stop case
+  (`tests/fixtures/acp/opencode/create-allow.ndjson`, `deny-allow.ndjson`), session-key binding. One test class per
+  runtime: `opencode`, `claude`, `agy`, `codex`, `codex-local`.
+- New fixtures (for example Linux runs after Orders 17/18) are recorded with `tests/conformance/acp_probe.py
+  --inference <endpoint>` and `ALONG_HOME` set to a temp copy of `tests/along-home/`, redacted by the probe; opt-in,
+  never part of the default suite.
+- Daemon and dashboard SSE show schema 2 tool/message progress during a stage.
+- Smoke (operator, host): `along orchestrate <slug> --runtime opencode --transport acp` on the host local endpoint;
+  Windows only: the same with `--runtime agy`.
+- Docs: the three topics above; `along kb-sync`.
 
 ## Verification Plan
-- `python .along/scripts/test.py tests/test_run_event_schema.py tests/test_acp_client.py tests/test_acp_escalation.py tests/test_runtime_registry.py tests/test_acp_conformance_replay.py -q`
-- `python .along/scripts/test.py tests/test_alongkit.py tests/test_config_cli.py tests/test_orchestrator.py tests/test_daemon.py -q`
-- `pnpm --dir packages/dashboard-ui run typecheck` and `pnpm --dir packages/dashboard-ui run test` (if dashboard event types are touched)
-- `python .along/scripts/test.py -q`
-- `python scripts/along_kb_sync.py --check`, `along sanitize`, `along lint`.
+- `ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_run_event_schema.py tests/test_acp_client.py tests/test_acp_escalation.py tests/test_runtime_registry.py tests/test_acp_conformance_replay.py -q`
+- `ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_alongkit.py tests/test_config_cli.py tests/test_daemon.py tests/test_orchestration_profiles.py tests/test_pipeline_orchestrator.py tests/test_acp_probe_logger.py tests/test_autonomous_gate_profile.py -q`
+- `pnpm --dir packages/dashboard-ui run typecheck` and `pnpm --dir packages/dashboard-ui run test` if dashboard event types change
+- Full suite once at the end; `python scripts/along_kb_sync.py --check`, `along sanitize`, `along lint`
 
 ## Requirement -> Step map
 | Requirement | Steps |
 | :--- | :--- |
-| REQ-1 versioned run event schema (`seq`, run/turn/item + orchestrator stages) | 1 |
-| REQ-2 ACP client bridge (`initialize`, `session/new`, `prompt`, `cancel`, `load`/`resume`, capability handshake) | 2 |
-| REQ-3 append-only transcript per run + live incremental event streaming to daemon/dashboard/Telegram | 1, 2, 5 |
-| REQ-4 `session/request_permission` & questions routed via `ALONG_ESCALATION_DIR` fail-closed; non-bypass ACP modes | 2, 3 |
-| REQ-5 pre-launch Along session key & run id correlation with hook ledger | 2 |
-| REQ-6 rollout order from `spike--acp-runtime-hook-parity` + selectable one-shot fallback | 4 |
-| REQ-7 hermetic NDJSON conformance replay tests per bridged runtime | 5 |
-| REQ-8 single data-driven runtime registry (`ORCHESTRATOR_RUNTIMES`, runner map, `along config set`, preflight) | 4 |
+| REQ-1 versioned run event schema with `seq`, stage events in it | 1 |
+| REQ-2 ACP client bridge, handshake recorded | 2 |
+| REQ-3 append-only transcript, incremental streaming | 1, 2, 5 |
+| REQ-4 permissions and questions via the escalation files, fail closed, no bypass modes | 2, 3 |
+| REQ-5 session key and run id set before launch | 2 (Design 7) |
+| REQ-6 spike rollout order, oneshot fallback selectable | 4 (Design 5) |
+| REQ-7 offline conformance replay per bridged runtime | 5 |
+| REQ-8 one data-driven runtime registry | 4 |
 
 ## Risks & Edge Cases
-- **`npx` cold-start latency & offline determinism on Windows/VPS**: Adapter commands (`claude-agent-acp`, `codex-acp`) invoked via `npx -y` can take 5-20s on cold cache and spawn nested `cmd.exe -> node.exe -> agent` trees on Windows. Registry preflight checks local binary / cached package first, handshake timeout is configurable separately from turn timeout, and `proc.kill_process_tree` kills the entire tree on cancel/timeout.
-- **Core `ruamel.yaml`-only dependency budget**: Keeping `agent-client-protocol` in optional `[acp]` extra while implementing wire transport in stdlib preserves `test_alongkit.py` / `bootstrap.RUNTIME_DEPENDENCIES` invariants.
-- **`session.unrecorded_files()` wrap blocker**: Any new file suffix under `.along/.session/<slug>/runs/` MUST be allowlisted in `session.unrecorded_files()` (Step 1), otherwise `along wrap` refuses to close orchestrated issues.
+- `npx` cold start (5-20 s) and nested `cmd.exe -> node -> agent` trees on Windows: separate handshake timeout,
+  tree kill on cancel.
+- Core dependency budget: the SDK stays in the `acp` extra; `tests/test_alongkit.py` dependency checks must pass.
+- Fixtures were recorded on 2026-12-12..17 with pinned adapter versions; a version bump needs a new recording,
+  so the pins live in the registry and the replay test asserts them against the fixture handshake.
+- `agy` subscription and Codex account e-mail: fixtures are already redacted; the bridge redacts live transcripts
+  the same way (`[REDACTED_EMAIL]`).
+- Shared files with earlier plans: `service_config.py`, `orchestration_profiles.py`, `commands/config.py` (Order 8),
+  `inference.py` (Order 19, not edited here), `hooks/escalation.py` (`feat--agent-execution-gate-telegram`). Rebase
+  on them; do not re-implement their parts.
+
+## Open questions for the operator
+- Q1 Codex transport: proposed default: registry default `oneshot` for Codex everywhere except a host where
+  hooks are trusted (pre-trusted `~/.codex/hooks.json` or the Order 18 mechanism); ACP becomes default once its
+  replay and one live run pass.
+- Q2 Acceptance criterion "run an issue role on Antigravity through `agy acp` end to end" contradicts the
+  spike (Windows subscription only). Proposed default: change it to `opencode` on the host local endpoint, keep
+  `agy` as a Windows manual check.
+- Q3 Ticket title "(Antigravity first)": proposed default: rename to "ACP runtime bridge and unified run event
+  model" (rename only, no new entity).
