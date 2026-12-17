@@ -6,7 +6,7 @@ type: task
 status: in-progress
 priority: medium
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-17
 agent: antigravity
 tags: [inference, local-llm, powershell, concurrency]
 blocked_by: []
@@ -31,8 +31,8 @@ Note: `D:\Tools\LLMHost` is a host directory outside the `along` repository (see
 - REQ-4: Concurrent `ensure.ps1` cold-start calls, same-profile re-invocations, and `stop-server.ps1` port isolation MUST be verified empirically in PowerShell on `D:\Tools\LLMHost`, alongside repository verification (`python .along/scripts/test.py -q`).
 
 ## Acceptance Criteria
-- [ ] `Invoke-WithLlamaServerLock` implemented in `D:\Tools\LLMHost\config.ps1` with `Local\` mutex naming, bounded timeout, and `AbandonedMutexException` recovery.
-- [ ] `ensure.ps1`, `start-server.ps1`, and `Assert-LlamaServer` perform double-checked health/profile inspection under the shared lock, preserving `-Foreground` non-blocking semantics.
-- [ ] `Get-ManagedLlamaServerProcesses` in `D:\Tools\LLMHost\config.ps1` scopes `start-server.ps1` and `stop-server.ps1` to `$ServerPort` and verified `$PidFile` matches while waiting for exit; an unrelated `llama-server.exe` on another port is not terminated.
-- [ ] Concurrent cold-start PowerShell test proves a second `ensure.ps1` waits and reuses the first server without restarting or interrupting it.
+- [x] `Invoke-WithLlamaServerLock` implemented in `D:\Tools\LLMHost\config.ps1` with `Global\` mutex naming (per port, so it works across RDP sessions; `Local\` was rejected in the approved plan), bounded timeout, and `AbandonedMutexException` recovery. Verified: abandoned-mutex test passed.
+- [x] `ensure.ps1`, `start-server.ps1`, and `Assert-LlamaServer` perform double-checked health/profile inspection under the shared lock, preserving `-Foreground` non-blocking semantics. Verified: parser check and concurrent cold start.
+- [x] `Get-ManagedLlamaServerProcesses` in `D:\Tools\LLMHost\config.ps1` scopes `start-server.ps1` and `stop-server.ps1` to `$ServerPort` and verified `$PidFile` matches while waiting for exit; an unrelated `llama-server.exe` on another port is not terminated. Verified: port 18089 test process survived `stop-server.ps1`.
+- [x] Concurrent cold-start PowerShell test proves a second `ensure.ps1` waits and reuses the first server without restarting or interrupting it. Verified locally in one session; the RDP cross-session case was not tested and was accepted as not principled by the user.
 - [ ] Repository tests and hygiene checks (`python .along/scripts/test.py -q`, `along sanitize`) pass before wrap.
