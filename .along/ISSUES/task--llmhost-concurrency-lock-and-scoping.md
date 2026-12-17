@@ -14,7 +14,7 @@ related: [feat--host-local-inference-endpoint]
 verify: {tests: required, scope: '', reason: '', tracked_by: '', checks: []}
 read_roots: [D:/Tools/LLMHost]
 write_scope: [D:/Tools/LLMHost]
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Add mutex lock and port-scoped stop to LLMHost scripts

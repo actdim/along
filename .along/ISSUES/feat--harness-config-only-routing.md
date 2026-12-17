@@ -1,0 +1,47 @@
+---
+protocol: along
+protocol_version: "4.9.1"
+slug: harness-config-only-routing
+type: feat
+status: open
+priority: high
+created: 2026-12-17
+updated: 2026-12-17
+agent: claude-code
+tags: [inference, runner, docs]
+milestone: v5.0.0-agent-run-protocol-and-observability
+blocked_by: [debt--compose-style-env-references]
+related: [spike--acp-runtime-hook-parity, feat--interactive-harness-inference-launch, feat--pi-custom-endpoint-support, feat--acp-runtime-bridge]
+verify: {tests: required, scope: '', reason: 'Changes production inference, runner and CLI code plus tests and docs', tracked_by: '', checks: []}
+---
+
+# Route every Along harness only through the inference config (Step 5-7 of acp-runtime-hook-parity)
+
+## Problem
+Along must launch every harness (`claude`, `codex`, `opencode`, `pi`, `dsh`) only through the inference
+config in `~/.along/config.yaml` (`inference.endpoints.<name>`, `default`). Today `pi` and `dsh` are not routed,
+interactive launch is missing, and the docs describe only three harnesses. The maintainer must be able to switch
+between a local and a cloud model by editing that config. This work was split out of
+`spike--acp-runtime-hook-parity` (Revision 4 of its plan), which stays a measurement spike.
+
+## Routing rule (normative)
+1. Along reads the selected endpoint from `~/.along/config.yaml`, adapts it to the harness, and launches the harness through it.
+2. The endpoint may be local (llama.cpp) or cloud (for example DeepSeek, any OpenAI-compatible service).
+3. A harness never uses its own login or subscription as inference source: no `~/.codex/auth.json`, no Google or ChatGPT account login, no OAuth. Host variables that carry such authentication are removed from the child environment.
+4. Same rule on Windows and Linux, in tests, in the ACP probe, in WebDev and in orchestration.
+5. Exception: `agy` (Antigravity) is not routable through the Along config here. Its runs use the maintainer's subscription on Windows only and are labelled as such. It is out of scope.
+
+## Requirements
+- REQ-1: `pi` MUST be launched with a run-scoped `PI_CODING_AGENT_DIR/models.json` generated from the selected endpoint; the global `~/.pi/agent/models.json` MUST NOT be modified, and the temp dir MUST be removed after the run.
+- REQ-2: `dsh` MUST map `DEEPSEEK_BASE_URL`, `DEEPSEEK_API_KEY` and the model from the selected Along endpoint, and MUST refuse with a non-zero exit if the endpoint lacks the wire API `dsh` speaks.
+- REQ-3: `claude`, `codex` and `opencode` MUST take `--inference` as their only inference source for ACP, runner and interactive launches; any code path that reads a harness login cache MUST be removed.
+- REQ-4: Interactive launch `along <harness> --inference <name>` MUST work in the working directory for all five harnesses (scope of `feat--interactive-harness-inference-launch` REQ-1, REQ-2).
+- REQ-5: A routed harness called with no selected endpoint MUST exit non-zero and MUST NOT fall back to a login.
+- REQ-6: `--dry-run` MUST NOT call `ensure`; secrets MUST be redacted in dry-run payloads, run records and fixtures.
+- REQ-7: The rule above MUST be written in `docs/topic--local-inference.md`, `docs/topic--multi-runtime-orchestration.md` and the runtime docs, in the same words, with the `agy` exception. Check `doc-manual-lock` and `doc-routing-compliance` before editing.
+
+## Acceptance Criteria
+- [ ] REQ-1 to REQ-7 implemented, each with hermetic tests in the default run (mock endpoint, no network).
+- [ ] Every routed harness runs through the config with a local endpoint on Windows. Live cloud runs wait until the maintainer adds a cloud endpoint with a key to `~/.along/config.yaml`; hermetic cloud tests cover the rest.
+- [ ] Docs state the rule and the `agy` exception, and match the code.
+- [ ] `along lint` and `along sanitize` clean; `python .along/scripts/test.py -q` green.
