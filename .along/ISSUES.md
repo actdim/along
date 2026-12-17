@@ -8,6 +8,7 @@
 ## Backlog
 - [ ] `(bug)` [codex-acp-headless-gaps](ISSUES/bug--codex-acp-headless-gaps.md)
 - [ ] `(bug)` [doctor-hangs-on-submodules](ISSUES/bug--doctor-hangs-on-submodules.md)
+- [ ] `(bug)` [gate-approval-baseline-false-positive](ISSUES/bug--gate-approval-baseline-false-positive.md)
 - [ ] `(bug)` [ledger-missing-events-dir](ISSUES/bug--ledger-missing-events-dir.md)
 - [ ] `(bug)` [linux-container-acp-hook-gaps](ISSUES/bug--linux-container-acp-hook-gaps.md)
 - [ ] `(bug)` [nested-subproject-test-run](ISSUES/bug--nested-subproject-test-run.md)
