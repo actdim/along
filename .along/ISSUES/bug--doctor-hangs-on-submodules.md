@@ -9,8 +9,9 @@ created: 2026-12-16
 updated: 2026-12-16
 agent: claude-code
 tags: [doctor, submodules, timeouts]
-blocked_by: []
-related: []
+blocked_by: [debt--unified-repo-config-yaml]
+related: [debt--external-runtime-inspection-gaps]
+plan_status: needs-approval
 ---
 
 # along doctor hangs in monorepo with submodules; git subcommands lack timeouts
