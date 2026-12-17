@@ -58,7 +58,7 @@
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
 - [ ] `(feat)` [golang-ecosystem-support](ISSUES/feat--golang-ecosystem-support.md)
 - [ ] `(feat)` [harness-config-only-routing](ISSUES/feat--harness-config-only-routing.md) - plan: needs approval
-- [ ] `(feat)` [interactive-harness-inference-launch](ISSUES/feat--interactive-harness-inference-launch.md)
+- [ ] `(feat)` [interactive-harness-inference-launch](ISSUES/feat--interactive-harness-inference-launch.md) - plan: needs approval
 - [ ] `(feat)` [jvm-ecosystem-support](ISSUES/feat--jvm-ecosystem-support.md)
 - [ ] `(feat)` [kb-search-hybrid-retrieval](ISSUES/feat--kb-search-hybrid-retrieval.md)
 - [ ] `(feat)` [multi-runtime-and-omnichannel-expansion](ISSUES/feat--multi-runtime-and-omnichannel-expansion.md)

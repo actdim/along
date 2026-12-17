@@ -9,8 +9,10 @@ created: 2026-12-16
 updated: 2026-12-16
 agent: antigravity
 tags: [inference, cli, runner, local-llm]
-blocked_by: []
+blocked_by: [feat--pi-custom-endpoint-support, bug--codex-acp-headless-gaps]
 related: [feat--host-local-inference-endpoint, feat--pi-custom-endpoint-support, debt--compose-style-env-references, feat--explicit-runtime-config-and-cli]
+parent: feat--harness-config-only-routing
+plan_status: needs-approval
 ---
 
 # Interactive harness launch (claude, codex, opencode, dsh, pi) against host inference endpoints
@@ -59,6 +61,8 @@ Build on `debt--compose-style-env-references` (`api_key: "${VAR}"` syntax) and `
 ## Coordination & Open Questions (`2026-12-17`)
 - Overlaps directly with REQ-1..REQ-6 of `feat--harness-config-only-routing` (`claude`, `codex`, `opencode`, `dsh`, `pi` config-only routing + `--dry-run` no-`ensure`).
 - **Open Question**: Resolve command naming conflict before execution: `feat--harness-config-only-routing` mentions `along <harness> --inference <name>`, while Option 1C above recommends `along inference launch <runtime>` / `along run <runtime> --interactive`. Decide whether to unify both tickets into `feat--harness-config-only-routing`.
+
+Proposed default (2026-12-17, see `plan.md`): one command `along inference launch <runtime> [<endpoint>]`; no top-level per-harness commands, no `along run --interactive` alias; stays a child of `feat--harness-config-only-routing` (`parent:` set), implemented after the parent's Phase A and `feat--pi-custom-endpoint-support`.
 
 ## Acceptance Criteria
 - [ ] Single interactive launch command supports `claude`, `codex`, `opencode`, `dsh`, and `pi` against `~/.along/config.yaml` endpoints with stdio passthrough.
