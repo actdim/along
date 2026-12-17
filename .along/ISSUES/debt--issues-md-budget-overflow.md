@@ -11,7 +11,7 @@ agent: antigravity
 tags: [budget, projection, tests]
 blocked_by: []
 related: [debt--unified-repo-config-yaml, debt--decisions-board-sliding-window]
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Resolve ISSUES.md 8192 B context budget overflow with large backlog
