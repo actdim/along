@@ -10,9 +10,10 @@ updated: 2026-12-17
 agent: claude-code
 tags: [inference, runner, docs]
 milestone: v5.0.0-agent-run-protocol-and-observability
-blocked_by: [debt--compose-style-env-references]
+blocked_by: [debt--compose-style-env-references, debt--unified-repo-config-yaml, feat--repo-test-along-home, bug--codex-acp-headless-gaps]
 related: [spike--acp-runtime-hook-parity, feat--interactive-harness-inference-launch, feat--pi-custom-endpoint-support, feat--acp-runtime-bridge]
 verify: {tests: required, scope: '', reason: 'Changes production inference, runner and CLI code plus tests and docs', tracked_by: '', checks: []}
+plan_status: needs-approval
 ---
 
 # Route every Along harness only through the inference config (Step 5-7 of acp-runtime-hook-parity)
@@ -45,6 +46,8 @@ between a local and a cloud model by editing that config. This work was split ou
 - **Q2 (CLI command surface for REQ-4)**: REQ-4 states `along <harness> --inference <name>` (5 top-level harness commands: `along claude`, `along codex`, `along opencode`, `along pi`, `along dsh`), whereas `feat--interactive-harness-inference-launch` recommends `along inference launch <runtime>` / `along run <runtime> --interactive` to share binary resolution and avoid top-level CLI subcommand sprawl. Decide exact command syntax.
 - **Q3 (Live cloud endpoint testing)**: Host `~/.along/config.yaml` currently has only `local`. Confirm whether cloud endpoint acceptance is verified hermetically via mock endpoints + `tests/along-home/` (`feat--repo-test-along-home`), or live against a configured cloud API key.
 - **Q4 (Container config propagation for `along env` vs tests)**: Test-suite container propagation lives in `feat--repo-test-along-home` (`tests/along-home/`). Clarify whether production `along env` should also support explicit `--inference-config <path>` cleanly without copying host personal secrets.
+
+Proposed defaults (2026-12-17, see `plan.md`): Q1 parent with two children (`parent:` set in feat--pi-custom-endpoint-support and feat--interactive-harness-inference-launch), Phase A here, then the children, then Phase B (docs, acceptance); Q2 `along inference launch <runtime> [<endpoint>]`; Q3 hermetic mocks + opt-in `cloud-test` in `tests/along-home/`; Q4 `along env` propagation in a follow-up issue; new Q5 remove `--base-url`; new Q6 `health_check: false` for cloud endpoints.
 
 ## Acceptance Criteria
 - [ ] REQ-1 to REQ-7 implemented, each with hermetic tests in the default run (mock endpoint, no network).
