@@ -2,7 +2,6 @@
 
 ## Active
 - [ ] `(debt)` [issues-md-budget-overflow](ISSUES/debt--issues-md-budget-overflow.md) - plan: needs approval
-- [ ] `(task)` [llmhost-concurrency-lock-and-scoping](ISSUES/task--llmhost-concurrency-lock-and-scoping.md) - plan approved
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 
 ## Backlog
@@ -88,9 +87,9 @@
 - [ ] `(task)` [require-python-311](ISSUES/task--require-python-311.md)
 
 ## Done (recent)
+- [x] `(task)` [llmhost-concurrency-lock-and-scoping](ISSUES/done/task--llmhost-concurrency-lock-and-scoping.md)
 - [x] `(spike)` [acp-runtime-hook-parity](ISSUES/done/spike--acp-runtime-hook-parity.md)
 - [x] `(debt)` [test-runner-affected-mode](ISSUES/done/debt--test-runner-affected-mode.md)
 - [x] `(bug)` [init-relative-hook-command](ISSUES/done/bug--init-relative-hook-command.md)
 - [x] `(bug)` [codex-hooks-not-enforced](ISSUES/done/bug--codex-hooks-not-enforced.md)
-- [x] `(feat)` [multi-root-workspace-and-containment](ISSUES/done/feat--multi-root-workspace-and-containment.md)
-<!-- 407 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 408 older completed issue(s) archived in .along/ISSUES/done/ -->

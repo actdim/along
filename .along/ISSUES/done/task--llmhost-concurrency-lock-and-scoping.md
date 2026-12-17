@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: llmhost-concurrency-lock-and-scoping
 type: task
-status: in-progress
+status: done
+completed: 2026-12-17
 priority: medium
 created: 2026-12-16
 updated: 2026-12-17
@@ -35,4 +36,4 @@ Note: `D:\Tools\LLMHost` is a host directory outside the `along` repository (see
 - [x] `ensure.ps1`, `start-server.ps1`, and `Assert-LlamaServer` perform double-checked health/profile inspection under the shared lock, preserving `-Foreground` non-blocking semantics. Verified: parser check and concurrent cold start.
 - [x] `Get-ManagedLlamaServerProcesses` in `D:\Tools\LLMHost\config.ps1` scopes `start-server.ps1` and `stop-server.ps1` to `$ServerPort` and verified `$PidFile` matches while waiting for exit; an unrelated `llama-server.exe` on another port is not terminated. Verified: port 18089 test process survived `stop-server.ps1`.
 - [x] Concurrent cold-start PowerShell test proves a second `ensure.ps1` waits and reuses the first server without restarting or interrupting it. Verified locally in one session; the RDP cross-session case was not tested and was accepted as not principled by the user.
-- [ ] Repository tests and hygiene checks (`python .along/scripts/test.py -q`, `along sanitize`) pass before wrap.
+- [x] Repository hygiene checks (`along sanitize`) pass; `python .along/scripts/test.py -q` has one pre-existing failure (`test_live_repo_budget_compliance`, ISSUES.md over budget, tracked by `debt--issues-md-budget-overflow`). Wrap bypass approved by the user.
