@@ -10,8 +10,9 @@ updated: 2026-12-17
 agent: antigravity
 tags: [inference, docker, tests, config]
 milestone: v5.0.0-agent-run-protocol-and-observability
-blocked_by: [debt--compose-style-env-references]
+blocked_by: [debt--compose-style-env-references, debt--unified-repo-config-yaml, bug--test-runs-pollute-global-diagnostics, debt--test-temp-dir-leak]
 related: [feat--harness-config-only-routing, bug--linux-container-acp-hook-gaps, bug--test-runs-pollute-global-diagnostics, debt--test-temp-dir-leak, spike--acp-runtime-hook-parity]
+plan_status: needs-approval
 ---
 
 # Add repo-tracked tests/along-home config and Docker host-port plumbing
@@ -33,6 +34,8 @@ Design decision reached during discussion (`2026-12-17`): keep personal `~/.alon
 - **Q2 (Writable state separation on host live runs)**: On host runs (`ALONG_LIVE_INFERENCE=1` or `acp_probe.py --inference`), should test helpers copy `tests/along-home/{config.yaml,.env}` into a temporary `ALONG_HOME`, or split `config_dir` from writable `state_dir`/`diagnostics` so tracked `tests/along-home/` never gets dirty `git status`?
 - **Q3 (Named endpoints vs env-parameterized URLs)**: Should `tests/along-home/config.yaml` declare separate named endpoints (`host-local` at `${ALONG_HOST_URL:-http://127.0.0.1:8080}`, `docker-local` at `${ALONG_DOCKER_URL:-http://host.docker.internal:8080}`, `container-local`, `cloud-test`), or one default overridable endpoint?
 - **Q4 (`acp_probe.py` precedence)**: Should `acp_probe.py --inference` default to `tests/along-home/` when invoked from test scripts only, keeping developer CLI invocations on `~/.along/config.yaml` unless `ALONG_HOME` / `--along-home` is specified?
+
+Proposed defaults (2026-12-17, see `plan.md`): Q1 explicit `host:port` egress entries derived by the test helper; Q2 copy into a nested temp `ALONG_HOME` under the Order 9 run root (`testenv.seed_home()`), opt-in tests only; Q3 four named endpoints with `${VAR:-default}` URLs; Q4 `acp_probe.py --along-home`, test override `ALONG_TEST_HOME_SRC`.
 
 ## Acceptance Criteria
 - [ ] `tests/along-home/config.yaml` and `tests/along-home/.env.example` exist in Git and load via `hostconfig` / `inference` with `${VAR}` interpolation from `tests/along-home/.env`.
