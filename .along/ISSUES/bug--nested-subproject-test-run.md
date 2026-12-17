@@ -22,6 +22,9 @@ related: []
 - REQ-1: test.py MUST delegate to the monorepo root runner when the target is a nested workspace member, or skip with an explicit message.
 - REQ-2: Runner auto-detection MUST NOT select a runner that discovers 0 tests when another configured runner passed.
 
+## Open Questions (For Maintainer Review)
+- **Q1 (Fallback behavior & monorepo delegation)**: Coordinate with `bug--worktree-lifecycle-context-gaps` (worktree path prefix stripping in `.along/scripts/test.py` `ALONG_ATTRIBUTED_FILES`) and verify how `along wrap` finds the monorepo root test command cleanly without leaving lockfiles in child packages.
+
 ## Acceptance Criteria
 - [ ] Wrap in a nested workspace creates no lockfile or node_modules in the child
 - [ ] Auto-detection ignores a 0-test runner

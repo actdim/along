@@ -40,6 +40,12 @@ between a local and a cloud model by editing that config. This work was split ou
 - REQ-6: `--dry-run` MUST NOT call `ensure`; secrets MUST be redacted in dry-run payloads, run records and fixtures.
 - REQ-7: The rule above MUST be written in `docs/topic--local-inference.md`, `docs/topic--multi-runtime-orchestration.md` and the runtime docs, in the same words, with the `agy` exception. Check `doc-manual-lock` and `doc-routing-compliance` before editing.
 
+## Open Questions (For Maintainer Review Before Planning)
+- **Q1 (Overlap with `feat--pi-custom-endpoint-support` and `feat--interactive-harness-inference-launch`)**: REQ-1..REQ-6 absorb both sibling tickets for `claude`, `codex`, `opencode`, `pi`, and `dsh`. Should those two backlog issues be superseded/closed into `feat--harness-config-only-routing`, or completed first as dependencies?
+- **Q2 (CLI command surface for REQ-4)**: REQ-4 states `along <harness> --inference <name>` (5 top-level harness commands: `along claude`, `along codex`, `along opencode`, `along pi`, `along dsh`), whereas `feat--interactive-harness-inference-launch` recommends `along inference launch <runtime>` / `along run <runtime> --interactive` to share binary resolution and avoid top-level CLI subcommand sprawl. Decide exact command syntax.
+- **Q3 (Live cloud endpoint testing)**: Host `~/.along/config.yaml` currently has only `local`. Confirm whether cloud endpoint acceptance is verified hermetically via mock endpoints + `tests/along-home/` (`feat--repo-test-along-home`), or live against a configured cloud API key.
+- **Q4 (Container config propagation for `along env` vs tests)**: Test-suite container propagation lives in `feat--repo-test-along-home` (`tests/along-home/`). Clarify whether production `along env` should also support explicit `--inference-config <path>` cleanly without copying host personal secrets.
+
 ## Acceptance Criteria
 - [ ] REQ-1 to REQ-7 implemented, each with hermetic tests in the default run (mock endpoint, no network).
 - [ ] Every routed harness runs through the config with a local endpoint on Windows. Live cloud runs wait until the maintainer adds a cloud endpoint with a key to `~/.along/config.yaml`; hermetic cloud tests cover the rest.

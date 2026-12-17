@@ -22,6 +22,10 @@ related: []
 - REQ-1: After 3 or more identical denials in one session, the denial MUST name a concrete next step (e.g. `along plan draft`).
 - REQ-2: Read-only tools (Read, Grep, read-only along commands) MUST NOT be denied by require_plan_approval.
 
+## Observations & Open Questions (`2026-12-17`)
+- `along gates stats` (`2026-12-17`): `require_plan_approval` shows `979` blocks alongside `cli_safety` (`33` blocks), `destructive_command` (`22` blocks, including PowerShell `$var` cleanup false alarms `d-4011b5`, `d-f3fb74` in clean temp dir removal), and `unresolved_gate_denial` wrap friction (`d-adb027`).
+- **Open Questions**: Should this ticket stay strictly scoped to `require_plan_approval` (read-only separation + progressive next-step hints), or also evaluate cleaner handling when a plan revision intentionally supersedes earlier `- [ ]` checkboxes (`along plan supersede` / skipped markers) so `along wrap` does not require `--force-reason`?
+
 ## Acceptance Criteria
 - [ ] Test: read-only calls are allowed without an approved plan
 - [ ] Test: repeated denial carries the next-step hint

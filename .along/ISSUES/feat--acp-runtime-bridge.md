@@ -75,3 +75,8 @@ per-provider conformance tests.
   both with the registry; keep that plan's helpers as the single call sites so the switch is local.
 - Native bridges (Claude Agent SDK, `codex app-server`, `pi --mode rpc`) are added only per the gaps
   listed in the ADR, as separate issues.
+
+## Open Questions (Post-Spike Review, `2026-12-17`)
+- **Q1 (Codex headless/Linux transport)**: Keep `oneshot` fallback (`codex exec --dangerously-bypass-hook-trust`) initially for headless Linux / untrusted `CODEX_HOME`, or pull `bug--codex-acp-headless-gaps` ahead of enabling Codex ACP in `AcpBridge`?
+- **Q2 (Local-test infrastructure)**: Should bridge conformance / Docker integration tests wait for `feat--repo-test-along-home` (`tests/along-home/`) and `bug--linux-container-acp-hook-gaps` before enabling Docker/Linux test targets, while replay NDJSON unit tests run offline immediately?
+- **Q3 (Sibling follow-up)**: Confirm status of `task--orchestration-runner-reliability-followup` (coord with `feat--explicit-runtime-config-and-cli`, already done) and live Windows dashboard cancel test before or alongside `feat--acp-runtime-bridge`.

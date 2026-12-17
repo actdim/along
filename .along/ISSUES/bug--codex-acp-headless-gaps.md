@@ -30,6 +30,11 @@ Measured during `spike--acp-runtime-hook-parity` (`@agentclientprotocol/codex-ac
 - REQ-2: Codex ACP runs MUST either provision trusted hook configuration (`sessionFlags` or `codex_hooks` / documented trust) or route headless/untrusted Linux Docker runs through the `oneshot` fallback (`codex exec --dangerously-bypass-hook-trust` or `codex app-server` native bridge per `ADR-2026-12-09--acp-first-runtime-bridge`).
 - REQ-3: Linux container runs for Codex MUST document or handle unprivileged `bwrap` namespace limits (e.g. `agent-full-access` inside Docker isolation or container userns configuration).
 
+## Open Questions (For Maintainer Review Before Planning)
+- **Q1 (Automated hook trust vs fallback)**: For isolated `CODEX_HOME` (`--inference`) and headless Docker, should Along programmatically seed `hooks.state.<key>.trusted_hash` into generated `CODEX_HOME/config.toml` if supported by Codex CLI, or keep `codex exec --dangerously-bypass-hook-trust` / evaluate `codex app-server` native bridge until upstream `@agentclientprotocol/codex-acp` fixes `_codex/hooks/list` (`source === "sessionFlags"`)?
+- **Q2 (Docker `bwrap` failure)**: In unprivileged Docker containers (`workspace-write` fails on `bwrap` namespace creation), should containerized Codex runs default to `agent-full-access` relying on OS container + `init-firewall.sh` isolation, or require userns configuration on the container?
+- **Q3 (Local inference mode forcing)**: Should `AcpBridge` and `acp_probe` unconditionally set `mode: workspace-write` (bypassing Guardian Review HTTP 400 `response_format` + `tools`) whenever targeting a local OpenAI-compatible inference endpoint?
+
 ## Acceptance Criteria
 - [ ] Local inference runs with Codex do not hit Guardian Review HTTP 400 on tool calls.
 - [ ] Headless/Docker Codex runs never fail open on Along gates (`projection_protection` enforces or fallback transport is enforced).

@@ -56,6 +56,10 @@ Build on `debt--compose-style-env-references` (`api_key: "${VAR}"` syntax) and `
 - REQ-4: `dsh` (`DeepSeekHarnessRunner`) and `pi` (`PiRunner`, coordinating with `feat--pi-custom-endpoint-support`) MUST support custom endpoint resolution in `alongkit.inference` without mutating user-global harness files.
 - REQ-5: `--dry-run` on `along run <rt> --inference` and the interactive launcher MUST NOT execute `inference.ensure(ep)` and MUST mask secret values in output.
 
+## Coordination & Open Questions (`2026-12-17`)
+- Overlaps directly with REQ-1..REQ-6 of `feat--harness-config-only-routing` (`claude`, `codex`, `opencode`, `dsh`, `pi` config-only routing + `--dry-run` no-`ensure`).
+- **Open Question**: Resolve command naming conflict before execution: `feat--harness-config-only-routing` mentions `along <harness> --inference <name>`, while Option 1C above recommends `along inference launch <runtime>` / `along run <runtime> --interactive`. Decide whether to unify both tickets into `feat--harness-config-only-routing`.
+
 ## Acceptance Criteria
 - [ ] Single interactive launch command supports `claude`, `codex`, `opencode`, `dsh`, and `pi` against `~/.along/config.yaml` endpoints with stdio passthrough.
 - [ ] `along inference env` and `along run --inference` also support `dsh` and `pi` (`feat--pi-custom-endpoint-support` integrated or coordinated).

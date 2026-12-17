@@ -30,6 +30,11 @@ Measured during `spike--acp-runtime-hook-parity` inside the `docker/Dockerfile` 
 - REQ-2: `docker/Dockerfile` MUST install `@opencode/cli` (`>= 2.3.2`), Node.js `>= 22.15`, and `python-is-python3` (or equivalent `python` resolution), and install the current Along package rather than failing silently on stale wheels.
 - REQ-3: `along env up` / `docker/entrypoint.sh` MUST keep the container running in detached mode (`sleep infinity` or compose `tty`/`stdin_open`) without restart loops.
 
+## Open Questions (For Maintainer Review Before Planning)
+- **Q1 (`along hook install` Python command on POSIX)**: Should `get_hook_command()` emit `python3` / resolved `sys.executable` on POSIX hosts in addition to adding `python-is-python3` inside `docker/Dockerfile`?
+- **Q2 (`along` installation inside `docker/Dockerfile`)**: Replace `pip3 install --no-cache-dir --break-system-packages actdim-along 2>/dev/null || true` with explicit local-source install or verified package install so stale/failed installs cannot pass silently?
+- **Q3 (Keep-alive mechanism for `along env up`)**: Keep container alive via `sleep infinity` in `generate_compose_yaml()`, `Dockerfile` `CMD`, or `tty: true` + `stdin_open: true`?
+
 ## Acceptance Criteria
 - [ ] `claude-agent-acp` and `opencode acp` enforce `projection_protection` (`deny`) out of the box in a freshly built `docker/Dockerfile` container without manual symlinks or `npx` overrides.
 - [ ] `codex-acp` passes `initialize` on the container's Node.js runtime without `createZstdDecompress` `SyntaxError`.

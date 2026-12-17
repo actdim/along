@@ -31,6 +31,10 @@ Observed 2026-12-16 while executing `debt--test-runner-affected-mode` in an isol
 - REQ-2: `along wrap` MUST either resolve the primary repository context automatically when invoked inside an active worktree (or block with an explicit message pointing to the primary repository path and merge/commit steps) rather than reporting a false missing-plan error.
 - REQ-3: `along worktree merge` / `along wrap` guidance MUST make the squash-then-commit requirement explicit (or support committing/closing cleanly without forcing a misleading intermediate blocker after `along worktree merge`).
 
+## Open Questions (For Maintainer Review Before Planning)
+- **Q1 (`along wrap` from inside worktree)**: Auto-resolve primary repo context transparently vs fail fast with an explicit redirect hint?
+- **Q2 (`along worktree merge` default strategy)**: Keep squash-staging (requiring explicit `along commit`) vs committing/fast-forwarding or letting `along wrap` complete post-squash cleanly?
+
 ## Acceptance Criteria
 - [ ] `along test --affected` inside a worktree writes worktree-relative `ALONG_ATTRIBUTED_FILES` paths from the worktree's working tree and session attribution.
 - [ ] `along wrap` invoked inside a worktree handles or clearly redirects to the primary repository without a false missing-plan error.

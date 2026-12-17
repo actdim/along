@@ -22,6 +22,10 @@ Along's own test suite (cli_test, and along_kb_search using the fixture bug--bro
 - REQ-1: The test runner MUST point ALONG_HOME and the diagnostics directory at a temporary directory for every test process.
 - REQ-2: After a full test run, `along feedback list` MUST show no new entries.
 
+## Open Questions (For Maintainer Review Before Planning)
+- **Q1 (Shared hermetic bootstrap vs per-test guards)**: Enforce isolated temp `ALONG_HOME` / diagnostics dir centrally inside `.along/scripts/test.py` and `tests/hermetic.py` (while allowing `feat--repo-test-along-home` `config.yaml:ro` reads without writing `diagnostics/` into `tests/along-home/` or developer `~/.along/`)?
+- **Q2 (Existing 3277+ synthetic entries cleanup)**: Add `along feedback clear --synthetic` vs one-time cleanup migration?
+
 ## Acceptance Criteria
 - [ ] A test run leaves ~/.along/diagnostics/events unchanged
 - [ ] Synthetic entries can be cleared or separated by environment (e.g. `along feedback clear --synthetic`)

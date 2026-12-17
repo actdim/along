@@ -22,6 +22,10 @@ On Stop, test_before_stop and unresolved_gate_denial record their own denial IDs
 - REQ-1: Denials raised on the Stop event MUST NOT be recorded as unresolved tool-call denials.
 - REQ-2: A Stop caused by a previous Stop denial MUST NOT be blocked by that same denial.
 
+## Observations & Open Questions (`2026-12-17`)
+- During `spike--acp-runtime-hook-parity`, Codex ACP (`d-b85ca0` -> `d-38ad21`) and Claude ACP hit repeated Stop `unresolved_gate_denial` blocks before `stop_hook_active` allowed ending, while OpenCode returned JSON-RPC `-32603` on Stop gate rejection.
+- **Open Question**: Should `Stop` gate rejections be excluded from `unresolved_gate_denial` tracking globally across all runtimes, and what bounded retry count (`stop_hook_active` on turn 2) should apply?
+
 ## Acceptance Criteria
 - [ ] Test: two consecutive Stop events with an unmet gate terminate
 - [ ] Stop hook completes within the 10 s limit in the test fixture

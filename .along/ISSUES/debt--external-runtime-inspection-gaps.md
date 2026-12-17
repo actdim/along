@@ -32,6 +32,11 @@ Three gaps cause this pattern:
 - REQ-2: `[workspace_containment]` MUST classify external package-manager caches (`npm-cache`, `_npx`, `pnpm/store`, `pnpm/bin`, `.codex/packages`) and reject reading them via both `PATH_READ_TOOLS` and read-only `run_command` paths, with a denial message directing agents to CLI `--version`/`--help`/registry queries instead of `read_roots`.
 - REQ-3: Hermetic tests in `tests/test_workspace_containment.py` and doctor tests MUST cover external package-cache read denials across both file-read and shell tools plus runtime version reporting.
 
+## Open Questions (For Maintainer Review Before Planning)
+- **Q1 (Shell `run_command` containment boundaries)**: How tightly should `check_workspace_containment` inspect read-only shell commands (`rg`, `Select-String`, `cat`, `Get-Content`, `sed`) for external cache/shim paths without generating false positives on build/test commands inside the repo?
+- **Q2 (Non-overridable cache paths vs `read_roots`)**: Should third-party runtime caches (`npm-cache`, `_npx`, `pnpm/store`, `pnpm/bin`, `.codex/packages`) always be blocked with a CLI-query redirect hint (`--version`, `pnpm list`, `npm view`), reserving `read_roots` exclusively for intentional cross-repo workspaces?
+- **Q3 (`along doctor` runtime diagnostics scope)**: Should `along doctor` display installed runtime versions and package variants (e.g. `opencode-ai` vs `@opencode/cli`, cached `codex-acp`, `pi`) by default, or under a dedicated flag / `along inference` preflight?
+
 ## Acceptance Criteria
 - [ ] `along doctor` prints runtime package/version compatibility hints cleanly in JSON and text modes.
 - [ ] `workspace_containment` blocks external package-cache/shim reads cleanly for both `read_file` and `run_command` (`rg`/`cat`/`Get-Content`) with clear CLI-query hints.
