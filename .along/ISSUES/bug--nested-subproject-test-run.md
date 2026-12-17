@@ -9,8 +9,9 @@ created: 2026-12-16
 updated: 2026-12-16
 agent: claude-code
 tags: [wrap, test-runner, subprojects, monorepo]
-blocked_by: []
-related: []
+blocked_by: [debt--unified-repo-config-yaml]
+related: [bug--worktree-lifecycle-context-gaps, debt--unified-repo-config-yaml]
+plan_status: needs-approval
 ---
 
 # wrap/test.py run npm/pnpm test inside nested subprojects, creating lockfiles and violating AGENTS invariants
