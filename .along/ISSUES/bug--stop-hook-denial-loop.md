@@ -9,8 +9,9 @@ created: 2026-12-16
 updated: 2026-12-16
 agent: claude-code
 tags: [hooks, gates, stop]
-blocked_by: []
-related: []
+blocked_by: [bug--gate-approval-baseline-false-positive]
+related: [feat--plan-approval-denial-storm, bug--codex-acp-headless-gaps]
+plan_status: needs-approval
 ---
 
 # Stop hook records its own denials as unresolved tool calls, causing recursive block and hook timeouts
