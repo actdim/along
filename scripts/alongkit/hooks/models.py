@@ -13,6 +13,10 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 
+#: Prefix of the notice emitted when the engine stops enforcing consecutive Stop denials.
+STOP_BOUND_PREFIX: str = "[Along] Not enforced again this turn"
+
+
 class HookEventType(str, Enum):
     """Supported agent lifecycle events."""
     PRE_TOOL_USE = "PreToolUse"

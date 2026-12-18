@@ -12,15 +12,25 @@ import os
 import sys
 from typing import List, Optional
 
-from .. import profiles, repo
+from .. import profiles, repo, session
 from .config import HooksConfig, load_config, record_audit_entry
 from .containment import is_autonomous as check_is_autonomous, touched_paths as containment_touched_paths
 from .declarative import get_all_declarative_gates
 from .escalation import classify_escalation, route_escalation
 from .gates import BaseGate, ProjectionProtectionGate
 from .adapters import can_ask, normalize
-from .models import GateDecision, GateResult, HookEvent, HookEventType
-from .predicates import record_gate_denial, record_tool_activity
+from .models import GateDecision, GateResult, HookEvent, HookEventType, STOP_BOUND_PREFIX
+from .predicates import (
+    event_session_key,
+    load_activity_trace,
+    record_gate_denial,
+    record_tool_activity,
+    save_activity_trace,
+)
+
+
+#: Maximum consecutive denied Stops per session and turn before the engine lets the turn end.
+STOP_RETRY_MAX: int = 2
 
 
 #: Used only when the declarative catalogue cannot be loaded.
@@ -116,6 +126,9 @@ class HookEngine:
                     if self.config.is_enforcing(gate.name):
                         record_gate_denial(event, effective_root, result.gate_name or gate.name, result.reason,
                                            procedural=_is_procedural(gate))
+                        bounded = self._stop_bound(event, effective_root, result)
+                        if bounded:
+                            return bounded
                         if result.decision in (GateDecision.ASK, GateDecision.FORCE_ASK):
                             if is_auto:
                                 # Autonomous profile: no gate returns interactive ask.
@@ -159,6 +172,35 @@ class HookEngine:
             notice = record_tool_activity(event, effective_root)
 
         return GateResult(decision=GateDecision.ALLOW, exit_code=0, notice=notice)
+
+    def _stop_bound(
+        self,
+        event: HookEvent,
+        root: Optional[str],
+        result: GateResult,
+    ) -> Optional[GateResult]:
+        """Allow the turn to end after STOP_RETRY_MAX consecutive denied Stops in one turn."""
+        if event.event_type != HookEventType.STOP or not root:
+            return None
+        key = event_session_key(event)
+        turn = session.last_user_prompt_at(root, key) or ""
+        # Load after record_gate_denial so stop_denials saved there are preserved.
+        trace = load_activity_trace(root, key)
+        streak = trace.get("stop_streak")
+        count = int(streak.get("count") or 0) + 1 if isinstance(streak, dict) and streak.get("turn") == turn else 1
+        trace["stop_streak"] = {"turn": turn, "count": count}
+        save_activity_trace(root, trace, key)
+        if count > STOP_RETRY_MAX:
+            allowed = GateResult(
+                decision=GateDecision.ALLOW,
+                exit_code=0,
+                gate_name=result.gate_name,
+                reason=result.reason,
+                notice=f"{STOP_BOUND_PREFIX}: {result.reason}",
+            )
+            record_audit_entry(root, event, allowed, "stop-bound")
+            return allowed
+        return None
 
 
 def evaluate_event(

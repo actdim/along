@@ -84,6 +84,25 @@ class _DenyTarget(BaseGate):
         return GateResult(decision=GateDecision.ALLOW, gate_name=self.name)
 
 
+class _DenyStop(BaseGate):
+    """Denies Stop events while `owed` is True."""
+
+    name = "test_before_stop"
+
+    def __init__(self, owed: bool = True):
+        self.owed = owed
+
+    def evaluate(self, event: HookEvent) -> GateResult:
+        if event.event_type == HookEventType.STOP and self.owed:
+            return GateResult(
+                decision=GateDecision.DENY,
+                reason="tests owed",
+                gate_name=self.name,
+                exit_code=2,
+            )
+        return GateResult(decision=GateDecision.ALLOW, gate_name=self.name)
+
+
 def _write_text(path: str, text: str = "") -> str:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
@@ -527,6 +546,140 @@ class TestStopDenialAck(_BoundSession):
         self.assertEqual(code, 0)
         stops_after = predicates.stop_denials(self.root, self.key)
         self.assertEqual(stops_after[0]["state"], session.DENIAL_ACKED)
+
+
+class TestStopLoop(_BoundSession):
+    """Regression suite for [bug--stop-hook-denial-loop]."""
+
+    def _init_git_repo(self) -> None:
+        import subprocess
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.name", "T"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=self.root, check=True)
+        _write_text(os.path.join(self.root, "src", "a.py"), "a = 1\n")
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=self.root, check=True)
+
+    def test_stop_denial_does_not_hold_next_stop(self):
+        from alongkit.hooks import predicates
+        stop_gate = _DenyStop(owed=True)
+        (unresolved_gate,) = [g for g in get_all_declarative_gates(repo_root=self.root) if g.name == "unresolved_gate_denial"]
+        engine = self._engine(stop_gate, unresolved_gate)
+
+        res1 = engine.evaluate(self._stop())
+        self.assertFalse(res1.is_allowed)
+        stops = predicates.stop_denials(self.root, self.key)
+        self.assertEqual(len(stops), 1)
+        did = stops[0]["id"]
+
+        stop_gate.owed = False
+        res2 = engine.evaluate(self._stop())
+        self.assertTrue(res2.is_allowed)
+
+        resolves = [
+            e for e in session.load_events(self.root, SLUG)
+            if e.get("kind") == "resolve" and e.get("id") == did and e.get("via") == "stop-passed"
+        ]
+        self.assertEqual(len(resolves), 1)
+        self.assertIsNone(check_unresolved_denials(self._stop(), self.root))
+
+    def test_unresolved_gate_records_no_stop_denial(self):
+        from alongkit.hooks import predicates
+        self._deny_push()
+        (unresolved_gate,) = [g for g in get_all_declarative_gates(repo_root=self.root) if g.name == "unresolved_gate_denial"]
+        engine = self._engine(unresolved_gate)
+
+        res = engine.evaluate(self._stop())
+        self.assertFalse(res.is_allowed)
+        self.assertEqual(res.gate_name, "unresolved_gate_denial")
+        self.assertFalse(any(d.get("gate") == "unresolved_gate_denial" for d in predicates.stop_denials(self.root, self.key)))
+
+    def test_consecutive_unmet_stops_terminate(self):
+        import json
+        from alongkit.hooks.adapters.generic import GenericCliAdapter
+        stop_gate = _DenyStop(owed=True)
+        engine = self._engine(stop_gate)
+        generic = GenericCliAdapter()
+
+        res1 = engine.evaluate(self._stop())
+        res2 = engine.evaluate(self._stop())
+        self.assertFalse(res1.is_allowed)
+        self.assertFalse(res2.is_allowed)
+        self.assertEqual(generic.format_response(res1)[0], 2)
+        self.assertEqual(generic.format_response(res2)[0], 2)
+
+        res3 = engine.evaluate(self._stop())
+        self.assertTrue(res3.is_allowed)
+        self.assertTrue((res3.notice or "").startswith("[Along] Not enforced again this turn: tests owed"))
+        self.assertEqual(generic.format_response(res3), (0, res3.notice))
+
+        audit_file = os.path.join(self.root, ".along", "diagnostics", "hooks_audit.jsonl")
+        with open(audit_file, "r", encoding="utf-8") as handle:
+            entries = [json.loads(line) for line in handle if line.strip()]
+        self.assertTrue(any(e.get("mode") == "stop-bound" for e in entries))
+
+        session.record_user_prompt(self.root, self.key)
+        res4 = engine.evaluate(self._stop())
+        self.assertFalse(res4.is_allowed)
+
+    def test_claude_adapter_reports_bound_notice(self):
+        import json
+        from alongkit.hooks.adapters.claude import ClaudeCodeAdapter
+        engine = self._engine(_DenyStop(owed=True))
+        engine.evaluate(self._stop())
+        engine.evaluate(self._stop())
+        res3 = engine.evaluate(self._stop())
+        self.assertTrue(res3.is_allowed)
+
+        adapter = ClaudeCodeAdapter()
+        adapter.parse(json.dumps({"hook_event_name": "Stop", "cwd": self.root, "session_id": "sess-1"}), HookEventType.STOP)
+        code, body = adapter.format_response(res3)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(body), {"systemMessage": res3.notice})
+
+    def test_stop_skips_tree_hash_when_nothing_owed(self):
+        from alongkit import testruns
+        from alongkit.hooks import predicates
+        self._init_git_repo()
+        with mock.patch.object(testruns, "tree_hash") as mock_tree_hash:
+            self.assertIsNone(predicates.check_test_before_stop(self._stop(), self.root))
+            mock_tree_hash.assert_not_called()
+
+    def test_stop_fixture_under_ten_seconds(self):
+        import json
+        import time
+        from alongkit.hooks import predicates
+        self._init_git_repo()
+
+        ev_prompt = HookEvent(
+            event_type=HookEventType.USER_PROMPT_SUBMIT,
+            workspace_root=self.root,
+            runtime="claude",
+            conversation_id="sess-1",
+        )
+        predicates.record_tool_activity(ev_prompt, self.root)
+
+        act_dir = os.path.join(self.root, ".along", "diagnostics", "activity")
+        os.makedirs(act_dir, exist_ok=True)
+        yesterday = time.time() - 86400
+        for idx in range(300):
+            fpath = os.path.join(act_dir, f"claude--old-{idx}.json")
+            _write_text(fpath, json.dumps({"turn_writes": [f"src/old_{idx}.py"]}))
+            os.utime(fpath, (yesterday, yesterday))
+
+        engine = HookEngine(config=HooksConfig(), repo_root=self.root)
+        real_load = predicates.load_activity_trace
+        with mock.patch.object(predicates, "load_activity_trace", wraps=real_load) as spy_load:
+            t0 = time.monotonic()
+            engine.evaluate(self._stop())
+            elapsed = time.monotonic() - t0
+            stale_reads = [
+                call for call in spy_load.call_args_list
+                if len(call.args) >= 2 and str(call.args[1]).startswith("claude--old-")
+            ]
+        print(f"test_stop_fixture_under_ten_seconds elapsed: {elapsed:.3f}s")
+        self.assertEqual(stale_reads, [])
+        self.assertLess(elapsed, 10.0)
 
 
 if __name__ == "__main__":

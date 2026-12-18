@@ -196,4 +196,6 @@ class ClaudeCodeAdapter(BaseAdapter):
                     "additionalContext": result.notice,
                 },
             })
+        if result.notice and self._event_type == HookEventType.STOP:
+            return 0, json.dumps({"systemMessage": result.notice})
         return 0, ""

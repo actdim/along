@@ -192,12 +192,12 @@ python .along/scripts/test.py -q
 
 ## Definition of done
 
-- [ ] `test_consecutive_unmet_stops_terminate` green: Stops 1-2 denied, Stop 3 allowed with the
+- [x] `test_consecutive_unmet_stops_terminate` green: Stops 1-2 denied, Stop 3 allowed with the
       "Not enforced again this turn" notice, a new user message re-arms the bound (acceptance 1).
-- [ ] `test_stop_fixture_under_ten_seconds` and `test_stop_skips_tree_hash_when_nothing_owed` green (acceptance 2).
-- [ ] `test_stop_denial_does_not_hold_next_stop` and `test_unresolved_gate_records_no_stop_denial` green (REQ-1,
+- [x] `test_stop_fixture_under_ten_seconds` and `test_stop_skips_tree_hash_when_nothing_owed` green (acceptance 2).
+- [x] `test_stop_denial_does_not_hold_next_stop` and `test_unresolved_gate_records_no_stop_denial` green (REQ-1,
       REQ-2).
-- [ ] Commands 2-4 green, including the unchanged `test_bound_stop_denial_ack_lifecycle` and
+- [x] Commands 2-4 green, including the unchanged `test_bound_stop_denial_ack_lifecycle` and
       `test_stop_time_revocation_under_held_state_lock`; `along lint` and `along sanitize` clean (acceptance 3).
 
 ## Risks & Edge Cases

@@ -531,6 +531,8 @@ def _record_denial_event(event: HookEvent, repo_root: str, key: Optional[str], g
 
 
 def _record_stop_denial(repo_root: str, key: Optional[str], gate: str, reason: str) -> None:
+    if gate == "unresolved_gate_denial":
+        return
     from .config import _get_audit_redactor
     trace = load_activity_trace(repo_root, key)
     last = trace.get("last_stop_denial")
@@ -705,33 +707,52 @@ def ack_stop_denials(repo_root: str, key: Optional[str], ids: List[str], note: s
     return acked_items
 
 
-def approve_stop_denials(repo_root: str, key: Optional[str], ids: List[str], reason: str = "") -> List[Dict[str, Any]]:
-    """Approve/resolve Stop denials in the activity trace and append ledger resolve events when blackboard exists."""
-    id_set = set(ids)
+def _settle_stop_denials(
+    repo_root: str,
+    key: Optional[str],
+    ids: Optional[List[str]],
+    via: str,
+    note: str = "",
+) -> List[Dict[str, Any]]:
+    """Resolve matching Stop denials in the activity trace and append ledger resolve events."""
+    id_set = set(ids) if ids is not None else None
     roots = [repo_root] if repo_root else []
     broot = session.binding_root(repo_root) if repo_root else None
     if broot and os.path.realpath(broot) != os.path.realpath(repo_root):
         roots.append(broot)
-    resolved_items = []
+    resolved_items: List[Dict[str, Any]] = []
     now = session._utc_now_iso()
     for r in roots:
         trace = load_activity_trace(r, key)
         changed = False
         for d in trace.get("stop_denials") or []:
-            if isinstance(d, dict) and d.get("id") in id_set and d.get("state") != "resolved":
+            if (
+                isinstance(d, dict)
+                and d.get("state") != "resolved"
+                and (id_set is None or d.get("id") in id_set)
+            ):
                 d["state"] = "resolved"
-                d["via"] = "user-approval"
-                d["note"] = reason or "User approved"
+                d["via"] = via
+                if note:
+                    d["note"] = note
                 d["resolve_ts"] = now
                 changed = True
                 resolved_items.append(d)
                 ctx = d.get("ctx")
                 slug = d.get("slug")
                 if ctx and slug and session.load_state(ctx, slug):
-                    session.append_event(ctx, slug, key, "resolve", extra={"id": d["id"], "via": "user-approval", "note": reason or "User approved"})
+                    extra: Dict[str, Any] = {"id": d["id"], "via": via}
+                    if note:
+                        extra["note"] = note
+                    session.append_event(ctx, slug, key, "resolve", extra=extra)
         if changed:
             save_activity_trace(r, trace, key)
     return resolved_items
+
+
+def approve_stop_denials(repo_root: str, key: Optional[str], ids: List[str], reason: str = "") -> List[Dict[str, Any]]:
+    """Approve/resolve Stop denials in the activity trace and append ledger resolve events when blackboard exists."""
+    return _settle_stop_denials(repo_root, key, ids, "user-approval", reason or "User approved")
 
 
 def _exit_plan_mode_text(event: HookEvent) -> Optional[str]:
@@ -768,6 +789,16 @@ def record_tool_activity(event: HookEvent, repo_root: str) -> Optional[str]:
     """
     if not repo_root:
         return
+
+    # A passing Stop settles this session's open Stop denials and clears the consecutive streak.
+    if event.event_type == HookEventType.STOP:
+        key = event_session_key(event)
+        _settle_stop_denials(repo_root, key, None, "stop-passed")
+        trace = load_activity_trace(repo_root, key)
+        if "stop_streak" in trace:
+            trace.pop("stop_streak", None)
+            save_activity_trace(repo_root, trace, key)
+        return None
 
     # The user's last message: CLI approvals and bypasses are checked against it.
     # [bug--plan-approval-self-and-lost]
@@ -1990,8 +2021,16 @@ def check_mutation_authorization(event: HookEvent, repo_root: str, options: Opti
             other_writes = set()
             act_dir = os.path.join(repo.diagnostics_dir(repo_root), "activity")
             if os.path.isdir(act_dir):
+                turn_start = session.last_user_prompt_at(repo_root, trace_key)
+                turn_epoch = session._iso_to_epoch(turn_start) if turn_start else None
                 for fname in os.listdir(act_dir):
                     if fname.endswith(".json") and fname[:-5] != trace_key:
+                        if turn_epoch is not None:
+                            try:
+                                if os.path.getmtime(os.path.join(act_dir, fname)) < turn_epoch:
+                                    continue
+                            except OSError:
+                                pass
                         other_trace = load_activity_trace(repo_root, fname[:-5])
                         for p in other_trace.get("turn_writes") or []:
                             other_writes.add(_norm_k(p))
@@ -2310,7 +2349,9 @@ def check_unresolved_denials(event: HookEvent, repo_root: str, options: Optional
         return None
     turn_start = session.last_user_prompt_at(repo_root, key)
     held = [d for d in session_denials(repo_root, key)
-            if d["state"] == session.DENIAL_OPEN and (turn_start is None or str(d["ts"]) >= turn_start)]
+            if d["state"] == session.DENIAL_OPEN
+            and d.get("tool") != "Stop"
+            and (turn_start is None or str(d["ts"]) >= turn_start)]
     if not held:
         return None
     include_slug = len({d["slug"] for d in held}) > 1
@@ -2349,13 +2390,6 @@ def check_test_before_stop(event: HookEvent, repo_root: str, options: Optional[D
     req_mode = eff_policy.hook_mode()
     req_scope = eff_policy.scope if req_mode == "scoped" else ""
 
-    # [feat--test-gate-cost-reduction] REQ-1: if the working tree has a recorded green run,
-    # the gate passes without checking timestamps (covers clean / reverted trees and runs
-    # recorded by agent runs, commit, wrap, or closeout).
-    tree = testruns.tree_hash(repo_root)
-    if tree and testruns.green_run_for(repo_root, tree, mode=req_mode, scope=req_scope):
-        return None
-
     trace = load_activity_trace(repo_root, key)
     edit_time = trace.get("last_edit_time")
     doc_time = trace.get("last_doc_edit_time")
@@ -2377,6 +2411,16 @@ def check_test_before_stop(event: HookEvent, repo_root: str, options: Optional[D
         has_doc_edits = (test_time is None or doc_time > test_time) and (doc_test_time is None or doc_time > doc_test_time)
     else:
         has_doc_edits = False
+
+    if not has_source_edits and not has_doc_edits:
+        return None
+
+    # [feat--test-gate-cost-reduction] REQ-1: if the working tree has a recorded green run,
+    # the gate passes without checking timestamps (covers clean / reverted trees and runs
+    # recorded by agent runs, commit, wrap, or closeout).
+    tree = testruns.tree_hash(repo_root)
+    if tree and testruns.green_run_for(repo_root, tree, mode=req_mode, scope=req_scope):
+        return None
 
     if has_source_edits:
         raw = trace.get("last_raw_test_time")

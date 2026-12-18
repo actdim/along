@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: stop-hook-denial-loop
 type: bug
-status: open
+status: done
+completed: 2026-12-18
 priority: high
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 agent: claude-code
 tags: [hooks, gates, stop]
 blocked_by: [bug--gate-approval-baseline-false-positive]
@@ -28,7 +29,7 @@ On Stop, test_before_stop and unresolved_gate_denial record their own denial IDs
 - **Open Question**: Should `Stop` gate rejections be excluded from `unresolved_gate_denial` tracking globally across all runtimes, and what bounded retry count (`stop_hook_active` on turn 2) should apply?
 
 ## Acceptance Criteria
-- [ ] Test: two consecutive Stop events with an unmet gate terminate
-- [ ] Stop hook completes within the 10 s limit in the test fixture
-- [ ] Automated tests passing
-- [ ] Automated tests passing
+- [x] Test: two consecutive Stop events with an unmet gate terminate
+- [x] Stop hook completes within the 10 s limit in the test fixture
+- [x] Automated tests passing
+- [x] Automated tests passing

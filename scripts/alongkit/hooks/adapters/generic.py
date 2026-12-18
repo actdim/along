@@ -14,7 +14,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from .base import BaseAdapter
 from . import normalize
-from ..models import GateResult, HookEvent, HookEventType
+from ..models import GateResult, HookEvent, HookEventType, STOP_BOUND_PREFIX
 
 
 EVENT_TYPE_MAP: Dict[str, HookEventType] = {
@@ -331,4 +331,6 @@ class GenericCliAdapter(BaseAdapter):
         """Format GateResult into exit code 0 (allow) or 2 (deny) with stderr reason."""
         if result.is_denied:
             return 2, result.reason or "Operation rejected by Along protocol gate."
+        if result.notice and result.notice.startswith(STOP_BOUND_PREFIX):
+            return 0, result.notice
         return 0, ""

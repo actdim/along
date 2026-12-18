@@ -17,7 +17,6 @@
 - [ ] `(feat)` [repo-test-along-home](ISSUES/feat--repo-test-along-home.md) - plan approved
 - [ ] `(debt)` [external-runtime-inspection-gaps](ISSUES/debt--external-runtime-inspection-gaps.md) - plan approved
 - [ ] `(bug)` [nested-subproject-test-run](ISSUES/bug--nested-subproject-test-run.md) - plan approved
-- [ ] `(bug)` [stop-hook-denial-loop](ISSUES/bug--stop-hook-denial-loop.md) - plan approved
 - [ ] `(bug)` [test-runs-pollute-global-diagnostics](ISSUES/bug--test-runs-pollute-global-diagnostics.md) - plan approved
 - [ ] `(bug)` [doctor-hangs-on-submodules](ISSUES/bug--doctor-hangs-on-submodules.md) - plan approved
 - [ ] `(bug)` [ledger-missing-events-dir](ISSUES/bug--ledger-missing-events-dir.md) - plan approved
@@ -34,12 +33,13 @@
 - [ ] `(feat)` [unified-along-gitignore](ISSUES/feat--unified-along-gitignore.md) - plan approved
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
 - [ ] `(feat)` [orchestrator-delegated-subagents](ISSUES/feat--orchestrator-delegated-subagents.md)
-<!-- 53 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [run-telemetry-projection](ISSUES/feat--run-telemetry-projection.md)
+<!-- 52 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [issues-md-budget-overflow](ISSUES/done/debt--issues-md-budget-overflow.md)
+- [x] `(bug)` [stop-hook-denial-loop](ISSUES/done/bug--stop-hook-denial-loop.md)
 - [x] `(bug)` [projection-protection-false-positive-staged](ISSUES/done/bug--projection-protection-false-positive-staged.md)
 - [x] `(bug)` [gate-approval-baseline-false-positive](ISSUES/done/bug--gate-approval-baseline-false-positive.md)
 - [x] `(bug)` [containment-grep-regex-as-path](ISSUES/done/bug--containment-grep-regex-as-path.md)
-- [x] `(task)` [llmhost-concurrency-lock-and-scoping](ISSUES/done/task--llmhost-concurrency-lock-and-scoping.md)
-<!-- 412 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 413 older completed issue(s) archived in .along/ISSUES/done/ -->
