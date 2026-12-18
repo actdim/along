@@ -3,10 +3,10 @@ protocol: along
 protocol_version: "4.9.1"
 slug: issues-md-budget-overflow
 type: debt
-status: in-progress
+status: open
 priority: high
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 agent: antigravity
 tags: [budget, projection, tests]
 blocked_by: []

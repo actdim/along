@@ -3,10 +3,10 @@ protocol: along
 protocol_version: "4.9.1"
 slug: orchestration-runner-reliability-followup
 type: task
-status: in-progress
+status: open
 priority: medium
 created: 2026-12-11
-updated: 2026-12-11
+updated: 2026-12-18
 agent: antigravity
 tags: [orchestrator, daemon, hooks, windows]
 blocked_by: []

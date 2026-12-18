@@ -3,10 +3,10 @@ protocol: along
 protocol_version: "4.9.1"
 slug: along-command-permission-allowlist
 type: feat
-status: in-progress
+status: open
 priority: medium
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 agent: claude-code
 tags: [permissions, classifier, auto-mode, cli, protocol]
 blocked_by: []

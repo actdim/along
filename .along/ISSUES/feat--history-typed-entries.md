@@ -3,10 +3,10 @@ protocol: along
 protocol_version: "4.9.1"
 slug: history-typed-entries
 type: feat
-status: in-progress
+status: open
 priority: medium
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 agent: claude-code
 tags: [history, changelog, journal, protocol]
 blocked_by: [bug--worktree-lifecycle-context-gaps]
