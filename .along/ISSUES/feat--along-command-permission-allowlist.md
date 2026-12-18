@@ -10,8 +10,8 @@ updated: 2026-12-17
 agent: claude-code
 tags: [permissions, classifier, auto-mode, cli, protocol]
 blocked_by: []
-related: [history-typed-entries]
-plan_status: approved
+related: [feat--history-typed-entries, feat--plan-approval-denial-storm]
+plan_status: needs-approval
 ---
 
 # Let along CLI commands run under auto mode without classifier false positives
