@@ -132,7 +132,9 @@ branches of the adapters' `format_response`.
   no longer returns a rejection, which reduces but does not fix that path.
 - mtime filter on Windows: NTFS mtime resolution is fine for minutes-long turns; on any `OSError` the trace is read.
 
-## Open questions for the operator
+## Operator decisions (2026-12-18)
 
-- Q1 (from the ticket): exclude Stop rejections from `unresolved_gate_denial` for all runtimes? Default: yes (D1).
-- Q2: bound value? Default: `STOP_RETRY_MAX = 2` (one forced continuation per turn, as Claude and Codex do).
+- Q1: Stop rejections are excluded from `unresolved_gate_denial` for all runtimes (D1). Accepted.
+- Q2: `STOP_RETRY_MAX = 2`. Accepted, with this rationale recorded: an unbounded Stop block is not achievable on
+  Claude and Codex (`stop_hook_active`) and loops OpenCode / pi; the let-through Stop is recorded as an unresolved
+  denial visible next turn, and the hard enforcement stays at `along wrap` and `along commit`.
