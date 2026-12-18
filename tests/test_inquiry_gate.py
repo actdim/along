@@ -20,6 +20,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
@@ -39,9 +40,11 @@ from alongkit.hooks import (
     HookEventType,
     HooksConfig,
 )
+from alongkit.hooks.adapters.claude import ClaudeCodeAdapter
 from alongkit.hooks.predicates import (
     check_active_issue,
     check_mutation_authorization,
+    load_activity_trace,
 )
 
 #: These fixtures exercise the inquiry lock on sessions not bound to an issue, which the gate
@@ -251,6 +254,92 @@ class TestHookEngineInquiryIntegration(unittest.TestCase):
         ), repo_root=self.temp_dir)
         self.assertEqual(codex_res.decision, GateDecision.DENY)
         self.assertEqual(codex_res.exit_code, 2)
+
+
+class TestPlanGateNextStep(unittest.TestCase):
+    """Tests for repeated-hold next-step hints and end-to-end read-only tool allowance."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp(prefix="along-engine-inquiry-")
+        os.makedirs(os.path.join(self.temp_dir, ".along", "ISSUES"), exist_ok=True)
+        os.makedirs(os.path.join(self.temp_dir, ".along", ".session"), exist_ok=True)
+        write_gates_opt_in(self.temp_dir)
+        self.slug = "plan-gate-next-step"
+        issue_path = os.path.join(self.temp_dir, ".along", "ISSUES", f"feat--{self.slug}.md")
+        with open(issue_path, "w", encoding="utf-8") as f:
+            f.write("---\nstatus: in-progress\n---\n# Plan Gate Next Step\n")
+        self.key = session.session_key("claude", "sess-plan")
+        self._env_patch = mock.patch.dict(os.environ, {"ALONG_SESSION_KEY": self.key})
+        self._env_patch.start()
+        session.init_session(self.temp_dir, self.slug, title="Plan Gate Next Step")
+        session.bind_session(self.temp_dir, self.slug, key=self.key)
+
+    def tearDown(self):
+        self._env_patch.stop()
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    def _edit_event(self, rel_path="src/a.py"):
+        return HookEvent(
+            event_type=HookEventType.PRE_TOOL_USE,
+            tool_name="edit_file",
+            tool_args={"TargetFile": os.path.join(self.temp_dir, rel_path)},
+            workspace_root=self.temp_dir,
+            runtime="claude",
+            conversation_id="sess-plan",
+        )
+
+    def test_third_hold_names_next_step_draft(self):
+        ev = self._edit_event()
+        r1 = check_mutation_authorization(ev, self.temp_dir)
+        r2 = check_mutation_authorization(ev, self.temp_dir)
+        r3 = check_mutation_authorization(ev, self.temp_dir)
+        self.assertNotIn("Next step:", str(r1))
+        self.assertNotIn("Next step:", str(r2))
+        text3 = str(r3)
+        self.assertIn("Next step:", text3)
+        self.assertIn(f"along plan draft {self.slug}", text3)
+        self.assertIn("hold 3", text3)
+
+    def test_hint_follows_plan_state(self):
+        session.write_issue_plan(self.temp_dir, self.slug, "## Steps\n- Implement change\n", "test")
+        session.set_plan_status(self.temp_dir, self.slug, "needs-approval")
+        ev = self._edit_event()
+        check_mutation_authorization(ev, self.temp_dir)
+        check_mutation_authorization(ev, self.temp_dir)
+        r3 = check_mutation_authorization(ev, self.temp_dir)
+        text3 = str(r3)
+        self.assertIn(f"along plan approve {self.slug}", text3)
+        self.assertNotIn("along plan draft", text3)
+
+        session.set_plan_status(self.temp_dir, self.slug, "needs-rework")
+        r_reset = check_mutation_authorization(ev, self.temp_dir)
+        self.assertNotIn("Next step:", str(r_reset))
+
+    def test_read_only_calls_free_end_to_end(self):
+        engine = HookEngine(config=HooksConfig(), repo_root=self.temp_dir)
+        adapter = ClaudeCodeAdapter()
+        payloads = [
+            {"tool_name": "Read", "tool_input": {"file_path": os.path.join(self.temp_dir, "src", "a.py")}},
+            {"tool_name": "Grep", "tool_input": {"pattern": "foo", "path": self.temp_dir}},
+            {"tool_name": "Glob", "tool_input": {"pattern": "**/*.py", "path": self.temp_dir}},
+            {"tool_name": "Bash", "tool_input": {"command": "along plan status"}},
+            {"tool_name": "Bash", "tool_input": {"command": "along issue find x"}},
+            {"tool_name": "Bash", "tool_input": {"command": "git log -n 3"}},
+        ]
+        for body in payloads:
+            payload = dict(body, session_id="sess-plan", cwd=self.temp_dir)
+            event = adapter.parse(json.dumps(payload), HookEventType.PRE_TOOL_USE)
+            result = engine.evaluate(event, repo_root=self.temp_dir)
+            self.assertTrue(result.is_allowed, f"Expected allowed for {body}, got {result}")
+
+        audit_log = os.path.join(self.temp_dir, ".along", "diagnostics", "hooks_audit.jsonl")
+        if os.path.isfile(audit_log):
+            with open(audit_log, "r", encoding="utf-8") as f:
+                for line in f:
+                    self.assertNotIn("require_plan_approval", line)
+
+        trace = load_activity_trace(self.temp_dir, self.key)
+        self.assertNotIn("plan_gate_streak", trace)
 
 
 

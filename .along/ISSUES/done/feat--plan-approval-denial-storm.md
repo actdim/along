@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: plan-approval-denial-storm
 type: feat
-status: open
+status: done
+completed: 2026-12-18
 priority: medium
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 agent: claude-code
 tags: [gates, ux, diagnostics]
 blocked_by: [bug--gate-approval-baseline-false-positive, bug--stop-hook-denial-loop]
@@ -28,7 +29,7 @@ plan_status: approved
 - **Open Questions**: Should this ticket stay strictly scoped to `require_plan_approval` (read-only separation + progressive next-step hints), or also evaluate cleaner handling when a plan revision intentionally supersedes earlier `- [ ]` checkboxes (`along plan supersede` / skipped markers) so `along wrap` does not require `--force-reason`?
 
 ## Acceptance Criteria
-- [ ] Test: read-only calls are allowed without an approved plan
-- [ ] Test: repeated denial carries the next-step hint
-- [ ] Automated tests passing
-- [ ] Automated tests passing
+- [x] Test: read-only calls are allowed without an approved plan
+- [x] Test: repeated denial carries the next-step hint
+- [x] Automated tests passing
+- [x] Automated tests passing

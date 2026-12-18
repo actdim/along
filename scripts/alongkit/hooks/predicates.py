@@ -48,6 +48,9 @@ ISSUE_FILE_PREFIXES: Tuple[str, ...] = tuple(f"{t}--" for t in entities.ISSUE_TY
 #: Managed rule packs copied by `along rules attach`; `.along/rules/gates.yaml` is not one.
 RULE_PACK_PATH_RE = re.compile(r"(?:^|/)\.along/rules/(?:[^/]+/)*[^/]+\.md$", re.IGNORECASE)
 
+#: Consecutive PreToolUse holds (same slug and plan state) before naming the single next step.
+PLAN_GATE_HINT_AFTER: int = 3
+
 def _is_pip_install_words(w: List[str]) -> Tuple[bool, bool]:
     """Returns (is_pip_install, is_exempt) for a command segment's words."""
     if not w:
@@ -1926,6 +1929,65 @@ def _revoke_forged_approval(
     return forged_msg + "the approval was revoked. Ask the user to approve the plan."
 
 
+_GENERIC_PLAN_APPROVE_TEXT: str = (
+    "EnterPlanMode / ExitPlanMode, or write the plan directly into .along/ISSUES/<key>/plan.md "
+    "('along plan draft <slug>'), show that path, and run 'along plan approve <slug>' after the user's yes"
+)
+
+
+def _plan_next_step(repo_root: str, slug: Optional[str], key: Optional[str]) -> str:
+    """Return one concrete next step for a missing or unapproved plan (read-only)."""
+    if slug is None:
+        return "run 'along start <slug>' to bind this session to its issue first"
+    state = session.issue_plan_state(repo_root, slug)
+    raw_path = session.issue_plan_file(repo_root, slug) or session.plan_path(repo_root, slug)
+    path = repo.normalize_posix(repo.safe_relpath(raw_path, repo_root))
+    if state is None:
+        return (
+            f"run 'along plan draft {slug}', write the plan into {path}, "
+            "show that path to the user, and stop editing until the user answers"
+        )
+    if state == "needs-approval":
+        return (
+            f"the plan at {path} waits for the user's yes; stop editing and ask the user; "
+            f"after the yes run 'along plan approve {slug}'"
+        )
+    if state == "needs-rework":
+        return f"revise the plan with the user: 'along plan revise {slug} --plan-file <file> --reason \"...\"'"
+    if state == session.PLAN_UNCONFIRMED:
+        return (
+            f"the plan of {slug} is approved but not confirmed on this machine; "
+            f"run 'along plan approve {slug}' after the user confirms"
+        )
+    if state == session.PLAN_READY and session.get_session_phase(repo_root, slug=slug, key=key) not in session.EDIT_PHASES:
+        return f"run 'along start {slug}' to re-bind with the approval"
+    return _GENERIC_PLAN_APPROVE_TEXT
+
+
+def _bump_plan_gate_streak(
+    repo_root: str,
+    key: Optional[str],
+    slug: Optional[str],
+    plan_state: Optional[str],
+) -> int:
+    """Increment consecutive PreToolUse plan-gate holds for (slug, plan_state) in the trace."""
+    trace = load_activity_trace(repo_root, key)
+    streak = trace.get("plan_gate_streak")
+    if (
+        isinstance(streak, dict)
+        and streak.get("slug") == slug
+        and streak.get("plan_state") == plan_state
+        and isinstance(streak.get("count"), int)
+        and not isinstance(streak.get("count"), bool)
+    ):
+        count = streak["count"] + 1
+    else:
+        count = 1
+    trace["plan_gate_streak"] = {"slug": slug, "plan_state": plan_state, "count": count}
+    save_activity_trace(repo_root, trace, key)
+    return count
+
+
 def check_mutation_authorization(event: HookEvent, repo_root: str, options: Optional[Dict[str, Any]] = None,
                                  **kwargs: Any) -> Optional[Any]:
     """Hold repository changes made without an approved plan, judged by facts, not predictions.
@@ -2066,10 +2128,7 @@ def check_mutation_authorization(event: HookEvent, repo_root: str, options: Opti
     target = f"issue '{slug}'" if slug else "this session"
     if how == "ambiguous":
         target = "this session (several in-progress issues, none bound to it)"
-    approve = (
-        "EnterPlanMode / ExitPlanMode, or write the plan directly into .along/ISSUES/<key>/plan.md "
-        "('along plan draft <slug>'), show that path, and run 'along plan approve <slug>' after the user's yes"
-    )
+    approve = _GENERIC_PLAN_APPROVE_TEXT
     if event.event_type == HookEventType.STOP:
         turn_start = session.last_user_prompt_at(repo_root, key)
         did = stop_denial_id("require_plan_approval", key, changed, turn_start)
@@ -2082,10 +2141,20 @@ def check_mutation_authorization(event: HookEvent, repo_root: str, options: Opti
 
         shown = ", ".join(changed[:5]) + (f" (+{len(changed) - 5})" if len(changed) > 5 else "")
         return (f"PLAN_REQUIRED [gate: require-plan-approval]: this turn changed {shown} with no approved "
-                f"plan for {target}. Ask the user: approve ({approve}) or revert ('git checkout -- <files>' / "
+                f"plan for {target}. Ask the user: approve ({_plan_next_step(repo_root, slug, key)}) or revert ('git checkout -- <files>' / "
                 f"delete the new files). Or tell the user what is left and why, then 'along gates ack {did} --note \"...\"'.")
-    reason = (f"PLAN_REQUIRED [gate: require-plan-approval]: no approved plan for {target} to edit "
-              f"'{changed[0]}'. Fix: {approve}.")
+    count = _bump_plan_gate_streak(
+        repo_root, key, slug, session.issue_plan_state(repo_root, slug) if slug else None
+    )
+    if count >= PLAN_GATE_HINT_AFTER:
+        reason = (
+            f"PLAN_REQUIRED [gate: require-plan-approval]: no approved plan for {target} to edit "
+            f"'{changed[0]}'. Next step: {_plan_next_step(repo_root, slug, key)} (hold {count} for this "
+            "plan state; every further edit is held the same way)."
+        )
+    else:
+        reason = (f"PLAN_REQUIRED [gate: require-plan-approval]: no approved plan for {target} to edit "
+                  f"'{changed[0]}'. Fix: {approve}.")
     from .. import profiles
     from . import containment
     if profiles.resolve_active_profile(repo_root) == profiles.PROFILE_AUTONOMOUS or containment.is_autonomous(event):

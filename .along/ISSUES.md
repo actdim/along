@@ -23,7 +23,6 @@
 - [ ] `(bug)` [worktree-lifecycle-context-gaps](ISSUES/bug--worktree-lifecycle-context-gaps.md) - plan approved
 - [ ] `(feat)` [interactive-harness-inference-launch](ISSUES/feat--interactive-harness-inference-launch.md) - plan approved
 - [ ] `(feat)` [multi-subproject-scope](ISSUES/feat--multi-subproject-scope.md) - plan approved
-- [ ] `(feat)` [plan-approval-denial-storm](ISSUES/feat--plan-approval-denial-storm.md) - plan approved
 - [ ] `(debt)` [compose-style-env-references](ISSUES/debt--compose-style-env-references.md) - plan approved
 - [ ] `(debt)` [unified-repo-config-yaml](ISSUES/debt--unified-repo-config-yaml.md) - plan approved
 - [ ] `(feat)` [pi-custom-endpoint-support](ISSUES/feat--pi-custom-endpoint-support.md) - plan approved
@@ -34,12 +33,13 @@
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
 - [ ] `(feat)` [orchestrator-delegated-subagents](ISSUES/feat--orchestrator-delegated-subagents.md)
 - [ ] `(feat)` [run-telemetry-projection](ISSUES/feat--run-telemetry-projection.md)
-<!-- 52 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [along-acp-agent-server](ISSUES/feat--along-acp-agent-server.md)
+<!-- 51 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(feat)` [plan-approval-denial-storm](ISSUES/done/feat--plan-approval-denial-storm.md)
 - [x] `(debt)` [issues-md-budget-overflow](ISSUES/done/debt--issues-md-budget-overflow.md)
 - [x] `(bug)` [stop-hook-denial-loop](ISSUES/done/bug--stop-hook-denial-loop.md)
 - [x] `(bug)` [projection-protection-false-positive-staged](ISSUES/done/bug--projection-protection-false-positive-staged.md)
 - [x] `(bug)` [gate-approval-baseline-false-positive](ISSUES/done/bug--gate-approval-baseline-false-positive.md)
-- [x] `(bug)` [containment-grep-regex-as-path](ISSUES/done/bug--containment-grep-regex-as-path.md)
-<!-- 413 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 414 older completed issue(s) archived in .along/ISSUES/done/ -->

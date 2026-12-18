@@ -159,11 +159,11 @@ python .along/scripts/test.py -q
 
 ## Definition of done
 
-- [ ] `test_read_only_calls_free_end_to_end` green (acceptance 1: read-only calls are allowed without an approved
+- [x] `test_read_only_calls_free_end_to_end` green (acceptance 1: read-only calls are allowed without an approved
       plan).
-- [ ] `test_third_hold_names_next_step_draft` and `test_hint_follows_plan_state` green (acceptance 2: repeated
+- [x] `test_third_hold_names_next_step_draft` and `test_hint_follows_plan_state` green (acceptance 2: repeated
       denial carries the next-step hint).
-- [ ] Commands 2-4 green; existing tests matching the first-contact message unchanged; `along lint` and
+- [x] Commands 2-4 green; existing tests matching the first-contact message unchanged; `along lint` and
       `along sanitize` clean (acceptance 3).
 
 ## Decisions taken
