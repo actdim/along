@@ -12,7 +12,7 @@ tags: [codex, acp, hooks, inference, docker]
 milestone: v5.0.0-agent-run-protocol-and-observability
 blocked_by: [debt--compose-style-env-references, feat--repo-test-along-home, bug--linux-container-acp-hook-gaps, debt--docker-config-and-env-file]
 related: [spike--acp-runtime-hook-parity, feat--acp-runtime-bridge, feat--harness-config-only-routing]
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # codex-acp skips untrusted or isolated hooks.json and breaks on local Guardian Review and Docker bwrap
