@@ -6,12 +6,11 @@ type: task
 status: open
 priority: medium
 created: 2026-10-17
-updated: 2026-10-17
+updated: 2026-12-18
 agent: claude-code
 tags: [gates, hooks, metrics]
-parent: feat--autonomous-multi-runtime-mvp
 blocked_by: []
-related: [debt--gate-simplification]
+related: [debt--gate-simplification, feat--autonomous-multi-runtime-mvp]
 ---
 
 # Re-measure gate events after gate simplification
