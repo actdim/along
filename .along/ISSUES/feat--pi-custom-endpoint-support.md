@@ -12,7 +12,7 @@ tags: [inference, pi, runner]
 blocked_by: [debt--compose-style-env-references, bug--codex-acp-headless-gaps]
 related: [feat--host-local-inference-endpoint, feat--interactive-harness-inference-launch]
 parent: feat--harness-config-only-routing
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Support custom local endpoints for Pi runner
