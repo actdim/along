@@ -71,6 +71,10 @@ Touches: `scripts/alongkit/hooks/config.py`, `docker/Dockerfile`, `.dockerignore
 - **`sleep infinity` and `along env shell`**: `env_shell()` uses `docker exec`, which is unaffected by the service command.
 
 ## Open questions for the operator
+- **Boundary with debt--docker-config-and-env-file (Order 17b, decided 2026-12-18)**: this plan does not touch the
+  `VOLUME` line, login volumes, `secrets.env` or how config and `.env` reach the container; 17b replaces them with the
+  standard layout (config `config.yaml` ro bind, values via `env_file`, state volume, no login volumes) on top of
+  this plan's Dockerfile.
 - **Q1**: `python3` on POSIX, `python` on Windows, no `sys.executable`. Default: yes.
 - **Q2**: install Along in the image from the build-context source with `install.sh --target=all` and fail the build on error. Default: yes; a PyPI-based image variant can be a later build arg if ever needed.
 - **Q3**: compose `command: ["sleep", "infinity"]`. Default: yes (no `tty` / `stdin_open`).
