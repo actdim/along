@@ -155,8 +155,7 @@ an env var: `sleep` (sleeps 30 s, spawns a sleeping child that inherits stdout t
 - `kill_process_tree()` on Windows runs `taskkill /T /F` with its own 30 s timeout; only reached when the
   bounded `communicate()` failed.
 
-## Open questions for the operator
+## Operator decisions (2026-12-18)
 
-- Q1: Default timeout 5 s and circuit breaker after 3 timeouts? Proposed default: yes (5 s, 3).
-- Q2: Should the budget also cover other commands that run git through hooks or `along status`? Proposed
-  default: no, doctor only for this ticket; a later issue can reuse `proc.git_budget()`.
+- Q1: 5 s per git call, skip the remaining git checks after 3 timeouts, override `ALONG_DOCTOR_GIT_TIMEOUT`. Accepted.
+- Q2: doctor only for this ticket; a later issue can reuse `proc.git_budget()`. Accepted (default).
