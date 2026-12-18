@@ -13,7 +13,7 @@ milestone: v5.0.0-agent-run-protocol-and-observability
 blocked_by: [feat--acp-runtime-bridge]
 related: [feat--cross-runtime-handoff-entities, feat--cross-runtime-supervisor-orchestrator, feat--agent-execution-gate-telegram]
 parent: feat--autonomous-multi-runtime-mvp
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Interactive Question Resolution: CLI Console Prompt & Remote Bridge
