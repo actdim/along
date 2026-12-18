@@ -44,7 +44,9 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .. import frontmatter, hostconfig, repo, session, textio
-from .adapters.normalize import SEARCH_TOOLS, SHELL_TOOLS, WRITE_TOOLS
+from .adapters.normalize import (
+    CONTENT_SEARCH_TOOLS, PATH_SEARCH_TOOLS, SEARCH_TOOLS, SHELL_TOOLS, WRITE_TOOLS,
+)
 from .models import HookEvent
 
 AUTONOMOUS_ENV = "ALONG_AUTONOMOUS"
@@ -461,11 +463,22 @@ def touched_paths(event: HookEvent) -> List[Tuple[str, str]]:
                     if isinstance(item, str) and item.strip() and item not in seen:
                         seen.add(item)
                         out.append((access, item))
-    if tool in SEARCH_TOOLS:
-        for key in ("pattern", "Pattern"):
-            base = _glob_base(str(args.get(key) or ""))
-            if base and base not in seen:
-                out.append(("read", base))
+    if tool in PATH_SEARCH_TOOLS:
+        globs = [args.get("pattern"), args.get("Pattern")]
+    elif tool in CONTENT_SEARCH_TOOLS:
+        globs = []
+        for key in ("glob", "Glob", "Includes"):
+            value = args.get(key)
+            globs.extend(value if isinstance(value, (list, tuple)) else [value])
+    else:
+        globs = []
+    for raw in globs:
+        if not isinstance(raw, str):
+            continue
+        base = _glob_base(raw)
+        if base and base not in seen:
+            seen.add(base)
+            out.append(("read", base))
     return out
 
 

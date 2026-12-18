@@ -191,13 +191,13 @@ python .along/scripts/test.py -q
 
 ## Definition of done
 
-- [ ] Acceptance 1: `test_grep_regex_with_leading_backslash_is_not_a_path` passes on Windows and POSIX (no skip),
+- [x] Acceptance 1: `test_grep_regex_with_leading_backslash_is_not_a_path` passes on Windows and POSIX (no skip),
       plus the Claude end-to-end and preflight variants.
-- [ ] Acceptance 2: `test_search_tools_checked` (unchanged) still ASKs for an absolute outside Glob; autonomous mode
+- [x] Acceptance 2: `test_search_tools_checked` (unchanged) still ASKs for an absolute outside Glob; autonomous mode
       still DENYs (`test_sibling_read_denied_when_autonomous`).
-- [ ] Acceptance 3: Grep with an outside `path` still ASKs/DENYs (`test_search_tools_checked`, first assertion).
-- [ ] Acceptance 4: affected tests and the full suite pass.
-- [ ] REQ-3: one table in `normalize.py` (`CONTENT_SEARCH_TOOLS`, `PATH_SEARCH_TOOLS`, `RAW_PATH_GLOB_SEARCH_TOOLS`),
+- [x] Acceptance 3: Grep with an outside `path` still ASKs/DENYs (`test_search_tools_checked`, first assertion).
+- [x] Acceptance 4: affected tests and the full suite pass.
+- [x] REQ-3: one table in `searchtools.py` re-exported by `normalize.py` (`CONTENT_SEARCH_TOOLS`, `PATH_SEARCH_TOOLS`, `RAW_PATH_GLOB_SEARCH_TOOLS`),
       guarded by `test_search_tool_split_covers_adapters`; `hookpreflight.py` has no own copy.
 
 ## Decisions taken
@@ -215,3 +215,26 @@ python .along/scripts/test.py -q
 - Do not touch `predicates.py` at all (Orders 2, 5, 6 edit it).
 - Do not edit `test_search_tools_checked` or other existing tests to make them pass; tests use only the temp fixture,
   never the real home or this repo's `.along/`.
+
+## Revision 2 (2026-12-18T21:56:36Z, along plan revise)
+
+Reason: Step 3 importing from alongkit.hooks.adapters.normalize executes hooks/__init__.py -> config.py -> declarative.py -> bootstrap.require('ruamel.yaml'), crashing along_hook.py before bootstrap.ensure_deps() on Python without ruamel.yaml; move single table to stdlib-only scripts/alongkit/searchtools.py and re-export from normalize.py
+
+# Plan Revision: Keep hookpreflight stdlib-only via leaf module scripts/alongkit/searchtools.py
+
+Execution Mode: Role-Based
+Touches: scripts/alongkit/searchtools.py, scripts/alongkit/hooks/adapters/normalize.py, scripts/alongkit/hooks/containment.py, scripts/alongkit/hookpreflight.py, tests/test_workspace_containment.py, tests/test_hook_activation.py
+
+## Why Revision Was Required
+Executing Step 3 as originally written (`from .hooks.adapters.normalize import RAW_PATH_GLOB_SEARCH_TOOLS` inside `scripts/alongkit/hookpreflight.py`) crashed `scripts/along_hook.py` before `bootstrap.ensure_deps()` on any Python without `ruamel.yaml` (including the default `python` on PATH in this environment):
+- `along_hook.py` line 26 imports `hookpreflight` before `bootstrap.ensure_deps()`.
+- Importing `alongkit.hooks.adapters.normalize` executes `alongkit/hooks/__init__.py` -> `config.py` line 1088 -> `build_pre_tool_matcher()` -> `declarative.py` line 337 -> `bootstrap.require("ruamel.yaml")`.
+- Verified reproduction: piping a `Read` payload into `python scripts/along_hook.py --runtime claude --event PreToolUse` exited 1 with `alongkit.bootstrap.MissingDependency: missing required package 'ruamel.yaml'`.
+- This violates `hookpreflight.py`'s stdlib-only contract (needed so hooks answer outside Along contexts and fast-allow workspace reads without loading dependencies).
+
+## Revised Design (Within REQ-1, REQ-2, REQ-3)
+- Move the single search-tool classification table (`CONTENT_SEARCH_TOOLS`, `PATH_SEARCH_TOOLS`, `SEARCH_TOOLS`, `RAW_PATH_GLOB_SEARCH_TOOLS`) into a stdlib-only leaf module `scripts/alongkit/searchtools.py` (no imports from `alongkit`).
+- `scripts/alongkit/hooks/adapters/normalize.py` imports and re-exports all four constants from `...searchtools` so `normalize.CONTENT_SEARCH_TOOLS`, `normalize.PATH_SEARCH_TOOLS`, `normalize.SEARCH_TOOLS`, and `normalize.RAW_PATH_GLOB_SEARCH_TOOLS` remain the exact same single objects (`is`).
+- `scripts/alongkit/hookpreflight.py` imports `RAW_PATH_GLOB_SEARCH_TOOLS` from `.searchtools` (zero `alongkit.hooks` import, zero `ruamel.yaml` dependency, zero import overhead).
+- `tests/test_workspace_containment.py` additionally asserts `hookpreflight.RAW_PATH_GLOB_SEARCH_TOOLS is normalize.RAW_PATH_GLOB_SEARCH_TOOLS` and `test_hook_activation.py` tests `along_hook.py` preflight directly under the current Python without `ruamel.yaml`.
+- All `Do not` constraints remain intact: no adapter `TOOL_NAME_MAP`, no `SEARCH_TOOLS` member/order change, no `CANONICAL_TOOLS` change, no shell branch of `touched_paths()`, no `predicates.py`, no edits to `test_search_tools_checked`.

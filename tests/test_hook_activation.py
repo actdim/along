@@ -211,6 +211,32 @@ class TestHookProcess(_TempRoot):
                    "tool_input": {"file_path": os.path.join(os.path.dirname(self.root), "other.txt")}}
         self.assertIsNone(hookpreflight.preflight(json.dumps(outside), "claude", "PreToolUse"))
 
+    def test_preflight_grep_leading_backslash_regex_is_workspace_read(self):
+        _along(self.root)
+        regex = chr(92) + ".along" + chr(92) + ".env|along-home|" + chr(92) + ".env"
+        grep_payload = {
+            "tool_name": "Grep",
+            "cwd": self.root,
+            "tool_input": {"path": os.path.join(self.root, "src"), "pattern": regex},
+        }
+        self.assertEqual(hookpreflight.preflight(json.dumps(grep_payload), "claude", "PreToolUse"), (0, ""))
+        glob_payload = {
+            "tool_name": "Glob",
+            "cwd": self.root,
+            "tool_input": {"pattern": os.path.join(os.path.dirname(self.root), "x", "*.py")},
+        }
+        self.assertIsNone(hookpreflight.preflight(json.dumps(glob_payload), "claude", "PreToolUse"))
+        grep_outside_glob = {
+            "tool_name": "Grep",
+            "cwd": self.root,
+            "tool_input": {
+                "path": os.path.join(self.root, "src"),
+                "pattern": "TODO",
+                "glob": os.path.join(os.path.dirname(self.root), "x", "*.py"),
+            },
+        }
+        self.assertIsNone(hookpreflight.preflight(json.dumps(grep_outside_glob), "claude", "PreToolUse"))
+
     def test_gates_still_run_inside_a_context(self):
         _along(self.root)
         done = self._run({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.root,

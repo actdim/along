@@ -31,6 +31,7 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import repo
+from .searchtools import RAW_PATH_GLOB_SEARCH_TOOLS
 
 #: Read and search tools, by the names the runtimes send (before adapter mapping).
 READ_TOOLS: frozenset = frozenset({
@@ -57,11 +58,6 @@ _PATH_KEYS = (
 
 #: Tool argument keys naming a shell working directory.
 _SHELL_CWD_KEYS = ("Cwd", "cwd", "working_directory", "WorkingDirectory")
-
-#: Search tools whose `pattern`/`Pattern` may carry an absolute or `~` glob prefix.
-_SEARCH_TOOLS: frozenset = frozenset({
-    "Grep", "Glob", "grep_search", "grep", "find_by_name", "find_files", "file_search",
-})
 
 
 def _parse(raw_input: str) -> Optional[Dict[str, Any]]:
@@ -160,10 +156,15 @@ def is_workspace_read(payload: Dict[str, Any], root: str, cwd: str) -> bool:
     name, args = _tool(payload)
     if name not in READ_TOOLS or _is_or_above_home(root):
         return False
-    if name in _SEARCH_TOOLS:
+    if name in RAW_PATH_GLOB_SEARCH_TOOLS:
         pattern = str(args.get("pattern") or args.get("Pattern") or "")
         if pattern and os.path.isabs(os.path.expanduser(pattern)):
             return False
+    else:
+        for key in ("glob", "Glob"):
+            flt = str(args.get(key) or "")
+            if flt and os.path.isabs(os.path.expanduser(flt)):
+                return False
     target = next((str(args[k]) for k in _PATH_KEYS if args.get(k)), "") or cwd or root
     target = os.path.expanduser(target)
     if not os.path.isabs(target):

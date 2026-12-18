@@ -12,6 +12,7 @@ home and temp dirs are redirected into it.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -177,6 +178,75 @@ class TestReadWriteAsymmetry(_ContainmentFixture):
         res = self.run_gate("find_by_name", {"pattern": glob})
         self.assertEqual(res.decision, GateDecision.ASK)
         self.assertIsNone(self.run_gate("find_by_name", {"pattern": "**/*.py"}))
+
+    def test_grep_regex_with_leading_backslash_is_not_a_path(self):
+        regex = chr(92) + ".along" + chr(92) + ".env|along-home|" + chr(92) + ".env"
+        self.assertIsNone(self.run_gate("grep_search", {"path": self.ws, "pattern": regex}))
+        self.assertIsNone(self.run_gate("grep_search", {"path": self.ws, "pattern": "/etc|foo"}))
+        self.assertIsNone(self.run_gate("grep_search", {"path": self.ws, "pattern": "C:" + chr(92) + "x"}))
+        self.assertEqual(
+            containment.touched_paths(_wc_event("grep_search", {"path": self.ws, "pattern": regex})),
+            [("read", self.ws)],
+        )
+
+    def test_grep_absolute_glob_filter_outside_is_checked(self):
+        glob_outside = self.sibling.replace(os.sep, "/") + "/**/*.py"
+        res = self.run_gate("grep_search", {"path": self.ws, "pattern": "TODO", "glob": glob_outside})
+        self.assertEqual(res.decision, GateDecision.ASK)
+        self.assertIsNone(self.run_gate("grep_search", {"path": self.ws, "pattern": "TODO", "glob": "*.py"}))
+        res_inc = self.run_gate(
+            "grep_search", {"path": self.ws, "pattern": "TODO", "Includes": [self.sibling + "/*.py"]},
+        )
+        self.assertEqual(res_inc.decision, GateDecision.ASK)
+
+    def test_glob_base_is_deduplicated(self):
+        touched = containment.touched_paths(
+            _wc_event("find_by_name", {"path": self.sibling, "pattern": self.sibling}),
+        )
+        self.assertEqual(sum(1 for _access, p in touched if p == self.sibling), 1)
+
+    def test_claude_grep_incident_payload_allowed(self):
+        from alongkit.hooks.adapters.claude import ClaudeCodeAdapter
+
+        regex = chr(92) + ".along" + chr(92) + ".env|along-home|" + chr(92) + ".env"
+        event = ClaudeCodeAdapter().parse(json.dumps({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Grep",
+            "cwd": self.ws,
+            "tool_input": {"path": self.ws, "pattern": regex},
+        }))
+        self.assertEqual(event.tool_name, "grep_search")
+        self.assertIsNone(check_workspace_containment(event, repo_root=self.ws))
+
+    def test_search_tool_split_covers_adapters(self):
+        from alongkit import hookpreflight
+        from alongkit.hooks.adapters import antigravity, claude, codex, dsh, generic, normalize, pi
+
+        maps = (
+            claude.TOOL_NAME_MAP,
+            codex.TOOL_NAME_MAP,
+            generic.TOOL_NAME_MAP,
+            antigravity.TOOL_NAME_MAP,
+            pi.TOOL_NAME_MAP,
+            dsh.DSH_TOOL_NAME_MAP,
+        )
+        content_set = set(normalize.CONTENT_SEARCH_TOOLS)
+        path_set = set(normalize.PATH_SEARCH_TOOLS)
+        self.assertEqual(content_set & path_set, set())
+        self.assertEqual(
+            normalize.SEARCH_TOOLS,
+            ("grep_search", "grep", "find_by_name", "find_files", "file_search"),
+        )
+        self.assertIs(hookpreflight.RAW_PATH_GLOB_SEARCH_TOOLS, normalize.RAW_PATH_GLOB_SEARCH_TOOLS)
+        for mapping in maps:
+            for val in mapping.values():
+                if val in normalize.SEARCH_TOOLS:
+                    in_content = val in content_set
+                    in_path = val in path_set
+                    self.assertNotEqual(in_content, in_path, f"ambiguous search tool: {val}")
+        for raw_name in normalize.RAW_PATH_GLOB_SEARCH_TOOLS:
+            covered = raw_name in path_set or any(mapping.get(raw_name) in path_set for mapping in maps)
+            self.assertTrue(covered, f"unmapped raw path-glob search tool: {raw_name}")
 
     def test_shell_cwd_outside_denied_or_asked(self):
         self.assertIsNone(self.run_gate("run_command", {"CommandLine": "ls", "Cwd": self.ws}))

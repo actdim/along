@@ -12,7 +12,6 @@
 - [ ] `(task)` [gate-event-remeasure](ISSUES/task--gate-event-remeasure.md)
 - [ ] `(feat)` [telegram-gateway-extended](ISSUES/feat--telegram-gateway-extended.md)
 - [ ] `(bug)` [codex-acp-headless-gaps](ISSUES/bug--codex-acp-headless-gaps.md) - plan approved
-- [ ] `(bug)` [containment-grep-regex-as-path](ISSUES/bug--containment-grep-regex-as-path.md) - plan approved
 - [ ] `(bug)` [linux-container-acp-hook-gaps](ISSUES/bug--linux-container-acp-hook-gaps.md) - plan approved
 - [ ] `(feat)` [harness-config-only-routing](ISSUES/feat--harness-config-only-routing.md) - plan approved
 - [ ] `(feat)` [repo-test-along-home](ISSUES/feat--repo-test-along-home.md) - plan approved
@@ -34,12 +33,13 @@
 - [ ] `(debt)` [test-temp-dir-leak](ISSUES/debt--test-temp-dir-leak.md) - plan approved
 - [ ] `(debt)` [daemon-run-record-retention](ISSUES/debt--daemon-run-record-retention.md)
 - [ ] `(feat)` [unified-along-gitignore](ISSUES/feat--unified-along-gitignore.md) - plan approved
-<!-- 55 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
+<!-- 54 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [issues-md-budget-overflow](ISSUES/done/debt--issues-md-budget-overflow.md)
 - [x] `(bug)` [gate-approval-baseline-false-positive](ISSUES/done/bug--gate-approval-baseline-false-positive.md)
+- [x] `(bug)` [containment-grep-regex-as-path](ISSUES/done/bug--containment-grep-regex-as-path.md)
 - [x] `(task)` [llmhost-concurrency-lock-and-scoping](ISSUES/done/task--llmhost-concurrency-lock-and-scoping.md)
 - [x] `(spike)` [acp-runtime-hook-parity](ISSUES/done/spike--acp-runtime-hook-parity.md)
-- [x] `(debt)` [test-runner-affected-mode](ISSUES/done/debt--test-runner-affected-mode.md)
-<!-- 410 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 411 older completed issue(s) archived in .along/ISSUES/done/ -->

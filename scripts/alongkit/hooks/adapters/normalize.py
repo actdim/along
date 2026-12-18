@@ -24,6 +24,12 @@ import re
 from dataclasses import replace
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
+from ...searchtools import (
+    CONTENT_SEARCH_TOOLS,
+    PATH_SEARCH_TOOLS,
+    RAW_PATH_GLOB_SEARCH_TOOLS,
+    SEARCH_TOOLS,
+)
 from ..models import HookEvent
 
 #: Payload keys carrying a single workspace/working directory path.
@@ -87,7 +93,6 @@ WRITE_TOOLS: Tuple[str, ...] = (
     "write_to_file", "write_file", "replace_file_content", "edit_file", "patch_file", "create_file",
 )
 SHELL_TOOLS: Tuple[str, ...] = ("run_command", "execute_command", "bash", "shell")
-SEARCH_TOOLS: Tuple[str, ...] = ("grep_search", "grep", "find_by_name", "find_files", "file_search")
 READ_TOOLS: Tuple[str, ...] = (
     "view_file", "read_file", "view_image", "list_dir", "list_directory", "read_url_content",
     "search_web", "manage_task", "schedule", "send_message", "ask_question", "call_mcp_tool",

@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: containment-grep-regex-as-path
 type: bug
-status: open
+status: done
+completed: 2026-12-18
 priority: high
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 agent: claude-code
 tags: [gates, containment, hooks, windows]
 blocked_by: []
@@ -36,7 +37,7 @@ starts with `\`, `/` or a drive letter is affected, and the error message sends 
 - REQ-3: The adapter normalization MUST distinguish path-glob search tools from content-search tools per runtime (Claude `Grep`/`Glob`, Codex, OpenCode, Antigravity equivalents), with the mapping in one table.
 
 ## Acceptance Criteria
-- [ ] Test: Grep with an in-workspace `path` and a regex starting with a backslash is allowed on Windows and POSIX.
-- [ ] Test: Glob with an absolute pattern outside the workspace is still denied.
-- [ ] Test: Grep with an out-of-workspace `path` is still denied.
-- [ ] Automated tests passing
+- [x] Test: Grep with an in-workspace `path` and a regex starting with a backslash is allowed on Windows and POSIX.
+- [x] Test: Glob with an absolute pattern outside the workspace is still denied.
+- [x] Test: Grep with an out-of-workspace `path` is still denied.
+- [x] Automated tests passing
