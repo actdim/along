@@ -37,6 +37,7 @@ from .ops import (
     handle_run_command,
 )
 from .orchestrator import handle_orchestrate_command, handle_team_command
+from .permissions import handle_permissions_command
 from .scratch import handle_scratch_command
 from .session import handle_session_command
 from .telemetry import handle_telemetry_command
@@ -61,6 +62,7 @@ __all__ = [
     "handle_milestone_command",
     "handle_orchestrate_command",
     "handle_patch_command",
+    "handle_permissions_command",
     "handle_plan_command",
     "handle_rules_command",
     "handle_run_command",

@@ -42,4 +42,5 @@ along decision create <slug> --title "Title" --context "Why" --decision "What" -
 along decision sync
 ```
 *(Or fallback: `python ~/.along/bin/along_exec.py decision create ...`, `along decision sync`, or `/along-decision-sync`)*
+- Run each state-changing `along` command in its own shell call (no `&&`, `;` or `||` chaining); see Auto Mode in `.along/PROTOCOL.md`.
 

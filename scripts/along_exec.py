@@ -37,6 +37,7 @@ from alongkit.commands import (
     handle_milestone_command,
     handle_orchestrate_command,
     handle_patch_command,
+    handle_permissions_command,
     handle_plan_command,
     handle_rules_command,
     handle_run_command,
@@ -179,6 +180,7 @@ Entity Management Commands:
   env            Isolated Docker environment management (up, down, status, logs, shell, update)
   budget         Measure context footprint and check token budgets (--json, --check)
   context-budget Measure context footprint and check token budgets (--json, --check)
+  permissions    Permission rules along commands need under auto mode (list [--format claude-settings], rule -- <words>)
   telemetry status Check pending WAL telemetry spool and endpoint connectivity (--json)
   telemetry flush  Flush spooled telemetry spans to OTLP endpoint (--endpoint <url>)
   run            Execute command behind runtime gate pipeline (along run <cmd...>)
@@ -349,6 +351,7 @@ def main():
         "budget": handle_budget_command,
         "context-budget": handle_budget_command,
         "patch": handle_patch_command,
+        "permissions": handle_permissions_command,
         "history": handle_history_command,
         "dev-env": handle_devenv_command,
         "devenv": handle_devenv_command,

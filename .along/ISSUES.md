@@ -5,7 +5,6 @@
 
 ## Backlog
 - [ ] `(debt)` [docker-config-and-env-file](ISSUES/debt--docker-config-and-env-file.md) - plan approved
-- [ ] `(feat)` [along-command-permission-allowlist](ISSUES/feat--along-command-permission-allowlist.md) - plan approved
 - [ ] `(feat)` [history-typed-entries](ISSUES/feat--history-typed-entries.md) - plan approved
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 - [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
@@ -34,12 +33,13 @@
 - [ ] `(feat)` [orchestrator-delegated-subagents](ISSUES/feat--orchestrator-delegated-subagents.md)
 - [ ] `(feat)` [run-telemetry-projection](ISSUES/feat--run-telemetry-projection.md)
 - [ ] `(feat)` [along-acp-agent-server](ISSUES/feat--along-acp-agent-server.md)
-<!-- 51 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [subagent-queue-and-session-binding](ISSUES/feat--subagent-queue-and-session-binding.md) - plan approved
+<!-- 50 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(feat)` [plan-approval-denial-storm](ISSUES/done/feat--plan-approval-denial-storm.md)
+- [x] `(feat)` [along-command-permission-allowlist](ISSUES/done/feat--along-command-permission-allowlist.md)
 - [x] `(debt)` [issues-md-budget-overflow](ISSUES/done/debt--issues-md-budget-overflow.md)
 - [x] `(bug)` [stop-hook-denial-loop](ISSUES/done/bug--stop-hook-denial-loop.md)
 - [x] `(bug)` [projection-protection-false-positive-staged](ISSUES/done/bug--projection-protection-false-positive-staged.md)
-- [x] `(bug)` [gate-approval-baseline-false-positive](ISSUES/done/bug--gate-approval-baseline-false-positive.md)
-<!-- 414 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 415 older completed issue(s) archived in .along/ISSUES/done/ -->

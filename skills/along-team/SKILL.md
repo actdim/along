@@ -186,7 +186,7 @@ TASK / GOAL
 ## Mandatory Execution Protocol (Step-by-Step)
 
 ### Phase 0: Analyze & Requirement Extraction (Supervisor)
-1. Bind and initialize: `along start <slug>` (binds this agent session to the issue; parallel sessions keep their own bindings), then `along scratch init <slug> [--title <title>] [--steps <N>]`, which makes the blackboard `role-based`. Inspect status with `along scratch state <slug>` and `along plan status`. If `.along/.session/<slug>/state.json` already exists and `--restart` is not passed, resume from `current_step` with recorded step status and retry counters intact.
+1. Bind and initialize: `along start <slug>` (binds this agent session to the issue; parallel sessions keep their own bindings), then, in a separate shell call, `along scratch init <slug> [--title <title>] [--steps <N>]`, which makes the blackboard `role-based`. Inspect status with `along scratch state <slug>` and `along plan status`. If `.along/.session/<slug>/state.json` already exists and `--restart` is not passed, resume from `current_step` with recorded step status and retry counters intact.
 2. Read target `.along/ISSUES/<type>--<slug>.md` (or user prompt) and `.along/DECISIONS.md`.
 3. Construct an explicit **Requirement Traceability Matrix** decomposing the user request into atomic requirements (`REQ-1`, `REQ-2`, `REQ-3`) adhering to the Controlled Natural Language (STE-CNL) pattern:
    - Pattern: `[Subject] + MUST | MUST NOT + [one verifiable action] + [object] + [condition]`.

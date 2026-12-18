@@ -165,6 +165,14 @@ When a stage or session completes, agents MUST execute in this order:
 - Keep `ISSUES.md` compact: `along context-budget --check` enforces the limit.
 - Never write secrets into tracked files [gate: no-tracked-secrets].
 
+## Auto Mode & Permission Rules
+
+- Auto-mode classifiers (Claude Code auto mode and similar) judge each shell call on its own. When the user asked for the work, these `along` commands are expected and write only Along state: `along issue ...` (create, update, sync, done, rename, supersede), `along plan draft|status|revise`, `along wrap`, `along history append`, `along commit` (without `--push`), `along lint`.
+- `along start`, `along plan approve`, `along issue delete` and `along commit --push` stay behind the user's confirmation.
+- Run each state-changing `along` command alone, one per shell call: never chain it with `&&`, `;` or `||` to another command, and never chain it with `along start`.
+- If a classifier still blocks a command the user asked for, report the block verbatim and ask the user; do not retry it through another tool or a hand edit of `.along/` files.
+- `along permissions list --format claude-settings` prints the allow/ask rules for these commands; `along permissions rule -- <along words>` names the rule one command needs. The user applies the rules to their own settings; agents never edit permission settings.
+
 ## Testing Invariants
 
 - **Levels and Precedence**: Verify policy is declared at repository level (`.along/config.json`: `tests: required | none`) and optionally overridden at issue level (`tests: required | affected | scoped | none`). Effective policy precedence: approved issue plan snapshot > repository config > default (`required`).

@@ -6,7 +6,7 @@ title: Along CLI Command Reference
 type: reference
 curated: true
 created: 2026-09-14
-updated: 2026-12-08
+updated: 2026-12-18
 tags: [cli, commands, router, lifecycle, tools, reference, cursor]
 ---
 
@@ -412,6 +412,19 @@ Executes deterministic Python AST code modifications without LLM syntax corrupti
 - **Usage**:
   ```bash
   along patch replace-func scripts/engine.py validate_token scratch/new_validate.py
+  ```
+
+### `along permissions`
+Prints the permission rules along commands need under auto mode; reads and writes no file.
+- **Subcommands**:
+  - `along permissions list [--format table|claude-settings|json] [--tool Bash|PowerShell]`: Print the permission rules along commands need.
+  - `along permissions rule [--json] [--] <along words...>`: Name the rule one along command needs (`allow`, `ask`, or `none`).
+- The user applies the rules to their own settings; agents never edit permission settings. `config/claude-permissions.along.json` is the reviewed copy in the Along repo.
+- **Usage**:
+  ```bash
+  along permissions list
+  along permissions list --format claude-settings
+  along permissions rule -- issue create feat my-slug
   ```
 
 ---

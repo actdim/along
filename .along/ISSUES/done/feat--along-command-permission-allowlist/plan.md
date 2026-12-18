@@ -333,12 +333,12 @@ session, ask for a test ticket: `along issue create` runs without a classifier b
 
 ## Definition of done
 
-- [ ] `AGENTS.md` (regenerated) carries the one-call rule and points to `Auto Mode & Permission Rules` in `.along/PROTOCOL.md`, which lists the expected commands (REQ-1, REQ-2)
-- [ ] The five skills carry the one-call line; the chaining test passes (REQ-2)
-- [ ] `config/claude-permissions.along.json` exists, equals the render, and no settings file was edited (REQ-3)
-- [ ] Reproduction section is in the ticket (REQ-4)
-- [ ] `along permissions list` and `along permissions rule` work and are documented (REQ-5)
-- [ ] `skills/along-init/protocol.md` is <= 6144 bytes; affected tests pass; `along lint` and `along sanitize` are clean
+- [x] `AGENTS.md` (regenerated) carries the one-call rule and points to `Auto Mode & Permission Rules` in `.along/PROTOCOL.md`, which lists the expected commands (REQ-1, REQ-2)
+- [x] The five skills carry the one-call line; the chaining test passes (REQ-2)
+- [x] `config/claude-permissions.along.json` exists, equals the render, and no settings file was edited (REQ-3)
+- [x] Reproduction section is in the ticket (REQ-4)
+- [x] `along permissions list` and `along permissions rule` work and are documented (REQ-5)
+- [x] `skills/along-init/protocol.md` is <= 6144 bytes; affected tests pass; `along lint` and `along sanitize` are clean
 
 ## Decisions taken
 

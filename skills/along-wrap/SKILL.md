@@ -42,6 +42,8 @@ All checks (team steps, plan, tests, zero-byte audit, entity graph) run before t
 
 ## Mandatory Execution Flow
 
+- Run each state-changing `along` command in its own shell call (no `&&`, `;` or `||` chaining); see Auto Mode in `.along/PROTOCOL.md`.
+
 ### Phase A: Cognitive Review (Agent)
 1. **Code Review & Blast Radius Assessment**:
    - Inspect `git diff` for unintended side effects, unhandled nulls/errors, and edge cases.

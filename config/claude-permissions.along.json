@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(along issue)",
+      "Bash(along issue *)",
+      "Bash(along plan draft)",
+      "Bash(along plan draft *)",
+      "Bash(along plan status)",
+      "Bash(along plan status *)",
+      "Bash(along plan revise)",
+      "Bash(along plan revise *)",
+      "Bash(along wrap)",
+      "Bash(along wrap *)",
+      "Bash(along history)",
+      "Bash(along history *)",
+      "Bash(along commit)",
+      "Bash(along commit *)",
+      "Bash(along lint)",
+      "Bash(along lint *)"
+    ],
+    "ask": [
+      "Bash(along issue delete)",
+      "Bash(along issue delete *)",
+      "Bash(along plan approve)",
+      "Bash(along plan approve *)",
+      "Bash(along start)",
+      "Bash(along start *)",
+      "Bash(along commit *--push*)",
+      "Bash(along commit -p*)",
+      "Bash(along commit * -p)",
+      "Bash(along commit * -p *)"
+    ]
+  }
+}

@@ -25,6 +25,7 @@ Routine development committer that enforces clean typography and links Git histo
 along commit "add cytoscape graph view" -i feat--cytoscape-graph
 along commit "fix null reference in auth handler" --push
 ```
+- Run each state-changing `along` command in its own shell call (no `&&`, `;` or `||` chaining); see Auto Mode in `.along/PROTOCOL.md`.
 *(Or fallback: `python ~/.along/bin/along_exec.py commit "message"` or `/along-commit`)*
 
 ### Flags

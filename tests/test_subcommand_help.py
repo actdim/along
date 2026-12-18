@@ -45,6 +45,7 @@ ROUTERS = {
     "rules": ["attach", "status", "diff", "restore"],
     "budget": [],
     "patch": ["replace-func"],
+    "permissions": ["list", "rule"],
     "telemetry": ["status", "flush"],
     "status": [],
     "config": ["show", "set", "unset"],

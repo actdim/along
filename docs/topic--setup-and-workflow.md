@@ -10,7 +10,7 @@ sources:
   - path: README.md
     hash: "2a5039b10952911eb481d7f47c477ead4cc655009fe3148b3df908235ea378e4"
   - path: AGENTS.md
-    hash: "8054c3a3b4581ac9c776321a924924d159488280326636a68304c4b9aa2ec80b"
+    hash: "a1347cc67b1ab55864214e119ac6526c364b61689b3498926e8f5cc1636faec1"
 ---
 
 # Setup & Developer Workflow

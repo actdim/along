@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: along-command-permission-allowlist
 type: feat
-status: open
+status: done
+completed: 2026-12-18
 priority: medium
 created: 2026-12-17
 updated: 2026-12-18
@@ -36,9 +37,16 @@ the classifier does not see the user's explicit request in the conversation; `.a
 - REQ-5: The along CLI MUST expose a command or flag that tells the user which permission rules a given along command needs, so the allow list stays in sync with the CLI.
 
 ## Acceptance Criteria
-- [ ] AGENTS.md lists the along commands expected under auto mode and the rule for chained commands (REQ-1, REQ-2)
-- [ ] Skills that call state-changing along commands invoke them one per call (REQ-2)
-- [ ] Settings snippet for the along CLI allow list is drafted and reviewed by the user, not applied by the agent (REQ-3)
-- [ ] Reproduction note exists (REQ-4)
-- [ ] Allow list can be derived from the CLI (REQ-5), or the gap is recorded as a follow-up
-- [ ] `python .along/scripts/test.py` passes
+- [x] AGENTS.md lists the along commands expected under auto mode and the rule for chained commands (REQ-1, REQ-2)
+- [x] Skills that call state-changing along commands invoke them one per call (REQ-2)
+- [x] Settings snippet for the along CLI allow list is drafted and reviewed by the user, not applied by the agent (REQ-3)
+- [x] Reproduction note exists (REQ-4)
+- [x] Allow list can be derived from the CLI (REQ-5), or the gap is recorded as a follow-up
+- [x] `python .along/scripts/test.py` passes
+
+## Reproduction (2026-12-16)
+
+- Runtime: Claude Code, auto mode. The user asked in chat for a ticket for typed HISTORY entries.
+- Call: `along issue create feat history-typed-entries --title "..."` in one shell call that also chained a status update and `along start`.
+- Result: blocked by the auto mode classifier, category "Destructive or Unwanted Actions"; no reason given.
+- Regression guard: `tests/test_permissions.py` `test_issue_create_is_allowed_repro_2026_12_16` keeps `along issue create` in the allow tier; the one-call rule is checked by `test_skills_and_protocol_never_chain_state_commands`.

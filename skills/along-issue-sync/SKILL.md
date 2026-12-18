@@ -15,4 +15,5 @@ Maintains `.along/ISSUES.md` and `.along/ISSUES/<type>--<slug>.md` files with st
 ```bash
 along issue sync
 ```
+- Run each state-changing `along` command in its own shell call (no `&&`, `;` or `||` chaining); see Auto Mode in `.along/PROTOCOL.md`.
 *(Or fallback: `python ~/.along/bin/along_exec.py issue sync` or `/along-issue-sync`)*
