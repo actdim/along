@@ -11,7 +11,7 @@ agent: claude-code
 tags: [docker, config, secrets, vps, environment]
 blocked_by: [debt--unified-repo-config-yaml, feat--repo-test-along-home, bug--linux-container-acp-hook-gaps]
 related: [debt--compose-style-env-references, feat--harness-config-only-routing, bug--codex-acp-headless-gaps]
-plan_status: approved
+plan_status: needs-approval
 ---
 
 # Docker and along env: one image, config.yaml mount, .env via env_file, no login volumes
