@@ -3,7 +3,7 @@
 Execution Mode: Role-Based (crosses hooks/containment, hooks/predicates, doctor and a new inventory module; 6 files)
 Order: 15
 Depends on: bug--containment-grep-regex-as-path (Order 3, edits `containment.touched_paths()` search branch), debt--unified-repo-config-yaml (Order 8, edits `commands/doctor.py`), bug--doctor-hangs-on-submodules (Order 14, wraps `handle_doctor_command`)
-Touches: scripts/alongkit/hooks/containment.py, scripts/alongkit/hooks/predicates.py, scripts/alongkit/runtime_inventory.py (new), scripts/alongkit/commands/doctor.py, tests/test_workspace_containment.py, tests/test_doctor_runtimes.py (new), docs/topic--runtime-hooks-and-gates.md
+Touches: scripts/alongkit/hooks/containment.py, scripts/alongkit/hooks/predicates.py, scripts/alongkit/runtime_inventory.py (new), scripts/alongkit/runner/opencode.py (import only), scripts/alongkit/commands/doctor.py, tests/test_workspace_containment.py, tests/test_doctor_runtimes.py (new), docs/topic--runtime-hooks-and-gates.md
 
 ## Problem & Root Cause (verified in code)
 
@@ -42,7 +42,7 @@ Ticket staleness: the acceptance criterion "JSON and text modes" of `along docto
   - Exclusion: a cache root that contains the workspace root is dropped (never block the repo itself).
 - `ContainmentPolicy` gets `package_cache_roots: List[str]` and `is_package_cache(path)`. `can_read()`
   checks it right after `denied_roots` and BEFORE the workspace/read-root checks, so `GLOBAL_READ_DIRS`
-  (`~/.codex`) and declared `read_roots` do not re-open it (Q2 default, below). `can_write()` gets the
+  (`~/.codex`) and declared `read_roots` do not re-open it (Decision D2). `can_write()` gets the
   same check (an agent has no reason to write into a cache).
 - No new config key. Operator escape hatch is the existing user-approval path (`along gates ack` /
   a one-off user approval), because a deliberate package-source review is rare and should be visible.
@@ -125,9 +125,22 @@ Ticket staleness: the acceptance criterion "JSON and text modes" of `along docto
   and unconditional DENY (Design C). Credential-store branch unchanged.
 
 ### Step 4: Runtime inventory module
-**Files**: `scripts/alongkit/runtime_inventory.py` (new), `scripts/alongkit/runner/opencode.py` (import the
-moved `_parse_semver`; only if the move is done, otherwise import from the runner)
-- As in Design D; pure functions, no printing; JSON-serializable dicts.
+**Files**: `scripts/alongkit/runtime_inventory.py` (new), `scripts/alongkit/runner/opencode.py` (import only)
+- Move `_parse_semver()` (`runner/opencode.py` lines 26-30) into `runtime_inventory.py` as public
+  `parse_semver(raw: str) -> Optional[Tuple[int, int, int]]` (same regex `(\d+)\.(\d+)\.(\d+)`). In
+  `runner/opencode.py` replace the def with `from ..runtime_inventory import parse_semver as _parse_semver`
+  so existing callers and tests keep the name. No import cycle: `runtime_inventory` imports only `proc`,
+  `runtime`, `service_config` (which imports `bootstrap, envcfg, repo, textio`).
+- Public functions with these exact signatures: `probe_cli(rt: str) -> Dict[str, Any]` returning
+  `{"runtime", "binary", "found": bool, "version": Optional[str], "raw": str, "package": Optional[str],
+  "package_version": Optional[str], "hints": List[str]}`; `npm_package_of(exe: str, candidates: Sequence[str],
+  env: Mapping[str, str]) -> Optional[Tuple[str, str]]`; `cached_codex_acp(env: Mapping[str, str], home: str)
+  -> Optional[Dict[str, str]]` returning `{"version", "dir"}`; `inventory(env=None, home=None) -> Dict[str, Any]`
+  returning `{"runtimes": [probe_cli(rt) for rt in RUNTIME_CLIS], "codex_acp": cached_codex_acp(...)}`.
+- Hint texts (exact): `"opencode <v> is below the supported minimum <OPENCODE_MIN_VERSION>; upgrade it."` and
+  `"opencode is installed from the deprecated package 'opencode-ai'; install '@opencode/cli' instead."`.
+- Pure functions, no printing; JSON-serializable dicts. Cache root list comes from
+  `containment.package_cache_roots(home, env)` (Step 1), not a second copy.
 
 ### Step 5: Doctor wiring
 **Files**: `scripts/alongkit/commands/doctor.py`
@@ -138,21 +151,42 @@ moved `_parse_semver`; only if the move is done, otherwise import from the runne
 ### Step 6: Tests
 **Files**: `tests/test_workspace_containment.py`, `tests/test_doctor_runtimes.py` (new). Hermetic: temp home
 via `build_policy(home=...)`, fake `env` mapping for `LOCALAPPDATA`/`APPDATA`/`PNPM_HOME`, temp dirs only.
-- Containment (new class `TestPackageCacheReads(_ContainmentFixture)`, `run_gate` helper ~78):
-  - `read_file` on `<home>/AppData/Local/npm-cache/_npx/x/node_modules/a/index.js` -> DENY with the CLI
-    hint, not `read_roots`, both interactive and autonomous.
-  - `run_command` `cat <cache>/_npx/.../index.js`, `rg foo <PNPM_HOME>/bin/opencode.ps1`,
-    `Get-Content -Path $env:LOCALAPPDATA\npm-cache\x.js` -> DENY.
-  - `read_file` on `<home>/.codex/packages/x` -> DENY although `~/.codex` is a global read dir.
-  - No false positives: `python -m pytest -q`, `rg TODO scripts`, `cat README.md`, `npm --version`,
-    `pnpm list -g --depth 0` -> allowed; `cat <sibling-dir>/file` still allowed for shell (no new general
-    shell containment).
-  - Explicit `read_roots` containing the cache does not re-open it.
-  - Workspace located inside a fake `PNPM_HOME` -> the cache root is dropped, workspace reads allowed.
-- Doctor (`tests/test_doctor_runtimes.py`): fake CLIs on a temp `PATH` printing versions; a fake pnpm
-  global layout with `node_modules/opencode-ai/package.json` -> deprecated-variant hint; OpenCode `2.0.0`
-  -> min-version warning; fake npx cache with `@agentclientprotocol/codex-acp` -> reported;
-  `along doctor runtimes --json` output parses and holds the fields; text mode lines present.
+- Containment (new class `TestPackageCacheReads(_ContainmentFixture)` in `tests/test_workspace_containment.py`;
+  the fixture at line 55 already patches `HOME`/`USERPROFILE` to `self.home` and `tempfile.gettempdir` to
+  `self.tmp`; extend `setUp` of the new class with `mock.patch.dict(os.environ, {"LOCALAPPDATA":
+  <home>/AppData/Local, "APPDATA": <home>/AppData/Roaming, "PNPM_HOME": <base>/pnpm})`; `run_gate` helper line 78).
+  Test names and assertions:
+  - `test_read_file_npx_cache_denied_with_cli_hint`: `read_file` on
+    `<home>/AppData/Local/npm-cache/_npx/x/node_modules/a/index.js` -> `res.decision == GateDecision.DENY`,
+    `"package cache" in res.reason`, `"--version" in res.reason`, `"read_roots" not in res.reason`.
+  - `test_read_file_cache_denied_in_autonomous_mode`: same with `containment.AUTONOMOUS_ENV` set to `"1"` -> DENY.
+  - `test_shell_cat_npx_cache_denied`, `test_shell_rg_pnpm_bin_denied` (`rg foo <PNPM_HOME>/bin/opencode.ps1`),
+    `test_shell_get_content_env_path_denied` (`Get-Content -Path $env:LOCALAPPDATA\npm-cache\x.js`): each
+    `res.decision == GateDecision.DENY`, reason starts with
+    `"Workspace containment violation [gate: workspace-containment]"` and contains `"package cache"`.
+  - `test_codex_packages_denied_despite_global_read_dir`: `read_file` on `<home>/.codex/packages/x` -> DENY;
+    `read_file` on `<home>/.codex/config.toml` -> not DENY (regression guard for `GLOBAL_READ_DIRS`).
+  - `test_shell_commands_without_cache_paths_allowed`: each of `python -m pytest -q`, `rg TODO scripts`,
+    `cat README.md`, `npm --version`, `pnpm list -g --depth 0`, `cat <sibling>/file` -> decision is not DENY.
+  - `test_read_roots_do_not_reopen_cache`: `options={"read_roots": [<npm-cache dir>]}` -> still DENY.
+  - `test_workspace_inside_pnpm_home_not_blocked`: set `PNPM_HOME` to `self.base` (parent of `self.ws`);
+    `read_file` on `<ws>/src/a.py` -> not DENY.
+- Doctor (`tests/test_doctor_runtimes.py`, class `DoctorRuntimesTests`; temp dir with `bin/` prepended to `PATH`,
+  `ALONG_HOME` and `HOME`/`USERPROFILE` pointed at temp dirs; fake CLIs are `<name>.cmd` on Windows /
+  executable scripts on POSIX that echo a version; all via `mock.patch.dict(os.environ, ...)`):
+  - `test_probe_cli_reports_version`: fake `claude` echoes `1.2.3 (Claude Code)` -> `probe_cli("claude")["version"] == "1.2.3"`.
+  - `test_opencode_deprecated_variant_hint`: fake pnpm global layout `<PNPM_HOME>/global/5/node_modules/opencode-ai/package.json`
+    and shim in `<PNPM_HOME>` -> hint text contains `"deprecated package 'opencode-ai'"`.
+  - `test_opencode_below_min_version_warns`: fake `opencode` echoes `2.0.0` -> hint contains `"below the supported minimum"`.
+  - `test_cached_codex_acp_reported`: `<LOCALAPPDATA>/npm-cache/_npx/abc/node_modules/@agentclientprotocol/codex-acp/package.json`
+    with `"version": "0.9.1"` -> `cached_codex_acp(...)["version"] == "0.9.1"`.
+  - `test_missing_cli_is_info_not_error`: `pi` absent -> `found is False`, no exception.
+  - `test_doctor_runtimes_json`: `handle_doctor_command(root, ["runtimes", "--json"])` returns 0; captured stdout
+    parses with `json.loads`; keys `runtimes` and `codex_acp` present; each runtime entry has `runtime`, `found`, `version`.
+  - `test_doctor_runtimes_text`: `handle_doctor_command(root, ["runtimes"])` stdout contains `--- Runtime CLIs ---`
+    and one line per runtime in `RUNTIME_CLIS`.
+  - `test_opencode_runner_still_parses_semver`: `from alongkit.runner.opencode import _parse_semver`;
+    `_parse_semver("opencode 2.3.2") == (2, 3, 2)`.
 
 ### Step 7: Docs
 **Files**: `docs/topic--runtime-hooks-and-gates.md`
@@ -185,21 +219,54 @@ via `build_policy(home=...)`, fake `env` mapping for `LOCALAPPDATA`/`APPDATA`/`P
 - Paths built at runtime (`$p = ...; cat $p`) or through an interpreter (`node -e`, `python -c`) are not
   caught; documented as a limit (the gate does not classify arbitrary commands, see the `shellparse`
   docstring).
-- Machines with a custom npm cache not exported as `npm_config_cache` are not covered; the open question
-  below proposes no config key for now.
+- Machines with a custom npm cache not exported as `npm_config_cache` are not covered; Decision D4 adds
+  no config key for now.
 - Order 3 and this plan both edit `touched_paths()`/`violations()` neighbors in `containment.py`; this plan
   adds new functions and one `violations()` hunk and leaves the SEARCH_TOOLS branch to Order 3.
 - `--version` of a broken shim may hang; the 5 s timeout plus Order 14 Step 1 bounds it.
 
-## Open questions for the operator
+## Commands (in order)
 
-- Q1 (shell scope): inspect only the listed read commands and only against package caches and credential
-  stores? Proposed default: yes; no general shell containment.
-- Q2 (override): package caches denied even when listed in `read_roots`, override only via user approval /
-  `along gates ack`? Proposed default: yes.
-- Q3 (doctor scope): compact section in full `along doctor` plus `along doctor runtimes [--json]` for detail?
-  Proposed default: yes.
-- Q4 (extra roots): add a host key `containment.package_cache_roots` in `~/.along/config.yaml` for custom
-  cache locations? Proposed default: no for now; env vars cover npm and pnpm.
-- Q5 (opencode variant): the ticket calls `opencode-ai` deprecated in favor of `@opencode/cli`; confirm
-  before the hint text ships. Proposed default: ship the hint as named in the ticket, in one table entry.
+1. `ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_workspace_containment.py tests/test_doctor_runtimes.py tests/test_config_cli.py tests/test_runtime_adapters.py tests/test_runtime_contracts.py tests/test_pipeline_orchestrator.py tests/test_inference_integration.py -q`
+   - expected: all pass (the last four import `alongkit.runner.opencode` and cover the `_parse_semver` move).
+2. `/along-graph-impact` on `containment.violations` and `ContainmentPolicy.can_read` - expected: no caller outside
+   the containment gate depends on `can_read()` returning True for `~/.codex/packages`.
+3. `along lint scripts/alongkit/hooks/containment.py scripts/alongkit/hooks/predicates.py scripts/alongkit/runtime_inventory.py scripts/alongkit/runner/opencode.py scripts/alongkit/commands/doctor.py tests/test_workspace_containment.py tests/test_doctor_runtimes.py docs/topic--runtime-hooks-and-gates.md` - expected: clean.
+4. `along sanitize` - expected: clean.
+5. Manual (operator, optional): `along doctor runtimes` and `along doctor runtimes --json` on the Windows host.
+
+## Definition of done
+
+- [ ] AC "doctor prints runtime package/version hints in JSON and text modes" (REQ-1): `test_doctor_runtimes_json`,
+      `test_doctor_runtimes_text`, `test_probe_cli_reports_version`, `test_opencode_deprecated_variant_hint`,
+      `test_opencode_below_min_version_warns`, `test_cached_codex_acp_reported` pass; the full `along doctor` report
+      has the `--- Runtime CLIs ---` section.
+- [ ] AC "containment blocks package-cache reads for read_file and run_command with CLI hints" (REQ-2):
+      the `TestPackageCacheReads` tests pass, including `test_shell_commands_without_cache_paths_allowed` (no false positives).
+- [ ] REQ-3: hermetic tests in `tests/test_workspace_containment.py` and `tests/test_doctor_runtimes.py`; no test
+      touches the real home, npm cache or `PATH` outside `mock.patch.dict`.
+- [ ] AC "automated tests pass": command 1 green; lint and sanitize clean; docs section updated (Step 7).
+
+## Decisions taken
+
+- D1 (Q1 shell scope): inspect only the commands in `SHELL_READ_COMMANDS`, and only against package-cache roots and
+  credential stores; no general shell containment. (default, operator may override)
+- D2 (Q2 override): package caches are denied even when listed in `read_roots`; the only override is a user approval /
+  `along gates ack`. (default, operator may override)
+- D3 (Q3 doctor scope): compact `--- Runtime CLIs ---` section in full `along doctor` plus `along doctor runtimes [--json]`.
+  (default, operator may override)
+- D4 (Q4 extra roots): no host key `containment.package_cache_roots`; env vars cover npm and pnpm. (default, operator may override)
+- D5 (Q5 opencode variant): ship the deprecated-variant hint as named in the ticket (`opencode-ai` -> `@opencode/cli`),
+  one table entry in `RUNTIME_CLIS`. (default, operator may override)
+- D6: `_parse_semver` moves to `runtime_inventory.parse_semver`; the runner re-imports it under the old name. (default)
+
+## Do not
+
+- Do not edit the `SEARCH_TOOLS` `pattern` branch of `touched_paths()`: bug--containment-grep-regex-as-path (Order 3) owns it.
+- Do not change the credential-store (`SECRET_DIRS`) branch or remove `.codex` from `GLOBAL_READ_DIRS`.
+- Do not add general shell-path containment, a new repo config key, or a host config key.
+- Do not touch `_doctor_runtime_checks()`, `_doctor_host_config_checks()` or the git-budget wrapper/report added by
+  bug--doctor-hangs-on-submodules (Order 14); only add the `runtimes` sub-mode branch and one call line.
+- Do not spawn `npm config get cache` or any package manager from hooks.
+- Do not edit existing tests to make them pass; tests never read the real npm/pnpm cache or `~/.codex`.
+- Do not hand-edit projections.
