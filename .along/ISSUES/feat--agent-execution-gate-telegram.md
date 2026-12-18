@@ -10,10 +10,10 @@ updated: 2026-12-07
 agent: antigravity
 tags: [telegram, live-card, execution-gate, permission-hook, fail-safe, human-in-the-loop, task-dispatch, multi-room, mini-app, semi-autonomous]
 milestone: v5.0.0-agent-run-protocol-and-observability
-blocked_by: [feat--agent-run-protocol-core, feat--vps-runner-daemon, feat--unified-daemon-dashboard-service]
+blocked_by: [feat--acp-runtime-bridge, feat--agent-interactive-stdin-bridge]
 related: [feat--agent-runtime-runner-antigravity, feat--agent-chat-adapters-discord-slack-mattermost-matrix, feat--autonomous-gate-profile, feat--cross-runtime-handoff-entities, feat--acp-runtime-bridge, bug--orchestration-runner-reliability]
 parent: feat--autonomous-multi-runtime-mvp
-plan_status: approved
+plan_status: needs-approval
 ---
 
 # Telegram Remote Operational Gateway & Execution Gate
@@ -143,6 +143,12 @@ Re-scoped under `feat--autonomous-multi-runtime-mvp`. MVP covers only:
 Deferred until after the MVP (keep the specification above as the target): Telegram Mini App and
 dashboard tunnel, inline issue search and paginated `/issues`, multi-room and forum-topic routing,
 operator roles, multi-operator race resolution.
+
+Re-plan 2026-12-18: the plan now covers only this MVP scope (Order 23b), plus REQ-5 of
+feat--agent-interactive-stdin-bridge (questions answered from Telegram). The file escalation channel is
+built by feat--acp-runtime-bridge (Order 23); this ticket adds the daemon side. The deferred parts above,
+plan approval from Telegram and the extra dispatch flags are proposed as a follow-up ticket
+`feat--telegram-gateway-extended` (not created yet); their acceptance criteria below stay open until then.
 
 ## Acceptance Criteria
 - [ ] Bidirectional task initiation supported via `/run <slug>` and `/task <title>`.
