@@ -26,7 +26,7 @@
 - [ ] `(debt)` [docker-config-and-env-file](ISSUES/debt--docker-config-and-env-file.md) - plan approved
 - [ ] `(debt)` [external-runtime-inspection-gaps](ISSUES/debt--external-runtime-inspection-gaps.md) - plan approved
 - [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
-- [ ] `(debt)` [test-temp-dir-leak](ISSUES/debt--test-temp-dir-leak.md) - plan: needs approval
+- [ ] `(debt)` [test-temp-dir-leak](ISSUES/debt--test-temp-dir-leak.md) - plan approved
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
 - [ ] `(debt)` [unified-repo-config-yaml](ISSUES/debt--unified-repo-config-yaml.md) - plan: needs approval
 - [ ] `(docs)` [arxiv-academic-paper-preprint](ISSUES/docs--arxiv-academic-paper-preprint.md)
