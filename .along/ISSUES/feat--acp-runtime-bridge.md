@@ -11,11 +11,11 @@ agent: claude-code
 tags: [acp, runtime, bridge, orchestrator, events, antigravity]
 milestone: v5.0.0-agent-run-protocol-and-observability
 blocked_by: [debt--unified-repo-config-yaml, feat--repo-test-along-home, bug--linux-container-acp-hook-gaps, bug--codex-acp-headless-gaps, feat--harness-config-only-routing]
-related: [spike--acp-runtime-hook-parity, bug--orchestration-runner-reliability, task--orchestration-runner-reliability-followup, feat--explicit-runtime-config-and-cli, feat--agent-execution-gate-telegram, feat--run-telemetry-projection, feat--orchestrator-delegated-subagents, feat--autonomous-multi-runtime-mvp]
+related: [debt--docker-config-and-env-file, spike--acp-runtime-hook-parity, bug--orchestration-runner-reliability, task--orchestration-runner-reliability-followup, feat--explicit-runtime-config-and-cli, feat--agent-execution-gate-telegram, feat--run-telemetry-projection, feat--orchestrator-delegated-subagents, feat--autonomous-multi-runtime-mvp]
 plan_status: needs-approval
 ---
 
-# ACP runtime bridge and unified run event model (Antigravity first)
+# ACP runtime bridge and unified run event model
 
 ## Problem
 
@@ -63,7 +63,8 @@ per-provider conformance tests.
 
 ## Acceptance Criteria
 - [ ] Run event schema documented in `docs/` and validated by tests; one run id across daemon, worker and events.
-- [ ] `along orchestrate` can run an issue role on Antigravity through `agy acp` end to end, with live events in the dashboard and a persisted transcript.
+- [ ] `along orchestrate` can run an issue role on OpenCode over ACP with the host-configured inference endpoint end to end, with live events in the dashboard and a persisted transcript.
+- [ ] Antigravity (`agy acp`) passes the same run as a manual check on the Windows host (no Docker run until a separate key exists).
 - [ ] A permission request from an ACP agent appears as an escalation file and is answered through the same channel as hook escalations.
 - [ ] Resume of an interrupted ACP run continues the agent session when the runtime advertises resume.
 - [ ] Conformance replay tests pass for every bridged runtime; one-shot fallback still selectable.

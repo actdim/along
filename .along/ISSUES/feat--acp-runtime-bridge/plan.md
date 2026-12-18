@@ -200,12 +200,16 @@ through the probe), `scripts/alongkit/daemon.py`, `dashboard/api/runs_api.py`, `
   `inference.py` (Order 19, not edited here), `hooks/escalation.py` (`feat--agent-execution-gate-telegram`). Rebase
   on them; do not re-implement their parts.
 
-## Open questions for the operator
-- Q1 Codex transport: proposed default: registry default `oneshot` for Codex everywhere except a host where
-  hooks are trusted (pre-trusted `~/.codex/hooks.json` or the Order 18 mechanism); ACP becomes default once its
-  replay and one live run pass.
-- Q2 Acceptance criterion "run an issue role on Antigravity through `agy acp` end to end" contradicts the
-  spike (Windows subscription only). Proposed default: change it to `opencode` on the host local endpoint, keep
-  `agy` as a Windows manual check.
-- Q3 Ticket title "(Antigravity first)": proposed default: rename to "ACP runtime bridge and unified run event
-  model" (rename only, no new entity).
+## Operator decisions (2026-12-18)
+- Q1 Codex transport: registry default `oneshot` for Codex everywhere except where hooks are trusted
+  (`runtime_home.CODEX_ACP_HOOKS_TRUSTED`, Order 18); ACP becomes the default once its replay and one live run pass.
+- Q2 End-to-end acceptance runs on `opencode` over ACP with the host-configured inference endpoint. Antigravity is
+  tested only on the Windows host (manual check), not in Docker, until a separate key exists. Ticket acceptance
+  criteria updated accordingly.
+- Q3 Title renamed to "ACP runtime bridge and unified run event model" (key unchanged).
+- No "main" runtime: the rollout order (opencode, claude, agy, codex) is only the implementation sequence. Which
+  runtime a run uses comes from configuration: stage / role / `--runtime`, else the configured default runtime
+  (`along config set --runtime`); which endpoint it uses: stage `inference:` / `--inference`, else
+  `inference.default`. The bridge adds a transport per runtime (`acp` / `oneshot`), not a new selection rule.
+- Container runs (conformance recordings, Linux replays) use the standard layout from debt--docker-config-and-env-file:
+  config by read-only bind mount, values by `env_file`.
