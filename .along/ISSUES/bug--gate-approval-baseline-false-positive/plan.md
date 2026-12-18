@@ -82,6 +82,11 @@ extracts into a new helper `_revoke_forged_approval()`. Order 5 adds a separate 
      `_approved_since(baseline ctx, baseline slug, ...)` -> forged.
   3. Revoke only what was forged, for its own slug and context (D5), keep the lock-timeout message path (D6), and
      name the revoked slug in the message (REQ-4). When both checks fire for different slugs, name both.
+     Message text stays the current one (predicates.py ~lines 1856-1869) with only the slug part changed:
+     `f"PLAN_REQUIRED [gate: require-plan-approval]: the plan for {names} was marked approved this turn without
+     'along plan approve' or the user's plan-mode approval; "` where `names` is `'B'` or `'A', 'B'` (single-quoted,
+     comma-separated, sorted); the two tails ("the approval was revoked. Ask the user to approve the plan." and the
+     lock-timeout tail) are unchanged. Return type stays `Optional[str]` (None = nothing forged).
 - `check_mutation_authorization()` calls the helper where the block was; nothing after it changes.
 
 ### Step 3: Record the carried approval
@@ -92,7 +97,15 @@ extracts into a new helper `_revoke_forged_approval()`. Order 5 adds a separate 
   binding before line 464 overwrites it. No event when the carry does not happen.
 
 ### Step 4: Repro and regression tests
-**Files**: tests/test_autonomous_gate_profile.py (same class as `test_stop_time_legitimate_approval_passes`)
+**Files**: tests/test_autonomous_gate_profile.py (class `TestApprovalRecordShellGuardAndRevocation`, line 630, next to
+`test_stop_time_legitimate_approval_passes`, line 868)
+- Fixture (hermetic, reuse the class `setUp`/`tearDown`): `make_repo_fixture(prefix="along-shell-guard-",
+  with_docs=False)` temp repo, `mock.patch.dict(os.environ, CLEAN_ENV + ALONG_SESSION_ID)`, key
+  `session.session_key("generic", "sess-shell-guard")`. For each slug write the ticket with `textio.write_text` and
+  call `session.init_session(self.root, slug)` exactly as `test_stop_time_legitimate_approval_passes` does; drive the
+  hooks through `HookEngine(config=hook_config.HooksConfig(profile="standard"), repo_root=self.root).evaluate(...)`
+  with `HookEventType.USER_PROMPT_SUBMIT` then `HookEventType.STOP` events (`conversation_id="sess-shell-guard"`).
+  Slugs: A = `baseline-a`, B = `approved-b`.
 - `test_stop_accepts_approval_of_other_slug_same_turn` (acceptance 1): bind A unapproved, UserPromptSubmit, then the
   real CLI path for B (`session.set_session_phase(ctx, "execution", slug=B, plan_approved=True)` +
   `session.append_event(ctx, B, key, "approve")`, as `lifecycle.py` does), Stop -> allowed; binding approved for B;
@@ -132,8 +145,45 @@ extracts into a new helper `_revoke_forged_approval()`. Order 5 adds a separate 
 - Runtimes without UserPromptSubmit write no baseline; the check is skipped as today.
 - Subprojects: Step 1 stores the context, so a nested issue is judged in its own `.along/`.
 
-## Open questions for the operator
+## Commands (in order)
 
-- Q1: Should the carried approval (Step 3) also set B's ticket `plan_status: approved` (as ExitPlanMode does for
-  the bound slug via `approve_issue_plan`)? Default: no; this fix only records evidence, ticket status stays as
-  `along start` leaves it.
+```bash
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_autonomous_gate_profile.py -q
+# expected: all pass, including the 4 new tests of Step 4
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_anti_silent_fallback.py tests/test_plan_approve_batch.py tests/test_lifecycle_hooks.py tests/test_hooks_core.py tests/test_inquiry_gate.py -q
+# expected: all pass (no regression in other approval / Stop paths)
+along lint scripts/alongkit/hooks/predicates.py scripts/alongkit/session.py tests/test_autonomous_gate_profile.py
+# expected: no findings
+along sanitize
+# expected: no typography findings
+python .along/scripts/test.py -q
+# expected: zero failures (acceptance 4; failures not caused by this issue are filed, not fixed)
+```
+
+## Definition of done
+
+- [ ] Acceptance 1: `test_stop_accepts_approval_of_other_slug_same_turn` passes (A baseline, `plan approve B`, Stop
+      allowed, binding approved for B, A untouched).
+- [ ] Acceptance 2: `test_stop_revokes_forged_flag_for_other_slug` passes (denial names B, revokes only B).
+- [ ] Acceptance 3: existing `test_stop_time_revocation_under_held_state_lock`,
+      `test_stop_time_legitimate_approval_passes` and the other forged-approval tests pass unmodified.
+- [ ] Acceptance 4: `python .along/scripts/test.py -q` passes.
+- [ ] `test_stop_accepts_carried_exit_plan_approval` and `test_stop_survives_ledger_compaction` pass.
+- [ ] Wrap summary notes that `~/.along/bin` must be refreshed with `/along-update` (not done by tests).
+
+## Decisions taken
+
+- Q1: The carried approval (Step 3) does NOT set B's ticket `plan_status: approved`; it only records the `approve`
+  event as evidence; ticket status stays as `along start` leaves it. (default, operator may override)
+- Legacy baselines without `turn_start` use the old count comparison for the same slug only (D2). (default, operator
+  may override)
+
+## Do not
+
+- Do not change the Stop branch outside the extracted forged-approval block; Order 5 (`bug--stop-hook-denial-loop`)
+  owns the new Stop branch of `record_tool_activity`, Order 6 (`feat--plan-approval-denial-storm`) owns the message
+  tail of `check_mutation_authorization`.
+- Do not change `commands/lifecycle.py` (`along plan approve`) or the hook trace format beyond the new baseline keys
+  `ctx` and `turn_start`.
+- Do not edit existing tests to make them pass; do not touch the real `~/.along` or this repo's `.along/` in tests.
+- Do not hand-edit projections or `plan_status` in ticket files.
