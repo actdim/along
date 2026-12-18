@@ -1,9 +1,9 @@
 # Plan: staged projection_protection sees the same subproject children as `along issue sync`
 
-Execution Mode: Direct
+Execution Mode: Direct (4 files; Steps 1-3 and Step 4 are independent and can be committed separately)
 Order: 4
 Depends on: none (touches no hook module; independent of Orders 2, 3, 5, 6)
-Touches: scripts/alongkit/gitgates.py, tests/test_git_gate_enforcement.py
+Touches: scripts/alongkit/gitgates.py, tests/test_git_gate_enforcement.py, scripts/along_commit.py, tests/test_commit.py
 
 ## Problem & Root Cause (verified in code)
 
@@ -75,15 +75,44 @@ Remaining defect found while verifying (same symptom, same bypass):
 - No doc change needed beyond the session log: behaviour now matches the documented "projection equals a fresh
   `along issue sync`" rule.
 
+### Step 4: `along commit` report order and index restore on abort (REQ-3, REQ-4; added 2026-12-18)
+**Files**: scripts/along_commit.py, tests/test_commit.py
+Verified in code (`scripts/along_commit.py`):
+- `main()` (~125) prints progress with `print()` to stdout; gate reports go to stderr (~276-279, ~289-291) and
+  `_abort()` (~46) prints to stderr and exits 1 without touching the index.
+- `--paths` staging is `git add -- <paths>` (~217); `--all` is `git add -A` (~211); then `git diff --cached`
+  (~223) collects EVERYTHING staged, and `git commit -m` (~300) commits all of it. `sync_index_projections()`
+  (~241) also writes regenerated projections into the index.
+Changes:
+- Output order (REQ-3): at the start of `main()` switch stdout to line buffering
+  (`sys.stdout.reconfigure(line_buffering=True)` when available) and make `_abort()` and every stderr report call
+  `sys.stdout.flush()` first, so the report is always the last block when both streams go to one pipe.
+- Index snapshot (REQ-4): before step 4 staging, record the index tree with `git write-tree` (fails only on
+  unmerged entries; then skip the snapshot and keep today's behavior with a notice). `_abort()` gets the snapshot and
+  restores it with `git read-tree <tree>` before exiting, so an aborted call leaves the index exactly as it found it
+  (including anything the user had staged on purpose). The `sys.exit` paths after staging that are failures
+  (no staged changes, git commit failure) restore it too.
+- Foreign staged files (REQ-4): with `--paths`, after staging compute the staged set minus the named paths minus the
+  projections `sync_index_projections()` regenerated. If anything is left (files staged earlier by someone else),
+  abort before the gates with a message listing them and the hint "unstage them or include them in --paths"; the
+  index is restored. No change for `--all` or for a plain call without paths (it commits the index as today).
+- Tests in `tests/test_commit.py` (temp repo, hermetic): (a) a commit rejected by the stub gate with piped
+  stdout+stderr has the rejection text after the last progress line; (b) after that rejection
+  `git diff --cached --name-only` equals the state before the call; (c) with a foreign file staged beforehand,
+  `along commit --paths B` aborts naming the foreign file and commits nothing; (d) the normal `--paths` commit still
+  contains B plus the synced projection only.
+
 ## Verification Plan
 
-- `ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_git_gate_enforcement.py tests/test_projection_autosync.py tests/test_cross_repo_entities.py tests/test_repo_state_gates.py -q`
+- `ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_git_gate_enforcement.py tests/test_projection_autosync.py tests/test_cross_repo_entities.py tests/test_repo_state_gates.py tests/test_commit.py -q`
 - Full suite before wrap.
 
 ## Requirement -> Step map
 
 - REQ-1 -> Step 1 tests 1 and 2, Step 2 (nested-repo overlay), Step 3.
 - REQ-2 -> Step 1 test 3 (and the existing stale-board assertions of the `8a31a508` test), D4.
+- REQ-3 -> Step 4 (line-buffered stdout, flush before stderr reports; test a).
+- REQ-4 -> Step 4 (index snapshot and restore on abort, foreign staged files refused with `--paths`; tests b-d).
 
 ## Risks & Edge Cases
 
