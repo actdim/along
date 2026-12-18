@@ -20,7 +20,7 @@
 - [ ] `(bug)` [worktree-lifecycle-context-gaps](ISSUES/bug--worktree-lifecycle-context-gaps.md) - plan approved
 - [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
 - [ ] `(debt)` [canonical-path-gate-expansion](ISSUES/debt--canonical-path-gate-expansion.md)
-- [ ] `(debt)` [compose-style-env-references](ISSUES/debt--compose-style-env-references.md) - plan: needs approval
+- [ ] `(debt)` [compose-style-env-references](ISSUES/debt--compose-style-env-references.md) - plan approved
 - [ ] `(debt)` [daemon-run-record-retention](ISSUES/debt--daemon-run-record-retention.md)
 - [ ] `(debt)` [dashboard-retire-risk-spike-views](ISSUES/debt--dashboard-retire-risk-spike-views.md)
 - [ ] `(debt)` [docker-config-and-env-file](ISSUES/debt--docker-config-and-env-file.md) - plan: needs approval
