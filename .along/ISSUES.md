@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(debt)` [issues-md-budget-overflow](ISSUES/debt--issues-md-budget-overflow.md) - plan approved
+- [ ] `(debt)` [issues-md-budget-overflow](ISSUES/debt--issues-md-budget-overflow.md) - plan: needs approval
 - [ ] `(feat)` [along-command-permission-allowlist](ISSUES/feat--along-command-permission-allowlist.md) - plan approved
 - [ ] `(feat)` [history-typed-entries](ISSUES/feat--history-typed-entries.md) - plan approved
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
