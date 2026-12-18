@@ -2,7 +2,7 @@
 
 Execution Mode: Role-Based
 Order: 11
-Depends on: debt--unified-repo-config-yaml (Order 8: `repo.is_intentional_subproject` moves from `.along/config.json` to `repoconfig.load_repo_config()`; this plan calls it and must call the post-Order-8 form). Must land before bug--worktree-lifecycle-context-gaps (Order 12), which edits the same functions in `lifecycle.py` and `gates.py`.
+Depends on: debt--unified-repo-config-yaml (Order 8: `repo.is_intentional_subproject` (repo.py line 614, today reads `.along/config.json`) moves to `repoconfig.load_repo_config()`; this plan adds NO new call (D2 does not exempt intentional subprojects) but keeps the existing calls in `run_test_gate` and `_run_lifecycle_command`, which must already be the post-Order-8 form; add no `.along/config.json` reader). Must land before bug--worktree-lifecycle-context-gaps (Order 12), which edits the same functions in `lifecycle.py` and `gates.py`.
 Touches: scripts/alongkit/repo.py, scripts/alongkit/lifecycle.py, scripts/alongkit/gates.py, scripts/along_exec.py, tests/test_lifecycle_test_evidence.py, tests/test_verify_policy.py, tests/test_subproject_model.py, docs/topic--setup-and-workflow.md
 
 ## Problem & Root Cause (verified in code)
@@ -17,13 +17,14 @@ There are two independent test-command resolvers, and neither knows about worksp
    (`VERIFIED_HOOK_TEMPLATE`, lifecycle.py line ~514), which creates `pnpm-lock.yaml` / `node_modules/.pnpm` in the
    child and violates the child's AGENTS.md invariant. Once synthesized, the child hook wins forever, because
    `enclosing_hook()` is consulted only when no hook exists.
-2. `along wrap` / commit / closeout (`gates.run_test_gate`, gates.py line 120, via `gates.detect_test_command`, line 45):
+2. `along wrap` / commit / closeout (`gates.run_test_gate`, gates.py lines 120-245, via `gates.detect_test_command`, line 46):
    own hook, else `python -m unittest discover -s tests` whenever `tests/test_*.py` exists (lines 56-63), else
    `npm test`. It never consults `enclosing_hook()` and never prefers pytest, so a pytest-style `tests/` (plain
    functions, fixtures) is run by `unittest`, which discovers 0 tests. `lifecycle.detect_lifecycle_action` line 482
    prefers pytest only when `shutil.which("pytest")` finds it on PATH; a pytest installed in the project `.venv` or via
    `uv` is not on PATH, so it also falls to `python -m unittest discover tests -q`.
-3. A 0-test result is then handled per call site (gates.py lines ~214-226, lifecycle.py lines ~345-352 and ~367-372):
+3. A 0-test result is then handled per call site (gates.py lines 160-166 (no command) and 219-225 (exit 0, 0 tests),
+   lifecycle.py `_run_lifecycle_command` lines 347-352 and 367-372):
    "tests: none (subproject has no tests)" for subprojects, otherwise `TESTS_NONE_EXECUTED` / exit 5. The run that
    actually has tests (vitest at the workspace root, pytest) is never tried, which forces bypasses.
 4. `repo.monorepo_root_markers()` (repo.py line 594) already recognises workspace roots (pnpm-workspace.yaml,
@@ -93,29 +94,83 @@ tests decides pass/fail. Only when every candidate ran 0 tests does the existing
 
 ### Step 1: `repo.workspace_root_of`
 **Files**: `scripts/alongkit/repo.py`, `tests/test_subproject_model.py`
-- Implement next to `monorepo_root_markers` (line 594).
-- Tests: member of pnpm-workspace root; member of package.json `workspaces`; workspace root itself -> None; nested
-  directory with its own `.git` file (submodule) -> None; directory with no marker above -> None.
+- Implement `workspace_root_of(path: str) -> Optional[str]` directly after `monorepo_root_markers` (line 594-611),
+  before `is_intentional_subproject` (line 614). Return value is `os.path.abspath` of the ancestor. Stop condition is
+  checked on each ancestor BEFORE its markers: an ancestor holding `.git` is still checked for markers (the repository
+  root may itself be the workspace root), but the walk does not continue above it.
+- Tests in `tests/test_subproject_model.py` (new class `TestWorkspaceRootOf`; every fixture in `tempfile.mkdtemp`
+  with `addCleanup(shutil.rmtree, d, True)`; `.git` created as an empty directory, no real git needed):
+  - `test_member_of_pnpm_workspace`: `<r>/.git/`, `<r>/pnpm-workspace.yaml`, `<r>/packages/a/package.json` ->
+    `workspace_root_of(<r>/packages/a) == <r>`.
+  - `test_member_of_package_json_workspaces`: `<r>/package.json` with `{"workspaces": ["packages/*"]}` -> `<r>`.
+  - `test_workspace_root_itself_is_none`: `workspace_root_of(<r>) is None`.
+  - `test_submodule_boundary_is_none`: `<r>/pnpm-workspace.yaml`, `<r>/sub/.git` as a FILE (`gitdir: ../.git/modules/sub`),
+    member `<r>/sub/pkg` -> None.
+  - `test_no_marker_is_none`: plain `<r>/.git/`, `<r>/a/b` -> None.
 
 ### Step 2: Candidates and resolver
 **Files**: `scripts/alongkit/lifecycle.py`, `scripts/alongkit/gates.py`, `tests/test_lifecycle_test_evidence.py`
-- `detect_test_candidates`, `TestRunner`, `resolve_test_runner` in lifecycle.py; `detect_lifecycle_action` (test
-  action) and `gates.detect_test_command` delegate to them.
-- Tests: pytest-configured project without pytest on PATH -> `python -m pytest -q`; hand-written hook wins in a member;
-  auto-generated hook in a member -> enclosing hook; member without enclosing hook -> `workspace-skip`.
+- `detect_test_candidates`, `TestRunner`, `resolve_test_runner` in lifecycle.py, placed after `enclosing_hook`
+  (line 405) and before `detect_lifecycle_action` (line 427). Candidates are `List[List[str]]` with
+  `sys.executable` for the Python entries (`[sys.executable, "-m", "pytest", "-q"]`,
+  `[sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]`), `["npm", "test"]`,
+  `["cargo", "test", "-q"]`, `["dotnet", "test", <target>, "-v", "q"]` (target rule unchanged from lines 457-466).
+  The Python candidates are produced when `pyproject.toml` or `setup.py` exists (as today, line 479) OR a `tests/`
+  dir with `test_*.py` exists (the `gates.detect_test_command` rule, lines 56-63).
+- Auto-generated marker check: `_is_generated_hook(path) -> bool` reads the file and returns True when it contains
+  `# Auto-generated by Along for` (the line of `VERIFIED_HOOK_TEMPLATE`, line 493). `gates.is_unconfigured_hook`
+  (gates.py line 95) stays as is.
+- `detect_lifecycle_action(repo_root, "test")` (line 427): returns `(shlex.join(cands[0]), True)` when candidates
+  exist (build/dev branches unchanged). The `shutil.which("pytest")` branch at line 482 is removed.
+- `gates.detect_test_command` (line 46): `runner = lifecycle.resolve_test_runner(repo_root)`; return
+  `runner.commands[0] if runner.commands else None` (hook source returns `[sys.executable, <hook path>]` as today).
+- Tests in `tests/test_lifecycle_test_evidence.py` (new class `TestResolveTestRunner`, fixtures as in
+  `TestEnclosingHook` lines 115-138):
+  - `test_pytest_configured_without_pytest_on_path`: `pyproject.toml` with `[tool.pytest.ini_options]`, `tests/test_a.py`;
+    patch `shutil.which` to return None -> `commands[0][1:] == ["-m", "pytest", "-q"]`, `source == "detected"`.
+  - `test_unittest_only_when_pytest_absent`: no pytest config, `importlib.util.find_spec` patched to return None ->
+    `commands == [[sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]]`.
+  - `test_hand_written_hook_wins_in_member`: member with own `.along/scripts/test.py` (no marker) under a pnpm root
+    -> `source == "hook"`, `root == member`.
+  - `test_generated_hook_in_member_uses_enclosing_hook`: member hook containing the marker, root context hook ->
+    `source == "enclosing-hook"`, `root == <workspace root>`, `"ignoring auto-generated" in note`.
+  - `test_member_without_enclosing_hook_is_skipped`: -> `source == "workspace-skip"`, `commands == []`,
+    note starts with `-> packages/a is a member of the workspace at`.
 
 ### Step 3: Gate and `along test` use the resolver; 0-test fallthrough
 **Files**: `scripts/alongkit/gates.py`, `scripts/alongkit/lifecycle.py`, `scripts/along_exec.py`, `tests/test_verify_policy.py`, `tests/test_lifecycle_test_evidence.py`
-- `run_test_gate` (gates.py lines 162-251): resolve once; `workspace-skip` -> `TESTS_SKIPPED`; `detected` -> loop
-  over candidates with the 0-test rule; `enclosing-hook` -> run in `runner.root` (testruns / trace still recorded for
-  `repo_root`, unchanged).
-- `along_exec` lifecycle branch (lines ~451-491): use the resolver for `cmd == "test"`; no synthesis for
-  `enclosing-hook` / `workspace-skip`; `run_lifecycle_command` gets the candidate list for `detected` and applies the
-  same rule inside `_run_lifecycle_command` (lifecycle.py line 342).
-- Tests (hermetic fixtures with `git init`, fake runners as small Python scripts, no real npm): member wrap creates no
-  file in the child (`git status` of the child unchanged; no `pnpm-lock.yaml`, no `node_modules`); a fake unittest
-  candidate printing `Ran 0 tests` followed by a fake pytest candidate printing `3 passed` -> passed; all zero ->
-  existing `TESTS_NONE_EXECUTED`.
+- `run_test_gate` (gates.py lines 120-245): replace `cmd = detect_test_command(repo_root)` (line 159) with
+  `runner = lifecycle.resolve_test_runner(repo_root)`; print `runner.note` when non-empty;
+  `workspace-skip` -> return `TESTS_SKIPPED` before the `if not cmd` block (line 160); `cmd = runner.commands[0]` for
+  the rest; the `proc.run_capture` call (line 209) uses `cwd=runner.root`. For `source == "detected"` wrap the
+  run/count block (lines 207-212) in a loop over `runner.commands`: when `res.ok and executed == 0` and another
+  candidate remains, print `-> [<label>] <cmd>: 0 tests discovered; trying <next cmd>` and continue; the first
+  candidate with `executed != 0` (or a failure) decides. `testruns.record_run` / `session.trace_test_run` are called
+  once, after the loop, for `repo_root` (unchanged). `ALONG_ATTRIBUTED_FILES` stays `repo_root`-relative here
+  (Order 12 rebases it on `runner.root`).
+- `run_lifecycle_command` (lifecycle.py line 209): new keyword `fallback_cmds: Sequence[Sequence[str]] = ()`,
+  passed through to `_run_lifecycle_command(..., fallback_cmds=...)` (line 342). In both the passthrough branch
+  (lines 345-352) and the distill branch (lines 367-372), when `code == 0` and `tests_ran(...) == 0` and
+  `fallback_cmds` is non-empty, print `-> <cmd>: 0 tests discovered; trying <next>` and recurse with
+  `fallback_cmds[0]` and `fallback_cmds[1:]`; the existing no-tests handling runs only for the last candidate.
+- `along_exec` lifecycle branch (lines 451-491), `cmd == "test"` only (build/dev unchanged):
+  `runner = lifecycle.resolve_test_runner(repo_root)`; print `runner.note` if set;
+  `hook` / `enclosing-hook` -> run `lifecycle.build_interpreter_cmd(<hook>, extra_args)` with `repo_root = runner.root`
+  exactly as lines 458-466 do today; `workspace-skip` -> `sys.exit(0)` without writing anything;
+  `detected` -> keep the synthesis block (lines 480-486) for `runner.commands[0]` and call `run_lifecycle_command`
+  with `fallback_cmds=runner.commands[1:]`; `none` -> existing unconfigured-template branch (lines 487-494).
+- Tests (hermetic fixtures with `git init`, fake runners as small Python scripts, no real npm):
+  - `tests/test_lifecycle_test_evidence.py` `test_member_test_run_writes_nothing_in_child`: pnpm root with a context
+    hook (fake script printing `Ran 3 tests` / `OK`), member `packages/a` with `package.json` `{"scripts":{"test":"x"}}`;
+    run `along_exec.py test` as a child (`hermetic.isolated_home_env()`, cwd = member) -> exit 0, output contains
+    `is a member of the workspace at`, `git status --porcelain -- packages/a` empty, no
+    `packages/a/.along/scripts/test.py`, no `packages/a/pnpm-lock.yaml`, no `packages/a/node_modules`.
+  - `tests/test_verify_policy.py` (class `TestPolicyRequired`, reuse `_Fixture` line 46)
+    `test_zero_test_candidate_falls_through_to_next`: patch `lifecycle.resolve_test_runner` to return
+    `TestRunner(root, [[py, fake_unittest], [py, fake_pytest]], "detected")` where the fakes print `Ran 0 tests` and
+    `3 passed` -> `run_test_gate` returns `TESTS_PASSED`, output contains `0 tests discovered; trying`.
+  - `test_all_candidates_zero_keeps_none_executed`: both fakes print `Ran 0 tests` -> `TESTS_NONE_EXECUTED`.
+  - `test_workspace_skip_returns_skipped`: resolver returns `workspace-skip` -> `TESTS_SKIPPED`, nothing executed.
 
 ### Step 4: Docs
 **Files**: `docs/topic--setup-and-workflow.md`
@@ -143,9 +198,42 @@ tests decides pass/fail. Only when every candidate ran 0 tests does the existing
 - Interaction with the ticket's Q1 (worktree prefix stripping): `.along/scripts/test.py` already strips
   `.along/worktrees/<name>/` (`_worktree_rel_prefix`, lines 161-178); the source-side fix is Order 12. No change here.
 
-## Open questions for the operator
-- Q1: Ignore an auto-generated hook in a workspace member (proposed default: yes, with a one-line notice; the file is
-  kept), or honour it like a hand-written one?
-- Q2: For `detected` candidates, run only until the first candidate that executes tests (proposed default), or run
-  every candidate that has tests (polyglot member with both vitest and pytest)? The second is stricter but changes
-  `along test` duration for polyglot projects.
+- Known limit (not changed by this plan): once `along test` synthesizes a hook from `runner.commands[0]` outside a
+  workspace, later runs take `source="hook"` and the 0-test fallthrough no longer applies to that project. With
+  pytest now preferred when configured or importable, the first candidate is the right one in the observed cases.
+
+## Commands (in order)
+```bash
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_subproject_model.py tests/test_lifecycle_test_evidence.py tests/test_verify_policy.py tests/test_lifecycle_hooks.py tests/test_wrap_atomicity.py -q
+python .along/scripts/test.py tests/test_lint_unstaged.py tests/test_commit.py -q
+along lint scripts/alongkit/repo.py scripts/alongkit/lifecycle.py scripts/alongkit/gates.py scripts/along_exec.py docs/topic--setup-and-workflow.md
+along sanitize
+```
+Expected: all exit 0 with non-zero test counts; lint and sanitize clean.
+
+## Definition of done
+- [ ] AC "Wrap in a nested workspace creates no lockfile or node_modules in the child":
+      `test_member_test_run_writes_nothing_in_child` and `test_workspace_skip_returns_skipped` green; `along_exec` never
+      synthesizes a hook for `enclosing-hook` / `workspace-skip`.
+- [ ] AC "Auto-detection ignores a 0-test runner": `test_zero_test_candidate_falls_through_to_next`,
+      `test_pytest_configured_without_pytest_on_path` green; `shutil.which("pytest")` rule removed.
+- [ ] AC "Automated tests passing": commands above green.
+- [ ] `gates.detect_test_command` and `detect_lifecycle_action("test")` both derive from `detect_test_candidates`.
+- [ ] Docs section updated (Step 4).
+
+## Decisions taken
+- Q1: an auto-generated hook in a workspace member is ignored with the one-line notice; the file is kept, never
+  deleted. (default, operator may override)
+- Q2: `detected` candidates run until the first candidate that executes tests; polyglot "run all" is out of scope.
+  (default, operator may override)
+- Ticket Q1 (worktree prefix stripping): handled at the source by Order 12 (bug--worktree-lifecycle-context-gaps);
+  `.along/scripts/test.py` is not changed here. (default, operator may override)
+- Intentional subprojects are not exempt from workspace delegation (D2). (default, operator may override)
+
+## Do not
+- Do not delete or rewrite existing auto-generated hooks in members.
+- Do not run real `npm` / `pnpm` / `pytest` installs in tests; fake runners are small Python scripts.
+- Do not add readers of `.along/config.json` or new repo config keys (use the post-Order-8 `is_intentional_subproject`).
+- Do not change `ALONG_ATTRIBUTED_FILES` path translation (Order 12) or `.along/scripts/test.py`.
+- Do not edit existing assertions in `tests/test_lifecycle_test_evidence.py` / `tests/test_verify_policy.py` to pass.
+- Do not touch build/dev resolution in `along_exec` or `detect_lifecycle_action`.

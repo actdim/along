@@ -13,7 +13,7 @@
 - [ ] `(bug)` [gate-approval-baseline-false-positive](ISSUES/bug--gate-approval-baseline-false-positive.md) - plan: needs approval
 - [ ] `(bug)` [ledger-missing-events-dir](ISSUES/bug--ledger-missing-events-dir.md) - plan: needs approval
 - [ ] `(bug)` [linux-container-acp-hook-gaps](ISSUES/bug--linux-container-acp-hook-gaps.md) - plan: needs approval
-- [ ] `(bug)` [nested-subproject-test-run](ISSUES/bug--nested-subproject-test-run.md) - plan approved
+- [ ] `(bug)` [nested-subproject-test-run](ISSUES/bug--nested-subproject-test-run.md) - plan: needs approval
 - [ ] `(bug)` [projection-protection-false-positive-staged](ISSUES/bug--projection-protection-false-positive-staged.md) - plan approved
 - [ ] `(bug)` [stop-hook-denial-loop](ISSUES/bug--stop-hook-denial-loop.md) - plan approved
 - [ ] `(bug)` [test-runs-pollute-global-diagnostics](ISSUES/bug--test-runs-pollute-global-diagnostics.md) - plan approved
