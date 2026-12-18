@@ -12,7 +12,7 @@ tags: [inference, cli, runner, local-llm]
 blocked_by: [feat--pi-custom-endpoint-support, bug--codex-acp-headless-gaps]
 related: [feat--host-local-inference-endpoint, feat--pi-custom-endpoint-support, debt--compose-style-env-references, feat--explicit-runtime-config-and-cli]
 parent: feat--harness-config-only-routing
-plan_status: approved
+plan_status: needs-approval
 ---
 
 # Interactive harness launch (claude, codex, opencode, dsh, pi) against host inference endpoints
