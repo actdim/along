@@ -11,7 +11,7 @@ agent: claude-code
 tags: [config, secrets, host-config, inference]
 blocked_by: []
 related: [debt--unified-host-config-yaml, feat--host-local-inference-endpoint, debt--unified-repo-config-yaml]
-plan_status: approved
+plan_status: needs-approval
 ---
 
 # Config env references: Docker Compose syntax, no *_env keys

@@ -1,6 +1,9 @@
 # Plan: Docker Compose env reference syntax (`${VAR}`) and plain config keys (remove `*_env` and `${env:...}`)
 
 Execution Mode: Role-Based
+Order: 7
+Depends on: none (Orders 1-6 touch no file listed below; must land before debt--unified-repo-config-yaml, Order 8)
+Touches: scripts/alongkit/envcfg.py, scripts/alongkit/hostconfig.py, scripts/alongkit/inference.py, scripts/alongkit/commands/inference.py, scripts/alongkit/commands/doctor.py, scripts/alongkit/webdev/config.py, scripts/alongkit/webdev/schema.py, scripts/alongkit/orchestration_profiles.py, scripts/alongkit/orchestrator.py (docstring/test only, see Decisions), scripts/along_feedback.py, config/along-host-config.schema.json, config/along-host-config.example.yaml, .env.example, skills/along-feedback/SKILL.md, skills/along-webdev/SKILL.md, docs/topic--cli-reference.md, docs/topic--local-inference.md, docs/topic--multi-runtime-orchestration.md, docs/topic--vps-service-and-access.md, docs/topic--webdev-verification.md, tests/webdev/**/scenario.yaml, tests/webdev/**/pipeline.yaml, tests/conformance/acp_probe.py, tests/test_envcfg.py (new), tests/test_hostconfig.py, tests/test_hostconfig_migration.py, tests/test_inference.py, tests/test_inference_cli.py, tests/test_inference_integration.py, tests/test_orchestration_profiles.py, tests/test_webdev_scenarios.py, tests/test_webdev_services.py
 
 Order in Line B: #1 (must land before the next release and before `debt--unified-repo-config-yaml`, so both host and repo migrations emit final `${VAR}` syntax)
 
@@ -83,11 +86,126 @@ Order in Line B: #1 (must land before the next release and before `debt--unified
 - In `commands/doctor.py` (`_doctor_host_config_checks` and repo/webdev config checks): inspect raw file text / parsed raw structure before interpolation; if `${env:` or `api_key_env` is found in a tracked file, report `[FAIL]` with the exact file path, dotted key, and rewritten Compose form (e.g. `Replace '${env:TELEGRAM_BOT_TOKEN:-}' with '${TELEGRAM_BOT_TOKEN:-}'`). For the host file doctor reports the result of the host migration (Step 2); it has no rewrite logic of its own.
 - Sweep every example, doc, skill, `.env.example`, and test fixture across the repository so grep for `\$\{env:` and `api_key_env` outside `envcfg` / `doctor` detector tests returns zero hits (note: historical ADRs in `.along/DECISIONS/` are immutable per protocol and are never edited; record a short note or superseding ADR amendment only if required, while `docs/topic--*.md` are updated and synced via `along kb-sync`).
 
+## Verified call sites and corrections (2026-12-18)
+
+Line numbers checked against the tree at commit 7a9d57ab. Where the body above disagrees, this section wins.
+
+- `scripts/alongkit/envcfg.py` (187 lines): `ENV_VAR_RE` line 21, `parse_env_file` 24, `load_dotenv_vars` 56, `load_env_vars` 95, `has_env_ref` 115, `resolve_env_string(value, env_map)` 120, `_is_preserved_path` 141, `interpolate_data(obj, env_map, preserve_paths=())` 153, `__all__` 178.
+- Path semantics of `_walk` (line 164): list items do NOT add a path segment (`[_walk(item, path) for item in node]`). Keep that for `preserve_paths` matching, so the patterns below are written without list wildcards (`("checks", "steps", "eval")`, not `("checks", "*", "steps", ...)`). The new error `key_path` is a separate string that DOES carry indices (`checks[0].steps[2].goto`); `_walk` tracks both: `match_path: Tuple[str, ...]` (unchanged rule) and `key_path: str` (for messages).
+- New signatures (exact):
+  - `class EnvInterpolationError(AlongError, ValueError)` (`from .exceptions import AlongError`; `AlongError` is at `scripts/alongkit/exceptions.py:15`) with `__init__(self, key_path: str, var_name: str, detail: str)`; `str(err)` == `f"Missing required environment variable '{var_name}' referenced at '{key_path}': {detail}"`. For a leftover legacy form the message is `f"Unsupported reference '{old}' at '{key_path}' in {source}: write '{new}' (Docker Compose syntax)"` (raised as the same class with `var_name` set to the variable).
+  - `resolve_env_string(value: str, env_map: Mapping[str, str], key_path: str = "", source: str = "") -> str`
+  - `interpolate_data(obj: Any, env_map: Mapping[str, str], preserve_paths: Sequence[Tuple[str, ...]] = (), root_prefix: str = "", source: str = "") -> Any`
+  - `has_env_ref(value: str) -> bool`, `extract_single_env_var(value: str) -> Optional[str]`, `mask_env_refs(value: str) -> str` (each unescaped reference replaced by `***NAME***`, the format of `webdev/config.mask_secret`), `find_legacy_env_refs(obj: Any) -> List[Tuple[str, str, str]]`.
+  - Remove `ENV_VAR_RE` from the module and from `__all__`; its only external user is `webdev/config.py:48` (`mask_env_dict`), which switches to `envcfg.mask_env_refs`.
+- `scripts/alongkit/hostconfig.py`: `SECRET_SUFFIXES` 54, `ENV_VAR_NAME_RE` 55 (only used by `check_env_var_names`: delete it and its `__all__` entry at 1325), `EXAMPLE_TEMPLATE` 57 (`${env:` at lines 58, 69, 93, 95, 96; `api_key_env` comment at 113), `class HostConfig` 197, `_is_secret_key` 248 (the `endswith("_env")` at 250), `check_secrets` 257 (calls `envcfg.has_env_ref` at 268), `check_env_var_names` 280, `_validate_inference_endpoint` 529, `_format_secret_error` 650 (text at 654), `_format_env_name_error` 658, `_extract_legacy_secrets_to_env` 916 (writes `${{env:...}}` at 949 and 961), `migrate_legacy_json` 973, `load_host_config` 1072 (interpolation at 1126 and 1187; `HostConfig(... inference=...)` built at 1093, 1137, 1153, 1199).
+- `scripts/alongkit/inference.py`: `Endpoint` 71 (`api_key_env` field 79), `_endpoint_from_raw` 136 (reads `api_key_env` at 144-145), `_collect_known_secrets` 267 (uses `api_key_env` at 269-270), `resolve_endpoint_key` 327, `runtime_launch` 345 (OpenCode `{env:...}` at 426 stays).
+- `scripts/alongkit/commands/inference.py`: `_endpoint_payload` 97 (`api_key_env` at 111-112), `_handle_show` 125 (print at 182), `_handle_env` 235.
+- `scripts/alongkit/commands/doctor.py`: `_doctor_host_config_checks` 217 (calls `load_host_config(migrate=True)` at 238).
+- `interpolate_data` call sites (all get an explicit `preserve_paths` argument, even if empty, and a `source=` file label):
+  - `webdev/config.py:110` (`from_dict` area, `preserve_paths=(("services", "*", "env"),)` at 113): keep that tuple; `services.*.command`, `services.*.cwd`, probe URLs are interpolated. `ENV_REF_RE` (line 15) is deleted; `resolve_env_val` (line 23) and `mask_env_dict` (43-51) use `envcfg.has_env_ref` / `envcfg.resolve_env_string` / `envcfg.mask_env_refs`.
+  - `webdev/schema.py:187` and `:242`: STALE in the body above - scenarios have no `script` / `expression` / `fn` fields. The JS-carrying fields (from `webdev/steps.py:750-753` and `:947`) are: `eval` (string or mapping), `expr`, `wait_for.js`, `wait_for.expr`, `wait_for.function`. Preserve exactly: `(("checks", "steps", "eval"), ("checks", "steps", "expr"), ("checks", "steps", "wait_for", "js"), ("checks", "steps", "wait_for", "expr"), ("checks", "steps", "wait_for", "function"))` as module constant `SCENARIO_PRESERVE_PATHS` in `webdev/schema.py`; both call sites pass it.
+  - `orchestration_profiles.py:650` (pipeline config), `:794` (profile file), `:847` (repo config candidate): pass module constant `PIPELINE_PRESERVE_PATHS = (("stages", "run"), ("stages", "command"), ("stages", "prompt"))`. `BUILTIN_PIPELINES` lines 70 and 114: `"${env:ALONG_PIPELINE_RUNTIME:-}"` -> `"${ALONG_PIPELINE_RUNTIME:-}"`. `:664` (`--set` values through `resolve_env_string`) keeps interpolating.
+  - `service_config.py:767` and `:787`: no preserve paths (pass `()`), `source=` the file label.
+  - `hostconfig.py:1126` and `:1187`: no preserve paths.
+  - Not listed in the body: `orchestrator.py:1405` interpolates `prompt_file` contents with `resolve_env_string`. See Decisions taken D4.
+- `scripts/along_feedback.py:79`: user hint text `"${env:TELEGRAM_BOT_TOKEN}"` -> `"${TELEGRAM_BOT_TOKEN}"`.
+- `tests/conformance/acp_probe.py` uses `api_key_env`: switch to `api_key`.
+
+## Tests (all hermetic: `tmp_path` / `tempfile.TemporaryDirectory`, `ALONG_HOME` set to a temp dir via `monkeypatch.setenv`, explicit `env_map` dicts; never the real `~/.along` or this repo's `.along/`)
+
+`tests/test_envcfg.py` (new, plain functions):
+- `test_braced_var_substituted`: `resolve_env_string("a-${X}-b", {"X": "1"}) == "a-1-b"`; unset `X` -> `"a--b"`.
+- `test_colon_dash_default_on_unset_and_empty`: `${X:-d}` -> `"d"` for `{}` and for `{"X": ""}`; `"v"` for `{"X": "v"}`.
+- `test_dash_default_only_on_unset`: `${X-d}` -> `"d"` for `{}`, `""` for `{"X": ""}`.
+- `test_colon_question_required_non_empty`: `${X:?need it}` with `{"X": ""}` raises `EnvInterpolationError`; `str(exc)` contains `'X'`, the key path and `need it`; default message `is required and must be non-empty` when the message part is empty.
+- `test_question_required_allows_empty`: `${X?m}` with `{"X": ""}` -> `""`; with `{}` raises, default message `is required`.
+- `test_dollar_escape`: `$${X}` -> `"${X}"`, `$$$$` -> `"$$"`, `$$PATH` -> `"$PATH"`, bare `$X` unchanged.
+- `test_nested_default`: `${A:-${B}}` with `{"B": "b"}` -> `"b"`; `${A:?${B}}` message resolves `B`.
+- `test_legacy_env_form_rejected`: `interpolate_data({"k": "${env:X:-d}"}, {}, source="p.yaml")` raises; message contains `p.yaml`, `k` and `${X:-d}`.
+- `test_error_never_contains_values`: env_map `{"SECRET": "s3cr3t-value"}`, a missing required var elsewhere in the same string; `"s3cr3t-value" not in str(exc)`.
+- `test_key_path_includes_list_index`: `{"stages": [{"t": "${X:?}"}]}` -> message contains `stages[0].t`.
+- `test_preserve_paths_ignore_list_index`: `preserve_paths=(("stages", "run"),)` keeps `"echo ${HOME}"` literal in `stages[0].run` while `stages[0].timeout: "${T}"` is substituted.
+- `test_has_env_ref_escape_aware`: `has_env_ref("$${FAKE}") is False`, `has_env_ref("${X}") is True`, `has_env_ref("${env:X}") is False`.
+- `test_extract_single_env_var`: `"${K}"` -> `"K"`, `" ${K} "` -> `"K"`, `"${K:-x}"` / `"Bearer ${K}"` / `"${env:K}"` -> `None`.
+- `test_mask_env_refs`: `"Bearer ${K}"` -> `"Bearer ***K***"`.
+- `test_find_legacy_env_refs`: returns `[("a.b", "${env:X:-d}", "${X:-d}")]` for `{"a": {"b": "${env:X:-d}"}}`.
+
+`tests/test_hostconfig.py` (extend):
+- `test_api_key_literal_refused`: config with `inference.endpoints.local.api_key: "sk-literal"` -> `HostConfigError` naming `inference.endpoints.local.api_key`.
+- `test_api_key_reference_accepted`: `api_key: "${LLAMA_LOCAL_API_KEY}"` loads; `cfg.inference_raw["endpoints"]["local"]["api_key"] == "${LLAMA_LOCAL_API_KEY}"`.
+- `test_escaped_literal_secret_refused`: `bot_token: "$${FAKE}"` -> refused (escape-aware guard).
+- `test_secret_suffix_env_key_no_longer_exempt`: `foo_api_key_env: "sk-x"` -> refused (line 250 exemption removed).
+- `test_legacy_api_key_env_in_validation_message`: `validate_host_config` on raw with `api_key_env: K` (bypassing migration) returns the message `inference.endpoints.<name>.api_key_env was replaced by 'api_key: "${K}"'.`
+- Remove tests of `check_env_var_names` / `_format_env_name_error` (functions deleted by REQ-3; this is the ticket's own scope, not "editing tests to pass").
+
+`tests/test_hostconfig_migration.py` (extend):
+- `test_migration_rewrites_legacy_env_refs`: host yaml with `bot_token: "${env:TELEGRAM_BOT_TOKEN:-}"` and `api_key_env: LLAMA_LOCAL_API_KEY`; after `load_host_config(global_dir=tmp, migrate=True)` the file text contains `${TELEGRAM_BOT_TOKEN:-}` and `api_key: "${LLAMA_LOCAL_API_KEY}"`, no `${env:` and no `api_key_env`; a backup exists under `tmp/.migration-backup/`; YAML comments survive.
+- `test_migration_env_rewrite_idempotent`: second load leaves the file byte-identical and creates no new backup.
+- `test_json_migration_writes_compose_refs`: legacy `config.json` with a literal secret -> `config.yaml` holds `"${NAME}"`, `.env` holds the value.
+
+`tests/test_inference.py` / `tests/test_inference_cli.py` (extend, rename `api_key_env` fixtures to `api_key`):
+- `test_resolve_key_single_ref`: `api_key_ref="${K}"`, env `{"K": "v"}` -> `("v", "K", True)`.
+- `test_resolve_key_composite_uses_generated_var`: `api_key_ref="${A:-${B}}"`, env `{"B": "v"}`, endpoint `local-gpu` -> `("v", "ALONG_INFERENCE_KEY_LOCAL_GPU", True)`.
+- `test_resolve_key_empty_is_placeholder`: unset -> `(NON_SECRET_PLACEHOLDER_KEY, DEFAULT_CODEX_KEY_ENV, False)`.
+- `test_codex_and_opencode_never_get_value`: for `codex` and `opencode` `runtime_launch(...)`, the secret value is absent from `launch.args` and from `launch.env["OPENCODE_CONFIG_CONTENT"]`, present only in `launch.secret_env`.
+- `test_inference_show_prints_reference_not_value` (CLI): output contains `api_key:` with `${K}` and `(set)`, never the value.
+
+`tests/test_orchestration_profiles.py`, `tests/test_webdev_scenarios.py`, `tests/test_webdev_services.py` (extend):
+- `test_pipeline_run_preserves_shell_var`, `test_pipeline_prompt_preserves_literal`, `test_pipeline_runtime_interpolated`.
+- `test_scenario_js_fields_preserved` (`wait_for.js` and `eval` keep `${x}`), `test_scenario_goto_interpolated`.
+- `test_service_env_preserved_and_masked` (`services.*.env` raw value kept; `mask_env_dict` gives `***NAME***`), `test_service_command_interpolated`.
+
+`tests/test_doctor*.py`: no new file. Add `test_doctor_reports_host_env_rewrite` to `tests/test_hostconfig_migration.py` instead: `_doctor_host_config_checks` output (captured with `capsys`, `ALONG_HOME=tmp`) names the rewritten keys.
+
+## Commands (in order)
+
+```bash
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_envcfg.py tests/test_hostconfig.py tests/test_hostconfig_migration.py -q
+# expect: all pass
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_inference.py tests/test_inference_cli.py tests/test_inference_integration.py -q
+# expect: all pass
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_orchestration_profiles.py tests/test_webdev_scenarios.py tests/test_webdev_services.py tests/test_config_cli.py -q
+# expect: all pass
+git grep -n -e '${env:' -e 'api_key_env' -- scripts config skills docs tests .env.example
+# expect: hits only in scripts/alongkit/envcfg.py (legacy detector), scripts/alongkit/hostconfig.py (migration rewrite),
+#         scripts/alongkit/commands/doctor.py and their tests; none elsewhere
+python scripts/along_kb_sync.py --check
+# expect: exit 0
+along lint scripts config skills docs tests .env.example
+# expect: exit 0
+along sanitize
+# expect: no findings
+python .along/scripts/test.py -q
+# expect: same pass/fail set as before the change (full suite last, not the only check)
+```
+
+## Definition of done
+- [ ] AC1 "envcfg implements the Compose forms with unit tests per form, including `$$` and the required-variable error": `tests/test_envcfg.py` has the 15 tests above and passes.
+- [ ] AC2 "No `${env:` in code, configs, docs, skills or fixtures (grep check), doctor hint for leftovers": the `git grep` above shows only detector/migration hits; `test_legacy_env_form_rejected` and `test_doctor_reports_host_env_rewrite` pass.
+- [ ] AC3 "`api_key_env` gone; `api_key: ${VAR}` works for every runtime row of `along inference env`": `Endpoint.api_key_env` deleted, `test_codex_and_opencode_never_get_value` and the `resolve_endpoint_key` tests pass.
+- [ ] AC4 "Secret guard and redaction tests": `test_api_key_literal_refused`, `test_escaped_literal_secret_refused`, `test_error_never_contains_values`, `test_inference_show_prints_reference_not_value` pass.
+- [ ] AC5 "Automated tests passing": the three affected runs and the final full run pass; `along lint`, `along sanitize`, `along_kb_sync --check` clean.
+
+## Decisions taken
+- D1 `HostConfig` keeps the raw block as a new field `inference_raw: Dict[str, Any]` (plain dict after `check_secrets`, before `interpolate_data`), set at all four construction sites (1093, 1137, 1153, 1199); `_endpoint_from_raw` reads `api_key_ref` from it. The "or attach `raw_api_key_ref`" alternative in the body is dropped. (default, operator may override)
+- D2 `webdev/config.py` `services.*.command` and `services.*.cwd` are interpolated (Compose behavior); a shell variable there is written `$${VAR}`; documented in `docs/topic--webdev-verification.md`. (default, operator may override)
+- D3 Generated variable name: `ALONG_INFERENCE_KEY_` + endpoint name upper-cased with every char outside `[A-Z0-9]` replaced by `_` (`local-gpu` -> `ALONG_INFERENCE_KEY_LOCAL_GPU`). (default, operator may override)
+- D4 `orchestrator.py:1405` (`prompt_file` contents) keeps calling `envcfg.resolve_env_string`, now with Compose syntax; inline `stages[*].prompt` stays preserved as the body says. This is an asymmetry the body did not address; the executor adds `test_prompt_file_compose_interpolation` in `tests/test_orchestration_profiles.py` and one sentence in `docs/topic--multi-runtime-orchestration.md` ("prompt files are interpolated; write `$${X}` for a literal"). Reported to the operator as an open design point. (default, operator may override)
+- D5 Historical files are not swept: `.along/DECISIONS/**`, `docs/decisions/**`, `.along/ISSUES/done/**`, `.along/SESSIONS/**`, `.along/.migration-backup/**`, `CHANGELOG.md` entries of past versions, generated `llms-full.txt` (regenerated by kb-sync). (default, operator may override)
+- D6 `along doctor` on the host file prints one `[INFO]` line per rewritten key from `MigrationResult` (no `[FAIL]`); `[FAIL]` only for a `${env:` / `api_key_env` found in a tracked file (webdev scenario/pipeline, orchestration profile, repo config) via `envcfg.find_legacy_env_refs`. (default, operator may override)
+
+## Do not
+- Do not touch repo config readers or add any reader of `.along/config.json` / `.along/config.yaml` (that is Order 8, `debt--unified-repo-config-yaml`).
+- Do not change `load_dotenv_vars` / `load_env_vars` precedence or the root `.env` behavior (Order 8 owns that).
+- Do not add a second migration path or a `doctor --fix`-only rewrite for the host file.
+- Do not change OpenCode's own `{env:NAME}` syntax in `OPENCODE_CONFIG_CONTENT` (`inference.py:426`).
+- Do not edit ADRs, `.along/ISSUES/done/**`, sessions, or projections (`ISSUES.md`, `DECISIONS.md`, `CONSTRAINTS.md`, `docs/INDEX.md`) by hand.
+- Do not edit tests outside this ticket's scope to make them pass; tests change only where they exercise `${env:` / `api_key_env` / `check_env_var_names`.
+- Do not touch the real `~/.along` in tests; do not install anything globally.
+
 ## Verification Plan
-- `python .along/scripts/test.py tests/test_envcfg.py tests/test_hostconfig.py tests/test_hostconfig_migration.py tests/test_inference.py -q`
-- `python .along/scripts/test.py -q`
-- Grep verification: verify zero `${env:` and zero `api_key_env` in `scripts/` (outside migration/doctor leftover detection), `config/`, `.env.example`, `skills/`, `docs/`, and non-detector `tests/` fixtures.
-- `python scripts/along_kb_sync.py --check`, `along sanitize`, `along lint`.
+- See "Commands (in order)" above; the full suite runs last and is never the only check.
 
 ## Requirement -> Step map
 | Requirement | Steps |
