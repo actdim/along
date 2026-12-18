@@ -39,7 +39,7 @@ Order in Line B: #2 (depends on `debt--compose-style-env-references` so validati
 # .along/config.yaml - tracked repository settings for Along.
 # Host-only security keys (operators, bot_token, cookie_secret, allowed_chats, write_roots, host, port)
 # are forbidden here and belong in ~/.along/config.yaml. A secret-looking key may only hold a
-# "${VAR}" reference; its value lives in the host file ~/.along/.env, never in this repository.
+# "${VAR}" reference; its value lives in .along/.env (git-ignored) or in ~/.along/.env.
 version: 1
 
 # Operational defaults (rank 3 "repo:.along/config.yaml"; managed by `along config set --scope repo`)
@@ -85,9 +85,18 @@ Key design invariants (addressing hidden edge cases upfront):
 1. **Shared YAML + Migration Engine (`scripts/alongkit/yamlcfg.py`, REQ-2)**:
    - Extract the common primitives out of `hostconfig.py` into `scripts/alongkit/yamlcfg.py` (used by BOTH `hostconfig.py` and the new `repoconfig.py` - one implementation, zero copy-paste):
      - Cached `(canon_path, mtime_ns, size)` YAML parsing via `ruamel.yaml` (`_parse_yaml_cached`, `_to_plain`, `_deep_merge_dicts`), plus a **zero-import fast path when the file does not exist** (`os.stat` `FileNotFoundError` returns default `RepoConfig(source="absent")` without importing `ruamel.yaml`, keeping hook startup in repos without `.along/config.yaml` at 0 ms overhead!).
-     - Secret guard (`check_secrets` covering `SECRET_EXACT_KEYS`, `SECRET_SUFFIXES`, plus `telemetry.openobserve.auth` and literal `Authorization` headers) and the host secret extractor (`extract_secrets_to_env`), which writes values ONLY to the host file `~/.along/.env` and leaves `${NAME}` in the config.
+     - Secret guard (`check_secrets` covering `SECRET_EXACT_KEYS`, `SECRET_SUFFIXES`, plus `telemetry.openobserve.auth` and literal `Authorization` headers) and the secret extractor (`extract_secrets_to_env(target_env_file)`), which writes values to the `.env` of the same level (host: `~/.along/.env`; repo: `.along/.env`, only after confirming it is git-ignored) and leaves `${NAME}` in the config.
      - Comment-preserving atomic round-trip editor (`edit_yaml_config`) and transactional multi-source legacy migrator (`migrate_legacy_files`). The host migration keeps its backup in `~/.along/.migration-backup/<UTC>/...`. The repo migration writes no backup: its sources are tracked files, so git history is the backup.
-   - **Where settings and secrets live (operator rule):** host settings and ALL secret values live on the host machine: `~/.along/config.yaml` and `~/.along/.env`. The repository never gets a `.env` for Along config: there is no `.along/.env`. The only repo-local `.env` is the one of the test config (`tests/along-home/.env`, git-ignored, owned by `feat--repo-test-along-home`), which is a separate config for tests and is out of scope here.
+   - **Where settings and values live (operator rule, 2026-12-18): one pair of files per level.** `config.yaml` holds settings (nested YAML, may contain `${VAR}`); `.env` holds only the values of those variables. No separate secrets file at any level.
+
+     | Level | Settings | Variable values |
+     | :--- | :--- | :--- |
+     | Host | `~/.along/config.yaml` | `~/.along/.env` |
+     | Repository | `.along/config.yaml` (tracked) | `.along/.env` (git-ignored, optional) |
+     | Tests | `tests/along-home/config.yaml` (tracked, feat--repo-test-along-home) | `tests/along-home/.env` (git-ignored) |
+     | `along env` / VPS container | environment `config.yaml` (debt--docker-config-and-env-file) | environment `.env` |
+
+     Settings precedence stays as in the ADR (host < repo < host-repo override < env < CLI). Variable precedence: process environment > `.along/.env` > `~/.along/.env` (as in Docker Compose, the shell wins). The repository root `.env` is NOT read by Along any more: it belongs to the project itself (e.g. a web app) and must not leak into Along. A literal secret is allowed only in a git-ignored `.env`, never in a `config.yaml`.
 2. **Strict Non-Silent Repo Migration vs Unmigrated Consumer Repo Behavior (REQ-1, REQ-2, REQ-3)**:
    - **Never mutate tracked files silently**: Unlike `load_host_config(migrate=True)`, `repoconfig.load_repo_config(repo_root)` NEVER writes or deletes files on disk during normal commands, hooks, or gates (REQ-3).
    - **What happens in an unmigrated repo that still has `.along/config.json` (or `along.json` / `along.yaml` / `.along/config.yml`) before the operator migrates?**
@@ -119,7 +128,7 @@ Key design invariants (addressing hidden edge cases upfront):
   - Discovers legacy repo sources in precedence order: `along.json`, `along.yaml` / `along.yml`, `.along/config.json`, `.along/config.yml` (merging lowest-to-highest when multiple legacy files existed, matching `service_config`'s old rank-3 merge order!).
   - If `.along/config.yaml` already exists alongside any legacy file(s): returns `status="stale-legacy"` without overwriting `.along/config.yaml`, naming the stale file(s) for `along doctor` to warn on.
   - Maps legacy flat keys cleanly (`telemetry_enabled` -> `telemetry.enabled`, `auto_redact_secrets` -> `telemetry.auto_redact_secrets`, `default_transport` / `transports` -> `feedback.*`, `orchestrator` -> `orchestration`, operational/hooks/verify/commits/budget/release/subproject/webdev kept at their canonical keys, unknown keys under `legacy.*` with warning; forbidden security keys stripped with explicit warning and backed up).
-  - Literal secrets in a legacy repo file: the value moves to the host `~/.along/.env` through the same `extract_secrets_to_env` helper as the host migration, `.along/config.yaml` gets `${NAME}`, and the output tells the operator that other machines need `NAME` in their own `~/.along/.env`. Nothing secret is ever written inside the repository. (Forbidden host-only keys are still stripped with a warning, see invariant 3.)
+  - Literal secrets in a legacy repo file: the value moves to the repo values file `.along/.env` through the same `extract_secrets_to_env` helper as the host migration (the migration first ensures `.along/.env` is git-ignored, and refuses to write it otherwise), `.along/config.yaml` gets `${NAME}`, and the output tells the operator that other clones need `NAME` in their own `.along/.env` or `~/.along/.env`. (Forbidden host-only keys are still stripped with a warning, see invariant 3.)
   - Writes `.along/config.yaml` with example header comments and removes the migrated legacy JSON/YAML file(s) so `git status` shows the clean tracked replacement for operator review and commit (REQ-3). No backup copy inside the repo: the removed files stay in git history.
 - Extend `along config migrate` (`commands/config.py`) with `--scope {host,repo,all}` (default `host` when outside an installed repo, `all` or explicit `--scope repo` inside one; keep existing `along config migrate` host CLI tests compatible!) and `--dry-run`.
 - Wire `along doctor` (`commands/doctor.py`) to report:
@@ -133,14 +142,16 @@ Key design invariants (addressing hidden edge cases upfront):
 - Replace every direct reader of `.along/config.json`, `.along/config.yml`, `along.yaml`, and `along.json` (R1-R16) with `repoconfig.load_repo_config(repo_root)`.
 - Replace `commands/config.py` `_load_repo_yaml` / `_save_repo_yaml` with `repoconfig.edit_repo_config(repo_root, ...)` so `along config set --scope repo`, hook modes, and verify policy all read and write `.along/config.yaml` with comment preservation.
 - Update error messages in `gates.py`, `lifecycle.py`, `along_hook.py`, and `doctor.py` that say `.along/config.json` to say `.along/config.yaml`.
-- Update `along_init.py` (`scaffold_state_dir`) to seed `.along/config.yaml` from `config/along-repo-config.example.yaml` on non-nested root initializations. No new ignore entries are needed: the repo gets no `.env` and no migration backup.
+- Update `along_init.py` (`scaffold_state_dir`) to seed `.along/config.yaml` from `config/along-repo-config.example.yaml` on non-nested root initializations, and make sure `.along/.env` is git-ignored (add the entry to `.along/.gitignore` or the repo `.gitignore` when missing). No migration backup is written in the repo.
+- `scripts/alongkit/envcfg.py` `load_dotenv_vars` (~56-75): stop reading the repository root `.env`; read only `.along/.env` and then the host `~/.along/.env` (lower precedence); process environment wins over both. Callers `service_config.py` (~233) and `webdev/config.py` (~20) follow automatically; add a test that a variable present only in the root `.env` is not seen.
+- `along doctor`: `[FAIL]` if `.along/.env` exists and is tracked or not ignored by git.
 - Update existing tests that seed `.along/config.json` / `along.yaml` to seed `.along/config.yaml` (keeping dedicated legacy-migration & unmigrated-fallback tests in `tests/test_repoconfig_migration.py`).
 
 ### Step 4: Docs, ADR, and verification on a repository with a released `.along/config.json` (Acceptance Criteria 4)
 - **Files**: `docs/topic--setup-and-workflow.md`, `docs/topic--cli-reference.md`, `docs/topic--runtime-hooks-and-gates.md`, `docs/topic--multi-runtime-orchestration.md`, `docs/topic--vps-service-and-access.md`, `docs/topic--webdev-verification.md`, `skills/along-init/SKILL.md`, `skills/along-feedback/SKILL.md`, `CHANGELOG.md`, `.along/DECISIONS/`.
 - Record an ADR via `/along-decision-sync`: "Repository settings live in `.along/config.yaml`; host and repo share one YAML/migration engine".
 - Update `docs/topic--*.md` and `skills/*/SKILL.md` references from `.along/config.json` / `along.yaml` to `.along/config.yaml`; run `along kb-sync`.
-- Verify migration on a realistic fixture / clone carrying a released multi-section `.along/config.json` (`commits`, `hooks`, `verify`, `budget`, `release`, `subproject`): run `along config migrate --scope repo`, inspect `git status` and `.along/config.yaml` comments/values, check that nothing new appears under `.along/` besides `config.yaml` (no `.env`, no backup), and verify rerun is a no-op.
+- Verify migration on a realistic fixture / clone carrying a released multi-section `.along/config.json` (`commits`, `hooks`, `verify`, `budget`, `release`, `subproject`): run `along config migrate --scope repo`, inspect `git status` and `.along/config.yaml` comments/values, check that nothing new is tracked under `.along/` besides `config.yaml` (a git-ignored `.along/.env` only when the legacy file held a literal secret; no backup), and verify rerun is a no-op.
 
 ## Verification Plan
 - `python .along/scripts/test.py tests/test_repoconfig.py tests/test_repoconfig_migration.py tests/test_hostconfig.py tests/test_hostconfig_migration.py tests/test_config_cli.py -q`
@@ -159,7 +170,8 @@ Key design invariants (addressing hidden edge cases upfront):
 
 ## Risks & Edge Cases
 - **Hook startup latency**: `along_hook.py` calls `hooks.config.load_config` and `profiles.load_config_profile` on every tool call. `repoconfig.load_repo_config` checks `os.stat` first and skips importing `ruamel.yaml` completely when `.along/config.yaml` (and legacy files) are absent, and caches parsed dicts by `(path, mtime_ns, size)` when present.
-- **A legacy repo file that held a literal secret**: the secret was already in git history before the migration; the migration moves the value to `~/.along/.env`, and doctor advises rotating it. The repository never receives a `.env` or a backup copy, so `[gate: no-tracked-secrets]` cannot be tripped by the migration.
+- **A legacy repo file that held a literal secret**: the secret was already in git history before the migration; the migration moves the value to the git-ignored `.along/.env`, and doctor advises rotating it. The migration never writes `.along/.env` unless git ignores it, so `[gate: no-tracked-secrets]` cannot be tripped.
+- **Dropping the root `.env`**: a repository that relied on Along reading its root `.env` loses those variables; doctor warns when the root `.env` defines a variable that a `${VAR}` in `.along/config.yaml` references, with the hint to move it to `.along/.env`.
 - **Overlap with `debt--issues-md-budget-overflow`**: that issue lands first and adds no config key, so R2 (`budget.py`) is a plain reader switch here.
 - **Backward compatibility of `along config migrate` (no `--scope` flag)**: Existing tests in `tests/test_config_cli.py` invoke `along config migrate` expecting host migration JSON output; keep `--scope host` as default (or preserve exact JSON keys when `--scope` is omitted) while supporting `--scope repo` and `--scope all`.
 
