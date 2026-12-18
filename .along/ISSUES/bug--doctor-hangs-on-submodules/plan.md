@@ -86,8 +86,11 @@ Touches: scripts/alongkit/proc.py, scripts/alongkit/commands/doctor.py, tests/te
 - Add `GitBudget` dataclass (`timeout`, `max_timeouts`, `failures: List[dict]`, `timeouts: int`),
   `_GIT_BUDGET: ContextVar[Optional[GitBudget]]`, `git_budget(timeout, max_timeouts=3)` context manager,
   `active_git_budget()`.
-- In `run_capture()` after `_resolve_cmd()`: detect git by `os.path.basename(str(cmd[0])).lower()` in
-  (`git`, `git.exe`); if a budget is active: exhausted -> return the skipped `Result` (record `skipped`);
+- In `run_capture()` (~105), BEFORE `_resolve_cmd()` (~97, which on Windows replaces `cmd[0]` with the
+  `shutil.which()` path, e.g. `...\git.cmd` for the test shim): detect git with
+  `_is_git_cmd(cmd)` = `isinstance(cmd, (list, tuple)) and cmd and
+  os.path.splitext(os.path.basename(str(cmd[0])))[0].lower() == "git"` (matches `git`, `git.exe`, `git.cmd`;
+  `shell=True` string commands are never budgeted). If a budget is active: exhausted -> return the skipped `Result` (record `skipped`);
   else set the effective timeout and `child_env(extra={"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE":
   "never"}, base=env)`.
 - After the result is built: `budget.observe(cmd, cwd, result)` records timeouts (returncode 124) and
@@ -123,10 +126,23 @@ an env var: `sleep` (sleeps 30 s, spawns a sleeping child that inherits stdout t
   (acceptance: "doctor exits", REQ-2).
 - A real submodule with foreign ownership cannot be created hermetically without admin rights; the fake git
   reproduces git's exact message, which is what doctor parses. Note this in the test docstring.
+- Fixture details: class `DoctorGitBudgetTests(unittest.TestCase)`; `setUp` creates `self.tmp = tempfile.mkdtemp(prefix="along-doctor-git-")`
+  with `repo/` (holding `.git/` and `.along/ISSUES/`), `home/` (used as `ALONG_HOME`) and `bin/` (the fake git:
+  `bin/fake_git.py` plus `bin/git.cmd` = `@"<sys.executable>" "%~dp0fake_git.py" %*` on Windows, or `bin/git` with a
+  `#!<sys.executable>` shebang and mode 0o755 on POSIX). Patch `os.environ` with
+  `mock.patch.dict(os.environ, {"PATH": bin + os.pathsep + os.environ["PATH"], "ALONG_HOME": home, "FAKE_GIT_MODE": <mode>, "FAKE_GIT_MARKER": <tmp>/calls.txt}, clear=False)`.
+  `tearDown`: `shutil.rmtree(self.tmp, ignore_errors=True)`. The fake git writes its child's PID nowhere outside `self.tmp`.
+- Assertions per test: `test_budget_times_out_git_and_returns` - `res.returncode == 124`, elapsed `< 5.0`,
+  `budget.failures[0]["kind"] == "timeout"`. `test_budget_circuit_breaker` - marker file has 3 lines after 4 calls,
+  the 4th result has `returncode == 124` and stderr `"skipped: doctor git budget exhausted"`, last failure kind
+  `"skipped"`. `test_dubious_ownership_is_reported` - captured stdout contains `safe.directory` and the `<tmp>/sub`
+  path, return value `== warnings_in + 1`. `test_no_budget_no_change` - with `mock.patch.object(subprocess, "Popen", wraps=subprocess.Popen)`
+  the call kwargs have no `GIT_TERMINAL_PROMPT` in `env` and `proc.active_git_budget() is None`.
+  `test_doctor_finishes_with_hanging_git` - elapsed `< 30`, stdout contains `--- Git subprocesses ---`.
 
 ## Verification Plan
 
-- `ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_doctor_git_budget.py tests/test_config_cli.py tests/test_diagnostics_untracked.py tests/test_parallel_closeout.py -q`
+- `ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_doctor_git_budget.py tests/test_config_cli.py tests/test_diagnostics_untracked.py tests/test_diagnostics_profiles.py tests/test_issue_drafts.py tests/test_parallel_closeout.py -q`
 - Any test file that imports `handle_doctor_command` (found with `git grep -n handle_doctor_command tests`)
   joins the affected list.
 - `along graph-impact` on `proc.run_capture` (core engine; the timeout-path change touches every caller
@@ -155,7 +171,45 @@ an env var: `sleep` (sleeps 30 s, spawns a sleeping child that inherits stdout t
 - `kill_process_tree()` on Windows runs `taskkill /T /F` with its own 30 s timeout; only reached when the
   bounded `communicate()` failed.
 
-## Operator decisions (2026-12-18)
+## Commands (in order)
 
-- Q1: 5 s per git call, skip the remaining git checks after 3 timeouts, override `ALONG_DOCTOR_GIT_TIMEOUT`. Accepted.
-- Q2: doctor only for this ticket; a later issue can reuse `proc.git_budget()`. Accepted (default).
+1. `ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_doctor_git_budget.py tests/test_config_cli.py tests/test_diagnostics_untracked.py tests/test_diagnostics_profiles.py tests/test_issue_drafts.py tests/test_parallel_closeout.py -q`
+   - expected: all pass (the three existing doctor callers `test_diagnostics_profiles.py:78`,
+     `test_diagnostics_untracked.py:184`, `test_issue_drafts.py:211` keep working through the new wrapper).
+2. `/along-graph-impact` on `proc.run_capture` - expected: no caller relies on `communicate()` blocking after a timeout.
+3. `along lint scripts/alongkit/proc.py scripts/alongkit/commands/doctor.py tests/test_doctor_git_budget.py` - expected: clean.
+4. `along sanitize` - expected: clean.
+5. Manual (operator, optional): `along doctor` in the monorepo with submodules finishes and prints `--- Git subprocesses ---`.
+
+## Definition of done
+
+- [ ] REQ-1: while `along doctor` runs, every `git` call through `proc.run_capture()` / `proc.git()` has timeout 5 s
+      (or `ALONG_DOCTOR_GIT_TIMEOUT`) and `GIT_TERMINAL_PROMPT=0`; each timeout / dubious-ownership / skip is printed as
+      a `[WARN]` in `--- Git subprocesses ---` (`test_budget_times_out_git_and_returns`, `test_dubious_ownership_is_reported`).
+- [ ] REQ-2: doctor finishes in bounded time with hanging git (`test_doctor_finishes_with_hanging_git`,
+      `test_budget_circuit_breaker`).
+- [ ] AC "a submodule with dubious ownership is reported, and doctor exits": `test_dubious_ownership_is_reported` and
+      `test_doctor_finishes_with_hanging_git` pass.
+- [ ] Outside doctor nothing changes (`test_no_budget_no_change`).
+- [ ] AC "automated tests passing": command 1 green; lint and sanitize clean.
+
+## Decisions taken
+
+- D1 (operator decision 2026-12-18): 5 s per git call, skip the remaining git calls after 3 timeouts, override via
+  `ALONG_DOCTOR_GIT_TIMEOUT` (float seconds, clamped 0.1-60).
+- D2: the budget is applied in `along doctor` only; a later issue can reuse `proc.git_budget()`.
+  (default, operator may override; accepted by the operator 2026-12-18)
+- D3: no config key for the timeout, env var only. (default, operator may override)
+
+## Do not
+
+- Do not add `timeout=` parameters to `closeout`, `gitgates`, `merge`, `lifecycle`, `worktree` or `runtime`
+  helpers; the budget covers them (Design 1).
+- Do not touch the `verify.scopes` block, the profile warning, the nested-context message or
+  `_doctor_host_config_checks()` in `commands/doctor.py`; those belong to debt--unified-repo-config-yaml (Order 8).
+- Do not touch `_doctor_runtime_checks()` beyond what the budget does implicitly: debt--external-runtime-inspection-gaps
+  (Order 15) edits that area next.
+- Do not make the non-git slow steps (`run_graph_check`, `webdev.cft.status`, doc-routing `os.walk`) part of
+  this change; file a follow-up issue if they hang.
+- Do not edit existing doctor tests to make them pass; do not run a real `git ls-remote` against a network remote in tests.
+- Do not hand-edit projections.
