@@ -10,7 +10,7 @@ updated: 2026-12-17
 agent: antigravity
 tags: [codex, acp, hooks, inference, docker]
 milestone: v5.0.0-agent-run-protocol-and-observability
-blocked_by: [debt--compose-style-env-references, feat--repo-test-along-home, bug--linux-container-acp-hook-gaps]
+blocked_by: [debt--compose-style-env-references, feat--repo-test-along-home, bug--linux-container-acp-hook-gaps, debt--docker-config-and-env-file]
 related: [spike--acp-runtime-hook-parity, feat--acp-runtime-bridge, feat--harness-config-only-routing]
 plan_status: needs-approval
 ---
