@@ -13,7 +13,7 @@ milestone: v5.0.0-agent-run-protocol-and-observability
 blocked_by: [debt--compose-style-env-references, debt--unified-repo-config-yaml, feat--repo-test-along-home, bug--codex-acp-headless-gaps]
 related: [spike--acp-runtime-hook-parity, feat--interactive-harness-inference-launch, feat--pi-custom-endpoint-support, feat--acp-runtime-bridge]
 verify: {tests: required, scope: '', reason: 'Changes production inference, runner and CLI code plus tests and docs', tracked_by: '', checks: []}
-plan_status: approved
+plan_status: needs-approval
 ---
 
 # Route every Along harness only through the inference config (Step 5-7 of acp-runtime-hook-parity)
