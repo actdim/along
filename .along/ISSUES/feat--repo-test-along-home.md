@@ -12,7 +12,7 @@ tags: [inference, docker, tests, config]
 milestone: v5.0.0-agent-run-protocol-and-observability
 blocked_by: [debt--compose-style-env-references, debt--unified-repo-config-yaml, bug--test-runs-pollute-global-diagnostics, debt--test-temp-dir-leak]
 related: [feat--harness-config-only-routing, bug--linux-container-acp-hook-gaps, bug--test-runs-pollute-global-diagnostics, debt--test-temp-dir-leak, spike--acp-runtime-hook-parity]
-plan_status: approved
+plan_status: needs-approval
 ---
 
 # Add repo-tracked tests/along-home config and Docker host-port plumbing
@@ -26,7 +26,7 @@ Design decision reached during discussion (`2026-12-17`): keep personal `~/.alon
 ## Requirements
 - REQ-1: Provide `tests/along-home/` containing a Git-tracked `config.yaml` using Docker Compose `${VAR:-default}` syntax and `api_key: ${VAR}` (per `debt--compose-style-env-references`) plus a tracked `.env.example`, while `tests/along-home/.env` stays excluded by `.gitignore`.
 - REQ-2: Opt-in live inference tests, Docker integration tests, and ACP probes MUST load configuration from `tests/along-home/` (unless `ALONG_HOME` is explicitly overridden), while default offline `python .along/scripts/test.py` runs MUST remain hermetic with no `.env` or live server needed.
-- REQ-3: Test and Docker runners MUST keep `tests/along-home/` free of runtime side effects (`diagnostics/`, `.session/`, `.daemon/`, `envs/`) by mounting only `config.yaml:ro` and optional `.env:ro` into writable `/home/along/.along/` in containers (and isolating writable runtime state on host runs).
+- REQ-3: Test and Docker runners MUST keep `tests/along-home/` free of runtime side effects (`diagnostics/`, `.session/`, `.daemon/`, `envs/`) by mounting only `config.yaml:ro` into writable `/home/along/.along/` in containers and passing the optional `.env` with `--env-file` (operator decision 2026-12-18: the `.env` file is never mounted) (and isolating writable runtime state on host runs).
 - REQ-4: Docker test container startup and `docker/init-firewall.sh` MUST support `--add-host=host.docker.internal:host-gateway` and permit the configured test inference endpoint host/port (beyond `80,443`) when bridging host-side or container/cloud test endpoints without turning off firewall protection globally.
 
 ## Open Questions (For Maintainer Review Before Planning)
@@ -40,5 +40,5 @@ Proposed defaults (2026-12-17, see `plan.md`): Q1 explicit `host:port` egress en
 ## Acceptance Criteria
 - [ ] `tests/along-home/config.yaml` and `tests/along-home/.env.example` exist in Git and load via `hostconfig` / `inference` with `${VAR}` interpolation from `tests/along-home/.env`.
 - [ ] Default `python .along/scripts/test.py -q` passes hermetically without `tests/along-home/.env` or network access.
-- [ ] Docker test run mounts `config.yaml:ro` (+ `.env:ro` when present) into `/home/along/.along/`, connects to configured endpoint port through firewall, and leaves `git status` clean inside `tests/along-home/`.
+- [ ] Docker test run mounts `config.yaml:ro` into `/home/along/.along/` (+ `--env-file tests/along-home/.env` when present), connects to configured endpoint port through firewall, and leaves `git status` clean inside `tests/along-home/`.
 - [ ] `along lint`, `along sanitize`, and automated unit/integration tests pass.
