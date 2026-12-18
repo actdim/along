@@ -3,6 +3,8 @@
 Execution Mode: Role-Based
 Order: 10
 Depends on: bug--test-runs-pollute-global-diagnostics (Order 9: introduces `alongkit.testenv`, `TestRun`, `rmtree_robust` and the run root that this plan extends)
+Children: bug--test-runs-pollute-global-diagnostics (`parent: debt--test-temp-dir-leak`; lands first as Order 9; this parent closes after it)
+Line numbers below re-verified 2026-12-18 against HEAD 7a9d57ab (before Order 9; after Order 9 the `test.py` lines shift by a few lines, find the code by the quoted text).
 Touches: scripts/alongkit/testenv.py, .along/scripts/test.py, tests/hermetic.py, tests/test_testenv.py, tests/test_zz_hermetic_suite.py, tests/test_parallel_closeout.py, tests/test_worktree.py, tests/test_test_runner.py, tests/test_destructive_command.py, tests/test_entity_reference_integrity.py, tests/test_lint_unstaged.py, tests/test_session_records.py, tests/test_git_gate_enforcement.py, tests/test_wrap_engine_writes.py, tests/test_shell_classification.py, docs/topic--setup-and-workflow.md
 
 ## Problem & Root Cause (verified in code)
@@ -109,34 +111,90 @@ and deletes them only with `--yes`. Never matches a bare `along` name, never fol
 **Files**: `scripts/alongkit/testenv.py`, `tests/test_testenv.py`
 - `<root>/tmp` + `TMP` / `TEMP` / `TMPDIR` + `tempfile.tempdir` in `start_run`; restore previous values in
   `finish_run` for the owner (in-process callers such as conftest).
-- `RunReport`, leftovers grouping, `sweep_stale_runs`, `legacy_temp_candidates(prefixes, max_age_hours)`.
-- Tests: child process inherits the redirected temp; `finish_run` reports an `along-test-x` leftover and a legacy
-  leftover separately and removes both with the root; sweep removes an aged fake run root (mtime set back) and keeps a
-  fresh one; read-only git fixture inside the root is removed.
+- Signatures (exact):
+  `@dataclass(frozen=True) class RunReport: leftovers: List[str]; removed: bool` (leftovers are absolute paths,
+  sorted, `along-test-*` first); `finish_run(run: TestRun) -> RunReport`;
+  `sweep_stale_runs(max_age_hours: float = 24, temp_root: Optional[str] = None) -> int` (count removed; `temp_root`
+  defaults to the ORIGINAL system temp saved by `start_run` before redirection, never `<root>/tmp`);
+  `legacy_temp_candidates(prefixes: Sequence[str], max_age_hours: float = 24, temp_root: Optional[str] = None) -> List[str]`
+  (directories only, `os.path.islink` entries skipped, names equal to `along` never matched).
+- `start_run` saves the previous `TMP` / `TEMP` / `TMPDIR` / `tempfile.tempdir` values on the `TestRun`
+  (new field `saved_temp: Dict[str, Optional[str]]`, `field(default_factory=dict)`); `finish_run` restores them only
+  when `run.owner`.
+- Tests in `tests/test_testenv.py` (new class `TestTempRedirection`; each test uses its own `environ` dict and restores
+  `tempfile.tempdir` with `addCleanup`):
+  - `test_child_process_inherits_redirected_temp`: after `start_run(environ)`, `subprocess.run([sys.executable, "-c",
+    "import tempfile; print(tempfile.gettempdir())"], env=environ)` prints a path under `<root>/tmp`.
+  - `test_finish_run_reports_and_removes_leftovers`: create `<root>/tmp/along-test-x` and `<root>/tmp/legacy-y` ->
+    `report.leftovers` lists both (`along-test-x` first), `report.removed is True`, root gone.
+  - `test_finish_run_restores_temp_for_owner`: `tempfile.tempdir` equals its pre-run value after `finish_run`.
+  - `test_sweep_removes_only_aged_run_roots`: in a temp `temp_root`, two `along-test-run-*` dirs, one with
+    `os.utime` set 25 h back -> returns 1, the fresh one remains.
+  - `test_legacy_candidates_skip_links_and_bare_along`: `temp_root` with `along` (dir), `along-tlu-1` (aged),
+    `along-tlu-2` (fresh) -> returns only `along-tlu-1`.
 
 ### Step 2: Per-test API in `tests/hermetic.py`
 **Files**: `tests/hermetic.py`, `tests/test_testenv.py`
 - `TEST_PREFIX`, `rmtree`, `temp_dir`, `along_home`, `HermeticTestCase`; `make_repo_fixture(prefix="along-test-fixture-", test=None)`;
   `repo_fixture`, `installer_checkout`, `isolated_home`, `_mkdtemp_outside_repo` use `rmtree`.
-- Tests: `temp_dir` cleanup runs even when the test body raises (use a nested `unittest.TestCase` run in-process);
-  `along_home` restores `ALONG_HOME` after the test.
+- Signatures (exact): `temp_dir(test: unittest.TestCase, name: str = "") -> str`,
+  `along_home(test: unittest.TestCase, seed_from: Optional[str] = None) -> str`,
+  `make_repo_fixture(prefix: str = "along-test-fixture-", ..., test: Optional[unittest.TestCase] = None)` (keep the
+  existing parameters between `prefix` and `test` unchanged, `test` is keyword-only at the end).
+  `repo_fixture()` (line 204, `shutil.rmtree` at 215), `installer_checkout()` (line 286, rmtree at 292),
+  `isolated_home()` (line 224, `atexit.register(shutil.rmtree, raw, True)` at 230 -> `atexit.register(rmtree, raw)`),
+  `_mkdtemp_outside_repo()` (line 139, rmtree at 149) switch to `rmtree`.
+- Tests in `tests/test_testenv.py` (class `TestHermeticHelpers`):
+  - `test_temp_dir_removed_when_test_body_raises`: define an inner `unittest.TestCase` whose test calls
+    `hermetic.temp_dir(self, "x")`, stores the path, then raises; run it with `unittest.TextTestRunner(stream=io.StringIO())`
+    -> result has 1 error and the stored path no longer exists.
+  - `test_temp_dir_uses_common_prefix`: basename starts with `along-test-x-`.
+  - `test_along_home_restores_env`: inner test calls `hermetic.along_home(self)` and records `os.environ["ALONG_HOME"]`;
+    after the inner run `os.environ.get("ALONG_HOME")` equals its value before.
+  - `test_make_repo_fixture_registers_cleanup_with_test`: inner test calls `make_repo_fixture(test=self)` -> path gone
+    after the inner run.
 
 ### Step 3: Runner integration (leak check, basetemp, clean-temp flag)
 **Files**: `.along/scripts/test.py`, `tests/test_test_runner.py`
 - Use `RunReport` from `finish_run` in both runner paths; leftovers with `along-test-` fail with exit 1 and a list.
-- Remove the separate `along-pytest-` dir (lines 710-733): `--basetemp=<root>/pytest` (Order 9 already moved it).
-- Parse `--clean-temp` and `--yes` before the syntax gate; they run D6 and exit without running tests.
-- Tests: a fake leaking test module run through `test.py` exits 1 and names the leftover; `--clean-temp` without
-  `--yes` deletes nothing.
+  Exact output: `[Error] Leak check: <n> temp director(y|ies) created through tests/hermetic.py were not removed:`
+  then one `  - <basename>` line each; legacy leftovers print
+  `[Notice] <n> legacy temp director(y|ies) left by tests not yet using hermetic.temp_dir (removed with the run root): <prefixes>`.
+  The exit-1 for leftovers applies only when the tests themselves passed; a failing run keeps its own exit code.
+- `--basetemp` already lives in `<root>/pytest` after Order 9 (the `along-pytest-` `mkdtemp` at line 710 and its
+  rmtree at line ~733 were removed there); verify, do not reintroduce it.
+- Parse `--clean-temp` and `--yes` in `main()` (line 563) BEFORE the syntax gate (line 571); with `--clean-temp`
+  print `<n> director(y|ies), <size> MB` plus one path per line, delete only with `--yes`, then `sys.exit(0)`
+  without starting a run.
+- Tests in `tests/test_test_runner.py`:
+  - `test_leak_check_fails_on_hermetic_leftover`: temp module whose test creates
+    `os.path.join(tempfile.gettempdir(), "along-test-leak-x")` and does not remove it; run `test.py <module> -q` as a
+    child with `hermetic.isolated_home_env()` -> exit 1, stderr contains `Leak check` and `along-test-leak-x`.
+  - `test_leak_check_notice_for_legacy_leftover`: same with `legacy-leak-x` -> exit 0, stderr contains `[Notice]`.
+  - `test_clean_temp_without_yes_deletes_nothing`: child env with `TMP`/`TEMP`/`TMPDIR` set to a temp dir holding an
+    aged `along-tlu-old` -> exit 0, output lists it, directory still exists.
 
 ### Step 4: Migrate the measured leakers
 **Files**: the 11 test files listed in D4
 - Replace `tempfile.mkdtemp(prefix=...)` + `tearDown` `shutil.rmtree(..., ignore_errors=True)` with
   `hermetic.temp_dir(self, "<old-name>")`; keep `tearDown` only for non-filesystem teardown.
+  Verified sites (2026-12-18): `tests/test_parallel_closeout.py` mkdtemp lines 58, 199, 304, 672 and rmtree lines 67,
+  213, 309, 596, 694-695; `tests/test_destructive_command.py` 40/53 and 104/108 (keep the `os.path.realpath(...)`
+  wrapper around `temp_dir`); `tests/test_lint_unstaged.py` 52/65; `tests/test_shell_classification.py` 94/114;
+  `tests/test_worktree.py` rmtree lines 70, 83, 233, 521, 592, 615 (line 318 removes `.git/worktrees` as part of a
+  test scenario: leave it). The other files: find with `git grep -n "mkdtemp\|rmtree" <file>`.
+  For a `mkdtemp` inside a test method body (not `setUp`) wrapped in `try/finally: shutil.rmtree(...)`, replace the
+  pair with `path = hermetic.temp_dir(self, "<name>")` and drop the `finally` rmtree.
+  No assertion line changes; if a test fails after the path swap, stop and report it instead of editing the assertion.
 
 ### Step 5: Ratchet and docs
 **Files**: `tests/test_zz_hermetic_suite.py`, `docs/topic--setup-and-workflow.md`
-- `test_04_temp_cleanup_uses_hermetic_helper` with the generated legacy frozenset (D5).
+- `test_04_temp_cleanup_uses_hermetic_helper` in class `TestSuiteLeavesTheRepositoryAlone` (line 141, after `test_03`
+  at line 199) with module-level `LEGACY_RMTREE_IGNORE_ERRORS: frozenset[str]` of `tests/<file>.py` names, generated
+  once by running the same AST scan on the tree after Step 4 and pasting the sorted result. The scan flags a
+  `Call` whose func is `shutil.rmtree` or name `rmtree` with keyword `ignore_errors` truthy or a second positional
+  argument `True`. Failure text: `<file>:<line>: shutil.rmtree(..., ignore_errors=True) fails silently on Windows; use
+  hermetic.temp_dir / hermetic.rmtree`. `tests/hermetic.py` itself is not in the frozenset (it must be clean after Step 2).
 - Docs: extend Order 9's "Test isolation" section with `hermetic.temp_dir`, `HermeticTestCase`, the leak check and
   `--clean-temp`.
 
@@ -165,10 +223,42 @@ and deletes them only with `--yes`. Never matches a bare `along` name, never fol
 - `tempfile.tempdir` is process-global: in-process callers other than the runner (conftest under raw pytest) restore
   it in `finish_run`.
 
-## Open questions for the operator
-- Q1: Should legacy-prefix leftovers (not created through `hermetic.temp_dir`) also fail the run instead of a notice?
-  Proposed default: notice now; the D5 ratchet drives migration, and a later issue flips it to a failure once the
-  legacy list is empty.
-- Q2: `--clean-temp` scope: default proposed = prefixes from the suite, older than 24 h, dry-run unless `--yes`.
-- Q3: Run root name: proposed default `along-test-run-XXXX` (readable, matches REQ-3); fall back to a shorter
-  `along-t-XXXX` only if a Windows MAX_PATH failure shows up in Step 4.
+## Commands (in order)
+```bash
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_testenv.py tests/test_test_runner.py tests/test_zz_hermetic_suite.py -q
+python .along/scripts/test.py tests/test_parallel_closeout.py tests/test_worktree.py tests/test_destructive_command.py tests/test_entity_reference_integrity.py tests/test_lint_unstaged.py tests/test_session_records.py tests/test_git_gate_enforcement.py tests/test_wrap_engine_writes.py tests/test_shell_classification.py tests/test_workspace_containment.py -q
+along lint scripts/alongkit/testenv.py .along/scripts/test.py tests/hermetic.py docs/topic--setup-and-workflow.md
+along sanitize
+```
+Expected: all runs exit 0 with no `Leak check` error; no `along-test-run-*` directory remains in the system temp dir
+after each run; lint and sanitize clean. The full suite (`python .along/scripts/test.py -q`, acceptance criterion)
+is run once by the operator or CI, not as the only check.
+
+## Definition of done
+- [ ] AC "Two consecutive full runs on Windows leave no new `along*` directories in `%TEMP%`": run-root catch-all
+      (Step 1) + per-test cleanup (Steps 2, 4); operator check with two full runs and a before/after count.
+- [ ] AC "Shared cleanup helper in `tests/hermetic.py` handles read-only git objects on Windows": `hermetic.rmtree`
+      = `testenv.rmtree_robust` (Order 9), used by every helper in `tests/hermetic.py` (Step 2) and covered by
+      `test_rmtree_robust_removes_git_fixture`.
+- [ ] AC "Leak check from REQ-4 is part of the default run": `RunReport` evaluated in both runner paths for every
+      invocation (Step 3, `test_leak_check_fails_on_hermetic_leftover`).
+- [ ] AC "`python .along/scripts/test.py -q` passes".
+- [ ] Ratchet `test_04_temp_cleanup_uses_hermetic_helper` green; docs updated.
+- [ ] Child bug--test-runs-pollute-global-diagnostics is done before this parent is wrapped.
+
+## Decisions taken
+- Q1 legacy-prefix leftovers: `[Notice]` now, failure only for `along-test-*`; a later issue flips it once
+  `LEGACY_RMTREE_IGNORE_ERRORS` is empty. (default, operator may override)
+- Q2 `--clean-temp` scope: suite prefixes only, older than 24 h, dry-run unless `--yes`. (default, operator may override)
+- Q3 run root name: `along-test-run-XXXX`; shorten to `along-t-XXXX` only if a MAX_PATH failure appears in Step 4,
+  and report it. (default, operator may override)
+- Test config level (operator 2026-12-18): `tests/along-home/` is only ever a seed source (`seed_from`), never a
+  writable `ALONG_HOME`.
+
+## Do not
+- Do not edit test assertions or expected values; only temp-dir creation/removal lines change.
+- Do not delete the 11353 legacy directories from code or tests; `--clean-temp --yes` is the operator's action.
+- Do not touch the real `~/.along` or this repo's `.along/` from any test or helper.
+- Do not follow symlinks or match a bare `along` name in `--clean-temp` / `sweep_stale_runs`.
+- Do not change Order 9's public `testenv` API except the documented `finish_run` return type (`RunReport`).
+- Do not touch `tests/along-home/` (Order 16) or projections by hand.

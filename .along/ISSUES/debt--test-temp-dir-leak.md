@@ -11,7 +11,7 @@ agent: claude-code
 tags: [tests, hermetic]
 blocked_by: [bug--test-runs-pollute-global-diagnostics]
 related: [feat--repo-test-along-home]
-plan_status: approved
+plan_status: needs-approval
 ---
 
 # Test suite leaves temp fixture directories behind
