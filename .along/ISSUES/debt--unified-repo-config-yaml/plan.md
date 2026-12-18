@@ -1,6 +1,10 @@
 # Plan: Unified repository configuration (`.along/config.yaml`) and shared host/repo migration engine
 
 Execution Mode: Role-Based
+Order: 8
+Depends on: debt--compose-style-env-references (Order 7: final `${VAR}` syntax, escape-aware `has_env_ref`, `check_env_var_names` removed)
+Touches: scripts/alongkit/yamlcfg.py (new), scripts/alongkit/repoconfig.py (new), scripts/alongkit/hostconfig.py, scripts/alongkit/envcfg.py, scripts/alongkit/attribution.py, scripts/alongkit/budget.py, scripts/alongkit/entities/decisions.py, scripts/alongkit/hooks/config.py, scripts/alongkit/profiles.py, scripts/alongkit/verify.py, scripts/alongkit/repo.py, scripts/along_version_bump.py, scripts/alongkit/commands/doctor.py, scripts/alongkit/diagnostics.py, scripts/alongkit/telegram.py, scripts/alongkit/service_config.py, scripts/alongkit/commands/config.py, scripts/alongkit/orchestration_profiles.py, scripts/alongkit/telemetry/otlp.py, scripts/alongkit/webdev/config.py, scripts/along_init.py, scripts/along_hook.py, scripts/alongkit/gates.py, scripts/alongkit/lifecycle.py, scripts/migrate_protocol.py, config/along-repo-config.schema.json (new), config/along-repo-config.example.yaml (new), tests/test_repoconfig.py (new), tests/test_repoconfig_migration.py (new), tests/test_config_cli.py, existing tests that seed `.along/config.json`, docs/topic--setup-and-workflow.md, docs/topic--cli-reference.md, docs/topic--runtime-hooks-and-gates.md, docs/topic--multi-runtime-orchestration.md, docs/topic--vps-service-and-access.md, docs/topic--webdev-verification.md, skills/along-init/SKILL.md, skills/along-feedback/SKILL.md, CHANGELOG.md
+Overlap note: Orders 11 (`repo.is_intentional_subproject` caller, `gates.py`, `lifecycle.py`) and 12 (`gates.py`, `lifecycle.py`) land after this plan and rebase on it.
 
 Commit per step (engine, migration, reader switch, docs): about 20 files cross several subsystems, and a per-step commit keeps each diff reviewable and revertible.
 
@@ -153,11 +157,109 @@ Key design invariants (addressing hidden edge cases upfront):
 - Update `docs/topic--*.md` and `skills/*/SKILL.md` references from `.along/config.json` / `along.yaml` to `.along/config.yaml`; run `along kb-sync`.
 - Verify migration on a realistic fixture / clone carrying a released multi-section `.along/config.json` (`commits`, `hooks`, `verify`, `budget`, `release`, `subproject`): run `along config migrate --scope repo`, inspect `git status` and `.along/config.yaml` comments/values, check that nothing new is tracked under `.along/` besides `config.yaml` (a git-ignored `.along/.env` only when the legacy file held a literal secret; no backup), and verify rerun is a no-op.
 
+## Verified call sites and corrections (2026-12-18)
+
+Checked against the tree at commit 7a9d57ab. Where the audit table above disagrees, this list wins.
+
+- R1 `attribution.py` `allow_ai_coauthor(repo_root)` line 85 (path built at 89). Correct.
+- R2 `budget.py` `config_limits(repo_root)` line 66 (path at 70). Correct.
+- R3 STALE NAME: the function is `entities/decisions.py` `decisions_board_recent(repo_root) -> int` at line 271 (path at 276), not `_board_recent_limit`.
+- R4 `hooks/config.py` `load_config(repo_root=None) -> HooksConfig` at line 186 (path at 207), not 206.
+- R5 `profiles.py` `load_config_profile(repo_root=None)` line 74 (json at 84, yaml at 104). Correct.
+- R6 `verify.py` `load_scopes` 87, `load_policy` 128; also user-facing text `.along/config.json` at lines 4, 162, 242.
+- R7 `repo.py` `is_intentional_subproject(context_dir)` line 614 (open at 617).
+- R8 STALE NAME: there is no `_load_release_config`; the reader is inline in `along_version_bump.py` `check_ci_precondition(repo_root, head_sha=None, skip_ci=False, skip_reason=None)` at line 404 (path at 413). Extract nothing new; replace lines 413-4xx with `repoconfig.load_repo_config(repo_root).release`.
+- R9 `commands/doctor.py`: verify.scopes check at 816-826, autonomous-profile warning at 891, subproject hint text at 708 (not 771/845).
+- R10 `diagnostics.py` `ConfigManager.load_config` at line 77 (repo path at 101), not 101.
+- R11 `telegram.py` `resolve_settings` at line 142 (repo path at 172), not 172.
+- R12 `service_config.py` `_collect_config_layers` at line 707 (repo candidates 768-776, interpolation 787), `_scan_repo_security_keys` 269, `load_dotenv_vars` caller 233.
+- R13 `commands/config.py` `_load_repo_yaml` 198, `_save_repo_yaml` 215, `_handle_migrate` 484, parser `migrate` subcommand 62-63.
+- R14 `orchestration_profiles.py` candidates 822-828. Correct.
+- R15 `telemetry/otlp.py` `_read_repo_telemetry_section` 56 (candidates 61-62). Correct.
+- R16 `webdev/config.py` `load_config` 156 (root `along.yaml` at 173-176, `ALONG_CONFIG_FILENAME` 13). Correct.
+- Error/help texts naming `.along/config.json`: `gates.py` 116, 140, 178, 400; `lifecycle.py` 248; `along_hook.py` 229; `attribution.py` 20, 86; `budget.py` 67; `hooks/config.py` 35; `profiles.py` 11, 75; `service_config.py` 6; `entities/decisions.py` 266.
+- `envcfg.load_dotenv_vars` (line 56): today reads `<root>/.env` (line 74) then `<root>/.along/.env` (75), then `extra_dirs`; it does NOT read the host `.env`. New body (exact): `merged = parse_env_file(os.path.join(repo.global_along_dir(), ".env"))` (lowest), then `<root>/.along/.env`, then `extra_dirs` in the existing order. `<root>` stays in `base_canon_dirs` so an `extra_dirs` entry equal to the repo root is still skipped (root `.env` never read). `load_env_vars` (95) is unchanged apart from its docstring. Docstrings of both functions list the new precedence.
+- Host dir helper: `repo.global_along_dir()` (repo.py:67, honours `ALONG_HOME`).
+- Shared helpers to move from `hostconfig.py` into `yamlcfg.py`: `MigrationResult` 215, `_to_plain` 226, `_deep_merge_dicts` 237, `check_secrets` 257, `_parse_yaml_cached` 667, `_extract_legacy_secrets_to_env` 916 (renamed `extract_secrets_to_env`), `edit_host_config` 1267 core (generic `edit_yaml_config(path, mutator)`). `hostconfig.py` re-exports every moved public name and keeps thin private aliases (`_to_plain = yamlcfg.to_plain`, etc.) so `tests/test_hostconfig*.py` pass unchanged.
+- Git-ignore of `.along/.env`: this repo's `.gitignore` line 8 (`.env`) already ignores it. Add `yamlcfg.ensure_env_ignored(repo_root) -> bool`: runs `git -C <root> check-ignore -q .along/.env`; on exit 1 appends the line `.env` to `<root>/.along/.gitignore` (create the file if absent, append only if no line equals `.env`), re-checks, returns True when ignored. `along_init.scaffold_state_dir` (along_init.py:219) and `migrate_repo_config` call it; outside a git work tree it returns True (nothing to track).
+
+## Tests (hermetic: `tmp_path` repos created with `git init` inside the temp dir, `ALONG_HOME` set to a second temp dir via `monkeypatch.setenv`; never the real `~/.along` or this repo's `.along/`)
+
+`tests/test_repoconfig.py` (new):
+- `test_absent_config_fast_path`: no `.along/config.yaml`, no legacy file -> `RepoConfig.source == "absent"`, `warnings == []`; after `monkeypatch.setattr(yamlcfg, "_yaml_imported", False)` the call leaves `yamlcfg._yaml_imported is False` (module flag set to True by the single function that imports ruamel, `yamlcfg._require_yaml()`).
+- `test_reads_yaml_sections`: yaml with `hooks.mode: shadow`, `verify.tests: none`, `subproject.intentional: true`, `commits.allow_ai_coauthor: true` -> fields populated.
+- `test_unmigrated_legacy_json_read_in_memory`: only `.along/config.json` -> `source == "legacy-unmigrated"`, values visible, warning text starts with `Legacy repo config '.along/config.json' is deprecated`, and the file tree is unchanged (no `.along/config.yaml` written).
+- `test_stale_legacy_alongside_yaml_warns`: both present -> yaml values win, warning names the legacy file.
+- `test_forbidden_security_keys_refused`: `bot_token`, `operators`, `write_roots`, `profile: autonomous` each produce an entry in `security_violations` and are absent from the effective sections.
+- `test_literal_secret_refused_reference_accepted`: `telemetry.openobserve.auth: "abc"` -> violation; `"${OO_AUTH}"` -> accepted and interpolated from `.along/.env`.
+- `test_variable_precedence`: same var in process env, `.along/.env`, `$ALONG_HOME/.env` and root `.env` -> process env wins; without it `.along/.env`; without that host; root `.env` alone -> not seen.
+- `test_webdev_services_env_preserved`: `webdev.services.api.env.X: "${Y}"` kept literal.
+- `test_validate_repo_config_schema`: unknown top-level key -> one error; every key of the example yaml validates.
+- `test_edit_repo_config_preserves_comments`: `edit_repo_config(root, mutator)` setting `runtime: codex` keeps the header comment.
+
+`tests/test_repoconfig_migration.py` (new):
+- `test_migrate_fresh_repo_noop`: no legacy -> `status == "noop"`, nothing written.
+- `test_migrate_released_json`: multi-section `.along/config.json` (`commits`, `hooks`, `verify`, `budget`, `release`, `subproject`) -> `.along/config.yaml` with same values and the example header comment, legacy file removed, no `.migration-backup` dir inside the repo.
+- `test_migrate_flat_feedback_keys`: `telemetry_enabled`, `auto_redact_secrets`, `default_transport`, `transports` mapped to `telemetry.*` / `feedback.*`.
+- `test_migrate_merge_order`: `along.json` + `along.yaml` + `.along/config.json` with conflicting `runtime` -> `.along/config.json` wins.
+- `test_migrate_both_present_stale_legacy`: returns `status == "stale-legacy"`, `.along/config.yaml` byte-identical.
+- `test_migrate_rerun_noop`: second run `status == "noop"`.
+- `test_migrate_literal_secret_to_along_env`: legacy `transports.webhook.token: "lit"` -> `.along/.env` holds it, config has `${...}`, `git check-ignore .along/.env` exit 0.
+- `test_migrate_refuses_when_env_not_ignorable`: `.along/.gitignore` contains `!.env` -> migration raises `RepoConfigError` and writes nothing.
+- `test_migrate_strips_forbidden_keys_with_warning`.
+- `test_dry_run_writes_nothing`.
+- `test_config_migrate_cli_scope_repo` and `test_config_migrate_cli_default_scope_host_json_unchanged` (via `commands.config` handler, `capsys`).
+
+Existing tests that seed `.along/config.json` switch to `.along/config.yaml`; find them with `git grep -l "config.json" tests/` and change only the seeding lines.
+
+## Commands (in order)
+
+```bash
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_repoconfig.py tests/test_repoconfig_migration.py -q
+# expect: all pass
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_hostconfig.py tests/test_hostconfig_migration.py tests/test_config_cli.py -q
+# expect: all pass, hostconfig tests unchanged
+ALONG_TEST_MODE=affected python .along/scripts/test.py $(git grep -l -e "config.json" -e "along.yaml" -- tests/) -q
+# expect: all pass
+git grep -n -e '"config.json"' -e '"config.yml"' -e '"along.json"' -e '"along.yaml"' -- scripts/
+# expect: hits only in scripts/alongkit/yamlcfg.py (LEGACY_REPO_FILES), scripts/alongkit/hostconfig.py (host legacy json), scripts/migrate_protocol.py
+python scripts/along_kb_sync.py --check
+# expect: exit 0
+along lint scripts config docs skills tests
+# expect: exit 0
+along sanitize
+# expect: no findings
+python .along/scripts/test.py -q
+# expect: green (full suite last, never the only check)
+```
+
+## Definition of done
+- [ ] AC1 "One repo loader; grep shows no reader of `.along/config.json`, `along.json` or `along.yaml` outside the migration code": the `git grep` above matches only migration modules; R1-R16 call `repoconfig.load_repo_config`.
+- [ ] AC2 "One migration module serves host and repo; hermetic tests (fresh, released JSON, both present, rerun no-op)": `yamlcfg.py` used by `hostconfig.py` and `repoconfig.py`; `test_migrate_fresh_repo_noop`, `test_migrate_released_json`, `test_migrate_both_present_stale_legacy`, `test_migrate_rerun_noop` pass.
+- [ ] AC3 "`along config set --scope repo`, hook modes and verify policy read and write the same file": `commands/config.py` uses `repoconfig.edit_repo_config`; `hooks/config.load_config` and `verify.load_policy` read `.along/config.yaml`; `test_edit_repo_config_preserves_comments` and `test_reads_yaml_sections` pass.
+- [ ] AC4 "Migration checked on a repository that has a released `.along/config.json`": Step 4 run on a temp clone of a repo carrying a released `.along/config.json` (or the `test_migrate_released_json` fixture when no such clone is available), `git status` shows only `.along/config.yaml` added and the legacy file deleted; rerun no-op. Result recorded in the wrap summary.
+- [ ] AC5 "Automated tests passing": commands above all green.
+
+## Decisions taken
+- D1 Repo values file: `.along/.env` (git-ignored), per the operator rule of 2026-12-18 (one `config.yaml` + `.env` pair per level). The "Review revision (2026-12-17)" note below that says "No `.along/.env`" is SUPERSEDED by the body and by that rule; the executor follows the body.
+- D2 `along config migrate` without `--scope`: `host` (exact current JSON output keys kept); `--scope repo` and `--scope all` are opt-in. (default, operator may override)
+- D3 Variable precedence: process env > `extra_dirs` `.env` (config-file directory) > `.along/.env` > `~/.along/.env`; root `<repo>/.env` never read. `extra_dirs` stays as today because removing it is outside this ticket. (default, operator may override)
+- D4 `.along/.env` ignore entry goes into `.along/.gitignore` (not the root `.gitignore`), only when `git check-ignore` says it is not already ignored. (default, operator may override)
+- D5 `along doctor --fix` runs `migrate_repo_config` only inside an Along-initialized repo and prints the `MigrationResult` lines; plain `along doctor` and hooks never write. (default, operator may override)
+- D6 Root `.env` variable referenced by `.along/config.yaml`: doctor prints `[WARN] <VAR> is defined only in <repo>/.env, which Along no longer reads; move it to .along/.env`. (default, operator may override)
+
+## Do not
+- Do not write or delete files from `repoconfig.load_repo_config` or from any hook/gate path.
+- Do not change `.along/config.json` handling in Orders 9-12 files beyond the reader switch listed here (their own plans rebase on this one).
+- Do not change the Compose interpolation rules (Order 7 owns `envcfg` parsing); here only `load_dotenv_vars` precedence changes.
+- Do not add a migration backup inside the repository; git history is the backup.
+- Do not commit `.along/.env` or any literal secret; do not edit ADRs by hand (record the new ADR via `/along-decision-sync`).
+- Do not hand-edit projections (`ISSUES.md`, `DECISIONS.md`, `CONSTRAINTS.md`, `docs/INDEX.md`).
+- Do not edit unrelated tests to make them pass; existing tests change only their config seeding.
+- Do not touch the real `~/.along` in tests.
+
 ## Verification Plan
-- `python .along/scripts/test.py tests/test_repoconfig.py tests/test_repoconfig_migration.py tests/test_hostconfig.py tests/test_hostconfig_migration.py tests/test_config_cli.py -q`
-- `python .along/scripts/test.py -q`
-- Grep check (Acceptance Criteria 1): verify zero occurrences of `"config.json"`, `"config.yml"`, `"along.json"`, `"along.yaml"` as repo config file paths in `scripts/` outside `yamlcfg.py` / `hostconfig.py` migration code.
-- `python scripts/along_kb_sync.py --check`, `along sanitize`, `along lint`.
+- See "Commands (in order)" above.
 
 ## Requirement -> Step map
 | Requirement | Steps |
@@ -181,7 +283,7 @@ Reason: operator review: no .along/.env, secrets only on host, no in-repo backup
 
 ## Review revision (2026-12-17)
 
-Changes made in the body above after operator review:
-- No `.along/.env`: settings and secret values live on the host (`~/.along/config.yaml`, `~/.along/.env`). A literal secret found in a legacy repo file moves to `~/.along/.env` via the host extractor; the repo config keeps `${NAME}`. The only repo-local `.env` is the test config one (`feat--repo-test-along-home`), out of scope here.
+Changes made in the body above after operator review (the first bullet is SUPERSEDED by the operator rule of 2026-12-18 and by the body: repo values live in git-ignored `.along/.env`; see Decisions taken D1):
+- (superseded) No `.along/.env`: settings and secret values live on the host (`~/.along/config.yaml`, `~/.along/.env`). A literal secret found in a legacy repo file moves to `~/.along/.env` via the host extractor; the repo config keeps `${NAME}`. The only repo-local `.env` is the test config one (`feat--repo-test-along-home`), out of scope here.
 - No repo migration backup inside the repository: the sources are tracked, git history is the backup. No new ignore entries.
 - Commit per step; R2 (`budget.py`) is a plain reader switch because `debt--issues-md-budget-overflow` lands first without a config key.

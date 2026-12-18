@@ -11,7 +11,7 @@ agent: claude-code
 tags: [config, migration, repo-config]
 blocked_by: [debt--compose-style-env-references]
 related: [debt--unified-host-config-yaml, debt--compose-style-env-references]
-plan_status: approved
+plan_status: needs-approval
 ---
 
 # One repo config file: .along/config.yaml, one migration shared with host
