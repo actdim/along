@@ -11,7 +11,7 @@ agent: claude-code
 tags: [history, changelog, journal, protocol]
 blocked_by: []
 related: []
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Typed, classified and derived change journal (HISTORY, CHANGELOG)
