@@ -614,8 +614,8 @@ class TestLifecycleWrap(unittest.TestCase):
 
     def test_17_wrap_docs_only_with_session_ledger_skips_test_gate(self):
         """[bug--wrap-docs-only-test-skip] REQ-1: docs-only changes in session ledger skip wrap test gate."""
-        textio.write_text(os.path.join(self.root, ".along", "config.json"),
-                          json.dumps({"verify": {"tests": "required"}}))
+        textio.write_text(os.path.join(self.root, ".along", "config.yaml"),
+                          "version: 1\nverify:\n  tests: required\n")
         session.append_event(self.root, "fixture-sample-task", "sess-1", "edit", "docs/topic--architecture.md")
 
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
@@ -639,8 +639,8 @@ class TestLifecycleWrap(unittest.TestCase):
         proc.run_capture(["git", "add", "-A"], cwd=self.root)
         proc.run_capture(["git", "commit", "-q", "-m", "init"], cwd=self.root)
 
-        textio.write_text(os.path.join(self.root, ".along", "config.json"),
-                          json.dumps({"verify": {"tests": "required"}}))
+        textio.write_text(os.path.join(self.root, ".along", "config.yaml"),
+                          "version: 1\nverify:\n  tests: required\n")
         textio.write_text(os.path.join(self.root, "docs", "topic--architecture.md"),
                           "Updated doc content.\n")
 
@@ -659,8 +659,8 @@ class TestLifecycleWrap(unittest.TestCase):
 
     def test_19_wrap_with_source_change_runs_and_fails_test_gate(self):
         """[bug--wrap-docs-only-test-skip] REQ-1: source changes still run and fail on test gate."""
-        textio.write_text(os.path.join(self.root, ".along", "config.json"),
-                          json.dumps({"verify": {"tests": "required"}}))
+        textio.write_text(os.path.join(self.root, ".along", "config.yaml"),
+                          "version: 1\nverify:\n  tests: required\n")
         session.append_event(self.root, "fixture-sample-task", "sess-1", "edit", "src/index.ts")
 
         with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
@@ -678,8 +678,8 @@ class TestLifecycleWrap(unittest.TestCase):
 
     def test_20_wrap_with_unknown_changes_keeps_test_gate(self):
         """[bug--wrap-docs-only-test-skip] REQ-3: unknown changes keep the test gate."""
-        textio.write_text(os.path.join(self.root, ".along", "config.json"),
-                          json.dumps({"verify": {"tests": "required"}}))
+        textio.write_text(os.path.join(self.root, ".along", "config.yaml"),
+                          "version: 1\nverify:\n  tests: required\n")
         # Not a git repo and no ledger events
         with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
             code = lifecycle.execute_wrap(
@@ -696,8 +696,8 @@ class TestLifecycleWrap(unittest.TestCase):
 
     def test_21_wrap_nested_along_skips_test_gate(self):
         """[bug--wrap-docs-only-test-skip] REQ-2: nested .along skips test gate."""
-        textio.write_text(os.path.join(self.root, ".along", "config.json"),
-                          json.dumps({"verify": {"tests": "required"}}))
+        textio.write_text(os.path.join(self.root, ".along", "config.yaml"),
+                          "version: 1\nverify:\n  tests: required\n")
         session.append_event(self.root, "fixture-sample-task", "sess-1", "edit",
                              "packages/webmold/.along/ISSUES.md")
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
@@ -714,8 +714,8 @@ class TestLifecycleWrap(unittest.TestCase):
 
     def test_22_wrap_nested_along_scripts_runs_and_fails_test_gate(self):
         """[bug--wrap-docs-only-test-skip] REQ-2: nested .along/scripts/ is not state and runs test gate."""
-        textio.write_text(os.path.join(self.root, ".along", "config.json"),
-                          json.dumps({"verify": {"tests": "required"}}))
+        textio.write_text(os.path.join(self.root, ".along", "config.yaml"),
+                          "version: 1\nverify:\n  tests: required\n")
         session.append_event(self.root, "fixture-sample-task", "sess-1", "edit",
                              "packages/webmold/.along/scripts/test.py")
         with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:

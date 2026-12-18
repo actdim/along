@@ -22,11 +22,11 @@ python .along/scripts/test.py
 
 ## Effective Policy and Scoping Flags
 
-By default, `along test` runs under the **effective verify policy** of the bound issue (approved plan snapshot > repository `.along/config.json`).
+By default, `along test` runs under the **effective verify policy** of the bound issue (approved plan snapshot > repository `.along/config.yaml`).
 Override flags:
 - `--full`: Force running the full test suite.
 - `--affected`: Run tests for files modified in the active session or working tree.
-- `--scope <name>`: Run a named test scope declared in `.along/config.json` under `verify.scopes`.
+- `--scope <name>`: Run a named test scope declared in `.along/config.yaml` under `verify.scopes`.
 
 ## Runner Contract
 

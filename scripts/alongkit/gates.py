@@ -113,7 +113,7 @@ def test_gate_abort_reason(outcome: str) -> str:
     return {
         TESTS_MISCONFIGURED: "the test hook is misconfigured (see above)",
         TESTS_NONE_EXECUTED: "the test run executed no tests (see above)",
-        TESTS_POLICY_INVALID: "the verify policy in .along/config.json is invalid (see above)",
+        TESTS_POLICY_INVALID: "the verify policy in .along/config.yaml is invalid (see above)",
     }.get(outcome, "automated tests failed")
 
 
@@ -137,7 +137,7 @@ def run_test_gate(repo_root: str, label: str = "Quality Gate",
             issue_type = iss.get("type") or (iss.get("frontmatter") or {}).get("type")
     problems = verify.policy_problems(repo_root, policy, issue_type=issue_type)
     if problems:
-        source_desc = f"issue {slug}" if policy.source == "issue" else ".along/config.json"
+        source_desc = f"issue {slug}" if policy.source == "issue" else ".along/config.yaml"
         print(f"[Error] {label}: invalid verify policy in {source_desc}:\n"
               + "\n".join(f"  - {p}" for p in problems), file=sys.stderr)
         return TESTS_POLICY_INVALID
@@ -175,7 +175,7 @@ def run_test_gate(repo_root: str, label: str = "Quality Gate",
             return TESTS_MISCONFIGURED
         print(f"[Warning] {label}: tests are not configured (.along/scripts/test.py is the "
               "unconfigured placeholder); nothing was verified. Declare verify.tests in "
-              ".along/config.json.", file=sys.stderr)
+              ".along/config.yaml.", file=sys.stderr)
         return TESTS_SKIPPED
 
     # [feat--parallel-session-closeout] REQ-8: one run per completion; a green run on the
@@ -397,7 +397,7 @@ def entity_integrity_gate(repo_root: str, label: str = "Quality Gate") -> bool:
     """[gate: entity-reference-integrity] for the wrap and projection-sync stages.
 
     Dangling references and schema / enum violations the current change introduces fail
-    the gate in `enforce` mode; in `shadow` mode (`.along/config.json` hooks mode or gate
+    the gate in `enforce` mode; in `shadow` mode (`.along/config.yaml` hooks mode or gate
     override) they are reported and the caller proceeds. Problems already present at
     `HEAD` are printed as a warning and never fail it. True when the caller may proceed.
     """

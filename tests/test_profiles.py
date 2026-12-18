@@ -69,24 +69,24 @@ class TestProfileResolutionHierarchy(unittest.TestCase):
         self.assertEqual(profiles.resolve_active_profile(self.root, session_key=KEY), "standard")
 
     def test_config_json_top_level_profile(self):
-        config_path = os.path.join(self.root, ".along", "config.json")
-        textio.write_text(config_path, json.dumps({"profile": "light"}))
+        config_path = os.path.join(self.root, ".along", "config.yaml")
+        textio.write_text(config_path, "version: 1\nprofile: light\n")
 
         prof, source = profiles.resolve_active_profile_with_source(self.root, session_key=KEY)
         self.assertEqual(prof, "light")
         self.assertEqual(source, profiles.SOURCE_CONFIG)
 
     def test_config_json_nested_hooks_profile(self):
-        config_path = os.path.join(self.root, ".along", "config.json")
-        textio.write_text(config_path, json.dumps({"hooks": {"profile": "strict"}}))
+        config_path = os.path.join(self.root, ".along", "config.yaml")
+        textio.write_text(config_path, "version: 1\nhooks:\n  profile: strict\n")
 
         prof, source = profiles.resolve_active_profile_with_source(self.root, session_key=KEY)
         self.assertEqual(prof, "strict")
         self.assertEqual(source, profiles.SOURCE_CONFIG)
 
     def test_env_var_overrides_config(self):
-        config_path = os.path.join(self.root, ".along", "config.json")
-        textio.write_text(config_path, json.dumps({"profile": "light"}))
+        config_path = os.path.join(self.root, ".along", "config.yaml")
+        textio.write_text(config_path, "version: 1\nprofile: light\n")
 
         with mock.patch.dict(os.environ, {"ALONG_PROFILE": "strict"}):
             prof, source = profiles.resolve_active_profile_with_source(self.root, session_key=KEY)
@@ -94,8 +94,8 @@ class TestProfileResolutionHierarchy(unittest.TestCase):
             self.assertEqual(source, profiles.SOURCE_ENV)
 
     def test_session_binding_overrides_env_and_config(self):
-        config_path = os.path.join(self.root, ".along", "config.json")
-        textio.write_text(config_path, json.dumps({"profile": "strict"}))
+        config_path = os.path.join(self.root, ".along", "config.yaml")
+        textio.write_text(config_path, "version: 1\nprofile: strict\n")
 
         # Bind session with profile 'light'
         session.init_session(self.root, "my-issue", profile="light")

@@ -152,7 +152,9 @@ class TestOrchestrationProfiles(unittest.TestCase):
         self.assertIn("team-loop", names)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            env_file = os.path.join(tmpdir, ".env")
+            along_dir = os.path.join(tmpdir, ".along")
+            os.makedirs(along_dir, exist_ok=True)
+            env_file = os.path.join(along_dir, ".env")
             with open(env_file, "w", encoding="utf-8") as fh:
                 fh.write("ALONG_PIPELINE_RUNTIME=opencode\n")
 

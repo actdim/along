@@ -89,22 +89,29 @@ def parse_env_file(path: str) -> Dict[str, str]:
 def load_dotenv_vars(
     repo_root: Optional[str] = None,
     extra_dirs: Sequence[str] = (),
+    *,
+    global_dir: Optional[str] = None,
 ) -> Dict[str, str]:
     """Load .env files only (without os.environ), ordered lowest to highest precedence.
 
     Precedence (highest to lowest):
-      1. extra_dirs (highest priority first, skipping duplicates of repo_root/.along)
+      1. extra_dirs (highest priority first, skipping duplicates of repo_root/.along and repo_root)
       2. <repo_root>/.along/.env
-      3. <repo_root>/.env
+      3. host <global_dir>/.env (defaults to ~/.along/.env via repo.global_along_dir(); "" skips host)
+
+    The repository root `<repo_root>/.env` belongs to the project itself and is never read.
     """
     merged: Dict[str, str] = {}
     base_canon_dirs: list[str] = []
+
+    host_dir = repo.global_along_dir() if global_dir is None else global_dir
+    if host_dir:
+        merged.update(parse_env_file(os.path.join(host_dir, ".env")))
 
     if repo_root:
         root_abs = repo.canonical_path(repo_root)
         along_dir = repo.canonical_path(repo.state_dir(root_abs))
         base_canon_dirs.extend([root_abs, along_dir])
-        merged.update(parse_env_file(os.path.join(root_abs, ".env")))
         merged.update(parse_env_file(os.path.join(along_dir, ".env")))
 
     seen_extra: set[str] = {os.path.normcase(p) for p in base_canon_dirs if p}
@@ -129,6 +136,8 @@ def load_env_vars(
     repo_root: Optional[str] = None,
     extra_dirs: Sequence[str] = (),
     environ: Optional[Mapping[str, str]] = None,
+    *,
+    global_dir: Optional[str] = None,
 ) -> Dict[str, str]:
     """Load merged environment variables in canonical precedence order.
 
@@ -136,9 +145,11 @@ def load_env_vars(
       1. environ (defaults to os.environ)
       2. closest directory .env via extra_dirs (ordered highest priority first)
       3. <repo_root>/.along/.env
-      4. <repo_root>/.env
+      4. host <global_dir>/.env (defaults to ~/.along/.env via repo.global_along_dir())
+
+    The repository root `<repo_root>/.env` is never read.
     """
-    merged = load_dotenv_vars(repo_root=repo_root, extra_dirs=extra_dirs)
+    merged = load_dotenv_vars(repo_root=repo_root, extra_dirs=extra_dirs, global_dir=global_dir)
     env_source = os.environ if environ is None else environ
     for k, v in env_source.items():
         merged[str(k)] = str(v)

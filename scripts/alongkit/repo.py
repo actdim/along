@@ -612,13 +612,12 @@ def monorepo_root_markers(path: str) -> List[str]:
 
 
 def is_intentional_subproject(context_dir: str) -> bool:
-    """`<context>/.along/config.json` declares `"subproject": {"intentional": true}`."""
+    """`<context>/.along/config.yaml` declares `subproject: { intentional: true }`."""
+    from . import repoconfig
     try:
-        with open(os.path.join(context_dir, STATE_DIR, "config.json"), "r", encoding="utf-8") as handle:
-            data = json.load(handle)
+        sub = repoconfig.load_repo_config(context_dir).subproject
     except (OSError, ValueError):
         return False
-    sub = data.get("subproject") if isinstance(data, dict) else None
     return isinstance(sub, dict) and sub.get("intentional") is True
 
 

@@ -3,7 +3,7 @@
 
 Enforces the strict trust boundary between repository-tracked operational defaults
 and host-external security policy & secrets:
-- Layer 1 (Repo-tracked `.along/config.yaml` / `.along/config.json`):
+- Layer 1 (Repo-tracked `.along/config.yaml` via `alongkit.repoconfig`):
   Loads non-secret operational defaults (`runtime`, `model`, `effort`, `concurrency`,
   `worktree`, `poll_interval`, `max_command_age`, `conflict_window`) with Compose `${...}`
   interpolation via `alongkit.envcfg`. Security keys (`operators`, `cookie_secret`,
@@ -228,10 +228,15 @@ def load_service_env(
       2. `<global_dir>/.env` (host-external secrets)
       3. `extra_dirs` `.env`
       4. `<repo_root>/.along/.env`
-      5. `<repo_root>/.env`
+
+    The repository root `<repo_root>/.env` is never read.
     """
-    merged = envcfg.load_dotenv_vars(repo_root=repo_root, extra_dirs=extra_dirs)
     resolved_global = resolve_global_dir(environ=environ, global_dir=global_dir)
+    merged = envcfg.load_dotenv_vars(
+        repo_root=repo_root,
+        extra_dirs=extra_dirs,
+        global_dir=resolved_global or "",
+    )
     if resolved_global:
         merged.update(envcfg.parse_env_file(os.path.join(resolved_global, ".env")))
     env_source = os.environ if environ is None else environ
@@ -767,27 +772,18 @@ def _collect_config_layers(
         interp = envcfg.interpolate_data(raw_data, env_map, preserve_paths=(), source=opath)
         host_override_entries.append((opath, interp))
 
-    state_dir = repo.state_dir(root)
-    repo_candidates = [
-        os.path.join(root, "along.json"),
-        os.path.join(root, "along.yaml"),
-        os.path.join(state_dir, "config.json"),
-        os.path.join(state_dir, "config.yaml"),
-        os.path.join(state_dir, "config.yml"),
-    ]
+    from . import repoconfig
     repo_entries: List[Tuple[str, str, Dict[str, Any]]] = []
-    for rpath in repo_candidates:
-        if not os.path.isfile(rpath):
-            continue
-        try:
-            raw_repo = _parse_config_file(rpath)
-        except ValueError as exc:
-            warnings.append(str(exc))
-            continue
-        rel_label = repo.canonical_relpath(rpath, root).replace("\\", "/")
-        interp_repo = envcfg.interpolate_data(raw_repo, env_map, preserve_paths=(), source=rel_label)
-        _scan_repo_security_keys(interp_repo, rel_label, warnings)
-        repo_entries.append((rpath, rel_label, interp_repo))
+    try:
+        rcfg = repoconfig.load_repo_config(root, environ=environ, global_dir=resolved_global)
+    except (repoconfig.RepoConfigError, ValueError, OSError) as exc:
+        warnings.append(str(exc))
+    else:
+        warnings.extend(rcfg.warnings)
+        warnings.extend(rcfg.security_violations)
+        if rcfg.source != "absent" and rcfg.path:
+            rel_label = repo.canonical_relpath(rcfg.path, root).replace("\\", "/")
+            repo_entries.append((rcfg.path, rel_label, dict(rcfg.raw)))
 
     return root, resolved_global, env_map, host_config_entries, host_override_entries, repo_entries, warnings
 

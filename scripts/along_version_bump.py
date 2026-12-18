@@ -408,19 +408,17 @@ def check_ci_precondition(repo_root, head_sha=None, skip_ci=False, skip_reason=N
     REQ-2: Green -> proceed; failed -> abort with run URL; pending/missing -> abort with hint,
            unless --skip-ci with a reason is given.
     REQ-3: No gh, no remote, or no workflow files in .github/workflows/ -> warning, not a block.
-    REQ-4: .along/config.json support: `release.require_ci` (bool) and `release.ci_workflow` (str).
+    REQ-4: .along/config.yaml support: `release.require_ci` (bool) and `release.ci_workflow` (str).
     """
-    config_path = os.path.join(repo.state_dir(repo_root), "config.json")
+    from alongkit import repoconfig
+
     release_cfg = {}
-    if os.path.isfile(config_path):
-        try:
-            data = json.loads(textio.read_text(config_path, strict=False))
-            if isinstance(data, dict):
-                cfg_val = data.get("release")
-                if isinstance(cfg_val, dict):
-                    release_cfg = cfg_val
-        except (OSError, ValueError):
-            pass
+    try:
+        cfg_val = repoconfig.load_repo_config(repo_root).release
+        if isinstance(cfg_val, dict):
+            release_cfg = cfg_val
+    except (OSError, ValueError):
+        pass
 
     if release_cfg.get("require_ci") is False:
         return

@@ -47,18 +47,18 @@ class TestTelegramResolution(unittest.TestCase):
             )
         hcfg = hostconfig.load_host_config(global_dir=self.along_home, environ={})
 
-        # 2. Local repo config
-        local_cfg = os.path.join(self.repo_dir, ".along", "config.json")
+        # 2. Local repo config (host-only bot_token and chat_id are forbidden and refused in repo config)
+        local_cfg = os.path.join(self.repo_dir, ".along", "config.yaml")
         with open(local_cfg, "w", encoding="utf-8") as f:
-            json.dump({
-                "transports": {
-                    "telegram": {
-                        "bot_token": "token-B",
-                        "chat_id": "2",
-                        "enabled": False,
-                    }
-                }
-            }, f)
+            f.write(
+                "version: 1\n"
+                "feedback:\n"
+                "  transports:\n"
+                "    telegram:\n"
+                '      bot_token: "token-B"\n'
+                '      chat_id: "2"\n'
+                "      enabled: false\n"
+            )
 
         # 3. Environment overrides
         environ = {
@@ -73,7 +73,7 @@ class TestTelegramResolution(unittest.TestCase):
         )
 
         self.assertEqual(settings.bot_token, "token-C")
-        self.assertEqual(settings.chat_ids, ["1", "2", "3", "4"])
+        self.assertEqual(settings.chat_ids, ["1", "3", "4"])
         self.assertEqual(settings.primary_chat_id, "3")
         self.assertTrue(settings.enabled)
 

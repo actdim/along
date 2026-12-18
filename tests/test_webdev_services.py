@@ -244,7 +244,9 @@ class TestWebdevServicesLifecycle(unittest.TestCase):
         self.assertEqual(masked["PLAIN"], "ok")
 
     def test_service_command_interpolated(self):
-        with open(os.path.join(self.temp_repo, ".env"), "w", encoding="utf-8") as f:
+        along_dir = os.path.join(self.temp_repo, ".along")
+        os.makedirs(along_dir, exist_ok=True)
+        with open(os.path.join(along_dir, ".env"), "w", encoding="utf-8") as f:
             f.write("SVC_PORT=8123\nSVC_DIR=backend\n")
         raw_cfg = {
             "services": {

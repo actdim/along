@@ -8,7 +8,7 @@ updated: 2026-11-25
 tags: [migrations, upgrade, protocol, changelog, versioning, data-safety]
 sources:
   - path: scripts/migrate_protocol.py
-    hash: "af9deaf3a53ad3a2b9dff96fdd7e48d585495ff0473c03c35cd64b9705a35598"
+    hash: "d384476f79ba74ac2d3c6ee4cccd3c19879531563afa91892c6f01d45b301d19"
 ---
 
 # Protocol & Repository Migrations Guide
@@ -152,4 +152,9 @@ fails if the engine calls `shutil.move`, `os.remove` or their neighbours directl
 - Relocates the managed protocol reference out of `docs/topic--along-protocol.md` into `.along/PROTOCOL.md` (`step_relocate_protocol_reference`) so internal protocol prose does not leak into `docs/INDEX.md` or static site exports (`bug--protocol-leaks-into-docs`).
 - If `docs/topic--along-protocol.md` carries Along's managed marker, it is discarded and regenerated at `.along/PROTOCOL.md` for the active gate strictness profile; a hand-edited file without the marker is left untouched with a warning.
 - Runs as a standalone heal pass (`legacy_protocol_reference_exists`) even on an up-to-date repository.
+
+### Unified Repository Configuration `.along/config.yaml` (Step 18)
+- Migrates legacy repository configuration files (`along.json`, `along.yaml`, `along.yml`, `.along/config.json`, `.along/config.yml`, discovered via `alongkit.yamlcfg.find_legacy_repo_files`) into tracked `.along/config.yaml` (`step_migrate_repo_config`, calling `alongkit.repoconfig.migrate_repo_config`).
+- Shares the transactional multi-source engine (`alongkit.yamlcfg.migrate_legacy_files`) with host config migration, with no in-repo backup copy (git history is the backup). Literal secrets move to git-ignored `.along/.env` (refusing to write if not ignorable); forbidden host-only keys are stripped with warnings.
+- Runs as a standalone heal pass on up-to-date repositories, and respects `--dry-run`. If `.along/config.yaml` already exists alongside stale legacy files, leaves `.along/config.yaml` untouched and warns.
 

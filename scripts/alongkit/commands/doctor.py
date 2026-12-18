@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .. import entities, frontmatter, lifecycle, proc, repo, session, textio
 
 
-def _doctor_runtime_checks(repo_root: str, errors: int, warnings: int) -> Tuple[int, int]:
+def _doctor_runtime_checks(repo_root: str, errors: int, warnings: int, *, fix: bool = False) -> Tuple[int, int]:
     """Runtime section of along doctor: who runs, what is enforced, environment hazards."""
     from alongkit import runtime
 
@@ -180,6 +180,7 @@ def _doctor_runtime_checks(repo_root: str, errors: int, warnings: int) -> Tuple[
 
     from alongkit import hostconfig, service_config
     errors, warnings = _doctor_host_config_checks(errors, warnings)
+    errors, warnings = _doctor_repo_config_checks(repo_root, errors, warnings, fix=fix)
     errors = _doctor_legacy_env_refs_checks(repo_root, errors)
 
     print("\n--- Execution runtime ---")
@@ -274,6 +275,74 @@ def _doctor_host_config_checks(errors: int, warnings: int) -> Tuple[int, int]:
     return errors, warnings
 
 
+def _doctor_repo_config_checks(
+    repo_root: str,
+    errors: int,
+    warnings: int,
+    *,
+    fix: bool = False,
+) -> Tuple[int, int]:
+    """Validate `.along/config.yaml`, security boundaries, `.along/.env` safety, and legacy repo files."""
+    from alongkit import repoconfig, yamlcfg
+
+    print("\n--- Repository Configuration ---")
+    along_dir = os.path.join(repo_root, ".along")
+    if fix and os.path.isdir(along_dir):
+        try:
+            mig = repoconfig.migrate_repo_config(repo_root)
+            print(f"[INFO] Repo config migration status: {mig.status}" + (f" ({mig.yaml_path})" if mig.yaml_path else ""))
+            for mv in mig.moved_env_vars:
+                print(f"[INFO] Moved secret env var to .along/.env: {mv}")
+            for warn in mig.warnings:
+                print(f"[WARN] {warn}")
+                warnings += 1
+        except repoconfig.RepoConfigError as exc:
+            print(f"[FAIL] Repo config migration failed: {exc}")
+            errors += 1
+
+    env_safe, env_reason = yamlcfg.check_env_git_safety(repo_root)
+    if not env_safe:
+        print(f"[FAIL] {env_reason}")
+        errors += 1
+
+    try:
+        rcfg = repoconfig.load_repo_config(repo_root)
+    except repoconfig.RepoConfigError as exc:
+        print(f"[FAIL] {exc}")
+        return errors + 1, warnings
+
+    if rcfg.source == "absent":
+        print(f"[OK] Repo config: {rcfg.path} (source: absent).")
+        return errors, warnings
+
+    print(f"[OK] Repo config: {rcfg.path} (source: {rcfg.source}).")
+    for viol in rcfg.security_violations:
+        print(f"[FAIL] {viol}")
+        errors += 1
+    for warn in rcfg.warnings:
+        print(f"[WARN] {warn}")
+        warnings += 1
+
+    if rcfg.source == "yaml":
+        raw_plain = repoconfig.read_raw_repo_config(repo_root)
+        if raw_plain is not None:
+            for val_err in repoconfig.validate_repo_config(raw_plain):
+                print(f"[FAIL] Repo config validation: {val_err}")
+                errors += 1
+        if rcfg.legacy:
+            legacy_keys = ", ".join(sorted(str(k) for k in rcfg.legacy.keys()))
+            print(f"[WARN] Unmapped legacy keys in '{rcfg.path}' under 'legacy:': {legacy_keys}.")
+            warnings += 1
+        for root_var in repoconfig.find_root_dotenv_only_vars(repo_root):
+            print(
+                f"[WARN] {root_var} is defined only in {repo_root}/.env, which Along no longer reads; "
+                "move it to .along/.env"
+            )
+            warnings += 1
+
+    return errors, warnings
+
+
 def _find_legacy_api_key_env(obj: Any, prefix: str = "") -> List[Tuple[str, Any]]:
     """Walk parsed config data and return (dotted_path, value) for leftover 'api_key_env' keys."""
     hits: List[Tuple[str, Any]] = []
@@ -293,14 +362,11 @@ def _find_legacy_api_key_env(obj: Any, prefix: str = "") -> List[Tuple[str, Any]
 
 def _doctor_legacy_env_refs_checks(repo_root: str, errors: int) -> int:
     """Flag leftover '${env:...}' or 'api_key_env' in tracked repo config, orchestration, and webdev files."""
-    from alongkit import envcfg
+    from alongkit import envcfg, yamlcfg
 
     candidates: List[str] = [
-        os.path.join(repo_root, "along.yaml"),
-        os.path.join(repo_root, "along.json"),
         os.path.join(repo_root, ".along", "config.yaml"),
-        os.path.join(repo_root, ".along", "config.yml"),
-        os.path.join(repo_root, ".along", "config.json"),
+        *(os.path.join(repo_root, *rel.split("/")) for rel in yamlcfg.LEGACY_REPO_FILES),
         os.path.join(repo_root, ".along", "webdev.yaml"),
         os.path.join(repo_root, ".along", "webdev.yml"),
         os.path.join(repo_root, ".along", "webdev.json"),
@@ -542,7 +608,7 @@ def _doctor_runner_telemetry_checks(repo_root: str, warnings: int) -> int:
 def handle_doctor_command(repo_root: str, args: List[str]):
     if args and args[0] in ("-h", "--help", "help"):
         print("Usage: along doctor [entities|docs|issues|--entities|--docs|--issues] [--fix]")
-        print("  (no args)            Report protocol, hooks, runtime, bindings, doc quality, issue stubs and blackboard health")
+        print("  (no args)            Report protocol, config, hooks, runtime, bindings, doc quality, issue stubs and blackboard health; --fix migrates legacy repo config")
         print("  entities [--fix]     Validate entity schemas and references; --fix drops dangling milestone fields")
         print("  docs                 Validate documentation quality and detect abandoned zombie stubs")
         print("  issues               Validate issue quality and detect empty scaffold stubs or incomplete criteria")
@@ -801,7 +867,7 @@ def handle_doctor_command(repo_root: str, args: List[str]):
         more = f" (+{len(nested) - 10} more)" if len(nested) > 10 else ""
         print(f"[WARN] {len(nested)} nested .along/ without .git found (possibly created by older Along "
               f"versions): {shown}{more}. Consolidate them into the root by hand, or mark an intentional "
-              "one with '\"subproject\": {\"intentional\": true}' in its .along/config.json.")
+              "one with 'subproject: { intentional: true }' in its .along/config.yaml.")
         warnings += 1
 
     # Audit protocol version across root and nested subprojects
@@ -909,17 +975,16 @@ def handle_doctor_command(repo_root: str, args: List[str]):
     else:
         print(f"[OK] Verify: {policy.describe()}")
 
-    # Validate verify.scopes in .along/config.json
-    cfg_path = os.path.join(repo.state_dir(repo_root), "config.json")
+    # Validate verify.scopes in .along/config.yaml
+    from alongkit import repoconfig
     try:
-        cfg_data = json.loads(textio.read_text(cfg_path)) if os.path.isfile(cfg_path) else {}
+        verify_block = repoconfig.load_repo_config(repo_root).verify
     except (OSError, ValueError):
-        cfg_data = {}
-    verify_block = cfg_data.get("verify") if isinstance(cfg_data, dict) else None
-    if isinstance(verify_block, dict) and "scopes" in verify_block:
+        verify_block = {}
+    if isinstance(verify_block, dict) and "scopes" in verify_block and verify_block.get("scopes") is not None:
         scopes = verify_block.get("scopes")
         if not isinstance(scopes, dict):
-            print("[FAIL] verify.scopes in .along/config.json must be a mapping of scope names to lists of globs.")
+            print("[FAIL] verify.scopes in .along/config.yaml must be a mapping of scope names to lists of globs.")
             errors += 1
         else:
             for sname, sglobs in scopes.items():
@@ -984,7 +1049,7 @@ def handle_doctor_command(repo_root: str, args: List[str]):
     active_prof, prof_source = profiles.resolve_active_profile_with_source(repo_root)
     cfg_prof = profiles.load_config_profile(repo_root)
     if cfg_prof == profiles.PROFILE_AUTONOMOUS:
-        print("[WARN] Repository configuration (.along/config.json or config.yaml) specifies 'profile: autonomous', "
+        print("[WARN] Repository configuration (.along/config.yaml) specifies 'profile: autonomous', "
               "which is ignored. The autonomous profile is set only by operator environment (ALONG_PROFILE / ALONG_AUTONOMOUS).")
         warnings += 1
     sess_prof = session.get_session_profile(repo_root)
@@ -1034,7 +1099,7 @@ def handle_doctor_command(repo_root: str, args: List[str]):
     warnings, _ = _doctor_stub_issues_checks(repo_root, warnings)
     warnings = _doctor_webdev_checks(repo_root, warnings)
 
-    errors, warnings = _doctor_runtime_checks(repo_root, errors, warnings)
+    errors, warnings = _doctor_runtime_checks(repo_root, errors, warnings, fix=("--fix" in args))
     warnings = _doctor_runner_telemetry_checks(repo_root, warnings)
 
     print(f"\nDoctor Summary: {errors} errors, {warnings} warnings.")

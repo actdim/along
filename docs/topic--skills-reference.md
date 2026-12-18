@@ -8,7 +8,7 @@ updated: 2026-11-25
 tags: [skills, commands, reference, runners, lifecycle, automation, multi-agent, cursor]
 sources:
   - path: skills/along-init/SKILL.md
-    hash: "8c72b0d9c6098d08d038f46d049eeba926db66185b9bc3d6da65bacfcf606fbd"
+    hash: "1303e48322bd447c29e669a4818094c195d941cad83465482cb2c4c2324c2082"
   - path: skills/along-kb-sync/SKILL.md
     hash: "de21b4bfb49f9c19ee803123814309bf476f64272aca45dd790e76b13b8407c3"
   - path: skills/along-update/SKILL.md
@@ -79,7 +79,7 @@ flowchart TD
 ## 1. Bootstrap & Repository Protocol Management
 
 ### `along-init`
-- **What it is**: The foundation bootstrapping engine for Along in any repository. Scaffolds or refreshes root `AGENTS.md` (carrying the managed protocol block), `CLAUDE.md`, a create-only `.cursor/rules/along.mdc` pointer rule at non-nested architecture roots, `.gitattributes` (with `merge=union`), and the `.along/` directory skeleton (`ISSUES/`, `DECISIONS.md`, `MILESTONES/`, `SESSIONS/`, `docs/`; `GLOSSARY.md` and the `VISION.md` skeleton only where the context is not nested under a FULL ancestor).
+- **What it is**: The foundation bootstrapping engine for Along in any repository. Scaffolds or refreshes root `AGENTS.md` (carrying the managed protocol block), `CLAUDE.md`, a create-only `.cursor/rules/along.mdc` pointer rule at non-nested architecture roots, `.gitattributes` (with `merge=union`), and the `.along/` directory skeleton (`config.yaml` from `config/along-repo-config.example.yaml` when absent and unmigrated, ensuring `.env` is ignored by git, plus `ISSUES/`, `DECISIONS.md`, `MILESTONES/`, `SESSIONS/`, `docs/`; `config.yaml`, `GLOSSARY.md`, and the `VISION.md` skeleton only where the context is not nested under a FULL ancestor).
 - **Architectural Rationale**:
   - *Idempotent Managed Block*: Never overwrites custom human developer instructions in `AGENTS.md`; only refreshes the block between `<!-- BEGIN ALONG-PROTOCOL ... -->` and `<!-- END ALONG-PROTOCOL -->`.
   - *Core + On-Demand Reference*: the block is a small always-loaded core; situational procedure lives in the managed `.along/PROTOCOL.md` (rendered from `skills/along-init/protocol-reference.md` at FULL roots, refreshed only while it carries the managed marker), pulled via `/along-kb-search`. Both are rendered for the active gate strictness profile.

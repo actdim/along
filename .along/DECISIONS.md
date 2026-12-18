@@ -1,8 +1,9 @@
 <!-- Generated projection from .along/DECISIONS/*.md. Do not edit by hand. Run: along decision sync -->
 # Decisions (ADR Projection Board)
 
-## Active Decisions (59, newest 30 shown)
+## Active Decisions (60, newest 30 shown)
 
+- [Repository settings live in .along/config.yaml; host and repo share one YAML/migration engine](DECISIONS/ADR-2026-12-19--unified-repo-config-yaml.md)
 - [Host settings live in one YAML file; secrets only in .env by reference](DECISIONS/ADR-2026-12-14--unified-host-config-yaml.md)
 - [Explicit runtime configuration and operational precedence](DECISIONS/ADR-2026-12-14--explicit-runtime-config-and-precedence.md)
 - [Run telemetry combines the hook ledger and the runtime event stream](DECISIONS/ADR-2026-12-09--run-telemetry-dual-source.md)
@@ -32,9 +33,8 @@
 - [Telegram Remote Operational Gateway & Semi-Autonomous Mode vs Interactive IDE](DECISIONS/ADR-2026-09-23--telegram-remote-operational-gateway-and-semi-autonomous-mode.md)
 - [One-Liner Self-Bootstrapping Installer and Update Harmonization Over Binary Distribution](DECISIONS/ADR-2026-09-21--oneliner-installer-bootstrap-over-binary-dist.md)
 - [Runtime-Native Git Worktree Workspace Isolation and Environment Readiness](DECISIONS/ADR-2026-09-13--runtime-worktree-isolation-and-readiness.md)
-- [Declarative Gate Engine and Protocol Traceability Matrix](DECISIONS/ADR-2026-09-13--declarative-gate-engine-and-traceability.md)
 
-Older decisions (29): docs/decisions/INDEX.md
+Older decisions (30): docs/decisions/INDEX.md
 
 ## Superseded & Retired Decisions (8)
 

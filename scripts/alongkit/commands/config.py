@@ -17,13 +17,12 @@ if __name__ == "__main__":
     )
 
 import argparse
-import io
 import json
 import os
 import sys
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from alongkit import bootstrap, hostconfig, orchestrator, repo, service_config, textio
+from alongkit import bootstrap, hostconfig, orchestrator, repo, repoconfig, service_config
 
 ALLOWED_CONFIG_KEYS: Tuple[str, ...] = ("runtime", "model", "effort")
 VALID_EFFORTS: Tuple[str, ...] = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
@@ -59,7 +58,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_unset.add_argument("--effort", action="store_true", help="Unset effort")
     p_unset.add_argument("--json", action="store_true", help="Output result as JSON")
 
-    p_migrate = sub.add_parser("migrate", help="Migrate legacy ~/.along/config.json to ~/.along/config.yaml")
+    p_migrate = sub.add_parser("migrate", help="Migrate legacy host or repository config files to config.yaml")
+    p_migrate.add_argument("--scope", choices=("host", "repo", "all"), default="host", help="Target scope (default: host)")
+    p_migrate.add_argument("--dry-run", action="store_true", help="Preview migration without modifying files")
     p_migrate.add_argument("--json", action="store_true", help="Output result as JSON")
 
     return parser
@@ -71,7 +72,7 @@ def _print_help() -> None:
     print("  show    [--role <role>] [--json]")
     print("  set     [--scope repo|host] [--role <role>] [--runtime <name>] [--model <model>] [--effort <level>] [--json]")
     print("  unset   [--scope repo|host] [--role <role>] [--runtime] [--model] [--effort] [--json]")
-    print("  migrate [--json]")
+    print("  migrate [--scope host|repo|all] [--dry-run] [--json]")
     print("")
     print("Only operational keys (runtime, model, effort, and roles.<role>.*) are managed.")
     print("Security keys belong in ~/.along/config.yaml service: / repos:; 'profile' is environment-only.")
@@ -143,6 +144,10 @@ def _handle_show(repo_root: str, args: List[str]) -> int:
 
     resolved = service_config.resolve_operational_defaults(repo_root, role=role)
     warnings = _repo_shadow_warnings(resolved)
+    try:
+        warnings.extend(repoconfig.load_repo_config(repo_root).warnings)
+    except (repoconfig.RepoConfigError, OSError, ValueError):
+        pass
     for w in warnings:
         print(f"[Warning] {w}", file=sys.stderr)
 
@@ -193,30 +198,6 @@ def _handle_show(repo_root: str, args: List[str]) -> int:
                 vals = f"{vals}; {r_desc}" if vals else r_desc
             print(f"  - [{src['rank']}] {src['provenance']}{loc}: {vals}")
     return 0
-
-
-def _load_repo_yaml(repo_root: str) -> Tuple[str, Any, Any]:
-    ruamel_yaml = bootstrap.require("ruamel.yaml")
-    yaml = ruamel_yaml.YAML(typ="rt")
-    yaml.preserve_quotes = True
-    cfg_path = os.path.join(repo.state_dir(repo_root), "config.yaml")
-    if os.path.isfile(cfg_path):
-        raw_txt = textio.read_text(cfg_path, strict=False)
-        data = yaml.load(raw_txt) if raw_txt.strip() else ruamel_yaml.comments.CommentedMap()
-        if data is None:
-            data = ruamel_yaml.comments.CommentedMap()
-        if not isinstance(data, Mapping):
-            raise ValueError(f"Repository config '{cfg_path}' must contain a YAML mapping.")
-    else:
-        data = ruamel_yaml.comments.CommentedMap()
-    return cfg_path, yaml, data
-
-
-def _save_repo_yaml(cfg_path: str, yaml: Any, data: Any) -> None:
-    os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
-    buf = io.StringIO()
-    yaml.dump(data, buf)
-    textio.write_text(cfg_path, buf.getvalue(), atomic=True, newline="\n")
 
 
 def _handle_set(repo_root: str, args: List[str]) -> int:
@@ -274,24 +255,25 @@ def _handle_set(repo_root: str, args: List[str]) -> int:
 
     try:
         if parsed.scope == "repo":
-            target_path, yaml, data = _load_repo_yaml(repo_root)
-            if role:
-                roles_map = data.get("roles")
-                if not isinstance(roles_map, Mapping):
-                    ruamel_yaml = bootstrap.require("ruamel.yaml")
-                    roles_map = ruamel_yaml.comments.CommentedMap()
-                    data["roles"] = roles_map
-                role_entry = roles_map.get(role)
-                if not isinstance(role_entry, Mapping):
-                    ruamel_yaml = bootstrap.require("ruamel.yaml")
-                    role_entry = ruamel_yaml.comments.CommentedMap()
-                    roles_map[role] = role_entry
-                for k, v in updates.items():
-                    role_entry[k] = v
-            else:
-                for k, v in updates.items():
-                    data[k] = v
-            _save_repo_yaml(target_path, yaml, data)
+            ruamel_yaml = bootstrap.require("ruamel.yaml")
+
+            def _mutate_repo(data: Any) -> None:
+                if role:
+                    roles_map = data.get("roles")
+                    if not isinstance(roles_map, Mapping):
+                        roles_map = ruamel_yaml.comments.CommentedMap()
+                        data["roles"] = roles_map
+                    role_entry = roles_map.get(role)
+                    if not isinstance(role_entry, Mapping):
+                        role_entry = ruamel_yaml.comments.CommentedMap()
+                        roles_map[role] = role_entry
+                    for k, v in updates.items():
+                        role_entry[k] = v
+                else:
+                    for k, v in updates.items():
+                        data[k] = v
+
+            target_path = repoconfig.edit_repo_config(repo_root, _mutate_repo)
             expected_prov = "repo:.along/config.yaml"
         else:
             hostconfig.migrate_legacy_json()
@@ -404,28 +386,28 @@ def _handle_unset(repo_root: str, args: List[str]) -> int:
     removed: List[str] = []
     try:
         if parsed.scope == "repo":
-            target_path = os.path.join(repo.state_dir(repo_root), "config.yaml")
+            target_path = repoconfig.repo_config_path(repo_root)
             if os.path.isfile(target_path):
-                target_path, yaml, data = _load_repo_yaml(repo_root)
-                if role:
-                    roles_map = data.get("roles")
-                    if isinstance(roles_map, Mapping) and isinstance(roles_map.get(role), Mapping):
-                        role_entry = roles_map[role]
+                def _mutate_repo_unset(data: Any) -> None:
+                    if role:
+                        roles_map = data.get("roles")
+                        if isinstance(roles_map, Mapping) and isinstance(roles_map.get(role), Mapping):
+                            role_entry = roles_map[role]
+                            for k in to_remove:
+                                if k in role_entry:
+                                    del role_entry[k]
+                                    removed.append(k)
+                            if not role_entry:
+                                del roles_map[role]
+                            if not roles_map:
+                                del data["roles"]
+                    else:
                         for k in to_remove:
-                            if k in role_entry:
-                                del role_entry[k]
+                            if k in data:
+                                del data[k]
                                 removed.append(k)
-                        if not role_entry:
-                            del roles_map[role]
-                        if not roles_map:
-                            del data["roles"]
-                else:
-                    for k in to_remove:
-                        if k in data:
-                            del data[k]
-                            removed.append(k)
-                if removed:
-                    _save_repo_yaml(target_path, yaml, data)
+
+                target_path = repoconfig.edit_repo_config(repo_root, _mutate_repo_unset)
         else:
             hostconfig.migrate_legacy_json()
             target_path = hostconfig.host_config_path() or ""
@@ -481,25 +463,8 @@ def _handle_unset(repo_root: str, args: List[str]) -> int:
     return 0
 
 
-def _handle_migrate(args: List[str]) -> int:
-    parser = argparse.ArgumentParser(prog="along config migrate", allow_abbrev=False)
-    parser.add_argument("--json", action="store_true")
-    parsed, extra = parser.parse_known_args(args)
-    err = _validate_extra_tokens(extra, "along config migrate")
-    if err:
-        print(f"[Error] {err}", file=sys.stderr)
-        return 2
-
-    try:
-        res = hostconfig.migrate_legacy_json()
-    except (OSError, ValueError) as exc:
-        print(f"[Error] Host config migration failed: {exc}", file=sys.stderr)
-        return 1
-
-    for warn in res.warnings:
-        print(f"[Warning] {warn}", file=sys.stderr)
-
-    payload = {
+def _migration_payload(res: Any) -> Dict[str, Any]:
+    return {
         "ok": True,
         "status": res.status,
         "yaml_path": res.yaml_path,
@@ -508,10 +473,9 @@ def _handle_migrate(args: List[str]) -> int:
         "legacy_keys": list(res.legacy_keys),
         "warnings": list(res.warnings),
     }
-    if parsed.json:
-        print(json.dumps(payload, indent=2))
-        return 0
 
+
+def _print_host_migration(res: Any) -> None:
     if res.status == "migrated":
         print(f"-> Migrated host config to {res.yaml_path}")
         print(f"   Backup: {res.backup_path}")
@@ -523,6 +487,94 @@ def _handle_migrate(args: List[str]) -> int:
         print(f"-> Host config already at {res.yaml_path}; stale config.json left untouched.")
     else:
         print("-> No legacy config.json found; nothing to migrate.")
+
+
+def _print_repo_migration(res: Any, *, dry_run: bool = False) -> None:
+    prefix = "[DRY-RUN] " if dry_run else ""
+    if res.status == "migrated":
+        verb = "Would migrate" if dry_run else "Migrated"
+        print(f"-> {prefix}{verb} repo config to {res.yaml_path}")
+        if res.moved_env_vars:
+            print(f"   Moved secret env vars to .along/.env: {', '.join(res.moved_env_vars)}")
+        if res.legacy_keys:
+            print(f"   Legacy keys preserved under legacy.: {', '.join(res.legacy_keys)}")
+    elif res.status == "stale-legacy":
+        print(f"-> Repo config already at {res.yaml_path}; stale legacy file(s) left untouched.")
+    else:
+        print("-> No legacy repo config found; nothing to migrate.")
+
+
+def _handle_migrate(repo_root: str, args: List[str]) -> int:
+    parser = argparse.ArgumentParser(prog="along config migrate", allow_abbrev=False)
+    parser.add_argument("--scope", choices=("host", "repo", "all"), default="host")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    parsed, extra = parser.parse_known_args(args)
+    err = _validate_extra_tokens(extra, "along config migrate")
+    if err:
+        print(f"[Error] {err}", file=sys.stderr)
+        return 2
+
+    if parsed.scope == "host":
+        try:
+            res = hostconfig.migrate_legacy_json()
+        except (OSError, ValueError) as exc:
+            print(f"[Error] Host config migration failed: {exc}", file=sys.stderr)
+            return 1
+
+        for warn in res.warnings:
+            print(f"[Warning] {warn}", file=sys.stderr)
+
+        if parsed.json:
+            print(json.dumps(_migration_payload(res), indent=2))
+            return 0
+        _print_host_migration(res)
+        return 0
+
+    if parsed.scope == "repo":
+        try:
+            res = repoconfig.migrate_repo_config(repo_root, dry_run=parsed.dry_run)
+        except (OSError, ValueError) as exc:
+            print(f"[Error] Repo config migration failed: {exc}", file=sys.stderr)
+            return 1
+
+        for warn in res.warnings:
+            print(f"[Warning] {warn}", file=sys.stderr)
+
+        if parsed.json:
+            print(json.dumps(_migration_payload(res), indent=2))
+            return 0
+        _print_repo_migration(res, dry_run=parsed.dry_run)
+        return 0
+
+    # scope == "all"
+    try:
+        host_res = hostconfig.migrate_legacy_json()
+        repo_res = repoconfig.migrate_repo_config(repo_root, dry_run=parsed.dry_run)
+    except (OSError, ValueError) as exc:
+        print(f"[Error] Config migration failed: {exc}", file=sys.stderr)
+        return 1
+
+    all_warnings = list(host_res.warnings) + list(repo_res.warnings)
+    for warn in all_warnings:
+        print(f"[Warning] {warn}", file=sys.stderr)
+
+    if parsed.json:
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "scope": "all",
+                    "host": _migration_payload(host_res),
+                    "repo": _migration_payload(repo_res),
+                    "warnings": all_warnings,
+                },
+                indent=2,
+            )
+        )
+        return 0
+    _print_host_migration(host_res)
+    _print_repo_migration(repo_res, dry_run=parsed.dry_run)
     return 0
 
 
@@ -544,7 +596,7 @@ def handle_config_command(repo_root: Optional[str], args: List[str]) -> int:
     if subcmd == "unset":
         return _handle_unset(effective_root, args[1:])
     if subcmd == "migrate":
-        return _handle_migrate(args[1:])
+        return _handle_migrate(effective_root, args[1:])
     if subcmd.startswith("-"):
         return _handle_show(effective_root, args)
 

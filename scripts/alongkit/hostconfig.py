@@ -23,10 +23,9 @@ import io
 import json
 import os
 import re
-import tempfile
 from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Sequence, Tuple
 
-from . import bootstrap, envcfg, textio
+from . import bootstrap, envcfg, textio, yamlcfg
 from .exceptions import AlongError
 
 HOST_CONFIG_NAME: str = "config.yaml"
@@ -46,12 +45,8 @@ ALLOWED_TOP_LEVEL_KEYS: frozenset[str] = frozenset({
 })
 VALIDATED_TOP_LEVEL_KEYS: frozenset[str] = ALLOWED_TOP_LEVEL_KEYS
 
-SECRET_EXACT_KEYS: frozenset[str] = frozenset({
-    "bot_token",
-    "cookie_secret",
-    "session_secret",
-})
-SECRET_SUFFIXES: Tuple[str, ...] = ("token", "secret", "password", "api_key")
+SECRET_EXACT_KEYS: frozenset[str] = yamlcfg.SECRET_EXACT_KEYS
+SECRET_SUFFIXES: Tuple[str, ...] = yamlcfg.SECRET_SUFFIXES
 
 EXAMPLE_TEMPLATE: str = """# ~/.along/config.yaml - host settings for Along.
 # Secrets never go here: put them in ~/.along/.env and reference them as "${NAME}".
@@ -211,74 +206,11 @@ class HostConfig:
     inference_raw: Dict[str, Any] = field(default_factory=dict)
 
 
-@dataclass(frozen=True)
-class MigrationResult:
-    """Result of migrating legacy `~/.along/config.json` or legacy env refs in `~/.along/config.yaml`."""
-
-    status: Literal["none", "migrated", "stale-json"]
-    yaml_path: Optional[str]
-    backup_path: Optional[str]
-    moved_env_vars: Tuple[str, ...]
-    legacy_keys: Tuple[str, ...]
-    warnings: Tuple[str, ...]
-    rewritten_keys: Tuple[str, ...] = ()
-
-
-def _to_plain(obj: Any) -> Any:
-    """Recursively convert ruamel CommentedMap/CommentedSeq containers into plain Python types."""
-    if isinstance(obj, Mapping):
-        return {str(k): _to_plain(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [_to_plain(item) for item in obj]
-    if isinstance(obj, tuple):
-        return [_to_plain(item) for item in obj]
-    return obj
-
-
-def _deep_merge_dicts(base: Mapping[str, Any], override: Mapping[str, Any]) -> Dict[str, Any]:
-    """Deep-merge `override` onto a copy of `base` without mutating either input."""
-    merged: Dict[str, Any] = copy.deepcopy(dict(base))
-    for k, v in override.items():
-        if isinstance(v, Mapping) and isinstance(merged.get(k), Mapping):
-            merged[k] = _deep_merge_dicts(merged[k], v)
-        else:
-            merged[k] = copy.deepcopy(v)
-    return merged
-
-
-def _is_secret_key(key: str) -> bool:
-    low = key.strip().lower()
-    if not low:
-        return False
-    # Check both exact key and base name without trailing '_env' so '*_api_key_env' cannot bypass the guard.
-    candidates = (low, low[:-4]) if low.endswith("_env") and len(low) > 4 else (low,)
-    for cand in candidates:
-        if cand in SECRET_EXACT_KEYS or any(cand.endswith(sfx) for sfx in SECRET_SUFFIXES):
-            return True
-    return False
-
-
-def check_secrets(raw: Any, prefix: str = "") -> List[str]:
-    """Return dotted key paths for any literal non-empty secret values in `raw`."""
-    found: List[str] = []
-    if isinstance(raw, Mapping):
-        for raw_key, val in raw.items():
-            key = str(raw_key).strip()
-            dotted = f"{prefix}.{key}" if prefix else key
-            if _is_secret_key(key):
-                if val is None:
-                    continue
-                if isinstance(val, str):
-                    if val.strip() and not envcfg.has_env_ref(val):
-                        found.append(dotted)
-                    continue
-                found.append(dotted)
-                continue
-            found.extend(check_secrets(val, prefix=dotted))
-    elif isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
-        for idx, item in enumerate(raw):
-            found.extend(check_secrets(item, prefix=f"{prefix}[{idx}]" if prefix else f"[{idx}]"))
-    return found
+MigrationResult = yamlcfg.MigrationResult
+_to_plain = yamlcfg.to_plain
+_deep_merge_dicts = yamlcfg.deep_merge_dicts
+_is_secret_key = yamlcfg.is_secret_key
+check_secrets = yamlcfg.check_secrets
 
 
 def _is_int(value: Any) -> bool:
@@ -645,31 +577,8 @@ def _format_secret_error(paths: Sequence[str]) -> str:
     )
 
 
-@functools.lru_cache(maxsize=32)
-def _parse_yaml_cached(canon_path: str, mtime_ns: int, size: int) -> Dict[str, Any]:
-    """Parse and cache raw YAML mapping keyed by `(path, mtime_ns, size)`."""
-    del mtime_ns, size
-    ruamel_yaml = bootstrap.require("ruamel.yaml")
-    yaml = ruamel_yaml.YAML(typ="rt")
-    raw_text = textio.read_text(canon_path, strict=True)
-    if not raw_text.strip():
-        return {}
-    try:
-        loaded = yaml.load(raw_text)
-    except ruamel_yaml.YAMLError as exc:
-        mark = getattr(exc, "problem_mark", None)
-        line = int(mark.line) + 1 if mark is not None and getattr(mark, "line", None) is not None else None
-        raise HostConfigError(f"Failed to parse YAML host config: {exc}", path=canon_path, line=line) from exc
-    if loaded is None:
-        return {}
-    if not isinstance(loaded, Mapping):
-        raise HostConfigError("Host config must be a YAML mapping.", path=canon_path)
-    return _to_plain(loaded)
-
-
-def clear_cache() -> None:
-    """Clear the cached parsed YAML host config entries (primarily for tests)."""
-    _parse_yaml_cached.cache_clear()
+_parse_yaml_cached = yamlcfg.parse_yaml_cached
+clear_cache = yamlcfg.clear_cache
 
 
 def host_config_path(
@@ -712,50 +621,16 @@ def _coerce_empty_sections(raw_plain: Mapping[str, Any]) -> Dict[str, Any]:
     return cleaned
 
 
-def _repo_example_path() -> str:
-    pkg_dir = os.path.dirname(os.path.abspath(__file__))
-    repo_root = os.path.dirname(os.path.dirname(pkg_dir))
-    return os.path.join(repo_root, "config", "along-host-config.example.yaml")
-
-
 def _load_example_template() -> str:
-    cand = _repo_example_path()
-    if os.path.isfile(cand):
-        return textio.read_text(cand, strict=True)
-    return EXAMPLE_TEMPLATE
+    return yamlcfg.load_example_template("along-host-config.example.yaml", EXAMPLE_TEMPLATE)
 
 
 def _example_header_comments() -> str:
-    lines: List[str] = []
-    for line in _load_example_template().splitlines():
-        if line.startswith("#"):
-            lines.append(line)
-        else:
-            break
-    return ("\n".join(lines) + "\n") if lines else ""
+    return yamlcfg.example_header_comments(_load_example_template())
 
 
-def _write_bytes_atomic(path: str, data: bytes) -> None:
-    directory = os.path.dirname(os.path.abspath(path))
-    os.makedirs(directory, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(dir=directory, prefix=".along-tmp-", suffix=os.path.basename(path))
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-        os.replace(tmp_path, path)
-    except BaseException:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
-
-
-def _format_dotenv_assignment(name: str, value: str) -> str:
-    if any(ch in value for ch in (" ", "\t", "#", '"', "'", "\n", "\r")) or value != value.strip():
-        escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r")
-        return f'{name}="{escaped}"'
-    return f"{name}={value}"
+_write_bytes_atomic = yamlcfg.write_bytes_atomic
+_format_dotenv_assignment = yamlcfg.format_dotenv_assignment
 
 
 _LEGACY_DEFAULTS_KEYS: frozenset[str] = frozenset({
@@ -874,25 +749,8 @@ def _map_legacy_json(data: Mapping[str, Any]) -> Tuple[Dict[str, Any], List[str]
     return mapped, legacy_keys, warnings
 
 
-def _preferred_env_name(dotted_path: str) -> str:
-    leaf = dotted_path.rsplit(".", 1)[-1].lower()
-    if leaf == "bot_token":
-        return "TELEGRAM_BOT_TOKEN"
-    if leaf in ("cookie_secret", "session_secret"):
-        return "ALONG_SESSION_SECRET"
-    sanitized = re.sub(r"[^A-Za-z0-9]+", "_", dotted_path).strip("_").upper()
-    return f"ALONG_{sanitized}" if sanitized else "ALONG_SECRET"
-
-
-def _fallback_env_name(dotted_path: str, taken: Mapping[str, str], existing_env: Mapping[str, str], value: str) -> str:
-    sanitized = re.sub(r"[^A-Za-z0-9]+", "_", dotted_path).strip("_").upper()
-    base = f"ALONG_{sanitized}" if sanitized else "ALONG_SECRET"
-    cand = base
-    idx = 2
-    while (cand in taken and taken[cand] != value) or cand in existing_env:
-        cand = f"{base}_{idx}"
-        idx += 1
-    return cand
+_preferred_env_name = yamlcfg.preferred_env_name
+_fallback_env_name = yamlcfg.fallback_env_name
 
 
 _LEGACY_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -1049,61 +907,7 @@ def _migrate_existing_yaml_env_refs(
     )
 
 
-def _extract_legacy_secrets_to_env(
-    mapped: Dict[str, Any],
-    env_path: str,
-) -> Tuple[List[str], List[Tuple[str, str]], List[str]]:
-    """Replace literal secrets in `mapped` with Docker Compose '${NAME}' references, returning new `.env` entries."""
-    existing_env = envcfg.parse_env_file(env_path)
-    moved_vars: List[str] = []
-    new_assignments: Dict[str, str] = {}
-    warnings: List[str] = []
-    warned_existing: set[str] = set()
-
-    def _walk(node: Any, prefix: str) -> Any:
-        if isinstance(node, dict):
-            for k in list(node.keys()):
-                v = node[k]
-                dotted = f"{prefix}.{k}" if prefix else k
-                if _is_secret_key(k):
-                    if v is None:
-                        continue
-                    if isinstance(v, str):
-                        if not v.strip() or envcfg.has_env_ref(v):
-                            continue
-                        secret_val = v
-                    else:
-                        secret_val = str(v)
-
-                    preferred = _preferred_env_name(dotted)
-                    if preferred in existing_env:
-                        chosen = preferred
-                        if chosen not in warned_existing:
-                            warned_existing.add(chosen)
-                            warnings.append(
-                                f"Environment variable '{chosen}' is already defined in '{env_path}'; "
-                                f"keeping existing value and referencing '${{{chosen}}}' for '{dotted}'."
-                            )
-                    elif preferred in new_assignments and new_assignments[preferred] != secret_val:
-                        chosen = _fallback_env_name(dotted, new_assignments, existing_env, secret_val)
-                        new_assignments[chosen] = secret_val
-                        moved_vars.append(chosen)
-                    else:
-                        chosen = preferred
-                        if chosen not in new_assignments:
-                            new_assignments[chosen] = secret_val
-                            moved_vars.append(chosen)
-
-                    node[k] = f"${{{chosen}}}"
-                else:
-                    _walk(v, dotted)
-        elif isinstance(node, list):
-            for idx, item in enumerate(node):
-                _walk(item, f"{prefix}[{idx}]" if prefix else f"[{idx}]")
-
-    _walk(mapped, "")
-    ordered_pairs = [(name, new_assignments[name]) for name in moved_vars]
-    return moved_vars, ordered_pairs, warnings
+_extract_legacy_secrets_to_env = yamlcfg.extract_secrets_to_env
 
 
 def migrate_legacy_json(
@@ -1141,87 +945,27 @@ def migrate_legacy_json(
             warnings=(),
         )
 
-    if os.path.isfile(yaml_path):
-        warn = (
-            f"Stale legacy host config '{json_path}' exists alongside '{yaml_path}'; "
-            f"'{yaml_path}' wins. Back up or remove '{json_path}'."
-        )
-        return MigrationResult(
-            status="stale-json",
-            yaml_path=yaml_path,
-            backup_path=None,
-            moved_env_vars=(),
-            legacy_keys=(),
-            warnings=(warn,),
+    def _stale_warning(existing: Sequence[str], ypath: str) -> str:
+        jpath = existing[0]
+        return (
+            f"Stale legacy host config '{jpath}' exists alongside '{ypath}'; "
+            f"'{ypath}' wins. Back up or remove '{jpath}'."
         )
 
-    with open(json_path, "rb") as handle:
-        raw_bytes = handle.read()
-
-    try:
-        decoded = raw_bytes.decode("utf-8")
-        loaded = json.loads(decoded) if decoded.strip() else {}
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
-        raise HostConfigError(f"Failed to parse legacy JSON host config: {exc}", path=json_path) from exc
-
-    if not isinstance(loaded, dict):
-        raise HostConfigError("Legacy JSON host config must be a JSON object.", path=json_path)
-
-    mapped, legacy_keys, warnings = _map_legacy_json(loaded)
-
-    env_path = os.path.join(resolved_global, ".env")
-    moved_vars, env_pairs, env_warnings = _extract_legacy_secrets_to_env(mapped, env_path)
-    warnings.extend(env_warnings)
-
-    ts = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    backup_path = os.path.join(resolved_global, ".migration-backup", ts, LEGACY_JSON_NAME)
-    _write_bytes_atomic(backup_path, raw_bytes)
-
-    if env_pairs:
-        existing_env_text = textio.read_text(env_path, strict=False) if os.path.isfile(env_path) else ""
-        lines_to_add = [_format_dotenv_assignment(k, v) for k, v in env_pairs]
-        prefix = existing_env_text
-        if prefix and not prefix.endswith("\n"):
-            prefix += "\n"
-        new_env_text = prefix + "\n".join(lines_to_add) + "\n"
-        textio.write_text(env_path, new_env_text, atomic=True, newline="\n")
-
-    ruamel_yaml = bootstrap.require("ruamel.yaml")
-    yaml = ruamel_yaml.YAML(typ="rt")
-    yaml.preserve_quotes = True
-    dq = ruamel_yaml.scalarstring.DoubleQuotedScalarString
-
-    def _quote_env_refs(node: Any) -> None:
-        if isinstance(node, dict):
-            for k in list(node.keys()):
-                v = node[k]
-                if isinstance(v, str) and envcfg.has_env_ref(v):
-                    node[k] = dq(v)
-                else:
-                    _quote_env_refs(v)
-        elif isinstance(node, list):
-            for idx, item in enumerate(node):
-                if isinstance(item, str) and envcfg.has_env_ref(item):
-                    node[idx] = dq(item)
-                else:
-                    _quote_env_refs(item)
-
-    _quote_env_refs(mapped)
-    buf = io.StringIO()
-    yaml.dump(mapped, buf)
-    header = _example_header_comments()
-    textio.write_text(yaml_path, header + buf.getvalue(), atomic=True, newline="\n")
-
-    os.unlink(json_path)
-    clear_cache()
-
-    return MigrationResult(
-        status="migrated",
+    return yamlcfg.migrate_legacy_files(
         yaml_path=yaml_path,
-        backup_path=backup_path,
-        moved_env_vars=tuple(moved_vars),
-        legacy_keys=tuple(legacy_keys),
-        warnings=tuple(warnings),
+        source_paths=(json_path,),
+        mapper=lambda entries: _map_legacy_json(entries[0][1]),
+        env_path=os.path.join(resolved_global, ".env"),
+        header=_example_header_comments(),
+        backup_dir=os.path.join(resolved_global, ".migration-backup"),
+        stale_warning_formatter=_stale_warning,
+        error_cls=HostConfigError,
+        label="host config",
+        stale_status="stale-json",
+        noop_status="none",
+        now=now,
+        on_after_write=clear_cache,
     )
 
 
@@ -1324,7 +1068,10 @@ def load_host_config(
 
     canon = os.path.abspath(yaml_path)
     st = os.stat(canon)
-    raw_plain = _parse_yaml_cached(canon, st.st_mtime_ns, st.st_size)
+    try:
+        raw_plain = _parse_yaml_cached(canon, st.st_mtime_ns, st.st_size)
+    except yamlcfg.YamlConfigError as exc:
+        raise HostConfigError(exc.raw_message, path=exc.path, line=exc.line) from exc
 
     secret_paths = check_secrets(raw_plain)
     if secret_paths:
@@ -1435,41 +1182,15 @@ def edit_host_config(
         raise HostConfigError("Cannot determine host configuration directory (ALONG_HOME / HOME unset).")
 
     yaml_path = os.path.join(resolved_global, HOST_CONFIG_NAME)
-    ruamel_yaml = bootstrap.require("ruamel.yaml")
-    yaml = ruamel_yaml.YAML(typ="rt")
-    yaml.preserve_quotes = True
-
-    if os.path.isfile(yaml_path):
-        raw_text = textio.read_text(yaml_path, strict=True)
-        if raw_text.strip():
-            try:
-                doc = yaml.load(raw_text)
-            except ruamel_yaml.YAMLError as exc:
-                mark = getattr(exc, "problem_mark", None)
-                line = int(mark.line) + 1 if mark is not None and getattr(mark, "line", None) is not None else None
-                raise HostConfigError(f"Failed to parse YAML host config: {exc}", path=yaml_path, line=line) from exc
-        else:
-            doc = ruamel_yaml.comments.CommentedMap()
-    else:
-        doc = yaml.load(_load_example_template())
-
-    if doc is None:
-        doc = ruamel_yaml.comments.CommentedMap()
-    if not isinstance(doc, Mapping):
-        raise HostConfigError("Host config must be a YAML mapping.", path=yaml_path)
-
-    mutator(doc)
-
-    plain = _to_plain(doc)
-    secret_paths = check_secrets(plain)
-    if secret_paths:
-        raise HostConfigError(_format_secret_error(secret_paths), path=yaml_path)
-
-    buf = io.StringIO()
-    yaml.dump(doc, buf)
-    textio.write_text(yaml_path, buf.getvalue(), atomic=True, newline="\n")
-    clear_cache()
-    return yaml_path
+    return yamlcfg.edit_yaml_config(
+        yaml_path,
+        mutator,
+        example_template=_load_example_template(),
+        error_cls=HostConfigError,
+        label="host config",
+        secret_error_formatter=_format_secret_error,
+        on_after_write=clear_cache,
+    )
 
 
 __all__ = [

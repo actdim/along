@@ -149,7 +149,7 @@ class TestEnvCfgAndWebDevIntegration(unittest.TestCase):
         )
         textio.write_text(
             os.path.join(self.repo, ".along", ".env"),
-            "VAR_B=along\nVAR_C=along\n",
+            "VAR_B=along\nVAR_C=along\n# comment\nexport VAR_D='quoted#val'\n",
             newline="\n",
         )
         textio.write_text(
@@ -187,7 +187,7 @@ class TestEnvCfgAndWebDevIntegration(unittest.TestCase):
 
     def test_webdev_config_masks_secrets_and_interpolates_non_secrets(self) -> None:
         textio.write_text(
-            os.path.join(self.repo, ".env"),
+            os.path.join(self.repo, ".along", ".env"),
             "WEB_PORT=5199\nAPI_SECRET=top-secret-xyz\n",
             newline="\n",
         )
@@ -230,7 +230,7 @@ class TestEnvCfgAndWebDevIntegration(unittest.TestCase):
 
     def test_webdev_scenario_interpolates_env_and_preserves_js_literals(self) -> None:
         textio.write_text(
-            os.path.join(self.repo, ".env"),
+            os.path.join(self.repo, ".along", ".env"),
             "BASE_URL=http://127.0.0.1:4173\n",
             newline="\n",
         )
@@ -425,7 +425,7 @@ class TestRunnerUpgrades(unittest.TestCase):
 
     def test_child_env_does_not_leak_full_dotenv(self) -> None:
         textio.write_text(
-            os.path.join(self.repo, ".env"),
+            os.path.join(self.repo, ".along", ".env"),
             (
                 "ALONG_OPENCODE_MODEL=DeepSeek-A\n"
                 "UNRELATED_DOTENV_SECRET=do-not-leak\n"
@@ -917,7 +917,7 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
 
         # Write a .env in the temp fixture repo so model resolves from .env
         textio.write_text(
-            os.path.join(self.repo, ".env"),
+            os.path.join(self.repo, ".along", ".env"),
             "ALONG_OPENCODE_MODEL=DeepSeek-A-Test\n",
             newline="\n",
         )
@@ -976,7 +976,7 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
             os.chmod(shim_bin, 0o755)
 
         textio.write_text(
-            os.path.join(self.repo, ".env"),
+            os.path.join(self.repo, ".along", ".env"),
             "PI_TEST_MODEL=openrouter/qwen/qwen3-coder\nPI_TEST_THINKING=medium\n",
             newline="\n",
         )

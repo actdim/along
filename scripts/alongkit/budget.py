@@ -64,16 +64,13 @@ def project_specifics_bytes(agents_md: str) -> int:
 
 
 def config_limits(repo_root: str) -> Dict[str, int]:
-    """`budget` overrides from `.along/config.json` (positive integers only)."""
-    import json
+    """`budget` overrides from `.along/config.yaml` (positive integers only)."""
+    from . import repoconfig
 
-    path = os.path.join(repo.state_dir(repo_root), "config.json")
     try:
-        with open(path, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
+        block = repoconfig.load_repo_config(repo_root).budget
     except (OSError, ValueError):
         return {}
-    block = data.get("budget") if isinstance(data, dict) else None
     if not isinstance(block, dict):
         return {}
     return {k: int(v) for k, v in block.items()

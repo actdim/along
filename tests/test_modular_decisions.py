@@ -175,8 +175,8 @@ class TestModularDecisionsCompilation(unittest.TestCase):
                     os.path.join(dec_dir, f"ADR-2026-09-{day:02d}--{slug}.md"),
                     SAMPLE_ADR_1.replace("first-architectural-choice", slug)
                                 .replace("First Architectural Choice", f"Choice {day}"))
-            textio.write_text(os.path.join(fixture, ".along", "config.json"),
-                              '{"budget": {"decisions_board_recent": 4}}\n')
+            textio.write_text(os.path.join(fixture, ".along", "config.yaml"),
+                              "version: 1\nbudget:\n  decisions_board_recent: 4\n")
             self.assertEqual(entities.decisions_board_recent(fixture), 4)
 
             content = textio.read_text(entities.compile_decisions_board(fixture))
@@ -192,8 +192,8 @@ class TestModularDecisionsCompilation(unittest.TestCase):
     def test_window_default_and_bad_override(self):
         with hermetic.repo_fixture() as fixture:
             self.assertEqual(entities.decisions_board_recent(fixture), entities.DECISIONS_BOARD_RECENT)
-            textio.write_text(os.path.join(fixture, ".along", "config.json"),
-                              '{"budget": {"decisions_board_recent": 0}}\n')
+            textio.write_text(os.path.join(fixture, ".along", "config.yaml"),
+                              "version: 1\nbudget:\n  decisions_board_recent: 0\n")
             self.assertEqual(entities.decisions_board_recent(fixture), entities.DECISIONS_BOARD_RECENT)
 
     def test_live_repo_projection_size_budget(self):

@@ -54,38 +54,14 @@ def build_basic_auth_header(user: str, password: str) -> str:
 
 
 def _read_repo_telemetry_section(repo_root: str) -> Optional[Dict[str, Any]]:
-    """
-    Scans repository configuration files for an optional telemetry or openobserve section.
-    """
-    candidates = [
-        os.path.join(repo_root, ".along", "config.yaml"),
-        os.path.join(repo_root, ".along", "config.json"),
-        os.path.join(repo_root, "along.yaml"),
-        os.path.join(repo_root, "along.json"),
-    ]
-    for cpath in candidates:
-        if not os.path.isfile(cpath):
-            continue
-        try:
-            with open(cpath, "r", encoding="utf-8") as f:
-                content = f.read()
-            data: Optional[Dict[str, Any]] = None
-            if cpath.endswith((".yaml", ".yml")):
-                try:
-                    from .. import bootstrap
-                    ruamel = bootstrap.require("ruamel.yaml")
-                    yaml = ruamel.YAML(typ="safe")
-                    data = yaml.load(content)
-                except (ValueError, OSError, KeyError, TypeError, AttributeError):
-                    continue
-            else:
-                data = json.loads(content)
-            if isinstance(data, dict):
-                telemetry = data.get("telemetry")
-                if isinstance(telemetry, dict):
-                    return dict(telemetry)
-        except (ValueError, OSError, KeyError, TypeError):
-            continue
+    """Return the `telemetry` section from `.along/config.yaml` via `alongkit.repoconfig`."""
+    try:
+        from .. import repoconfig
+        telemetry = repoconfig.load_repo_config(repo_root).telemetry
+        if isinstance(telemetry, dict) and telemetry:
+            return dict(telemetry)
+    except (ValueError, OSError, KeyError, TypeError):
+        return None
     return None
 
 
@@ -94,7 +70,7 @@ def resolve_telemetry_config(repo_root: Optional[str] = None) -> Dict[str, Any]:
     Resolves OTLP and OpenObserve telemetry configuration from environment variables and repository config.
     Priority:
     1. Environment variables (OTEL_EXPORTER_OTLP_*, ALONG_OPENOBSERVE_*)
-    2. Repository configuration (along.yaml, .along/config.yaml)
+    2. Repository configuration (.along/config.yaml)
     3. Defaults (http://localhost:4318/v1/traces, actdim-along)
     """
     endpoint = os.environ.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") or os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")

@@ -95,8 +95,8 @@ class TestDoctorProfileOutput(unittest.TestCase):
         self.assertIn("require_active_issue         [BLOCK]", out)
 
     def test_doctor_reflects_config_profile(self):
-        cfg_path = os.path.join(self.root, ".along", "config.json")
-        textio.write_text(cfg_path, json.dumps({"profile": "light"}))
+        cfg_path = os.path.join(self.root, ".along", "config.yaml")
+        textio.write_text(cfg_path, "version: 1\nprofile: light\n")
 
         out = self._run_doctor()
         self.assertIn("--- Gate Strictness Profile: light (source: config) ---", out)
@@ -105,8 +105,8 @@ class TestDoctorProfileOutput(unittest.TestCase):
         self.assertIn("require_active_issue         [BLOCK]", out)
 
     def test_doctor_reflects_env_profile_override(self):
-        cfg_path = os.path.join(self.root, ".along", "config.json")
-        textio.write_text(cfg_path, json.dumps({"profile": "light"}))
+        cfg_path = os.path.join(self.root, ".along", "config.yaml")
+        textio.write_text(cfg_path, "version: 1\nprofile: light\n")
 
         with mock.patch.dict(os.environ, {"ALONG_PROFILE": "strict"}):
             out = self._run_doctor()

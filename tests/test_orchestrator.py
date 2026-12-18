@@ -143,16 +143,16 @@ class TestRoleConfiguration(unittest.TestCase):
     def test_load_from_json_config(self) -> None:
         along_dir = os.path.join(self.repo, ".along")
         os.makedirs(along_dir, exist_ok=True)
-        json_path = os.path.join(along_dir, "config.json")
-        json_content = json.dumps({
-            "orchestration": {
-                "scout": {"runtime": "opencode"},
-                "architect": {"runtime": "opencode"},
-                "implementer": {"runtime": "generic"},
-                "reviewer": {"runtime": "generic"},
-            }
-        })
-        textio.write_text(json_path, json_content, newline="\n")
+        yaml_path = os.path.join(along_dir, "config.yaml")
+        yaml_content = (
+            "version: 1\n"
+            "orchestration:\n"
+            "  scout:\n    runtime: opencode\n"
+            "  architect:\n    runtime: opencode\n"
+            "  implementer:\n    runtime: generic\n"
+            "  reviewer:\n    runtime: generic\n"
+        )
+        textio.write_text(yaml_path, yaml_content, newline="\n")
 
         cfg = orchestrator.load_role_config(self.repo)
         self.assertEqual(cfg["scout"]["runtime"], "opencode")
@@ -216,13 +216,12 @@ class TestRoleConfiguration(unittest.TestCase):
     def test_cli_overrides_precedence(self) -> None:
         along_dir = os.path.join(self.repo, ".along")
         os.makedirs(along_dir, exist_ok=True)
-        json_path = os.path.join(along_dir, "config.json")
-        textio.write_text(json_path, json.dumps({
-            "orchestration": {
-                "implementer": {"runtime": "generic"},
-                "reviewer": {"runtime": "generic"},
-            }
-        }), newline="\n")
+        yaml_path = os.path.join(along_dir, "config.yaml")
+        textio.write_text(
+            yaml_path,
+            "version: 1\norchestration:\n  implementer:\n    runtime: generic\n  reviewer:\n    runtime: generic\n",
+            newline="\n",
+        )
 
         overrides = {
             "implementer": "claude-code",

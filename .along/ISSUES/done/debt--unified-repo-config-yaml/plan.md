@@ -234,11 +234,11 @@ python .along/scripts/test.py -q
 ```
 
 ## Definition of done
-- [ ] AC1 "One repo loader; grep shows no reader of `.along/config.json`, `along.json` or `along.yaml` outside the migration code": the `git grep` above matches only migration modules; R1-R16 call `repoconfig.load_repo_config`.
-- [ ] AC2 "One migration module serves host and repo; hermetic tests (fresh, released JSON, both present, rerun no-op)": `yamlcfg.py` used by `hostconfig.py` and `repoconfig.py`; `test_migrate_fresh_repo_noop`, `test_migrate_released_json`, `test_migrate_both_present_stale_legacy`, `test_migrate_rerun_noop` pass.
-- [ ] AC3 "`along config set --scope repo`, hook modes and verify policy read and write the same file": `commands/config.py` uses `repoconfig.edit_repo_config`; `hooks/config.load_config` and `verify.load_policy` read `.along/config.yaml`; `test_edit_repo_config_preserves_comments` and `test_reads_yaml_sections` pass.
-- [ ] AC4 "Migration checked on a repository that has a released `.along/config.json`": Step 4 run on a temp clone of a repo carrying a released `.along/config.json` (or the `test_migrate_released_json` fixture when no such clone is available), `git status` shows only `.along/config.yaml` added and the legacy file deleted; rerun no-op. Result recorded in the wrap summary.
-- [ ] AC5 "Automated tests passing": commands above all green.
+- [x] AC1 "One repo loader; grep shows no reader of `.along/config.json`, `along.json` or `along.yaml` outside the migration code": the `git grep` above matches only migration modules; R1-R16 call `repoconfig.load_repo_config`.
+- [x] AC2 "One migration module serves host and repo; hermetic tests (fresh, released JSON, both present, rerun no-op)": `yamlcfg.py` used by `hostconfig.py` and `repoconfig.py`; `test_migrate_fresh_repo_noop`, `test_migrate_released_json`, `test_migrate_both_present_stale_legacy`, `test_migrate_rerun_noop` pass.
+- [x] AC3 "`along config set --scope repo`, hook modes and verify policy read and write the same file": `commands/config.py` uses `repoconfig.edit_repo_config`; `hooks/config.load_config` and `verify.load_policy` read `.along/config.yaml`; `test_edit_repo_config_preserves_comments` and `test_reads_yaml_sections` pass.
+- [x] AC4 "Migration checked on a repository that has a released `.along/config.json`": Step 4 run on a temp clone of a repo carrying a released `.along/config.json` (or the `test_migrate_released_json` fixture when no such clone is available), `git status` shows only `.along/config.yaml` added and the legacy file deleted; rerun no-op. Result recorded in the wrap summary.
+- [x] AC5 "Automated tests passing": commands above all green.
 
 ## Decisions taken
 - D1 Repo values file: `.along/.env` (git-ignored), per the operator rule of 2026-12-18 (one `config.yaml` + `.env` pair per level). The "Review revision (2026-12-17)" note below that says "No `.along/.env`" is SUPERSEDED by the body and by that rule; the executor follows the body.

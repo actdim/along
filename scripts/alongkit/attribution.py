@@ -17,7 +17,7 @@ Three layers share this module:
 - `strip_ai_coauthor_trailers` - `/along-commit` cleans its own message.
 
 Human co-authors are left alone. Opt-out for a repository:
-`.along/config.json` -> `{"commits": {"allow_ai_coauthor": true}}`.
+`.along/config.yaml` -> `commits: { allow_ai_coauthor: true }`.
 """
 
 
@@ -30,12 +30,11 @@ if __name__ == "__main__":
     )
 
 
-import json
 import os
 import re
 from typing import Any, Dict, Optional
 
-from . import repo, textio
+from . import repoconfig
 
 
 #: Names and addresses that identify an AI agent rather than a person.
@@ -83,17 +82,13 @@ def strip_ai_coauthor_trailers(message: str) -> str:
 
 
 def allow_ai_coauthor(repo_root: Optional[str]) -> bool:
-    """Repository opt-out: `.along/config.json` `commits.allow_ai_coauthor`."""
+    """Repository opt-out: `.along/config.yaml` `commits.allow_ai_coauthor`."""
     if not repo_root:
         return False
-    config_path = os.path.join(repo.state_dir(repo_root), "config.json")
-    if not os.path.isfile(config_path):
-        return False
     try:
-        data = json.loads(textio.read_text(config_path, strict=False))
+        commits = repoconfig.load_repo_config(repo_root).commits
     except (OSError, ValueError):
         return False
-    commits = data.get("commits") if isinstance(data, dict) else None
     return isinstance(commits, dict) and commits.get("allow_ai_coauthor") is True
 
 

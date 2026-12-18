@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: unified-repo-config-yaml
 type: debt
-status: open
+status: done
+completed: 2026-12-19
 priority: high
 created: 2026-12-15
-updated: 2026-12-15
+updated: 2026-12-19
 agent: claude-code
 tags: [config, migration, repo-config]
 blocked_by: [debt--compose-style-env-references]
@@ -39,8 +40,8 @@ file `~/.along/config.yaml`, one migration (`hostconfig.migrate_legacy_json`, ca
 - REQ-5: A JSON schema MUST cover `.along/config.yaml`, and `along init` / `/along-init` MUST create YAML for new repositories.
 
 ## Acceptance Criteria
-- [ ] One repo loader; grep shows no reader of `.along/config.json`, `along.json` or `along.yaml` outside the migration code.
-- [ ] One migration module serves host and repo files; hermetic tests for repo migration (fresh, released JSON, both present, rerun no-op).
-- [ ] `along config set --scope repo`, hook modes and verify policy read and write the same file.
-- [ ] Migration checked on a repository that has a released `.along/config.json` (this repository has none).
-- [ ] Automated tests passing
+- [x] One repo loader; grep shows no reader of `.along/config.json`, `along.json` or `along.yaml` outside the migration code.
+- [x] One migration module serves host and repo files; hermetic tests for repo migration (fresh, released JSON, both present, rerun no-op).
+- [x] `along config set --scope repo`, hook modes and verify policy read and write the same file.
+- [x] Migration checked on a repository that has a released `.along/config.json` (this repository has none).
+- [x] Automated tests passing

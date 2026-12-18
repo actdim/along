@@ -59,7 +59,7 @@ Along supports three distinct operational modes:
 
 ### 2.2 Named Profiles Configuration & Schema
 
-Profiles are defined as declarative YAML documents stored in `.along/orchestration/<name>.yaml`. Shorthand configs can also reside directly in `along.yaml` or `.along/config.yaml`.
+Profiles are defined as declarative YAML documents stored in `.along/orchestration/<name>.yaml`. Shorthand configs can also reside directly in `.along/config.yaml`.
 
 ```yaml
 name: "cross-tiered"
@@ -119,7 +119,7 @@ Operational settings (`runtime`, `model`, `effort`, and per-role `roles.<role>.*
 
 1. **`~/.along/config.yaml`** (`host-config`): Host-wide defaults (`defaults:` + `service:`) managed by `along config set --scope host`, applied once.
 2. **Explicit override file `--config` / `ALONG_SERVICE_CONFIG`** (`host-override`): Host-wide operator override YAML/JSON file.
-3. **Repository Configs** (`repo:<relpath>`): `along.json`, `along.yaml`, `.along/config.json`, `.along/config.yaml`, `.along/config.yml` (later file wins).
+3. **Repository Config** (`repo:.along/config.yaml`): `.along/config.yaml` (unmigrated legacy `along.json`, `along.yaml`, `along.yml`, `.along/config.json`, `.along/config.yml` are read in memory with a deprecation warning until migrated).
 4. **Host Per-Repo Block** (`host-repo`): `repos.<repo_key>` in `~/.along/config.yaml` (then explicit override file), allowing a VPS operator to pin settings per repository.
 5. **Environment Variables** (`env`): `ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT` from the merged env map (process env > host `.env` > repo `.env`). `ALONG_RUNTIME` is never used for execution selection; it identifies the host harness.
 6. **CLI / UI / API Overrides** (`cli`): Explicit flags (`--runtime`, `--model`, `--effort`, `--scout`, etc.) or `POST /api/runs` body overrides.
@@ -130,7 +130,7 @@ Profile and role rules:
 - **Fail-fast preflight**: Before creating claims, worktrees, or running preceding stages, `CrossRuntimeOrchestrator` (when `dry_run=False` and `runner_factory is None`), `PipelineOrchestrator` (for `kind == "agent"` stages), `RunnerDaemon` / `POST /api/runs` (HTTP `422`), and `along run <adapter>` verify that `runtime` is configured and its CLI binary exists (honoring `--binary`). Read-only Dashboard/KB/git commands and shell-only (`run:`) pipelines succeed without an LLM runtime.
 - **Migration for existing installs**: Restore the previous host-wide default on an existing VPS or workstation with `along config set --scope host --runtime claude-code`.
 
-Named orchestration profiles resolve in cascade order: CLI overrides -> Issue front-matter (`orchestration:`) -> `.along/orchestration/<name>.yaml` -> `along.yaml` / `.along/config.yaml` (`orchestration:`) -> built-in `direct` profile.
+Named orchestration profiles resolve in cascade order: CLI overrides -> Issue front-matter (`orchestration:`) -> `.along/orchestration/<name>.yaml` -> `.along/config.yaml` (`orchestration:`) -> built-in `direct` profile.
 
 ### 3.2 Phased Execution Lifecycle
 
@@ -247,7 +247,7 @@ During orchestration, `CrossRuntimeOrchestrator` instruments every execution pha
 
 ### 5.1 Telemetry Configuration
 
-Telemetry settings can be set in `along.yaml`, `.along/config.yaml`, or via standard OpenTelemetry environment variables:
+Telemetry settings can be set in `.along/config.yaml` (secrets via `${VAR}` in git-ignored `.along/.env` or `~/.along/.env`) or via standard OpenTelemetry environment variables:
 
 ```yaml
 telemetry:

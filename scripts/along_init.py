@@ -229,6 +229,17 @@ def scaffold_state_dir(mig, root, report, nested=False):
     write_if_missing(mig, os.path.join(along_dir, "ISSUES.md"), ISSUES_BOARD, report, root)
     if not nested:
         write_if_missing(mig, os.path.join(along_dir, "GLOSSARY.md"), GLOSSARY, report, root)
+        from alongkit import repoconfig, yamlcfg
+        if not yamlcfg.find_legacy_repo_files(root):
+            write_if_missing(
+                mig,
+                os.path.join(along_dir, repoconfig.REPO_CONFIG_NAME),
+                repoconfig.load_example_template(),
+                report,
+                root,
+            )
+        if not mig.dry_run:
+            yamlcfg.ensure_env_ignored(root)
     write_if_missing(mig, os.path.join(along_dir, "HISTORY.md"), HISTORY, report, root)
     diag_dir = os.path.join(along_dir, "diagnostics")
     if not os.path.isdir(diag_dir):

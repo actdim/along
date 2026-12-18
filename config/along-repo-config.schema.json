@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/actdim/along/config/along-repo-config.schema.json",
+  "title": "Along Repository Configuration",
+  "description": "Schema for tracked .along/config.yaml repository settings. Host-only security keys and literal secrets are forbidden.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Repository config schema version."
+    },
+    "runtime": {
+      "type": "string",
+      "description": "Default execution runtime for this repository."
+    },
+    "model": {
+      "type": "string",
+      "description": "Default model identifier for this repository."
+    },
+    "effort": {
+      "type": "string",
+      "description": "Default reasoning effort for this repository."
+    },
+    "roles": {
+      "type": "object",
+      "description": "Per-role runtime/model/effort overrides.",
+      "additionalProperties": {
+        "type": ["object", "string"]
+      }
+    },
+    "concurrency": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Maximum concurrent orchestrated runs."
+    },
+    "worktree": {
+      "type": "boolean",
+      "description": "Whether orchestrated runs default to isolated git worktrees."
+    },
+    "poll_interval": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Polling interval in seconds."
+    },
+    "max_command_age": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Maximum command age in seconds."
+    },
+    "conflict_window": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Conflict detection window in seconds."
+    },
+    "profile": {
+      "type": "string",
+      "enum": ["strict", "standard", "light"],
+      "description": "Gate strictness profile. 'autonomous' is env-only and forbidden in repo config."
+    },
+    "hooks": {
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["enforce", "shadow"] },
+        "profile": { "type": "string", "enum": ["strict", "standard", "light"] },
+        "record_transcript": { "type": "boolean" },
+        "gates": { "type": "object" }
+      }
+    },
+    "verify": {
+      "type": "object",
+      "properties": {
+        "tests": { "type": "string", "enum": ["required", "affected", "scoped", "none"] },
+        "reason": { "type": "string" },
+        "tracked_by": { "type": "string" },
+        "checks": { "type": "array" },
+        "scopes": { "type": "object" }
+      }
+    },
+    "commits": {
+      "type": "object",
+      "properties": {
+        "allow_ai_coauthor": { "type": "boolean" }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "agents_md_bytes": { "type": "integer", "minimum": 1 },
+        "project_specifics_bytes": { "type": "integer", "minimum": 1 },
+        "issues_md_bytes": { "type": "integer", "minimum": 1 },
+        "constraints_md_bytes": { "type": "integer", "minimum": 1 },
+        "mandatory_session_bytes": { "type": "integer", "minimum": 1 },
+        "decisions_board_recent": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "release": {
+      "type": "object",
+      "properties": {
+        "require_ci": { "type": "boolean" },
+        "ci_workflow": { "type": "string" }
+      }
+    },
+    "subproject": {
+      "type": "object",
+      "properties": {
+        "intentional": { "type": "boolean" }
+      }
+    },
+    "orchestration": {
+      "type": "object",
+      "properties": {
+        "default_profile": { "type": "string" },
+        "profile": { "type": "string" },
+        "roles": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["object", "string"]
+          }
+        }
+      }
+    },
+    "telemetry": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "auto_redact_secrets": { "type": "boolean" },
+        "endpoint": { "type": "string" },
+        "traces_endpoint": { "type": "string" },
+        "service_name": { "type": "string" },
+        "timeout": { "type": "number", "exclusiveMinimum": 0 },
+        "headers": { "type": "object" },
+        "openobserve": { "type": "object" }
+      }
+    },
+    "feedback": {
+      "type": "object",
+      "properties": {
+        "default_transport": { "type": "string", "minLength": 1 },
+        "transports": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "object",
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "export_dir": { "type": "string" }
+              }
+            },
+            "webhook": {
+              "type": "object",
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "url": { "type": "string" },
+                "headers": { "type": "object" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "webdev": {
+      "type": "object",
+      "properties": {
+        "defaults": { "type": "object" },
+        "services": { "type": "object" }
+      }
+    },
+    "legacy": {
+      "type": "object",
+      "description": "Unmapped keys preserved from migrated legacy repository config files."
+    }
+  }
+}

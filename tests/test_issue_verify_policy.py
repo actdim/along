@@ -38,8 +38,8 @@ class TestIssueVerifyPolicy(unittest.TestCase):
     def setUp(self):
         self.root = hermetic.make_repo_fixture(prefix="along-issue-verify-")
         textio.write_text(
-            os.path.join(self.root, ".along", "config.json"),
-            json.dumps({"verify": {"scopes": {"api": ["src/api/**"]}}}) + "\n",
+            os.path.join(self.root, ".along", "config.yaml"),
+            "version: 1\nverify:\n  scopes:\n    api: ['src/api/**']\n",
         )
         for cmd in (
             ["git", "init", "-q"],

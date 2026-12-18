@@ -52,7 +52,7 @@ Also, when relevant: `.along/VISION.md`, `.along/GLOSSARY.md`. These reflect the
 - **Exemptions**: Read-only Q&A does not require an issue. Every repository edit, including a 1-line typo or comment fix, needs an in-progress issue and an approved plan.
 - **Inquiry Read-Only Invariance (Zero-Mutation Rule on Questions)** [gate: require-plan-approval]: On interrogative prompts ("is X done?", "why did Y fail?"), write/modify tools are STRICTLY PROHIBITED. Return a read-only audit report and ask for confirmation before modifying anything.
 - **Commit Binding** [gate: commit-issue-binding]: Every commit via `/along-commit` MUST bind to the active issue slug.
-- **No AI Co-Authors** [gate: commit-no-ai-coauthor]: Commit messages MUST NOT carry `Co-Authored-By:` trailers naming an AI agent (GitHub lists the vendor as a contributor). `along hook install` turns runtime attribution off; opt out via `.along/config.json` `commits.allow_ai_coauthor: true`.
+- **No AI Co-Authors** [gate: commit-no-ai-coauthor]: Commit messages MUST NOT carry `Co-Authored-By:` trailers naming an AI agent (GitHub lists the vendor as a contributor). `along hook install` turns runtime attribution off; opt out via `.along/config.yaml` `commits.allow_ai_coauthor: true`.
 
 ## Issue Plans & Approving Ahead
 
@@ -60,7 +60,7 @@ Also, when relevant: `.along/VISION.md`, `.along/GLOSSARY.md`. These reflect the
 - **Plan status** (ticket front-matter `plan_status`, shown on the board): `needs-approval` (written, waiting for the user), `approved` (ready to run), `needs-rework` (cannot be followed within the ticket). Agents may set `needs-approval` / `needs-rework`; only `along plan approve`, after the user's explicit yes, sets `approved` [gate: require-plan-approval]: a file-tool edit that sets it is denied, a shell write is reported at Stop.
 - **Plan Approval Integrity & Revocation** [gate: require-plan-approval]: Approval records (`.along/.session/*/state.json`, `.along/.session/bindings/*.json`, `.along/.session/*/events.jsonl`, `.along/diagnostics/activity/**`) are strictly protected from modification. Direct writes via file tools or inline shell writers (redirects, `tee`, PowerShell cmdlets, `sed -i`, interpreter one-liners) are denied before execution. Any forged plan approval appearing during a turn without a corresponding ledger `approve` entry is automatically revoked at Stop, returned to `planning` phase, recorded as a gate denial, and reported to the operator.
 - **Autonomous Profile & Escalation Policy**:
-  - The `autonomous` profile is strictly operator-environment-sourced (`ALONG_PROFILE=autonomous` or `ALONG_AUTONOMOUS=1`). Configuration files (`.along/config.json`), session state, bindings, and hook payloads cannot activate it; `along start --profile autonomous` exits with code 2.
+  - The `autonomous` profile is strictly operator-environment-sourced (`ALONG_PROFILE=autonomous` or `ALONG_AUTONOMOUS=1`). Configuration files (`.along/config.yaml`), session state, bindings, and hook payloads cannot activate it; `along start --profile autonomous` exits with code 2.
   - Escalation approvals never override a denial from any other gate (containment, CLI safety, test verification, plan approval, etc.). An escalation approval can only permit an action that would otherwise be rejected solely because it is in the escalation-required operations list (e.g. default branch pushes, release creation, tag updates).
   - Escalation checks only run on `PreToolUse`.
   - Architect self-approval in multi-agent orchestration requires explicit operator opt-in via `ALONG_ARCHITECT_SELF_APPROVAL=1`; otherwise the orchestrator marks `plan_status: needs-approval`, transitions status to `needs-input`, and halts for operator review.
@@ -175,7 +175,7 @@ When a stage or session completes, agents MUST execute in this order:
 
 ## Testing Invariants
 
-- **Levels and Precedence**: Verify policy is declared at repository level (`.along/config.json`: `tests: required | none`) and optionally overridden at issue level (`tests: required | affected | scoped | none`). Effective policy precedence: approved issue plan snapshot > repository config > default (`required`).
+- **Levels and Precedence**: Verify policy is declared at repository level (`.along/config.yaml`: `tests: required | none`) and optionally overridden at issue level (`tests: required | affected | scoped | none`). Effective policy precedence: approved issue plan snapshot > repository config > default (`required`).
 - **Plan Approval Snapshot & Drift**: The issue-level verify block takes effect ONLY through the plan-approval snapshot stored in `.along/.session/plan-approvals.jsonl`. Raw edits to issue front matter after approval are ignored with a drift warning; re-approve the plan to update the policy.
 - **Environment Variables**: The test runner contract injects `ALONG_TEST_MODE` (`full | affected | scoped`), `ALONG_TEST_SCOPE` (name from `verify.scopes`), and `ALONG_ATTRIBUTED_FILES` (path to newline-delimited attributed files list).
 - **Run Coverage & Reuse**: A green `full` run satisfies any subsequent test request on the same tree. An `affected` or `scoped` run satisfies only requests matching the exact mode and scope. Partial runs never satisfy a `full` request.

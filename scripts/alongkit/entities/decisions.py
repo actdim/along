@@ -263,23 +263,20 @@ def scan_decisions(repo_root: str) -> List[Dict[str, Any]]:
 
 
 #: Active ADRs the DECISIONS.md board lists (newest first); the full list is
-#: docs/decisions/INDEX.md. Override: `.along/config.json` `budget.decisions_board_recent`.
+#: docs/decisions/INDEX.md. Override: `.along/config.yaml` `budget.decisions_board_recent`.
 #: [debt--decisions-board-sliding-window]
 DECISIONS_BOARD_RECENT = 30
 
 
 def decisions_board_recent(repo_root: str) -> int:
     """Window size of the DECISIONS.md board: the config override, else the default."""
-    import json
-    from .. import repo
+    from .. import repoconfig
 
-    path = os.path.join(repo.state_dir(repo_root), "config.json")
     try:
-        with open(path, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
+        budget = repoconfig.load_repo_config(repo_root).budget
     except (OSError, ValueError):
         return DECISIONS_BOARD_RECENT
-    value = (data.get("budget") or {}).get("decisions_board_recent") if isinstance(data, dict) else None
+    value = budget.get("decisions_board_recent") if isinstance(budget, dict) else None
     if isinstance(value, int) and not isinstance(value, bool) and value > 0:
         return value
     return DECISIONS_BOARD_RECENT

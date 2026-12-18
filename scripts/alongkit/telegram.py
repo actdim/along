@@ -169,17 +169,15 @@ def resolve_settings(
                 sections.append(dict(tr["telegram"]))
 
     if repo_root:
-        local_path = os.path.join(repo.state_dir(repo_root), "config.json")
-        if os.path.isfile(local_path):
-            try:
-                with open(local_path, "r", encoding="utf-8") as f:
-                    loaded = json.load(f)
-                    if isinstance(loaded, dict):
-                        t_sec = loaded.get("transports", {}).get("telegram")
-                        if isinstance(t_sec, dict):
-                            sections.append(t_sec)
-            except (OSError, json.JSONDecodeError, ValueError, TypeError):
-                pass
+        from . import repoconfig
+        try:
+            rcfg = repoconfig.load_repo_config(repo_root, environ=environ)
+            fb_tr = rcfg.feedback.get("transports") if isinstance(rcfg.feedback, Mapping) else None
+            t_sec = fb_tr.get("telegram") if isinstance(fb_tr, Mapping) else None
+            if isinstance(t_sec, Mapping):
+                sections.append(dict(t_sec))
+        except (repoconfig.RepoConfigError, OSError, ValueError, TypeError):
+            pass
 
     return settings_from_sections(sections, environ=environ)
 

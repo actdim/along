@@ -245,7 +245,7 @@ def run_lifecycle_command(
                 issue_type = iss.get("type") or (iss.get("frontmatter") or {}).get("type")
         problems = verify.policy_problems(ctx_root, policy, issue_type=issue_type)
         if problems:
-            source_desc = f"issue {bound_slug}" if policy.source == "issue" else ".along/config.json"
+            source_desc = f"issue {bound_slug}" if policy.source == "issue" else ".along/config.yaml"
             print(f"[Error] Invalid verify policy in {source_desc}:\n"
                   + "\n".join(f"  - {p}" for p in problems), file=sys.stderr)
             return 1

@@ -36,7 +36,7 @@ All run state is persisted outside git history in `.along/.daemon/`:
 
 Security policy and secrets MUST NEVER reside in git-tracked repository files. Along strictly splits configuration into two isolated layers (`scripts/alongkit/service_config.py`):
 
-1. **Layer 1 - Repository Operational Defaults (`.along/config.yaml` / `.along/config.json`)**:
+1. **Layer 1 - Repository Operational Defaults (`.along/config.yaml`)**:
    - Permitted keys: `runtime`, `model`, `effort`, `roles.<role>.{runtime,model,effort}`, `concurrency`, `worktree`, `poll_interval`, `max_command_age`, `conflict_window` (plus Docker Compose `${...}` interpolation via `alongkit.envcfg`). Manage safely via `along config set --runtime <name>`.
    - Precedence: repo operational defaults override host-wide settings under `defaults:` / `service:` in `~/.along/config.yaml` (`host-config`) and explicit override files (`ALONG_SERVICE_CONFIG` / `--config`, `host-override`), while host `repos.<repo_key>` (`host-repo`) overrides repo defaults so a VPS operator can pin a repo runtime without modifying git-tracked files. Env vars (`ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT`) and explicit CLI/UI/API overrides rank highest.
    - Hard defense: security keys (`operators`, `cookie_secret`, `session_secret`, `bot_token`, `allowed_chats`, `allowed_users`, `chat_id`, `chat_ids`, `telegram_id`, `public_url`, `trusted_proxy`, `allow_insecure_bind`, `host`, `port`) found in repo-tracked files are **always ignored** and logged as warnings.

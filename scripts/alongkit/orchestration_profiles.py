@@ -842,63 +842,38 @@ def resolve_orchestration_profile(
     profile_data: Optional[Dict[str, Any]] = None
     clean_name = str(name).strip() if name else ""
 
-    # Check repository default in along.yaml / config.yaml if name is not explicitly passed
+    # Check repository default in .along/config.yaml (via repoconfig) if name is not explicitly passed
     if not clean_name and repo_root and os.path.isdir(repo_root):
-        candidates = [
-            os.path.join(repo_root, ".along", "config.yml"),
-            os.path.join(repo_root, ".along", "config.yaml"),
-            os.path.join(repo_root, ".along", "config.json"),
-            os.path.join(repo_root, "along.yaml"),
-            os.path.join(repo_root, "along.json"),
-        ]
-        for cpath in candidates:
-            if not os.path.isfile(cpath):
-                continue
-            try:
-                with open(cpath, "r", encoding="utf-8") as f:
-                    content = f.read()
-                data: Optional[Dict[str, Any]] = None
-                if cpath.endswith((".yaml", ".yml")):
-                    from . import bootstrap
-                    ruamel = bootstrap.require("ruamel.yaml")
-                    yaml = ruamel.YAML(typ="safe")
-                    data = yaml.load(content)
+        from . import repoconfig
+        try:
+            rcfg = repoconfig.load_repo_config(repo_root)
+            orch = rcfg.orchestration if rcfg.source != "absent" else {}
+            if isinstance(orch, dict) and orch:
+                def_prof = orch.get("default_profile") or orch.get("profile")
+                if isinstance(def_prof, str) and def_prof.strip():
+                    clean_name = def_prof.strip()
                 else:
-                    data = json.loads(content)
-                if isinstance(data, dict):
-                    env_map = envcfg.load_env_vars(repo_root=repo_root, extra_dirs=(os.path.dirname(cpath),))
-                    data = envcfg.interpolate_data(
-                        data,
-                        env_map,
-                        preserve_paths=PIPELINE_PRESERVE_PATHS,
-                        source=cpath,
-                    )
-                    orch = data.get("orchestration") or data.get("orchestrator")
-                    if isinstance(orch, str) and orch.strip():
-                        clean_name = orch.strip()
-                        break
-                    elif isinstance(orch, dict):
-                        norm_roles: Dict[str, Dict[str, Any]] = {}
-                        for r_name in SUPPORTED_ROLES:
-                            val = orch.get(r_name)
-                            if isinstance(val, str):
-                                norm_roles[r_name] = {"runtime": val.strip(), "args": []}
-                            elif isinstance(val, dict):
-                                r_cfg = dict(val)
-                                if "runtime" in r_cfg:
-                                    r_cfg["runtime"] = str(r_cfg["runtime"]).strip()
-                                if "args" in r_cfg and not isinstance(r_cfg["args"], list):
-                                    r_cfg["args"] = [str(r_cfg["args"])]
-                                norm_roles[r_name] = r_cfg
+                    norm_roles: Dict[str, Dict[str, Any]] = {}
+                    for r_name in SUPPORTED_ROLES:
+                        val = orch.get(r_name)
+                        if isinstance(val, str):
+                            norm_roles[r_name] = {"runtime": val.strip(), "args": []}
+                        elif isinstance(val, dict):
+                            r_cfg = dict(val)
+                            if "runtime" in r_cfg:
+                                r_cfg["runtime"] = str(r_cfg["runtime"]).strip()
+                            if "args" in r_cfg and not isinstance(r_cfg["args"], list):
+                                r_cfg["args"] = [str(r_cfg["args"])]
+                            norm_roles[r_name] = r_cfg
+                    if norm_roles:
                         profile_data = {
                             "name": "config-custom",
                             "mode": MODE_CROSS_RUNTIME,
                             "workspace": WORKSPACE_INHERIT,
                             "roles": norm_roles,
                         }
-                        break
-            except (ValueError, OSError, KeyError, TypeError):
-                continue
+        except (ValueError, OSError, KeyError, TypeError):
+            pass
 
     if profile_data is None:
         if not clean_name:

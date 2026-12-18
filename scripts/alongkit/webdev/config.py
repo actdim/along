@@ -9,11 +9,10 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from .. import envcfg, repo
 
 CONFIG_FILENAME = "webdev.yaml"
-ALONG_CONFIG_FILENAME = "along.yaml"
 
 
 def load_env_file(repo_root: str) -> Dict[str, str]:
-    """Parse local .env files in repo root and .along/.env if present."""
+    """Parse local .env files in .along/.env and host ~/.along/.env if present."""
     return envcfg.load_dotenv_vars(repo_root)
 
 
@@ -158,30 +157,32 @@ def parse_webdev_config(
 
 
 def load_config(repo_root: Optional[str] = None) -> WebdevConfig:
-    """Load webdev configuration from .along/webdev.yaml or along.yaml."""
+    """Load webdev configuration from .along/webdev.yaml or .along/config.yaml (`webdev:`)."""
     root = repo_root or repo.find_repo_root()
-    import ruamel.yaml
-
-    yaml = ruamel.yaml.YAML(typ="safe")
+    from .. import repoconfig, yamlcfg
 
     state_cfg = os.path.join(repo.state_dir(root), CONFIG_FILENAME)
     if os.path.isfile(state_cfg):
+        ruamel_yaml = yamlcfg._require_yaml()
         try:
+            yaml = ruamel_yaml.YAML(typ="safe")
             with open(state_cfg, "r", encoding="utf-8") as handle:
                 parsed = yaml.load(handle) or {}
                 if isinstance(parsed, dict):
                     return parse_webdev_config(parsed, root, source=state_cfg)
-        except (OSError, ruamel.yaml.YAMLError):
+        except (OSError, ValueError, ruamel_yaml.YAMLError):
             pass
 
-    along_yaml = os.path.join(root, ALONG_CONFIG_FILENAME)
-    if os.path.isfile(along_yaml):
-        try:
-            with open(along_yaml, "r", encoding="utf-8") as handle:
-                parsed = yaml.load(handle) or {}
-                if isinstance(parsed, dict) and "webdev" in parsed:
-                    return parse_webdev_config(parsed["webdev"], root, source=along_yaml)
-        except (OSError, ruamel.yaml.YAMLError):
-            pass
+    try:
+        rcfg = repoconfig.load_repo_config(root)
+        if rcfg.source == "yaml":
+            raw_repo = repoconfig.read_raw_repo_config(root) or {}
+            wb = raw_repo.get("webdev")
+            if isinstance(wb, dict) and wb:
+                return parse_webdev_config(wb, root, source=rcfg.path or "config.yaml")
+        elif rcfg.source == "legacy-unmigrated" and rcfg.webdev:
+            return parse_webdev_config(rcfg.webdev, root, source=rcfg.path or "legacy")
+    except (OSError, ValueError):
+        pass
 
     return WebdevConfig(services={}, defaults={}, raw={})

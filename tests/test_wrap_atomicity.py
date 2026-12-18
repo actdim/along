@@ -36,9 +36,9 @@ class TestWrapAtomicityAndGateResilience(unittest.TestCase):
         os.makedirs(os.path.join(self.state_dir, "ISSUES"), exist_ok=True)
         os.makedirs(os.path.join(self.state_dir, "ISSUES", "done"), exist_ok=True)
         os.makedirs(os.path.join(self.state_dir, ".session"), exist_ok=True)
-        # Create minimal config.json
-        with open(os.path.join(self.state_dir, "config.json"), "w", encoding="utf-8") as f:
-            json.dump({"protocol_version": "4.9.1"}, f)
+        # Create minimal config.yaml
+        with open(os.path.join(self.state_dir, "config.yaml"), "w", encoding="utf-8") as f:
+            f.write("version: 1\n")
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -128,8 +128,8 @@ class TestWrapAtomicityAndGateResilience(unittest.TestCase):
         sub_dir = os.path.join(self.tmp, "subproj")
         sub_along = os.path.join(sub_dir, ".along")
         os.makedirs(sub_along, exist_ok=True)
-        with open(os.path.join(sub_along, "config.json"), "w", encoding="utf-8") as f:
-            json.dump({"subproject": {"intentional": True}}, f)
+        with open(os.path.join(sub_along, "config.yaml"), "w", encoding="utf-8") as f:
+            f.write("version: 1\nsubproject:\n  intentional: true\n")
 
         # In subproject, detect_test_command returns None if tests/ is empty
         os.makedirs(os.path.join(sub_dir, "tests"), exist_ok=True)

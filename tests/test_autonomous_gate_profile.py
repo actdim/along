@@ -74,15 +74,15 @@ class TestAutonomousProfileBasicsAndResolution(unittest.TestCase):
             self.assertEqual(source, profiles.SOURCE_ENV)
 
     def test_resolution_via_config_json_top_level(self):
-        cfg_path = os.path.join(self.root, ".along", "config.json")
-        textio.write_text(cfg_path, json.dumps({"profile": "autonomous"}))
+        cfg_path = os.path.join(self.root, ".along", "config.yaml")
+        textio.write_text(cfg_path, "version: 1\nprofile: autonomous\n")
         prof, source = profiles.resolve_active_profile_with_source(self.root, session_key=KEY)
         self.assertEqual(prof, profiles.DEFAULT_PROFILE)
         self.assertEqual(source, profiles.SOURCE_DEFAULT)
 
     def test_resolution_via_config_json_hooks_section(self):
-        cfg_path = os.path.join(self.root, ".along", "config.json")
-        textio.write_text(cfg_path, json.dumps({"hooks": {"profile": "autonomous"}}))
+        cfg_path = os.path.join(self.root, ".along", "config.yaml")
+        textio.write_text(cfg_path, "version: 1\nhooks:\n  profile: autonomous\n")
         prof, source = profiles.resolve_active_profile_with_source(self.root, session_key=KEY)
         self.assertEqual(prof, profiles.DEFAULT_PROFILE)
         self.assertEqual(source, profiles.SOURCE_DEFAULT)

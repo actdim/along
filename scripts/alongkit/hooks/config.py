@@ -32,7 +32,7 @@ class HookMode:
 
 
 #: Baseline modes of gates whose catalogue profiles do not decide alone. Override per repo in
-#: `.along/config.json` hooks.gates or with ALONG_HOOK_MODE.
+#: `.along/config.yaml` hooks.gates or with ALONG_HOOK_MODE.
 DEFAULT_GATE_MODES: Dict[str, str] = {
     "projection_protection": HookMode.ENFORCE,
     "wrapped_work_uncommitted": HookMode.SHADOW,
@@ -204,23 +204,21 @@ def load_config(repo_root: Optional[str] = None) -> HooksConfig:
         repo_root = repo.find_repo_root()
 
     if repo_root:
-        config_path = os.path.join(repo.state_dir(repo_root), "config.json")
-        if os.path.isfile(config_path):
-            try:
-                data = json.loads(textio.read_text(config_path, strict=False))
-                hooks_data = data.get("hooks", {})
-                if isinstance(hooks_data, dict):
-                    if "mode" in hooks_data and hooks_data["mode"] in (HookMode.ENFORCE, HookMode.SHADOW):
-                        if not env_mode:
-                            config.mode = hooks_data["mode"]
-                    if "gates" in hooks_data and isinstance(hooks_data["gates"], dict):
-                        for gname, gmode in hooks_data["gates"].items():
-                            if gmode in (HookMode.ENFORCE, HookMode.SHADOW):
-                                config.gates[gname] = gmode
-                    if "record_transcript" in hooks_data:
-                        config.record_transcript = bool(hooks_data["record_transcript"])
-            except (OSError, ValueError):
-                pass
+        from .. import repoconfig
+        try:
+            hooks_data = repoconfig.load_repo_config(repo_root).hooks
+            if isinstance(hooks_data, dict):
+                if "mode" in hooks_data and hooks_data["mode"] in (HookMode.ENFORCE, HookMode.SHADOW):
+                    if not env_mode:
+                        config.mode = hooks_data["mode"]
+                if "gates" in hooks_data and isinstance(hooks_data["gates"], dict):
+                    for gname, gmode in hooks_data["gates"].items():
+                        if gmode in (HookMode.ENFORCE, HookMode.SHADOW):
+                            config.gates[gname] = gmode
+                if "record_transcript" in hooks_data:
+                    config.record_transcript = bool(hooks_data["record_transcript"])
+        except (OSError, ValueError):
+            pass
 
     return config
 

@@ -59,8 +59,8 @@ class _Fixture(unittest.TestCase):
         textio.write_text(os.path.join(self.scripts, f"{name}.py"), "import sys\n" + body + "\n")
 
     def policy(self, **verify_block):
-        textio.write_text(os.path.join(self.root, ".along", "config.json"),
-                          json.dumps({"verify": verify_block}) + "\n")
+        textio.write_text(os.path.join(self.root, ".along", "config.yaml"),
+                          "version: 1\nverify: " + json.dumps(verify_block) + "\n")
 
     def missing_npm_script_hook(self):
         # Fixture A: the generated hook runs `npm test` and there is no test script.
@@ -265,8 +265,8 @@ class TestCommitUnderPolicy(_Fixture):
 class TestVerifyPolicyIssueExtension(_Fixture):
     def test_mode_validation(self):
         textio.write_text(
-            os.path.join(self.root, ".along", "config.json"),
-            json.dumps({"verify": {"scopes": {"api": ["src/api/**"]}}}) + "\n",
+            os.path.join(self.root, ".along", "config.yaml"),
+            "version: 1\nverify:\n  scopes:\n    api: ['src/api/**']\n",
         )
 
         p_req = verify.VerifyPolicy(tests="required", source="issue", issue="test-1")

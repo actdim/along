@@ -226,7 +226,7 @@ def main() -> int:
         parser.add_argument("--claude-home", default=None, help="Claude Code home (default: ~/.claude)")
         parser.add_argument("--cursor-home", default=None, help="Cursor home (default: ~/.cursor)")
         parser.add_argument("--dry-run", action="store_true", help="Preview changes without writing")
-        parser.add_argument("--repo-root", default=None, help="Repository whose .along/config.json may opt out")
+        parser.add_argument("--repo-root", default=None, help="Repository whose .along/config.yaml may opt out")
         args = parser.parse_args(sys.argv[2:])
 
         from alongkit.hooks.config import reconcile_attribution

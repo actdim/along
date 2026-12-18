@@ -96,17 +96,23 @@ class ConfigManager:
             if isinstance(tr, dict):
                 config["transports"] = ConfigManager._deep_merge(config["transports"], tr)
 
-        # 2. Repo-local config override if present
+        # 2. Repo-local config override if present (.along/config.yaml via repoconfig)
         if repo_root:
-            local_cfg = os.path.join(repo_root, ".along", "config.json")
-            if os.path.isfile(local_cfg):
-                try:
-                    with open(local_cfg, "r", encoding="utf-8") as f:
-                        loaded = json.load(f)
-                        if isinstance(loaded, dict):
-                            config = ConfigManager._deep_merge(config, loaded)
-                except (OSError, json.JSONDecodeError, ValueError) as exc:
-                    print(f"[Warning] Failed to read local config '{local_cfg}': {exc}", file=sys.stderr)
+            from . import repoconfig
+            try:
+                rcfg = repoconfig.load_repo_config(repo_root)
+                if rcfg.source != "absent":
+                    if "enabled" in rcfg.telemetry:
+                        config["telemetry_enabled"] = bool(rcfg.telemetry["enabled"])
+                    if "auto_redact_secrets" in rcfg.telemetry:
+                        config["auto_redact_secrets"] = bool(rcfg.telemetry["auto_redact_secrets"])
+                    if rcfg.feedback.get("default_transport"):
+                        config["default_transport"] = str(rcfg.feedback["default_transport"])
+                    local_tr = rcfg.feedback.get("transports")
+                    if isinstance(local_tr, dict):
+                        config["transports"] = ConfigManager._deep_merge(config["transports"], local_tr)
+            except (repoconfig.RepoConfigError, OSError, ValueError) as exc:
+                print(f"[Warning] Failed to read repo config for '{repo_root}': {exc}", file=sys.stderr)
 
         # 3. Telegram settings resolution via unified helper
         tg_global = hcfg if hcfg is not None else {"feedback": {"transports": {}}}

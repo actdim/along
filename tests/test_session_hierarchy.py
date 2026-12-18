@@ -50,8 +50,8 @@ class TestSessionHierarchyAndSubmoduleAutomation(unittest.TestCase):
         os.makedirs(os.path.join(self.state_dir, "ISSUES"), exist_ok=True)
         os.makedirs(os.path.join(self.state_dir, "ISSUES", "done"), exist_ok=True)
         os.makedirs(os.path.join(self.state_dir, ".session"), exist_ok=True)
-        with open(os.path.join(self.state_dir, "config.json"), "w", encoding="utf-8") as f:
-            json.dump({"protocol_version": "4.9.1"}, f)
+        with open(os.path.join(self.state_dir, "config.yaml"), "w", encoding="utf-8") as f:
+            f.write("version: 1\n")
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -62,8 +62,8 @@ class TestSessionHierarchyAndSubmoduleAutomation(unittest.TestCase):
         sub_dir = os.path.join(self.tmp, "packages", "app-core")
         sub_along = os.path.join(sub_dir, ".along")
         os.makedirs(os.path.join(sub_along, "ISSUES"), exist_ok=True)
-        with open(os.path.join(sub_along, "config.json"), "w", encoding="utf-8") as f:
-            json.dump({"protocol_version": "4.9.1"}, f)
+        with open(os.path.join(sub_along, "config.yaml"), "w", encoding="utf-8") as f:
+            f.write("version: 1\n")
 
         # Create child issue in subproject
         child_file = os.path.join(sub_along, "ISSUES", "task--child-setup.md")

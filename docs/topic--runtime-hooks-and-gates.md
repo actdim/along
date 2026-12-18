@@ -156,7 +156,7 @@ Agent runtimes append `Co-Authored-By:` trailers naming themselves (for example 
 | Gate | `commit_no_ai_coauthor` (`predicates.check_ai_coauthor`) | Rejects a commit whose message carries an AI co-author trailer, at commit time (commit-msg hook, CI, `along lint`). Human co-authors pass. |
 | Commit engine | `/along-commit` | Strips AI co-author trailers from the message before committing. |
 
-Codex and Antigravity document no attribution key; for them the gate and `/along-commit` are the only layers. Opt out per repository with `.along/config.json`:
+Codex and Antigravity document no attribution key; for them the gate and `/along-commit` are the only layers. Opt out per repository with `.along/config.yaml`:
 
 ```json
 { "commits": { "allow_ai_coauthor": true } }
@@ -267,7 +267,7 @@ When an agent emits a tool call, the execution loop flows through the hook harne
 2. **Deterministic Rejection over Silent Overwrites**:
    - In `enforce` mode, gate violations result in an immediate `deny` decision with actionable remediation text. Silent auto-replacement is avoided so LLMs receive explicit negative feedback and learn rule adherence.
 3. **Dual-Mode Governance (Shadow vs Enforce)**:
-   - Configurable per-gate in `.along/config.json` or via `ALONG_HOOK_MODE`.
+   - Configurable per-gate in `.along/config.yaml` or via `ALONG_HOOK_MODE`.
    - In `shadow` mode, violations emit a stderr warning and append a structured event (`decision: "warn"`) to `.along/diagnostics/hooks_audit.jsonl` without halting tool execution.
 4. **Hermetic Test Guarantees**:
    - All hook engine unit tests target temporary directories (`tempfile.mkdtemp()`).
@@ -405,7 +405,7 @@ Regardless of active profile (`strict`, `standard`, or `light`), immutable state
 Active profile resolves through the following precedence order:
 1. **Session Binding**: `along start <slug> --profile <p>` or `.along/.session/<slug>/state.json`.
 2. **Environment Variable**: `ALONG_PROFILE=<p>`.
-3. **Repository Configuration**: `.along/config.json` or `.along/config.yaml` (`{"profile": "<p>"}`).
+3. **Repository Configuration**: `.along/config.yaml` (`profile: <p>` or `hooks.profile: <p>`).
 4. **Default Baseline**: `standard`.
 
 ### 6.4 Inspection & Visibility

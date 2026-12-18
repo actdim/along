@@ -569,20 +569,18 @@ class TestOpenObserveHeaderResolution(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             along_dir = os.path.join(tmpdir, ".along")
             os.makedirs(along_dir, exist_ok=True)
-            cfg_path = os.path.join(along_dir, "config.json")
+            with open(os.path.join(along_dir, ".env"), "w", encoding="utf-8") as f:
+                f.write("OO_PASSWORD=oo_password\n")
+            cfg_path = os.path.join(along_dir, "config.yaml")
             with open(cfg_path, "w", encoding="utf-8") as f:
-                json.dump(
-                    {
-                        "telemetry": {
-                            "endpoint": "http://oo.internal:5080/api/default/v1/traces",
-                            "openobserve": {
-                                "user": "oo_user",
-                                "password": "oo_password",
-                                "organization": "default",
-                            },
-                        }
-                    },
-                    f,
+                f.write(
+                    "version: 1\n"
+                    "telemetry:\n"
+                    "  endpoint: http://oo.internal:5080/api/default/v1/traces\n"
+                    "  openobserve:\n"
+                    "    user: oo_user\n"
+                    '    password: "${OO_PASSWORD}"\n'
+                    "    organization: default\n"
                 )
 
             with patch.dict(os.environ, {}, clear=True):

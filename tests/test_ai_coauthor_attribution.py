@@ -26,7 +26,7 @@ if SCRIPTS_DIR not in sys.path:
 from alongkit import bootstrap
 bootstrap.ensure_deps()
 
-from alongkit import attribution
+from alongkit import attribution, textio
 from alongkit.hooks import HookEvent, HookEventType
 from alongkit.hooks.config import install_claude_hooks, install_cursor_hooks, reconcile_attribution
 from alongkit.hooks.declarative import get_all_declarative_gates
@@ -62,8 +62,10 @@ class TemporaryRepoCase(unittest.TestCase):
         shutil.rmtree(self.root, ignore_errors=True)
 
     def opt_out(self):
-        _write_json(os.path.join(self.root, ".along", "config.json"),
-                    {"commits": {"allow_ai_coauthor": True}})
+        textio.write_text(
+            os.path.join(self.root, ".along", "config.yaml"),
+            "version: 1\ncommits:\n  allow_ai_coauthor: true\n",
+        )
 
 
 class TestTrailerHelpers(unittest.TestCase):

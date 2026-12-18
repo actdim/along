@@ -125,8 +125,8 @@ class TestProfileIntegrationInRepo(unittest.TestCase):
         shutil.rmtree(self.root, ignore_errors=True)
 
     def test_load_config_picks_up_repo_profile(self):
-        cfg_path = os.path.join(self.root, ".along", "config.json")
-        textio.write_text(cfg_path, json.dumps({"profile": "light"}))
+        cfg_path = os.path.join(self.root, ".along", "config.yaml")
+        textio.write_text(cfg_path, "version: 1\nprofile: light\n")
 
         config = hook_config.load_config(self.root)
         self.assertEqual(config.profile, "light")

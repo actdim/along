@@ -180,7 +180,7 @@ class TestAlongInitProfileIntegration(unittest.TestCase):
         return report
 
     def test_scaffold_respects_repo_config_profile(self):
-        textio.write_text(os.path.join(self.root, ".along", "config.json"), '{"profile": "light"}')
+        textio.write_text(os.path.join(self.root, ".along", "config.yaml"), "version: 1\nprofile: light\n")
         self._init()
         agents_content = textio.read_text(os.path.join(self.root, "AGENTS.md"))
         self.assertIn("profile=light", agents_content)
@@ -211,7 +211,7 @@ class TestAlongUpdateRefresh(unittest.TestCase):
     def test_update_preserves_specifics_and_writes_reference(self):
         import along_update
 
-        textio.write_text(os.path.join(self.root, ".along", "config.json"), '{"profile": "light"}')
+        textio.write_text(os.path.join(self.root, ".along", "config.yaml"), "version: 1\nprofile: light\n")
         old_block = (
             "<!-- BEGIN ALONG-PROTOCOL root (managed by along-init - do not edit by hand) -->\n"
             "# ALONG-PROTOCOL v0.0.1\nOld long protocol text.\n<!-- END ALONG-PROTOCOL -->\n"

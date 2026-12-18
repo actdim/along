@@ -46,8 +46,11 @@ class ReleaseCiCheckFixtureCase(unittest.TestCase):
         shutil.rmtree(self.root, ignore_errors=True)
 
     def write_config(self, release_cfg: dict):
-        config_path = os.path.join(self.root, ".along", "config.json")
-        textio.write_text(config_path, json.dumps({"release": release_cfg}, indent=2) + "\n")
+        config_path = os.path.join(self.root, ".along", "config.yaml")
+        lines = ["version: 1", "release:"]
+        for k, v in release_cfg.items():
+            lines.append(f"  {k}: {json.dumps(v)}")
+        textio.write_text(config_path, "\n".join(lines) + "\n")
 
 
 class TestReleaseCiCheck(ReleaseCiCheckFixtureCase):

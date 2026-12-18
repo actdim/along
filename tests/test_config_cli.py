@@ -198,7 +198,7 @@ class TestAlongConfigCli(unittest.TestCase):
                 self.assertEqual(res.returncode, 2, f"argv={argv} stdout={res.stdout} stderr={res.stderr}")
 
     def test_shadowing_warnings_on_set_and_show(self) -> None:
-        # Higher-ranked .along/config.yml shadows .along/config.yaml
+        # Stale .along/config.yml coexisting with .along/config.yaml warns; YAML wins
         yml_path = os.path.join(self.repo, ".along", "config.yml")
         textio.write_text(yml_path, "runtime: pi\n", newline="\n")
 
@@ -208,17 +208,16 @@ class TestAlongConfigCli(unittest.TestCase):
             with redirect_stdout(out_set), redirect_stderr(err_set):
                 rc = handle_config_command(self.repo, ["set", "--runtime", "codex"])
             self.assertEqual(rc, 0)
-            self.assertIn("shadowed by repo:.along/config.yml", err_set.getvalue())
 
             err_show = io.StringIO()
             out_show = io.StringIO()
             with redirect_stdout(out_show), redirect_stderr(err_show):
                 rc2 = handle_config_command(self.repo, ["show", "--json"])
             self.assertEqual(rc2, 0)
-            self.assertIn("Multiple repository config files set 'runtime'", err_show.getvalue())
+            self.assertIn(".along/config.yml", err_show.getvalue())
             payload = json.loads(out_show.getvalue())
-            self.assertEqual(payload["runtime"], "pi")
-            self.assertEqual(payload["provenance"]["runtime"], "repo:.along/config.yml")
+            self.assertEqual(payload["runtime"], "codex")
+            self.assertEqual(payload["provenance"]["runtime"], "repo:.along/config.yaml")
 
     def test_doctor_execution_runtime_block(self) -> None:
         with mock.patch.dict(os.environ, self.env, clear=True), mock.patch("shutil.which", return_value=None):

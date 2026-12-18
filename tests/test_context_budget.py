@@ -118,8 +118,8 @@ class TestProjectSpecificsBudget(unittest.TestCase):
 
     def test_limits_are_configurable(self):
         with hermetic.repo_fixture() as fixture:
-            with open(os.path.join(fixture, ".along", "config.json"), "w", encoding="utf-8") as f:
-                json.dump({"budget": {"agents_md_bytes": 10, "project_specifics_bytes": True}}, f)
+            with open(os.path.join(fixture, ".along", "config.yaml"), "w", encoding="utf-8") as f:
+                f.write("version: 1\nbudget:\n  agents_md_bytes: 10\n  project_specifics_bytes: true\n")
             limits = budget.config_limits(fixture)
             self.assertEqual(limits, {"agents_md_bytes": 10})
             exec_script = os.path.join(SCRIPTS_DIR, "along_exec.py")

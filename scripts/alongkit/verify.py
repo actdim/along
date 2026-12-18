@@ -1,7 +1,7 @@
 """
 alongkit/verify.py - The repository's declared verification policy.
 
-`.along/config.json`:
+`.along/config.yaml`:
 
     {"verify": {"tests": "required" | "none", "reason": "", "tracked_by": "", "checks": []}}
 
@@ -85,13 +85,12 @@ class VerifyPolicy:
 
 
 def load_scopes(repo_root: str) -> Dict[str, List[str]]:
-    """Declared test scopes in .along/config.json under `verify.scopes`."""
-    path = os.path.join(repo.state_dir(repo_root), "config.json")
+    """Declared test scopes in .along/config.yaml under `verify.scopes`."""
+    from . import repoconfig
     try:
-        data = json.loads(textio.read_text(path)) if os.path.isfile(path) else {}
+        verify_block = repoconfig.load_repo_config(repo_root).verify
     except (OSError, ValueError):
         return {}
-    verify_block = data.get("verify") if isinstance(data, dict) else None
     if not isinstance(verify_block, dict):
         return {}
     scopes = verify_block.get("scopes")
@@ -126,14 +125,13 @@ def policy_from_block(block: Optional[Dict[str, Any]], source: str = "default", 
 
 
 def load_policy(repo_root: str) -> VerifyPolicy:
-    """The `verify` block of `.along/config.json`; the default policy when absent or unreadable."""
-    path = os.path.join(repo.state_dir(repo_root), "config.json")
+    """The `verify` block of `.along/config.yaml`; the default policy when absent or unreadable."""
+    from . import repoconfig
     try:
-        data = json.loads(textio.read_text(path)) if os.path.isfile(path) else {}
+        block = repoconfig.load_repo_config(repo_root).verify
     except (OSError, ValueError):
         return VerifyPolicy()
-    block = data.get("verify") if isinstance(data, dict) else None
-    if not isinstance(block, dict):
+    if not isinstance(block, dict) or not block:
         return VerifyPolicy()
     return policy_from_block(block, source="repo")
 
@@ -159,7 +157,7 @@ def policy_problems(repo_root: str, policy: VerifyPolicy, issue_type: Optional[s
             else:
                 scopes = load_scopes(repo_root)
                 if policy.scope not in scopes:
-                    problems.append(f"verify.scope '{policy.scope}' is not declared in verify.scopes in .along/config.json")
+                    problems.append(f"verify.scope '{policy.scope}' is not declared in verify.scopes in .along/config.yaml")
     else:
         if policy.tests not in TEST_POLICIES:
             problems.append(f"verify.tests must be one of {', '.join(TEST_POLICIES)} (got '{policy.tests}')")
@@ -239,7 +237,7 @@ def misconfiguration(output: str, exit_code: int) -> Optional[str]:
 
 def misconfiguration_message(detail: str) -> str:
     return (f"Test hook misconfigured: {detail}. Fix .along/scripts/test.py or set "
-            "verify.tests = \"none\" (with verify.reason and verify.tracked_by) in .along/config.json.")
+            "verify.tests = \"none\" (with verify.reason and verify.tracked_by) in .along/config.yaml.")
 
 
 # ---------------------------------------------------------------------------

@@ -171,8 +171,8 @@ class TestDiscoveryHelpers(unittest.TestCase):
         os.makedirs(os.path.join(self.root, "ext", ".git"))
         found = [os.path.basename(p) for p in repo.find_unmarked_nested_contexts(self.root)]
         self.assertEqual(found, ["LibA", "LibB"])
-        textio.write_text(os.path.join(self.root, "LibB", ".along", "config.json"),
-                          json.dumps({"subproject": {"intentional": True}}))
+        textio.write_text(os.path.join(self.root, "LibB", ".along", "config.yaml"),
+                          "version: 1\nsubproject:\n  intentional: true\n")
         found = [os.path.basename(p) for p in repo.find_unmarked_nested_contexts(self.root)]
         self.assertEqual(found, ["LibA"])
         self.assertEqual([os.path.basename(p) for p in repo.find_nested_git_roots(self.root)], ["ext"])

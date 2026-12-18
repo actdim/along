@@ -8,7 +8,7 @@ Covers [feat--gate-strictness-profiles] REQ-1..REQ-6:
 - Active profile resolution priority:
   1. Active session binding/state (along start --profile <p> or active session)
   2. Environment variable: ALONG_PROFILE
-  3. Tracked repository configuration (.along/config.json "profile" or "hooks.profile", or .along/config.yaml)
+  3. Tracked repository configuration (.along/config.yaml "profile" or "hooks.profile")
   4. Default: "standard"
 """
 
@@ -20,11 +20,10 @@ if __name__ == "__main__":
         "Run: along doctor   (or: python scripts/along_exec.py doctor)"
     )
 
-import json
 import os
 from typing import Any, Dict, Optional, Tuple
 
-from . import repo, textio
+from . import repo, repoconfig
 
 PROFILE_STRICT = "strict"
 PROFILE_STANDARD = "standard"
@@ -72,55 +71,17 @@ def normalize_profile(profile: Optional[str], default: str = DEFAULT_PROFILE) ->
 
 
 def load_config_profile(repo_root: Optional[str] = None) -> Optional[str]:
-    """Read profile from .along/config.json or .along/config.yaml."""
+    """Read profile from `.along/config.yaml` via `alongkit.repoconfig`."""
     if not repo_root:
         repo_root = repo.find_repo_root()
     if not repo_root:
         return None
-
-    state_dir = repo.state_dir(repo_root)
-
-    # 1. Try .along/config.json
-    json_path = os.path.join(state_dir, "config.json")
-    if os.path.isfile(json_path):
-        try:
-            content = textio.read_text(json_path, strict=False)
-            data = json.loads(content)
-            if isinstance(data, dict):
-                # Top-level "profile"
-                prof = data.get("profile")
-                if prof and str(prof).strip().lower() in VALID_PROFILES:
-                    return str(prof).strip().lower()
-                # Under "hooks": {"profile": ...}
-                hooks_data = data.get("hooks", {})
-                if isinstance(hooks_data, dict):
-                    h_prof = hooks_data.get("profile")
-                    if h_prof and str(h_prof).strip().lower() in VALID_PROFILES:
-                        return str(h_prof).strip().lower()
-        except (OSError, ValueError):
-            pass
-
-    # 2. Try .along/config.yaml
-    yaml_path = os.path.join(state_dir, "config.yaml")
-    if os.path.isfile(yaml_path):
-        try:
-            from . import bootstrap
-            ruamel = bootstrap.require("ruamel.yaml")
-            yaml = ruamel.YAML(typ="safe")
-            content = textio.read_text(yaml_path, strict=False)
-            data = yaml.load(content)
-            if isinstance(data, dict):
-                prof = data.get("profile")
-                if prof and str(prof).strip().lower() in VALID_PROFILES:
-                    return str(prof).strip().lower()
-                hooks_data = data.get("hooks", {})
-                if isinstance(hooks_data, dict):
-                    h_prof = hooks_data.get("profile")
-                    if h_prof and str(h_prof).strip().lower() in VALID_PROFILES:
-                        return str(h_prof).strip().lower()
-        except (OSError, ValueError):
-            pass
-
+    try:
+        rcfg = repoconfig.load_repo_config(repo_root)
+    except (OSError, ValueError):
+        return None
+    if rcfg.profile and rcfg.profile in VALID_PROFILES:
+        return rcfg.profile
     return None
 
 

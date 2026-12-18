@@ -855,14 +855,16 @@ def run_migrations(repo_root, dry_run=True, force=False, backup=True, verbose=Fa
         # VISION.md can reappear at any time, and a repository already at the current
         # version can still carry diagnostics committed long ago. Healing either must not
         # re-run the whole version chain.
-        from alongkit import gitgates
+        from alongkit import gitgates, yamlcfg
         heal_vision = bool(scaffold.find_root_file(repo_root, scaffold.VISION_FILENAME)
                            and os.path.isdir(along_dir))
         heal_diagnostics = bool(gitgates.tracked_diagnostics(repo_root))
         heal_retired = bool(retired_gate_artifacts(repo_root))
         heal_entities = bool(legacy_entity_dirs(repo_root))
         heal_legacy_protocol = bool(legacy_protocol_reference_exists(repo_root))
-        if heal_vision or heal_diagnostics or heal_retired or heal_entities or heal_legacy_protocol:
+        heal_repo_config = bool(yamlcfg.find_legacy_repo_files(repo_root))
+        if (heal_vision or heal_diagnostics or heal_retired or heal_entities
+                or heal_legacy_protocol or heal_repo_config):
             mig = migration.Migration(repo_root, dry_run=dry_run, state_dir=along_dir, backup=backup)
             if heal_vision:
                 step_reconcile_root_vision_and_notes(mig, repo_root)
@@ -874,6 +876,8 @@ def run_migrations(repo_root, dry_run=True, force=False, backup=True, verbose=Fa
                 step_slim_entity_model(mig, repo_root)
             if heal_legacy_protocol:
                 step_relocate_protocol_reference(mig, repo_root)
+            if heal_repo_config:
+                step_migrate_repo_config(mig, repo_root)
             for line in mig.summary():
                 print(line)
             return 1 if mig.errors else 0
@@ -1004,6 +1008,9 @@ def run_migrations(repo_root, dry_run=True, force=False, backup=True, verbose=Fa
 
     # Step 17: relocate protocol reference from docs/ to .along/PROTOCOL.md
     step_relocate_protocol_reference(mig, repo_root)
+
+    # Step 18: migrate legacy repo config files into .along/config.yaml
+    step_migrate_repo_config(mig, repo_root)
 
     # The state marker is written last, so a run that died halfway is not recorded as
     # a completed migration.
@@ -1640,6 +1647,29 @@ def step_migrate_v3_1_modular_decisions(mig, repo_root, detected_version="1.0.0"
 
     print(f"   [OK] Successfully migrated {migrated_count} ADR(s) to .along/DECISIONS/.")
     mig.record("modular decisions", dec_dir, f"{migrated_count} ADRs migrated")
+
+
+def step_migrate_repo_config(mig, repo_root):
+    """Migrate legacy repository config files into `.along/config.yaml` via `alongkit.repoconfig`."""
+    from alongkit import repoconfig, yamlcfg
+
+    legacy = yamlcfg.find_legacy_repo_files(repo_root)
+    if not legacy:
+        return
+    try:
+        res = repoconfig.migrate_repo_config(repo_root, dry_run=mig.dry_run)
+    except repoconfig.RepoConfigError as exc:
+        mig.record_error(f"Repo config migration failed: {exc}")
+        print(f"   [FAIL] Repo config migration failed: {exc}")
+        return
+    for warn in res.warnings:
+        print(f"   [WARN] {warn}")
+    if res.status == "migrated":
+        verb = "would migrate" if mig.dry_run else "migrated"
+        mig.record("repo config", res.yaml_path or repo_root, f"{verb} from {', '.join(legacy)}")
+        print(f"   [{'DRY-RUN' if mig.dry_run else 'OK'}] {verb.capitalize()} repo config to {res.yaml_path}")
+    elif res.status == "stale-legacy":
+        mig.record("repo config", res.yaml_path or repo_root, f"stale legacy present: {', '.join(legacy)}")
 
 
 def main(argv=None):

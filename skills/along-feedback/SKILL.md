@@ -70,7 +70,7 @@ along feedback config show
 along feedback config init
 ```
 
-Telegram transport settings are resolved via `alongkit.telegram` from global `~/.along/config.yaml` (`feedback.transports.telegram`, referencing `${TELEGRAM_BOT_TOKEN}` in `~/.along/.env`), local `.along/config.json`, or environment variables (`ALONG_TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_TOKEN`, `ALONG_TELEGRAM_CHAT_ID` / `TELEGRAM_CHAT_ID`). Environment variables override configuration files.
+Telegram transport settings are resolved via `alongkit.telegram` from global `~/.along/config.yaml` (`feedback.transports.telegram`, referencing `${TELEGRAM_BOT_TOKEN}` in `~/.along/.env`) or environment variables (`ALONG_TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_TOKEN`, `ALONG_TELEGRAM_CHAT_ID` / `TELEGRAM_CHAT_ID`). Host-only Telegram credentials (`bot_token`, `chat_id`) are refused in tracked `.along/config.yaml`; non-secret transport toggles live under `feedback:` in `.along/config.yaml`. Environment variables override configuration files.
 
 ### 6. Clear Diagnostics Store
 Clear resolved or all incident logs:

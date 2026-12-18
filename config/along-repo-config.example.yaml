@@ -1,0 +1,43 @@
+# .along/config.yaml - tracked repository settings for Along.
+# Host-only security keys (operators, bot_token, cookie_secret, allowed_chats, write_roots, host, port)
+# are forbidden here and belong in ~/.along/config.yaml. A secret-looking key may only hold a
+# "${VAR}" reference; its value lives in .along/.env (git-ignored) or in ~/.along/.env.
+version: 1
+
+# Operational defaults (rank 3 "repo:.along/config.yaml"; managed by `along config set --scope repo`)
+# runtime: claude-code
+# model: ""
+# effort: ""
+# roles:
+#   reviewer: { runtime: codex }
+# concurrency: 1
+# worktree: false
+
+# Gate strictness & runtime hook governance (autonomous profile is env-only, never config)
+# profile: standard            # strict | standard | light
+# hooks:
+#   mode: enforce              # enforce | shadow
+#   record_transcript: false
+#   gates: {}
+
+# Test verification policy & named scopes
+# verify:
+#   tests: required            # required | affected | scoped | none
+#   scopes: {}
+
+# Commit, budget, release, subproject, orchestration, telemetry, feedback & webdev overrides
+# commits:
+#   allow_ai_coauthor: false
+# budget: {}
+# release:
+#   require_ci: false
+# subproject:
+#   intentional: false
+# orchestration: {}
+# telemetry:
+#   enabled: true
+#   auto_redact_secrets: true
+# feedback:
+#   default_transport: file
+#   transports: {}
+# webdev: {}
