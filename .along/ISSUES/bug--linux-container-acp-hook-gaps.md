@@ -12,7 +12,7 @@ tags: [hooks, docker, linux, acp]
 milestone: v5.0.0-agent-run-protocol-and-observability
 blocked_by: [feat--repo-test-along-home]
 related: [spike--acp-runtime-hook-parity, feat--acp-runtime-bridge, feat--isolated-environment-docker, bug--codex-acp-headless-gaps]
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Linux container hooks and ACP adapters fail open or crash on stock Dockerfile and python3-only hosts
