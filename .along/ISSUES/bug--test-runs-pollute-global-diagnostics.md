@@ -10,8 +10,9 @@ updated: 2026-12-16
 agent: claude-code
 tags: [diagnostics, tests, hermetic]
 blocked_by: []
-related: [debt--test-temp-dir-leak, feat--repo-test-along-home]
-plan_status: approved
+parent: debt--test-temp-dir-leak
+related: [feat--repo-test-along-home]
+plan_status: needs-approval
 ---
 
 # Along test runs write synthetic incidents into global ~/.along/diagnostics
