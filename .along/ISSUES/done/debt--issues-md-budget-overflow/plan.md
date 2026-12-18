@@ -115,12 +115,12 @@ python .along/scripts/test.py -q
 ```
 
 ## Definition of done
-- [ ] `BACKLOG_BOARD_LIMIT = 30` exists in `entities/vocabulary.py` and is exported from `alongkit.entities`.
-- [ ] `compile_issues_board` / `sync_issues_board` accept `backlog_limit`; `## Backlog` is capped, deterministically sorted, with the pointer comment; `## Active` is uncapped.
-- [ ] The 4 new tests in `tests/test_context_budget.py` pass.
-- [ ] Acceptance: `along context-budget --check` reports `[PASS]` on all checks (`issues_md_bytes` and `mandatory_session_bytes`).
-- [ ] Acceptance: `python .along/scripts/test.py tests/test_context_budget.py -q` and the full suite pass with zero failures.
-- [ ] `.along/ISSUES.md` regenerated only via `along issue sync`; `along lint` and `along sanitize` clean.
+- [x] `BACKLOG_BOARD_LIMIT = 30` exists in `entities/vocabulary.py` and is exported from `alongkit.entities`.
+- [x] `compile_issues_board` / `sync_issues_board` accept `backlog_limit`; `## Backlog` is capped, deterministically sorted, with the pointer comment; `## Active` is uncapped.
+- [x] The 4 new tests in `tests/test_context_budget.py` pass.
+- [x] Acceptance: `along context-budget --check` reports `[PASS]` on all checks (`issues_md_bytes` and `mandatory_session_bytes`).
+- [x] Acceptance: `python .along/scripts/test.py tests/test_context_budget.py -q` and the full suite pass with zero failures.
+- [x] `.along/ISSUES.md` regenerated only via `along issue sync`; `along lint` and `along sanitize` clean.
 
 ## Decisions taken
 - Q1 (shared `budget` reader with `decisions.py`): no new reader and no refactor of `decisions_board_recent()`; the limit is a constant. The ticket's REQ-1 phrase "reusing shared `.along/config.json` budget loading logic" is superseded by the 2026-12-17 review revision: config keys belong to `debt--unified-repo-config-yaml` (Order 8). (default, operator may override)

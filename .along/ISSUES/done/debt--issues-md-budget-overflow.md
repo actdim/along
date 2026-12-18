@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: issues-md-budget-overflow
 type: debt
-status: open
+status: done
+completed: 2026-12-18
 priority: high
 created: 2026-12-17
 updated: 2026-12-18
@@ -46,5 +47,5 @@ Measured breakdown on live repo (`2026-12-17`):
 - **Q3 (Limit calibration vs sliding window size)**: Is `BACKLOG_BOARD_LIMIT = 30` (matching `DECISIONS_BOARD_RECENT = 30`) the right default window size, and are there any instructions/docs in `AGENTS.md` / `docs/topic--setup-and-workflow.md` needing clarification about truncated Backlog views?
 
 ## Acceptance Criteria
-- [ ] `along context-budget --check` reports `[PASS]` on all checks (`issues_md_bytes` and `mandatory_session_bytes`).
-- [ ] `python .along/scripts/test.py tests/test_context_budget.py -q` and full test suite pass with zero failures.
+- [x] `along context-budget --check` reports `[PASS]` on all checks (`issues_md_bytes` and `mandatory_session_bytes`).
+- [x] `python .along/scripts/test.py tests/test_context_budget.py -q` and full test suite pass with zero failures.

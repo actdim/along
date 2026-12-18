@@ -4,98 +4,42 @@
 <!-- No active issues -->
 
 ## Backlog
+- [ ] `(debt)` [docker-config-and-env-file](ISSUES/debt--docker-config-and-env-file.md) - plan approved
+- [ ] `(feat)` [along-command-permission-allowlist](ISSUES/feat--along-command-permission-allowlist.md) - plan approved
+- [ ] `(feat)` [history-typed-entries](ISSUES/feat--history-typed-entries.md) - plan approved
+- [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
+- [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
+- [ ] `(task)` [gate-event-remeasure](ISSUES/task--gate-event-remeasure.md)
+- [ ] `(feat)` [telegram-gateway-extended](ISSUES/feat--telegram-gateway-extended.md)
 - [ ] `(bug)` [codex-acp-headless-gaps](ISSUES/bug--codex-acp-headless-gaps.md) - plan approved
 - [ ] `(bug)` [containment-grep-regex-as-path](ISSUES/bug--containment-grep-regex-as-path.md) - plan approved
-- [ ] `(bug)` [doctor-hangs-on-submodules](ISSUES/bug--doctor-hangs-on-submodules.md) - plan approved
 - [ ] `(bug)` [gate-approval-baseline-false-positive](ISSUES/bug--gate-approval-baseline-false-positive.md) - plan approved
-- [ ] `(bug)` [ledger-missing-events-dir](ISSUES/bug--ledger-missing-events-dir.md) - plan approved
 - [ ] `(bug)` [linux-container-acp-hook-gaps](ISSUES/bug--linux-container-acp-hook-gaps.md) - plan approved
+- [ ] `(feat)` [harness-config-only-routing](ISSUES/feat--harness-config-only-routing.md) - plan approved
+- [ ] `(feat)` [repo-test-along-home](ISSUES/feat--repo-test-along-home.md) - plan approved
+- [ ] `(debt)` [external-runtime-inspection-gaps](ISSUES/debt--external-runtime-inspection-gaps.md) - plan approved
 - [ ] `(bug)` [nested-subproject-test-run](ISSUES/bug--nested-subproject-test-run.md) - plan approved
 - [ ] `(bug)` [projection-protection-false-positive-staged](ISSUES/bug--projection-protection-false-positive-staged.md) - plan approved
 - [ ] `(bug)` [stop-hook-denial-loop](ISSUES/bug--stop-hook-denial-loop.md) - plan approved
 - [ ] `(bug)` [test-runs-pollute-global-diagnostics](ISSUES/bug--test-runs-pollute-global-diagnostics.md) - plan approved
+- [ ] `(bug)` [doctor-hangs-on-submodules](ISSUES/bug--doctor-hangs-on-submodules.md) - plan approved
+- [ ] `(bug)` [ledger-missing-events-dir](ISSUES/bug--ledger-missing-events-dir.md) - plan approved
 - [ ] `(bug)` [worktree-lifecycle-context-gaps](ISSUES/bug--worktree-lifecycle-context-gaps.md) - plan approved
-- [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
-- [ ] `(debt)` [canonical-path-gate-expansion](ISSUES/debt--canonical-path-gate-expansion.md)
-- [ ] `(debt)` [compose-style-env-references](ISSUES/debt--compose-style-env-references.md) - plan approved
-- [ ] `(debt)` [daemon-run-record-retention](ISSUES/debt--daemon-run-record-retention.md)
-- [ ] `(debt)` [dashboard-retire-risk-spike-views](ISSUES/debt--dashboard-retire-risk-spike-views.md)
-- [ ] `(debt)` [docker-config-and-env-file](ISSUES/debt--docker-config-and-env-file.md) - plan approved
-- [ ] `(debt)` [external-runtime-inspection-gaps](ISSUES/debt--external-runtime-inspection-gaps.md) - plan approved
-- [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
-- [ ] `(debt)` [issues-md-budget-overflow](ISSUES/debt--issues-md-budget-overflow.md) - plan approved
-- [ ] `(debt)` [test-temp-dir-leak](ISSUES/debt--test-temp-dir-leak.md) - plan approved
-- [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
-- [ ] `(debt)` [unified-repo-config-yaml](ISSUES/debt--unified-repo-config-yaml.md) - plan approved
-- [ ] `(docs)` [arxiv-academic-paper-preprint](ISSUES/docs--arxiv-academic-paper-preprint.md)
-- [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
-- [ ] `(docs)` [engineering-deepdive-medium-devto](ISSUES/docs--engineering-deepdive-medium-devto.md)
-- [ ] `(docs)` [operations-and-autonomous-systems-paradigm](ISSUES/docs--operations-and-autonomous-systems-paradigm.md)
-- [ ] `(docs)` [tiered-model-workflow-guide](ISSUES/docs--tiered-model-workflow-guide.md)
-- [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
-- [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md) - plan: needs approval
-- [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved
-- [ ] `(feat)` [agent-interactive-stdin-bridge](ISSUES/feat--agent-interactive-stdin-bridge.md) - plan approved
-- [ ] `(feat)` [agent-run-protocol-and-observability](ISSUES/feat--agent-run-protocol-and-observability.md)
-- [ ] `(feat)` [along-acp-agent-server](ISSUES/feat--along-acp-agent-server.md)
-- [ ] `(feat)` [along-command-permission-allowlist](ISSUES/feat--along-command-permission-allowlist.md) - plan approved
-- [ ] `(feat)` [along-plan-strategies](ISSUES/feat--along-plan-strategies.md)
-- [ ] `(feat)` [along-report-engine](ISSUES/feat--along-report-engine.md)
-- [ ] `(feat)` [along-storage-providers](ISSUES/feat--along-storage-providers.md)
-- [ ] `(feat)` [autonomous-multi-runtime-mvp](ISSUES/feat--autonomous-multi-runtime-mvp.md) - plan approved
-- [ ] `(feat)` [byoc-kubernetes-operator-and-private-sandboxes](ISSUES/feat--byoc-kubernetes-operator-and-private-sandboxes.md)
-- [ ] `(feat)` [centralized-gpu-inference-pool-and-cloud-topologies](ISSUES/feat--centralized-gpu-inference-pool-and-cloud-topologies.md)
-- [ ] `(feat)` [clean-turn-context-isolation-in-along-team](ISSUES/feat--clean-turn-context-isolation-in-along-team.md)
-- [ ] `(feat)` [cowork-plugin-skill-packaging](ISSUES/feat--cowork-plugin-skill-packaging.md)
-- [ ] `(feat)` [cpp-ecosystem-support](ISSUES/feat--cpp-ecosystem-support.md)
-- [ ] `(feat)` [dart-flutter-ecosystem-support](ISSUES/feat--dart-flutter-ecosystem-support.md)
-- [ ] `(feat)` [doctor-detect-protocol-leak](ISSUES/feat--doctor-detect-protocol-leak.md)
-- [ ] `(feat)` [doctor-granular-diagnostics](ISSUES/feat--doctor-granular-diagnostics.md)
-- [ ] `(feat)` [empirical-benchmark-harness-and-metrics](ISSUES/feat--empirical-benchmark-harness-and-metrics.md)
-- [ ] `(feat)` [enterprise-governance-and-cloud-infrastructure](ISSUES/feat--enterprise-governance-and-cloud-infrastructure.md)
-- [ ] `(feat)` [enterprise-governance-and-compliance-pack](ISSUES/feat--enterprise-governance-and-compliance-pack.md)
-- [ ] `(feat)` [external-issue-trackers-sync-and-import](ISSUES/feat--external-issue-trackers-sync-and-import.md)
-- [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
-- [ ] `(feat)` [golang-ecosystem-support](ISSUES/feat--golang-ecosystem-support.md)
-- [ ] `(feat)` [harness-config-only-routing](ISSUES/feat--harness-config-only-routing.md) - plan approved
-- [ ] `(feat)` [history-typed-entries](ISSUES/feat--history-typed-entries.md) - plan approved
 - [ ] `(feat)` [interactive-harness-inference-launch](ISSUES/feat--interactive-harness-inference-launch.md) - plan approved
-- [ ] `(feat)` [jvm-ecosystem-support](ISSUES/feat--jvm-ecosystem-support.md)
-- [ ] `(feat)` [kb-search-hybrid-retrieval](ISSUES/feat--kb-search-hybrid-retrieval.md)
-- [ ] `(feat)` [multi-runtime-and-omnichannel-expansion](ISSUES/feat--multi-runtime-and-omnichannel-expansion.md)
 - [ ] `(feat)` [multi-subproject-scope](ISSUES/feat--multi-subproject-scope.md) - plan approved
-- [ ] `(feat)` [native-ast-blast-radius-analyzer](ISSUES/feat--native-ast-blast-radius-analyzer.md)
-- [ ] `(feat)` [openclaw-and-hermes-agent-integration](ISSUES/feat--openclaw-and-hermes-agent-integration.md)
-- [ ] `(feat)` [operational-assets-and-playbooks](ISSUES/feat--operational-assets-and-playbooks.md)
-- [ ] `(feat)` [orchestrator-delegated-subagents](ISSUES/feat--orchestrator-delegated-subagents.md)
-- [ ] `(feat)` [per-model-rework-metrics](ISSUES/feat--per-model-rework-metrics.md)
-- [ ] `(feat)` [pi-custom-endpoint-support](ISSUES/feat--pi-custom-endpoint-support.md) - plan approved
 - [ ] `(feat)` [plan-approval-denial-storm](ISSUES/feat--plan-approval-denial-storm.md) - plan approved
-- [ ] `(feat)` [planning-fields-and-ordering-gates](ISSUES/feat--planning-fields-and-ordering-gates.md)
-- [ ] `(feat)` [repo-test-along-home](ISSUES/feat--repo-test-along-home.md) - plan approved
-- [ ] `(feat)` [run-telemetry-projection](ISSUES/feat--run-telemetry-projection.md)
-- [ ] `(feat)` [session-commit-binding](ISSUES/feat--session-commit-binding.md)
-- [ ] `(feat)` [subagent-execution-discipline](ISSUES/feat--subagent-execution-discipline.md)
-- [ ] `(feat)` [subagent-queue-and-session-binding](ISSUES/feat--subagent-queue-and-session-binding.md) - plan approved
-- [ ] `(feat)` [system-invariants-and-health-probes](ISSUES/feat--system-invariants-and-health-probes.md)
-- [ ] `(feat)` [team-idle-auto-claim](ISSUES/feat--team-idle-auto-claim.md)
-- [ ] `(feat)` [team-typed-handoff-mailbox](ISSUES/feat--team-typed-handoff-mailbox.md)
-- [ ] `(feat)` [team-worktree-concurrency-rules](ISSUES/feat--team-worktree-concurrency-rules.md)
-- [ ] `(feat)` [team-worktree-lifecycle](ISSUES/feat--team-worktree-lifecycle.md)
-- [ ] `(feat)` [telegram-gateway-extended](ISSUES/feat--telegram-gateway-extended.md)
-- [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
-- [ ] `(feat)` [unified-along-gitignore](ISSUES/feat--unified-along-gitignore.md) - plan approved
-- [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
-- [ ] `(feat)` [zero-step-state-recovery-and-drift-detection](ISSUES/feat--zero-step-state-recovery-and-drift-detection.md)
-- [ ] `(task)` [gate-event-remeasure](ISSUES/task--gate-event-remeasure.md)
-- [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
-- [ ] `(task)` [reconcile-dashboard-ui-core-conventions](ISSUES/task--reconcile-dashboard-ui-core-conventions.md)
+- [ ] `(debt)` [compose-style-env-references](ISSUES/debt--compose-style-env-references.md) - plan approved
+- [ ] `(debt)` [unified-repo-config-yaml](ISSUES/debt--unified-repo-config-yaml.md) - plan approved
+- [ ] `(feat)` [pi-custom-endpoint-support](ISSUES/feat--pi-custom-endpoint-support.md) - plan approved
 - [ ] `(task)` [require-python-311](ISSUES/task--require-python-311.md)
+- [ ] `(debt)` [test-temp-dir-leak](ISSUES/debt--test-temp-dir-leak.md) - plan approved
+- [ ] `(debt)` [daemon-run-record-retention](ISSUES/debt--daemon-run-record-retention.md)
+<!-- 56 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(debt)` [issues-md-budget-overflow](ISSUES/done/debt--issues-md-budget-overflow.md)
 - [x] `(task)` [llmhost-concurrency-lock-and-scoping](ISSUES/done/task--llmhost-concurrency-lock-and-scoping.md)
 - [x] `(spike)` [acp-runtime-hook-parity](ISSUES/done/spike--acp-runtime-hook-parity.md)
 - [x] `(debt)` [test-runner-affected-mode](ISSUES/done/debt--test-runner-affected-mode.md)
 - [x] `(bug)` [init-relative-hook-command](ISSUES/done/bug--init-relative-hook-command.md)
-- [x] `(bug)` [codex-hooks-not-enforced](ISSUES/done/bug--codex-hooks-not-enforced.md)
-<!-- 408 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 409 older completed issue(s) archived in .along/ISSUES/done/ -->

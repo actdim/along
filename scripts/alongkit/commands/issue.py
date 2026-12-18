@@ -26,6 +26,7 @@ from alongkit.version import CURRENT_PROTOCOL_VERSION
 from .common import check_unknown_args, require_entity_name
 
 RECENT_DONE_LIMIT = entities.RECENT_DONE_LIMIT
+BACKLOG_BOARD_LIMIT = entities.BACKLOG_BOARD_LIMIT
 
 
 def _report_rewritten(repo_root: str, paths: List[str]):
@@ -385,7 +386,7 @@ def _issue_sync(repo_root: str, args: List[str]):
     check_unknown_args(extra, "along issue sync")
 
     entities.sync_issues_board(repo_root, recent_done_limit=RECENT_DONE_LIMIT)
-    print(f"-> Recompiled .along/ISSUES.md projection (capped to {RECENT_DONE_LIMIT} recent completed issues).")
+    print(f"-> Recompiled .along/ISSUES.md projection (backlog capped to {BACKLOG_BOARD_LIMIT}, {RECENT_DONE_LIMIT} recent completed issues).")
     for key, parent, owner in entities.cross_context_parents(repo_root):
         print(f"   {key}: parent {parent} (found in {repo.safe_relpath(owner, repo_root) or owner})")
     if not gates.entity_integrity_gate(repo_root, "Issue Sync"):

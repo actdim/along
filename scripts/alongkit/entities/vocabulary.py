@@ -57,6 +57,7 @@ MILESTONE_REFERENCE_FIELDS: Tuple[str, ...] = ("target_issues",)
 SESSION_REFERENCE_FIELDS: Tuple[str, ...] = ("issues_advanced", "issues_completed")
 
 RECENT_DONE_LIMIT: int = 5
+BACKLOG_BOARD_LIMIT: int = 30  # ## Backlog window in ISSUES.md [debt--issues-md-budget-overflow]
 ROOT_QUALIFIER: str = "root"
 
 BUG_KEYWORDS: tuple = (

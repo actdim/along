@@ -16,7 +16,7 @@ import os
 import re
 from typing import Any, Dict, Optional
 
-from .vocabulary import RECENT_DONE_LIMIT, canonical_key, parse_key
+from .vocabulary import BACKLOG_BOARD_LIMIT, RECENT_DONE_LIMIT, canonical_key, parse_key
 from .query import _ref_key, scan_issues
 
 _PLAN_STATUS_NOTES: Dict[str, str] = {
@@ -67,13 +67,29 @@ def _format_external_children(repo_root: str, ext_children: List[Tuple[str, str]
     return f"\n  - External Children: {', '.join(child_links)}"
 
 
-def compile_issues_board(repo_root: str, recent_done_limit: int = RECENT_DONE_LIMIT) -> str:
+_PRIORITY_RANK = {"high": 0, "medium": 1, "low": 2}
+
+
+def _backlog_desc_key(record):
+    fm = record[0]
+    updated = str(fm.get("updated") or fm.get("created") or "")
+    prio = _PRIORITY_RANK.get(str(fm.get("priority") or "").strip().lower(), 3)
+    created = str(fm.get("created") or "")
+    return (updated, -prio, created)
+
+
+def compile_issues_board(
+    repo_root: str,
+    recent_done_limit: int = RECENT_DONE_LIMIT,
+    backlog_limit: int = BACKLOG_BOARD_LIMIT,
+) -> str:
     """Compile active issues, backlog issues, and recent completed issues into ISSUES.md content."""
     from .. import frontmatter, repo, textio
     issues_dir = os.path.join(repo.state_dir(repo_root), "ISSUES")
     done_dir = os.path.join(issues_dir, "done")
     active_items = []
     backlog_items = []
+    backlog_records = []
     done_items = []
 
     subproject_children: Dict[str, List[Tuple[str, str]]] = {}
@@ -132,7 +148,18 @@ def compile_issues_board(repo_root: str, recent_done_limit: int = RECENT_DONE_LI
                 if istatus == "in-progress":
                     active_items.append(entry)
                 else:
-                    backlog_items.append(entry)
+                    backlog_records.append((fm, f, entry))
+
+    backlog_records.sort(key=lambda r: r[1])                      # filename ascending
+    backlog_records.sort(key=_backlog_desc_key, reverse=True)     # stable: ties keep filename order
+    total_backlog = len(backlog_records)
+    effective_limit = backlog_limit if backlog_limit > 0 else total_backlog
+    backlog_items = [r[2] for r in backlog_records[:effective_limit]]
+    if total_backlog > effective_limit:
+        backlog_items.append(
+            f"<!-- {total_backlog - effective_limit} older backlog issue(s) in .along/ISSUES/; "
+            "run 'along issue list --compact' -->"
+        )
 
     if os.path.exists(done_dir):
         done_records = []
@@ -201,10 +228,18 @@ def compile_issues_board(repo_root: str, recent_done_limit: int = RECENT_DONE_LI
 """
 
 
-def sync_issues_board(repo_root: str, recent_done_limit: int = RECENT_DONE_LIMIT) -> str:
+def sync_issues_board(
+    repo_root: str,
+    recent_done_limit: int = RECENT_DONE_LIMIT,
+    backlog_limit: int = BACKLOG_BOARD_LIMIT,
+) -> str:
     """Compile and write the .along/ISSUES.md projection board."""
     from .. import repo, textio
     board_path = os.path.join(repo.state_dir(repo_root), "ISSUES.md")
-    content = compile_issues_board(repo_root, recent_done_limit=recent_done_limit)
+    content = compile_issues_board(
+        repo_root,
+        recent_done_limit=recent_done_limit,
+        backlog_limit=backlog_limit,
+    )
     textio.write_text(board_path, content, newline="\n")
     return content

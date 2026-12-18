@@ -8,9 +8,9 @@ branch: main
 commit: 1fff0abd
 summary: Record of debt--issues-md-budget-overflow
 issues_advanced: []
-issues_completed: []
+issues_completed: [debt--issues-md-budget-overflow]
 decisions: []
-files: [.along/ISSUES/bug--codex-acp-headless-gaps.md, .along/ISSUES/bug--codex-acp-headless-gaps/plan.md, .along/ISSUES/bug--containment-grep-regex-as-path.md, .along/ISSUES/bug--containment-grep-regex-as-path/plan.md, .along/ISSUES/bug--doctor-hangs-on-submodules.md, .along/ISSUES/bug--doctor-hangs-on-submodules/plan.md, .along/ISSUES/bug--gate-approval-baseline-false-positive/plan.md, .along/ISSUES/bug--ledger-missing-events-dir/plan.md, .along/ISSUES/bug--linux-container-acp-hook-gaps.md, .along/ISSUES/bug--linux-container-acp-hook-gaps/plan.md, .along/ISSUES/bug--nested-subproject-test-run.md, .along/ISSUES/bug--nested-subproject-test-run/plan.md, .along/ISSUES/bug--projection-protection-false-positive-staged.md, .along/ISSUES/bug--projection-protection-false-positive-staged/plan.md, .along/ISSUES/bug--stop-hook-denial-loop.md, .along/ISSUES/bug--stop-hook-denial-loop/plan.md, .along/ISSUES/bug--test-runs-pollute-global-diagnostics.md, .along/ISSUES/bug--test-runs-pollute-global-diagnostics/plan.md, .along/ISSUES/bug--worktree-lifecycle-context-gaps.md, .along/ISSUES/bug--worktree-lifecycle-context-gaps/plan.md, .along/ISSUES/debt--compose-style-env-references/plan.md, .along/ISSUES/debt--docker-config-and-env-file.md, .along/ISSUES/debt--docker-config-and-env-file/plan.md, .along/ISSUES/debt--external-runtime-inspection-gaps.md, .along/ISSUES/debt--external-runtime-inspection-gaps/plan.md, .along/ISSUES/debt--issues-md-budget-overflow/plan.md, .along/ISSUES/debt--test-temp-dir-leak.md, .along/ISSUES/debt--test-temp-dir-leak/plan.md, .along/ISSUES/debt--unified-repo-config-yaml/plan.md, .along/ISSUES/feat--acp-runtime-bridge.md, .along/ISSUES/feat--acp-runtime-bridge/plan.md, .along/ISSUES/feat--along-command-permission-allowlist.md, .along/ISSUES/feat--along-command-permission-allowlist/plan.md, .along/ISSUES/feat--autonomous-multi-runtime-mvp.md, .along/ISSUES/feat--autonomous-multi-runtime-mvp/plan.md, .along/ISSUES/feat--harness-config-only-routing.md, .along/ISSUES/feat--harness-config-only-routing/plan.md, .along/ISSUES/feat--interactive-harness-inference-launch.md, .along/ISSUES/feat--interactive-harness-inference-launch/plan.md, .along/ISSUES/feat--multi-subproject-scope/plan.md, .along/ISSUES/feat--pi-custom-endpoint-support.md, .along/ISSUES/feat--pi-custom-endpoint-support/plan.md, .along/ISSUES/feat--plan-approval-denial-storm.md, .along/ISSUES/feat--plan-approval-denial-storm/plan.md, .along/ISSUES/feat--repo-test-along-home.md, .along/ISSUES/feat--repo-test-along-home/plan.md, .along/ISSUES/task--orchestration-runner-reliability-followup/plan.md]
+files: [.along/ISSUES/bug--codex-acp-headless-gaps.md, .along/ISSUES/bug--codex-acp-headless-gaps/plan.md, .along/ISSUES/bug--containment-grep-regex-as-path.md, .along/ISSUES/bug--containment-grep-regex-as-path/plan.md, .along/ISSUES/bug--doctor-hangs-on-submodules.md, .along/ISSUES/bug--doctor-hangs-on-submodules/plan.md, .along/ISSUES/bug--gate-approval-baseline-false-positive/plan.md, .along/ISSUES/bug--ledger-missing-events-dir/plan.md, .along/ISSUES/bug--linux-container-acp-hook-gaps.md, .along/ISSUES/bug--linux-container-acp-hook-gaps/plan.md, .along/ISSUES/bug--nested-subproject-test-run.md, .along/ISSUES/bug--nested-subproject-test-run/plan.md, .along/ISSUES/bug--projection-protection-false-positive-staged.md, .along/ISSUES/bug--projection-protection-false-positive-staged/plan.md, .along/ISSUES/bug--stop-hook-denial-loop.md, .along/ISSUES/bug--stop-hook-denial-loop/plan.md, .along/ISSUES/bug--test-runs-pollute-global-diagnostics.md, .along/ISSUES/bug--test-runs-pollute-global-diagnostics/plan.md, .along/ISSUES/bug--worktree-lifecycle-context-gaps.md, .along/ISSUES/bug--worktree-lifecycle-context-gaps/plan.md, .along/ISSUES/debt--compose-style-env-references/plan.md, .along/ISSUES/debt--docker-config-and-env-file.md, .along/ISSUES/debt--docker-config-and-env-file/plan.md, .along/ISSUES/debt--external-runtime-inspection-gaps.md, .along/ISSUES/debt--external-runtime-inspection-gaps/plan.md, .along/ISSUES/debt--issues-md-budget-overflow.md, .along/ISSUES/debt--issues-md-budget-overflow/plan.md, .along/ISSUES/debt--test-temp-dir-leak.md, .along/ISSUES/debt--test-temp-dir-leak/plan.md, .along/ISSUES/debt--unified-repo-config-yaml/plan.md, .along/ISSUES/feat--acp-runtime-bridge.md, .along/ISSUES/feat--acp-runtime-bridge/plan.md, .along/ISSUES/feat--along-command-permission-allowlist.md, .along/ISSUES/feat--along-command-permission-allowlist/plan.md, .along/ISSUES/feat--autonomous-multi-runtime-mvp.md, .along/ISSUES/feat--autonomous-multi-runtime-mvp/plan.md, .along/ISSUES/feat--harness-config-only-routing.md, .along/ISSUES/feat--harness-config-only-routing/plan.md, .along/ISSUES/feat--interactive-harness-inference-launch.md, .along/ISSUES/feat--interactive-harness-inference-launch/plan.md, .along/ISSUES/feat--multi-subproject-scope/plan.md, .along/ISSUES/feat--pi-custom-endpoint-support.md, .along/ISSUES/feat--pi-custom-endpoint-support/plan.md, .along/ISSUES/feat--plan-approval-denial-storm.md, .along/ISSUES/feat--plan-approval-denial-storm/plan.md, .along/ISSUES/feat--repo-test-along-home.md, .along/ISSUES/feat--repo-test-along-home/plan.md, .along/ISSUES/task--orchestration-runner-reliability-followup/plan.md, docs/topic--cli-reference.md, scripts/alongkit/budget.py, scripts/alongkit/commands/issue.py, scripts/alongkit/entities/__init__.py, scripts/alongkit/entities/projections.py, scripts/alongkit/entities/vocabulary.py, tests/test_context_budget.py]
 ---
 
 # Session: Issues md budget overflow
@@ -230,3 +230,27 @@ Plan: kept with the issue (`plan/plan.md`, 1 revision(s)).
 - 2026-12-18T18:48:55Z plan approved (along plan approve) approved_via: cli, plan_sha256: 0ba05782b51b
 - 2026-12-18T18:49:18Z stop: 2 path(s) recorded by other sessions this turn were not counted
 - 2026-12-18T21:31:14Z archived by scratch purge
+
+## Decisions
+- None (confirmed at wrap: no architectural decisions).
+
+## Blackboard Record (2, 2026-12-18T21:39:12Z)
+
+Execution mode: direct; plan revision 1; approved: true.
+
+Plan: kept with the issue (`plan/plan.md`, 1 revision(s)).
+
+### Execution Trace
+
+#### Execution Trace: issues-md-budget-overflow
+- 2026-12-18T21:32:45Z plan approved (approved issue plan; approved_via: issue-plan)
+- 2026-12-18T21:33:16Z edit scripts/alongkit/entities/vocabulary.py
+- 2026-12-18T21:33:17Z edit scripts/alongkit/entities/__init__.py
+- 2026-12-18T21:33:18Z edit scripts/alongkit/entities/projections.py
+- 2026-12-18T21:33:19Z edit scripts/alongkit/commands/issue.py
+- 2026-12-18T21:33:20Z edit scripts/alongkit/budget.py
+- 2026-12-18T21:33:21Z edit docs/topic--cli-reference.md
+- 2026-12-18T21:33:31Z edit tests/test_context_budget.py
+- 2026-12-18T21:35:52Z edit .along/ISSUES/debt--issues-md-budget-overflow.md
+- 2026-12-18T21:35:53Z edit .along/ISSUES/debt--issues-md-budget-overflow/plan.md
+- 2026-12-18T21:39:09Z test pass (Wrap Quality Gate)

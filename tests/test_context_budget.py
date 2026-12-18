@@ -11,6 +11,7 @@ Ensures that:
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import sys
@@ -21,7 +22,7 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
-from alongkit import budget, proc
+from alongkit import budget, entities, proc
 from tests import hermetic
 
 
@@ -162,6 +163,117 @@ class TestContextBudgetCLI(unittest.TestCase):
 
             res_fail = proc.run_python([exec_script, "context-budget", "--check"], cwd=fixture)
             self.assertEqual(res_fail.returncode, 1, "check should have failed with exit code 1")
+
+
+class TestBacklogBoardWindow(unittest.TestCase):
+    """[debt--issues-md-budget-overflow]."""
+
+    @staticmethod
+    def _clear_issues(fixture):
+        issues_dir = os.path.join(fixture, ".along", "ISSUES")
+        for name in os.listdir(issues_dir):
+            path = os.path.join(issues_dir, name)
+            if name.endswith(".md") and os.path.isfile(path):
+                os.remove(path)
+
+    @staticmethod
+    def _write_issue(fixture, key, status, updated, priority="medium", created=None):
+        itype, slug = key.split("--", 1)
+        created_val = created if created is not None else updated
+        issues_dir = os.path.join(fixture, ".along", "ISSUES")
+        path = os.path.join(issues_dir, f"{key}.md")
+        content = (
+            "---\n"
+            "protocol: along\n"
+            f"slug: {slug}\n"
+            f"type: {itype}\n"
+            f"status: {status}\n"
+            f"priority: {priority}\n"
+            f"created: {created_val}\n"
+            f"updated: {updated}\n"
+            "---\n\n"
+            f"# {slug}\n"
+        )
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+        return path
+
+    @staticmethod
+    def _section(board, heading):
+        marker = f"## {heading}\n"
+        start = board.index(marker) + len(marker)
+        rest = board[start:]
+        next_idx = rest.find("\n## ")
+        return rest if next_idx == -1 else rest[:next_idx]
+
+    def test_backlog_board_sliding_window(self):
+        with hermetic.repo_fixture() as fixture:
+            self._clear_issues(fixture)
+            base_date = datetime.date(2026, 1, 1)
+            for i in range(35):
+                day = (base_date + datetime.timedelta(days=i)).isoformat()
+                self._write_issue(fixture, f"feat--b{i:02d}", "open", day)
+            self._write_issue(fixture, "feat--active-one", "in-progress", "2026-01-01")
+            self._write_issue(fixture, "feat--active-two", "in-progress", "2026-01-02")
+
+            board = entities.compile_issues_board(fixture)
+            active = self._section(board, "Active")
+            backlog = self._section(board, "Backlog")
+
+            backlog_entries = [ln for ln in backlog.splitlines() if ln.startswith("- [ ] ")]
+            self.assertEqual(len(backlog_entries), 30)
+            self.assertIn("feat--b34", backlog)
+            for i in range(5):
+                self.assertNotIn(f"feat--b{i:02d}", backlog)
+            self.assertIn(
+                "<!-- 5 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->",
+                board,
+            )
+            self.assertIn("feat--active-one", active)
+            self.assertIn("feat--active-two", active)
+
+    def test_backlog_board_priority_tiebreak(self):
+        with hermetic.repo_fixture() as fixture:
+            self._clear_issues(fixture)
+            self._write_issue(fixture, "feat--aaa-low", "open", "2026-05-01", priority="low")
+            self._write_issue(fixture, "feat--zzz-high", "open", "2026-05-01", priority="high")
+
+            board = entities.compile_issues_board(fixture, backlog_limit=1)
+            backlog = self._section(board, "Backlog")
+            self.assertIn("feat--zzz-high", backlog)
+            self.assertNotIn("feat--aaa-low", backlog)
+
+    def test_backlog_board_limit_parameter(self):
+        with hermetic.repo_fixture() as fixture:
+            self._clear_issues(fixture)
+            for i in range(5):
+                self._write_issue(fixture, f"feat--item-{i}", "open", f"2026-03-0{i + 1}")
+
+            capped = entities.compile_issues_board(fixture, backlog_limit=2)
+            capped_backlog = self._section(capped, "Backlog")
+            capped_entries = [ln for ln in capped_backlog.splitlines() if ln.startswith("- [ ] ")]
+            self.assertEqual(len(capped_entries), 2)
+            self.assertIn("3 older backlog issue(s)", capped)
+
+            uncapped = entities.compile_issues_board(fixture, backlog_limit=0)
+            uncapped_backlog = self._section(uncapped, "Backlog")
+            uncapped_entries = [ln for ln in uncapped_backlog.splitlines() if ln.startswith("- [ ] ")]
+            self.assertEqual(len(uncapped_entries), 5)
+            self.assertNotIn("older backlog issue(s)", uncapped)
+
+    def test_backlog_board_deterministic(self):
+        with hermetic.repo_fixture() as fixture:
+            self._clear_issues(fixture)
+            p1 = self._write_issue(fixture, "feat--tie-a", "open", "2026-04-01", priority="medium")
+            p2 = self._write_issue(fixture, "feat--tie-b", "open", "2026-04-01", priority="medium")
+            p3 = self._write_issue(fixture, "feat--older", "open", "2026-03-01", priority="high")
+
+            first = entities.compile_issues_board(fixture)
+            os.utime(p1, (1700000000, 1700000000))
+            os.utime(p2, (1800000000, 1800000000))
+            os.utime(p3, (1900000000, 1900000000))
+            second = entities.compile_issues_board(fixture)
+            self.assertEqual(first, second)
 
 
 if __name__ == "__main__":

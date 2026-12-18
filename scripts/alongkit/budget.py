@@ -33,7 +33,7 @@ DEFAULT_BUDGET_LIMITS = {
     # past it, move details into docs/topic--*.md and link them.
     # [debt--agents-md-budget-project-specifics]
     "project_specifics_bytes": 4096,
-    "issues_md_bytes": 8192,           # 8 KB (measured: ~6.9 KB with extended backlog)
+    "issues_md_bytes": 8192,           # 8 KB; ## Backlog is capped by BACKLOG_BOARD_LIMIT
     "constraints_md_bytes": 20480,      # 20 KB (measured: ~16.4 KB with 60 ADRs)
     "mandatory_session_bytes": 36864,  # 36 KB (measured: ~29 KB)
 }
