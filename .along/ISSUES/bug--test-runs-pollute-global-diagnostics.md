@@ -12,7 +12,7 @@ tags: [diagnostics, tests, hermetic]
 blocked_by: []
 parent: debt--test-temp-dir-leak
 related: [feat--repo-test-along-home]
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Along test runs write synthetic incidents into global ~/.along/diagnostics
