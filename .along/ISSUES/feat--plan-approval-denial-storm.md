@@ -11,7 +11,7 @@ agent: claude-code
 tags: [gates, ux, diagnostics]
 blocked_by: [bug--gate-approval-baseline-false-positive, bug--stop-hook-denial-loop]
 related: [bug--test-runs-pollute-global-diagnostics]
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Reduce repeated require_plan_approval denials and separate read-only checks from mutating calls
