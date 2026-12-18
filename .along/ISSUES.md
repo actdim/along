@@ -7,7 +7,7 @@
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 
 ## Backlog
-- [ ] `(bug)` [codex-acp-headless-gaps](ISSUES/bug--codex-acp-headless-gaps.md) - plan approved
+- [ ] `(bug)` [codex-acp-headless-gaps](ISSUES/bug--codex-acp-headless-gaps.md) - plan: needs approval
 - [ ] `(bug)` [containment-grep-regex-as-path](ISSUES/bug--containment-grep-regex-as-path.md) - plan approved
 - [ ] `(bug)` [doctor-hangs-on-submodules](ISSUES/bug--doctor-hangs-on-submodules.md) - plan approved
 - [ ] `(bug)` [gate-approval-baseline-false-positive](ISSUES/bug--gate-approval-baseline-false-positive.md) - plan approved
