@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: gate-approval-baseline-false-positive
 type: bug
-status: open
+status: done
+completed: 2026-12-18
 priority: high
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 agent: claude-code
 tags: [gates, plan-approval, hooks]
 blocked_by: []
@@ -37,10 +38,10 @@ Side effect: the revocation also marked the autonomous issue's `state.json` as `
 - REQ-5: The revocation MUST NOT modify the state of an issue whose approval it did not revoke (here: `autonomous-multi-runtime-mvp`).
 
 ## Acceptance Criteria
-- [ ] Repro test: baseline bound to slug A, then `along plan approve B` in the same turn, then Stop. No denial, binding stays approved for B.
-- [ ] Repro test: baseline bound to slug A, binding flag flipped to approved for B with no `approve` event anywhere, then Stop. Denial names B and revokes only B.
-- [ ] Existing forged-approval tests still pass (`bug--autonomous-gate-residual-holes` REQ-2 behaviour kept).
-- [ ] Repository tests pass (`python .along/scripts/test.py -q`).
+- [x] Repro test: baseline bound to slug A, then `along plan approve B` in the same turn, then Stop. No denial, binding stays approved for B.
+- [x] Repro test: baseline bound to slug A, binding flag flipped to approved for B with no `approve` event anywhere, then Stop. Denial names B and revokes only B.
+- [x] Existing forged-approval tests still pass (`bug--autonomous-gate-residual-holes` REQ-2 behaviour kept).
+- [x] Repository tests pass (`python .along/scripts/test.py -q`).
 
 ## Notes
 - Discovered while executing `task--llmhost-concurrency-lock-and-scoping`. Workaround used: `along start llmhost-concurrency-lock-and-scoping` rebinds the session (plan approval is kept for the new binding).

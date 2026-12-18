@@ -895,6 +895,174 @@ class TestApprovalRecordShellGuardAndRevocation(unittest.TestCase):
         self.assertTrue(res_stop.is_allowed, f"Expected stop to be allowed, got: {res_stop.reason}")
         self.assertTrue(session.is_plan_approved(self.root, slug=slug, key=self.key))
 
+    def _init_issue(self, slug: str) -> None:
+        issues_dir = os.path.join(self.root, ".along", "ISSUES")
+        textio.write_text(
+            os.path.join(issues_dir, f"feat--{slug}.md"),
+            f"---\nprotocol: along\nslug: {slug}\ntype: feat\npriority: medium\nstatus: in-progress\n---\n",
+        )
+        session.init_session(self.root, slug)
+
+    def _submit_and_stop(self, engine: HookEngine) -> object:
+        return engine.evaluate(HookEvent(
+            event_type=HookEventType.STOP,
+            workspace_root=self.root,
+            conversation_id="sess-shell-guard",
+        ))
+
+    def test_stop_accepts_approval_of_other_slug_same_turn(self):
+        # [bug--gate-approval-baseline-false-positive] REQ-1, REQ-3, REQ-5
+        slug_a = "baseline-a"
+        slug_b = "approved-b"
+        self._init_issue(slug_a)
+        self._init_issue(slug_b)
+        session.bind_session(self.root, slug_a, key=self.key, approved=False)
+        engine = HookEngine(config=hook_config.HooksConfig(profile="standard"), repo_root=self.root)
+
+        engine.evaluate(HookEvent(
+            event_type=HookEventType.USER_PROMPT_SUBMIT,
+            workspace_root=self.root,
+            conversation_id="sess-shell-guard",
+        ))
+
+        # Mirror `along plan approve approved-b` (commands/lifecycle.py)
+        session.set_session_phase(self.root, "execution", slug=slug_b, plan_approved=True)
+        session.append_event(self.root, slug_b, self.key, "approve")
+
+        res_stop = self._submit_and_stop(engine)
+        self.assertTrue(res_stop.is_allowed, f"Expected stop to be allowed, got: {res_stop.reason}")
+
+        binding = session.load_binding(self.root, self.key)
+        self.assertEqual(binding.get("slug"), slug_b)
+        self.assertTrue(binding.get("plan_approved"))
+        self.assertEqual(binding.get("approved_slug"), slug_b)
+        denies_a = [e for e in session.load_events(self.root, slug_a) if e.get("kind") == "deny"]
+        self.assertEqual(denies_a, [])
+        self.assertFalse(session.load_state(self.root, slug_a).get("plan_approved", False))
+
+    def test_stop_revokes_forged_flag_for_other_slug(self):
+        # [bug--gate-approval-baseline-false-positive] REQ-2, REQ-4, REQ-5
+        slug_a = "baseline-a"
+        slug_b = "approved-b"
+        self._init_issue(slug_a)
+        self._init_issue(slug_b)
+        session.bind_session(self.root, slug_a, key=self.key, approved=False)
+        engine = HookEngine(config=hook_config.HooksConfig(profile="standard"), repo_root=self.root)
+
+        engine.evaluate(HookEvent(
+            event_type=HookEventType.USER_PROMPT_SUBMIT,
+            workspace_root=self.root,
+            conversation_id="sess-shell-guard",
+        ))
+
+        # Flip the binding to approved for B with no approve event anywhere.
+        binding = session.load_binding(self.root, self.key)
+        binding["slug"] = slug_b
+        binding["plan_approved"] = True
+        binding["approved_slug"] = slug_b
+        session.save_binding(self.root, self.key, binding)
+
+        res_stop = self._submit_and_stop(engine)
+        self.assertFalse(res_stop.is_allowed)
+        reason = res_stop.reason or ""
+        self.assertIn("PLAN_REQUIRED", reason)
+        self.assertIn(f"'{slug_b}'", reason)
+        self.assertNotIn(f"'{slug_a}'", reason)
+        self.assertIn("the approval was revoked", reason)
+
+        self.assertFalse(session.load_binding(self.root, self.key).get("plan_approved", False))
+        denies_b = [
+            e for e in session.load_events(self.root, slug_b)
+            if e.get("kind") == "deny" and e.get("reason") == "forged plan approval revoked"
+        ]
+        self.assertEqual(len(denies_b), 1)
+        denies_a = [e for e in session.load_events(self.root, slug_a) if e.get("kind") == "deny"]
+        self.assertEqual(denies_a, [])
+        self.assertFalse(session.load_state(self.root, slug_a).get("plan_approved", False))
+
+    def test_stop_accepts_carried_exit_plan_approval(self):
+        # [bug--gate-approval-baseline-false-positive] REQ-3, Step 3
+        slug_a = "baseline-a"
+        slug_b = "approved-b"
+        self._init_issue(slug_a)
+        self._init_issue(slug_b)
+        session.bind_session(self.root, slug_a, key=self.key, approved=False)
+        engine = HookEngine(config=hook_config.HooksConfig(profile="standard"), repo_root=self.root)
+
+        engine.evaluate(HookEvent(
+            event_type=HookEventType.USER_PROMPT_SUBMIT,
+            workspace_root=self.root,
+            conversation_id="sess-shell-guard",
+        ))
+
+        session.record_accepted_plan(self.root, self.key, "# Plan")
+        session.bind_session(self.root, slug_b, key=self.key)
+
+        res_stop = self._submit_and_stop(engine)
+        self.assertTrue(res_stop.is_allowed, f"Expected stop to be allowed, got: {res_stop.reason}")
+        approves_b = [e for e in session.load_events(self.root, slug_b) if e.get("kind") == "approve"]
+        self.assertEqual(len(approves_b), 1)
+        self.assertEqual(approves_b[0].get("via"), session.APPROVED_VIA_EXIT_PLAN_MODE)
+        self.assertEqual(approves_b[0].get("note"), f"carried from {slug_a}")
+
+    def test_stop_survives_ledger_compaction(self):
+        # [bug--gate-approval-baseline-false-positive] D2
+        slug_a = "baseline-a"
+        self._init_issue(slug_a)
+        session.bind_session(self.root, slug_a, key=self.key, approved=False)
+        engine = HookEngine(config=hook_config.HooksConfig(profile="standard"), repo_root=self.root)
+
+        # Seed an old approve event so baseline ledger_approves == 1.
+        old_approve = json.dumps({
+            "schema": 1,
+            "ts": "2026-01-01T00:00:00Z",
+            "session": self.key,
+            "slug": slug_a,
+            "kind": "approve",
+            "path": None,
+            "path_kind": None,
+            "ok": None,
+        }, separators=(",", ":"))
+        ledger_file = session.events_path(self.root, slug_a)
+        textio.write_text(ledger_file, old_approve + "\n", newline="\n")
+
+        engine.evaluate(HookEvent(
+            event_type=HookEventType.USER_PROMPT_SUBMIT,
+            workspace_root=self.root,
+            conversation_id="sess-shell-guard",
+        ))
+
+        # Fill the ledger with more than EVENTS_MAX older non-edit events past the compaction
+        # byte threshold, then append this turn's approve event so compaction drops old_approve
+        # and keeps the total approve count at 1 (no net count growth).
+        pad = "x" * 220
+        lines = [old_approve]
+        for i in range(session.EVENTS_MAX + 5):
+            lines.append(json.dumps({
+                "schema": 1,
+                "ts": "2026-01-01T00:00:01Z",
+                "session": self.key,
+                "slug": slug_a,
+                "kind": "tool",
+                "path": None,
+                "path_kind": None,
+                "ok": True,
+                "note": f"{i}:{pad}",
+            }, separators=(",", ":")))
+        textio.write_text(ledger_file, "\n".join(lines) + "\n", newline="\n")
+
+        session.set_session_phase(self.root, "execution", slug=slug_a, plan_approved=True)
+        session.append_event(self.root, slug_a, self.key, "approve")
+
+        events_after = session.load_events(self.root, slug_a)
+        approve_events = [e for e in events_after if e.get("kind") == "approve"]
+        self.assertEqual(len(approve_events), 1)
+        self.assertNotEqual(approve_events[0].get("ts"), "2026-01-01T00:00:00Z")
+
+        res_stop = self._submit_and_stop(engine)
+        self.assertTrue(res_stop.is_allowed, f"Expected stop to be allowed, got: {res_stop.reason}")
+        self.assertTrue(session.is_plan_approved(self.root, slug=slug_a, key=self.key))
+
 
 if __name__ == "__main__":
     unittest.main()

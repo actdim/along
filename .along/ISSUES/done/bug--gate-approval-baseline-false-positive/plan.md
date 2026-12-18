@@ -162,14 +162,14 @@ python .along/scripts/test.py -q
 
 ## Definition of done
 
-- [ ] Acceptance 1: `test_stop_accepts_approval_of_other_slug_same_turn` passes (A baseline, `plan approve B`, Stop
+- [x] Acceptance 1: `test_stop_accepts_approval_of_other_slug_same_turn` passes (A baseline, `plan approve B`, Stop
       allowed, binding approved for B, A untouched).
-- [ ] Acceptance 2: `test_stop_revokes_forged_flag_for_other_slug` passes (denial names B, revokes only B).
-- [ ] Acceptance 3: existing `test_stop_time_revocation_under_held_state_lock`,
+- [x] Acceptance 2: `test_stop_revokes_forged_flag_for_other_slug` passes (denial names B, revokes only B).
+- [x] Acceptance 3: existing `test_stop_time_revocation_under_held_state_lock`,
       `test_stop_time_legitimate_approval_passes` and the other forged-approval tests pass unmodified.
-- [ ] Acceptance 4: `python .along/scripts/test.py -q` passes.
-- [ ] `test_stop_accepts_carried_exit_plan_approval` and `test_stop_survives_ledger_compaction` pass.
-- [ ] Wrap summary notes that `~/.along/bin` must be refreshed with `/along-update` (not done by tests).
+- [x] Acceptance 4: `python .along/scripts/test.py -q` passes.
+- [x] `test_stop_accepts_carried_exit_plan_approval` and `test_stop_survives_ledger_compaction` pass.
+- [x] Wrap summary notes that `~/.along/bin` must be refreshed with `/along-update` (not done by tests).
 
 ## Decisions taken
 

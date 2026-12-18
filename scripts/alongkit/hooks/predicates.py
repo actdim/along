@@ -772,27 +772,32 @@ def record_tool_activity(event: HookEvent, repo_root: str) -> Optional[str]:
     # The user's last message: CLI approvals and bypasses are checked against it.
     # [bug--plan-approval-self-and-lost]
     if event.event_type == HookEventType.USER_PROMPT_SUBMIT:
-        session.record_user_prompt(repo_root, event_session_key(event))
+        trace_key = event_session_key(event)
+        turn_start = session.record_user_prompt(repo_root, trace_key)
         # Working-tree baseline of the turn: require_plan_approval judges shell work at Stop
         # by what changed since. [debt--gate-simplification]
         from . import turnstate
-        trace_key = event_session_key(event)
         trace = load_activity_trace(repo_root, trace_key)
         trace["turn_baseline"] = turnstate.snapshot(repo_root)
         trace["turn_writes"] = []
         trace.pop("shell_pending", None)
 
         # Baseline of plan approval state for this session [bug--autonomous-gate-residual-holes] REQ-2
-        slug, _ = session.resolve_active_session(repo_root, trace_key)
+        # Store context and turn start so Stop judges each approval by its own slug and ledger.
+        # [bug--gate-approval-baseline-false-positive]
+        ctx, slug = session.resolve_bound(repo_root, trace_key)
         if slug:
+            ctx = ctx or repo_root
             binding = session.load_binding(repo_root, trace_key)
             binding_app = bool(binding and binding.get("plan_approved"))
-            st = session.load_state(repo_root, slug)
+            st = session.load_state(ctx, slug)
             state_app = bool(st and st.get("plan_approved"))
-            ledger_events = session.load_events(repo_root, slug)
+            ledger_events = session.load_events(ctx, slug)
             ledger_app_count = sum(1 for e in ledger_events if e.get("kind") == "approve")
             trace["approval_baseline"] = {
                 "slug": slug,
+                "ctx": repo.canonical_relpath(ctx, repo_root),
+                "turn_start": turn_start,
                 "binding_approved": binding_app,
                 "state_approved": state_app,
                 "ledger_approves": ledger_app_count,
@@ -1769,6 +1774,127 @@ def _enforce_unbound(options: Optional[Dict[str, Any]]) -> bool:
     return bool((options or {}).get("enforce_unbound", False))
 
 
+def _approved_since(
+    ctx: str,
+    slug: str,
+    turn_start: Optional[str],
+    baseline_count: Optional[int] = None,
+) -> bool:
+    """True when `slug`'s ledger in `ctx` holds an approve event since `turn_start`.
+
+    Legacy baselines without `turn_start` compare the approve event count against
+    `baseline_count` (supplied for the baseline slug only).
+    """
+    events = session.load_events(ctx, slug)
+    if turn_start:
+        start_epoch = session._iso_to_epoch(turn_start)
+        if start_epoch is None:
+            return False
+        for ev in events:
+            if ev.get("kind") != "approve":
+                continue
+            ev_epoch = session._iso_to_epoch(ev.get("ts") or "")
+            if ev_epoch is not None and ev_epoch >= start_epoch:
+                return True
+        return False
+    if baseline_count is None:
+        return False
+    return sum(1 for ev in events if ev.get("kind") == "approve") > baseline_count
+
+
+def _revoke_forged_approval(
+    repo_root: str,
+    trace_key: str,
+    approval_bl: Optional[Dict[str, Any]],
+) -> Optional[str]:
+    """Revoke plan approvals flipped this turn without a matching ledger approve event.
+
+    Each approval record is judged by its own slug and context ledger so approving
+    or switching to another issue in the same turn is never blamed on the baseline slug.
+    [bug--autonomous-gate-residual-holes] REQ-2
+    [bug--gate-approval-baseline-false-positive]
+    """
+    if not isinstance(approval_bl, dict) or not approval_bl.get("slug"):
+        return None
+    bl_slug = str(approval_bl["slug"])
+    bl_ctx_rel = approval_bl.get("ctx")
+    bl_ctx = (
+        os.path.realpath(os.path.normpath(os.path.join(repo_root, bl_ctx_rel)))
+        if bl_ctx_rel
+        else repo_root
+    )
+    bl_ctx_key = os.path.normcase(os.path.realpath(bl_ctx))
+    turn_start = approval_bl.get("turn_start")
+    bl_count = approval_bl.get("ledger_approves", 0)
+
+    binding = session.load_binding(repo_root, trace_key)
+    cur_binding_app = bool(binding and binding.get("plan_approved"))
+    judged_slug = (binding.get("approved_slug") or binding.get("slug")) if binding else None
+    judged_ctx = (session.binding_context(repo_root, binding) or repo_root) if binding else None
+
+    binding_forged = False
+    if cur_binding_app and judged_slug and judged_ctx:
+        judged_ctx_key = os.path.normcase(os.path.realpath(judged_ctx))
+        same_target = (judged_slug == bl_slug) and (judged_ctx_key == bl_ctx_key)
+        if (not same_target) or (not approval_bl.get("binding_approved", False)):
+            if not _approved_since(judged_ctx, judged_slug, turn_start, bl_count if same_target else None):
+                binding_forged = True
+
+    st = session.load_state(bl_ctx, bl_slug)
+    cur_state_app = bool(st and st.get("plan_approved"))
+    state_forged = False
+    if (not approval_bl.get("state_approved", False)) and cur_state_app:
+        if not _approved_since(bl_ctx, bl_slug, turn_start, bl_count):
+            state_forged = True
+
+    if not binding_forged and not state_forged:
+        return None
+
+    # The parts that need no state lock go first, so a lock timeout cannot leave the
+    # binding approved or the denial unrecorded. [task--orchestration-runner-reliability-followup] REQ-1
+    if binding_forged and binding:
+        binding["plan_approved"] = False
+        binding["approved_slug"] = None
+        session.save_binding(repo_root, trace_key, binding)
+
+    targets: Dict[Tuple[str, str], Tuple[str, str]] = {}
+    if binding_forged and judged_slug and judged_ctx:
+        targets[(os.path.normcase(os.path.realpath(judged_ctx)), judged_slug)] = (judged_ctx, judged_slug)
+    if state_forged:
+        targets[(bl_ctx_key, bl_slug)] = (bl_ctx, bl_slug)
+
+    target_list = list(targets.values())
+    for target_ctx, target_slug in target_list:
+        session.append_event(
+            target_ctx,
+            target_slug,
+            trace_key,
+            "deny",
+            extra={"gate": "require_plan_approval", "reason": "forged plan approval revoked"},
+        )
+
+    names = ", ".join(f"'{s}'" for s in sorted({s for _, s in target_list}))
+    forged_msg = (
+        f"PLAN_REQUIRED [gate: require-plan-approval]: the plan for {names} was marked "
+        "approved this turn without 'along plan approve' or the user's plan-mode approval; "
+    )
+    lock_err: Optional[TimeoutError] = None
+    for target_ctx, target_slug in target_list:
+        try:
+            session.update_state(target_ctx, target_slug, phase="planning", plan_approved=False)
+        except TimeoutError as exc:
+            lock_err = exc
+    if lock_err is not None:
+        # Stop stays blocked: the next Stop re-runs this check and finishes the revocation.
+        return (
+            forged_msg
+            + "the session binding approval was revoked, but the blackboard state could not "
+            f"be updated yet ({lock_err}). The revocation is retried on the next stop. "
+            "Ask the user to approve the plan."
+        )
+    return forged_msg + "the approval was revoked. Ask the user to approve the plan."
+
+
 def check_mutation_authorization(event: HookEvent, repo_root: str, options: Optional[Dict[str, Any]] = None,
                                  **kwargs: Any) -> Optional[Any]:
     """Hold repository changes made without an approved plan, judged by facts, not predictions.
@@ -1824,50 +1950,9 @@ def check_mutation_authorization(event: HookEvent, repo_root: str, options: Opti
     elif event.event_type == HookEventType.STOP:
         trace_key = event_session_key(event)
         trace = load_activity_trace(repo_root, trace_key)
-        approval_bl = trace.get("approval_baseline")
-        if isinstance(approval_bl, dict) and approval_bl.get("slug"):
-            bl_slug = approval_bl["slug"]
-            binding = session.load_binding(repo_root, trace_key)
-            cur_binding_app = bool(binding and binding.get("plan_approved"))
-            st = session.load_state(repo_root, bl_slug)
-            cur_state_app = bool(st and st.get("plan_approved"))
-            cur_ledger_events = session.load_events(repo_root, bl_slug)
-            cur_ledger_approves = sum(1 for e in cur_ledger_events if e.get("kind") == "approve")
-
-            binding_forged = (not approval_bl.get("binding_approved", False)) and cur_binding_app
-            state_forged = (not approval_bl.get("state_approved", False)) and cur_state_app
-            ledger_grew = cur_ledger_approves > approval_bl.get("ledger_approves", 0)
-
-            if (binding_forged or state_forged) and not ledger_grew:
-                # Revoke forged approval [bug--autonomous-gate-residual-holes] REQ-2
-                # The parts that need no state lock go first, so a lock timeout cannot leave the
-                # binding approved or the denial unrecorded. [task--orchestration-runner-reliability-followup] REQ-1
-                if binding:
-                    binding["plan_approved"] = False
-                    binding["approved_slug"] = None
-                    session.save_binding(repo_root, trace_key, binding)
-                session.append_event(
-                    repo_root,
-                    bl_slug,
-                    trace_key,
-                    "deny",
-                    extra={"gate": "require_plan_approval", "reason": "forged plan approval revoked"},
-                )
-                forged_msg = (
-                    f"PLAN_REQUIRED [gate: require-plan-approval]: the plan for '{bl_slug}' was marked "
-                    "approved this turn without 'along plan approve' or the user's plan-mode approval; "
-                )
-                try:
-                    session.update_state(repo_root, bl_slug, phase="planning", plan_approved=False)
-                except TimeoutError as exc:
-                    # Stop stays blocked: the next Stop re-runs this check and finishes the revocation.
-                    return (
-                        forged_msg
-                        + "the session binding approval was revoked, but the blackboard state could not "
-                        f"be updated yet ({exc}). The revocation is retried on the next stop. "
-                        "Ask the user to approve the plan."
-                    )
-                return forged_msg + "the approval was revoked. Ask the user to approve the plan."
+        forged_msg = _revoke_forged_approval(repo_root, trace_key, trace.get("approval_baseline"))
+        if forged_msg:
+            return forged_msg
 
         baseline = trace.get("turn_baseline")
         if not isinstance(baseline, dict):

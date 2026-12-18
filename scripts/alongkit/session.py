@@ -441,8 +441,10 @@ def bind_session(repo_root: str, slug: str, key: Optional[str] = None,
     if not key:
         return None
     binding = load_binding(repo_root, key) or {"created": _utc_now_iso()}
+    old_slug = binding.get("approved_slug") or binding.get("slug")
     pending = binding.get("plan_approved") and not binding.get("approved_slug")
     carried_plan: Optional[str] = None
+    carried = False
     if approved is not None:
         binding["plan_approved"] = bool(approved)
         binding["approved_slug"] = slug if approved else None
@@ -454,6 +456,7 @@ def bind_session(repo_root: str, slug: str, key: Optional[str] = None,
         if _exit_plan_approval_current(repo_root, key, binding):
             binding["approved_slug"] = slug
             carried_plan = binding.get("approved_plan")
+            carried = True
         else:
             binding["plan_approved"] = False
             binding["approved_slug"] = None
@@ -469,6 +472,15 @@ def bind_session(repo_root: str, slug: str, key: Optional[str] = None,
     elif carried_plan and approved is None and load_state(repo_root, slug) is not None \
             and not plan_recorded(repo_root, slug):
         record_plan(repo_root, slug, carried_plan, "ExitPlanMode (carried)")
+    if carried and load_state(repo_root, slug) is not None:
+        note = f"carried from {old_slug}" if old_slug else "carried"
+        append_event(
+            repo_root,
+            slug,
+            key,
+            "approve",
+            extra={"via": APPROVED_VIA_EXIT_PLAN_MODE, "note": note},
+        )
     return saved
 
 
