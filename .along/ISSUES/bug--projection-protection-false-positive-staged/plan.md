@@ -46,27 +46,37 @@ Remaining defect found while verifying (same symptom, same bypass):
 ## Steps
 
 ### Step 1: Repro tests (red first)
-**Files**: tests/test_git_gate_enforcement.py
-- `test_staged_sync_output_with_children_passes` (ticket shape, same repo): expected green on HEAD; keeps the
-  regression of `8a31a508` pinned under this ticket's name (REQ-1).
-- `test_staged_sync_output_with_nested_git_children_passes`: parent issue in the root repo; child with
-  `parent: feat--<slug>` in `sub/.along/ISSUES/` where `sub/` is its own `git init` repository (ignored by the root
-  via `.gitignore`, the common layout); `entities.sync_issues_board(sub)` then `entities.sync_issues_board(root)`;
-  stage the parent change; assert `gitgates.check_pre_commit(root) == []` and `along gates check --json` prints `[]`.
-  Expected red on HEAD.
-- `test_staged_hand_edit_still_rejected`: append a line to the staged `ISSUES.md` by hand -> `projection_protection`
-  violation in staged mode (REQ-2).
+**Files**: tests/test_git_gate_enforcement.py (class `TestGitHooksEndToEnd`, line 131; its `setUp` builds a temp
+git repo with `feat--a` and a synced board; helpers `_gg_git` (line 53), `_gg_write` (line 58), `_gg_issue`
+(line 44); add the tests next to `test_projection_protection_includes_nested_subproject_external_children`, line 291)
+- `test_staged_sync_output_with_children_passes` (ticket shape, same repo): child `feat--child` with `parent: feat--a`
+  in `sub/.along/ISSUES/` tracked by the root repo; `entities.sync_issues_board(<root>/sub)` then
+  `entities.sync_issues_board(self.repo)`; `git add -A`; assert `gitgates.check_pre_commit(self.repo) == []` and the
+  staged `ISSUES.md` contains `External Children:`. Expected green on HEAD; pins the regression of `8a31a508` under
+  this ticket's name (REQ-1).
+- `test_staged_sync_output_with_nested_git_children_passes`: same, but `sub/` is its own repository
+  (`_gg_git(sub, "init", "-q", "-b", "main")`, same user config as `setUp`) and the root `.gitignore` contains
+  `sub/`; stage only the root changes (`git add -A` in `self.repo`); assert `gitgates.check_pre_commit(self.repo) ==
+  []`. Expected red on HEAD (violation `projection_protection` on `.along/ISSUES.md`).
+- `test_staged_hand_edit_still_rejected`: append `- hand edit\n` to `.along/ISSUES.md`, `git add .along/ISSUES.md`;
+  assert at least one violation with `gate == "projection_protection"` (REQ-2).
+- All three use only the `setUp` temp repo (`tempfile.mkdtemp(prefix="along-gitgates-")`), never this repository.
 
 ### Step 2: Nested-repo contexts in index snapshots
 **Files**: scripts/alongkit/gitgates.py
-- New helper `_nested_repo_contexts(repo_root, roots) -> List[str]`: relative paths of
-  `repo.find_agent_contexts(<root dir>)` results that have a `.git` entry in themselves or in a directory between the
-  staged root and themselves (walk up with `os.path.exists(os.path.join(d, ".git"))`, stopping at `repo_root`).
-- New helper `_overlay_nested_issue_trees(repo_root, roots, dest)`: for each such context, if
-  `<ctx>/.along/ISSUES` exists and `dest/<ctx>/.along` does not, `shutil.copytree(src, dst, ignore=_SNAPSHOT_IGNORE)`
-  of `ISSUES/` only (D3).
-- Call it at the end of `_snapshot_from_index()` and in `sync_index_projections()` right after its
-  `git checkout-index` call, so `check_projections()` and `along git sync` compile the same board.
+- New helper after `_is_along_under_roots()` (line 217):
+  `_nested_repo_contexts(repo_root: str, roots: Sequence[str]) -> List[str]`: for each staged root, call
+  `repo.find_agent_contexts(os.path.join(repo_root, root))` (`repo.py` line 667); keep a context when it, or any
+  directory between the staged root and it, contains a `.git` entry (`os.path.exists(os.path.join(d, ".git"))`,
+  walking up and stopping at `repo_root`, exclusive); return POSIX paths relative to `repo_root`, sorted, unique.
+- New helper `_overlay_nested_issue_trees(repo_root: str, roots: Sequence[str], dest: str) -> None`: for each
+  context from `_nested_repo_contexts`, `src = <repo_root>/<ctx>/.along/ISSUES`; when `src` is a directory and
+  `<dest>/<ctx>/.along` does not exist, `shutil.copytree(src, <dest>/<ctx>/.along/ISSUES,
+  ignore=_SNAPSHOT_IGNORE)` (only `ISSUES/`, D3; `_SNAPSHOT_IGNORE` is defined at line 203 and already used by
+  `_snapshot_from_tree()`, line 341; do not add a new ignore list).
+- Call `_overlay_nested_issue_trees(repo_root, roots, dest)` as the last statement of `_snapshot_from_index()`
+  (lines 231-240), and in `sync_index_projections()` (line 243) right after the `git checkout-index` call (~line 266)
+  with `dest=tmp`, so `check_projections()` and `along git sync` compile the same board.
 
 ### Step 3: Green and docs touch
 **Files**: tests/test_git_gate_enforcement.py (no new file)
@@ -83,29 +93,92 @@ Verified in code (`scripts/along_commit.py`):
 - `--paths` staging is `git add -- <paths>` (~217); `--all` is `git add -A` (~211); then `git diff --cached`
   (~223) collects EVERYTHING staged, and `git commit -m` (~300) commits all of it. `sync_index_projections()`
   (~241) also writes regenerated projections into the index.
-Changes:
-- Output order (REQ-3): at the start of `main()` switch stdout to line buffering
-  (`sys.stdout.reconfigure(line_buffering=True)` when available) and make `_abort()` and every stderr report call
-  `sys.stdout.flush()` first, so the report is always the last block when both streams go to one pipe.
-- Index snapshot (REQ-4): before step 4 staging, record the index tree with `git write-tree` (fails only on
-  unmerged entries; then skip the snapshot and keep today's behavior with a notice). `_abort()` gets the snapshot and
-  restores it with `git read-tree <tree>` before exiting, so an aborted call leaves the index exactly as it found it
-  (including anything the user had staged on purpose). The `sys.exit` paths after staging that are failures
-  (no staged changes, git commit failure) restore it too.
-- Foreign staged files (REQ-4): with `--paths`, after staging compute the staged set minus the named paths minus the
-  projections `sync_index_projections()` regenerated. If anything is left (files staged earlier by someone else),
-  abort before the gates with a message listing them and the hint "unstage them or include them in --paths"; the
-  index is restored. No change for `--all` or for a plain call without paths (it commits the index as today).
-- Tests in `tests/test_commit.py` (temp repo, hermetic): (a) a commit rejected by the stub gate with piped
-  stdout+stderr has the rejection text after the last progress line; (b) after that rejection
-  `git diff --cached --name-only` equals the state before the call; (c) with a foreign file staged beforehand,
-  `along commit --paths B` aborts naming the foreign file and commits nothing; (d) the normal `--paths` commit still
-  contains B plus the synced projection only.
+Changes (all in `scripts/along_commit.py`):
+- Output order (REQ-3):
+  - First statement of `main()` (line 125): `if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(line_buffering=True)`.
+  - `_abort()` (line 46) calls `sys.stdout.flush()` before its `print(..., file=sys.stderr)`.
+  - Add `sys.stdout.flush()` immediately before each stderr report block: the stub report (line 276) and the
+    `gitgates.format_report` print (line 290). With line buffering this is belt and braces; keep both.
+- Index snapshot (REQ-4):
+  - Module-level `_INDEX_SNAPSHOT: Optional[str] = None` and helper
+    `_restore_index(repo_root: str) -> None`: when `_INDEX_SNAPSHOT` is set, run
+    `proc.git(["read-tree", _INDEX_SNAPSHOT], cwd=repo_root)`; on failure print to stderr
+    `[Warning] Could not restore the index; restore it with: git read-tree <tree>` (tree id filled in). Never raises.
+  - Helper `_exit_restoring(repo_root: str, code: int) -> NoReturn`: `sys.stdout.flush()`, `_restore_index()`,
+    `sys.exit(code)`.
+  - Right before the `# 4. Stage changes` block (line 208): `snap = proc.git(["write-tree"], cwd=repo_root)`; when
+    `snap.ok`, set `_INDEX_SNAPSHOT = snap.out.strip()`; otherwise (unmerged entries) print
+    `[Notice] The index has unmerged entries; it will not be restored if this commit aborts.` and leave it None.
+  - `_abort()` calls `_restore_index(repo_root)` after `bypass.record_failure(...)` and before printing. Aborts that
+    happen before the snapshot (lines 145-176) find `_INDEX_SNAPSHOT is None` and change nothing.
+  - Replace the failure exits after staging with `_exit_restoring(repo_root, ...)`: staging failures (lines 214 and
+    220, code 1), "No staged changes" (line 228, code 1), git commit failure (line 306, `res.returncode`). The
+    `sys.exit(0)` exits (line 250 "Nothing left to commit", line 304 "nothing to commit") stay as they are.
+  - Clear the snapshot (`_INDEX_SNAPSHOT = None`) after a successful `git commit` (line 307), so a later push failure
+    (line 323) does not rewrite the index.
+- Foreign staged files (REQ-4): in the `elif parsed.paths:` branch (line 215), after a successful `git add`:
+  `all_staged = set(git diff --cached --name-only)`, `named = set(git diff --cached --name-only -- <parsed.paths>)`,
+  `foreign = sorted(all_staged - named)`. This runs before `sync_index_projections()` (line 241), so regenerated
+  projections are never counted as foreign. When `foreign` is non-empty: `_abort(repo_root, "Commit aborted: files
+  staged before this call are outside --paths: <comma-separated list>. Unstage them or include them in --paths.")`.
+  Runs with and without `-n` (it is a binding check, like the projection sync). No change for `--all` or for a call
+  without `--paths` (it commits the index as today).
+
+Tests (`tests/test_commit.py`, class `TestAlongCommitStaging`, line 211; fixture `repo_fixture()` from
+`tests/hermetic.py` plus the class helper `_init_git_repo(root)`; never this repository):
+- `test_15_abort_report_is_last_block_when_piped` (REQ-3): stage an issue file whose front matter has
+  `blocked_by: [feat--missing]` (no such issue: entity reference violation from `gitgates.check_pre_commit`, the
+  incident shape); run `[sys.executable, <repo>/scripts/along_commit.py, "fix: x", "-i", <slug>, "--paths",
+  <issue path>]` with `subprocess.run(cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+  env=<os.environ copy with ALONG_HOME set to a temp dir>)`; assert exit code 1, the last non-empty output line is
+  `Commit aborted due to pre-commit quality gate violations.`, and every line starting with `->` comes before the
+  first line of the gate report.
+- `test_16_abort_restores_index` (REQ-4): stage `pre.txt` with `git add` (user staging), run an aborting
+  `along_commit.main(["fix: x", "-i", <slug>, "--paths", <the issue file of test 15>])` in-process (same violation as test 15, `os.chdir(root)` as
+  the existing tests do, `assertRaises(SystemExit)`); assert `git diff --cached --name-only` equals the list taken
+  before the call (`["pre.txt"]`), and `git log -1 --format=%s` is unchanged.
+- `test_17_paths_refuses_foreign_staged_file` (REQ-4): `git add a.txt`; `along_commit.main(["test b", "--paths",
+  "b.txt", "-n", "--reason", "fixture"])` -> SystemExit 1, captured stderr contains `a.txt` and `--paths`;
+  HEAD unchanged; `git diff --cached --name-only` == `["a.txt"]`.
+- `test_18_paths_commit_contains_only_named_and_projection` (REQ-4): with a clean index, `--paths b.txt` commits;
+  `git show --name-only --format= HEAD` == `["b.txt"]` (plus `.along/ISSUES.md` only when the fixture has a board
+  that the sync regenerates).
+- Existing `test_11_paths_stages_designated_files` and `test_12_nothing_staged_aborts_with_error` stay unchanged and
+  must pass.
 
 ## Verification Plan
 
 - `ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_git_gate_enforcement.py tests/test_projection_autosync.py tests/test_cross_repo_entities.py tests/test_repo_state_gates.py tests/test_commit.py -q`
 - Full suite before wrap.
+
+## Commands (in order)
+
+```bash
+# 1. Step 1 only: nested-git test red, the other two green
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_git_gate_enforcement.py -q
+# 2. After Steps 2-3: all green
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_git_gate_enforcement.py tests/test_projection_autosync.py tests/test_cross_repo_entities.py tests/test_repo_state_gates.py -q
+# 3. After Step 4: all green
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_commit.py tests/test_parallel_closeout.py tests/test_wrap_engine_writes.py -q
+# 4. Lint and typography on the changed files: no findings
+along lint scripts/alongkit/gitgates.py scripts/along_commit.py tests/test_git_gate_enforcement.py tests/test_commit.py
+along sanitize
+# 5. Full suite before wrap: green
+python .along/scripts/test.py -q
+```
+
+If step 1 shows the nested-git test green on HEAD as well, stop after Step 1 (D1) and go straight to Step 4.
+
+## Definition of done
+
+- [ ] Test `test_staged_sync_output_with_children_passes` and `test_staged_sync_output_with_nested_git_children_passes`
+      green (acceptance 1: valid `along issue sync` output passes in staged mode).
+- [ ] Test `test_staged_hand_edit_still_rejected` green (acceptance 2).
+- [ ] Test `test_15_abort_report_is_last_block_when_piped` green (acceptance 3).
+- [ ] Tests `test_16_abort_restores_index`, `test_17_paths_refuses_foreign_staged_file`,
+      `test_18_paths_commit_contains_only_named_and_projection` green (acceptance 4).
+- [ ] Commands 2-5 green; `along lint` and `along sanitize` clean (acceptance 5).
 
 ## Requirement -> Step map
 
@@ -123,8 +196,26 @@ Changes:
 - Cost: one extra `os.walk` (already done by `find_agent_contexts` in the sync itself); negligible next to the
   existing `git checkout-index`.
 
-## Open questions for the operator
+- Callers that pass `--paths` (`closeout._commit()`, `closeout.py` ~line 599; `lifecycle.py` wrap commit
+  ~line 1124) never stage files themselves before the call (verified: the only `git add` in `lifecycle.py`, ~line
+  1185, commits submodule protocol updates in its own call). A user who staged unrelated files before `along wrap`
+  now gets the foreign-files abort instead of a mixed commit; that is the intended REQ-4 behavior.
 
-- Q1: Should children in nested git repositories appear in the parent's `ISSUES.md` at all, or should
-  `find_agent_contexts()` stop at nested repositories (as `find_package_doc_roots()` does)? Default: keep them (they
-  are subprojects by the protocol's own rule) and make the gate agree, as planned.
+## Decisions taken
+
+- Children in nested git repositories stay in the parent's `ISSUES.md` (they are subprojects by the protocol's own
+  rule); the gate is made to agree, as planned (default, operator may override).
+- The foreign-staged-files check runs also under `-n --reason` (it protects commit-issue binding, not quality)
+  (default, operator may override).
+- Owner of the `along commit` defects (report order, index restore on abort) is this ticket (operator decision
+  2026-12-18).
+
+## Do not
+
+- Do not change `repo.find_agent_contexts()` or `entities/projections.py` (Order 1 owns `projections.py`).
+- Do not touch hook modules (`scripts/alongkit/hooks/**`): Orders 2, 3, 5, 6 own them.
+- Do not hand-edit `.along/ISSUES.md` or any other projection; run `along issue sync`.
+- Do not edit existing tests in `tests/test_commit.py` or `tests/test_git_gate_enforcement.py` to make them pass;
+  only add the tests named above.
+- Do not change behavior of `--all` or of a call without `--paths` beyond restore-on-abort and output order.
+- Do not run tests against this repository's `.along/` or the real `~/.along`; temp repos and temp `ALONG_HOME` only.

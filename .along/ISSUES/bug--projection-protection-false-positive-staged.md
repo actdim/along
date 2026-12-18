@@ -11,7 +11,7 @@ agent: claude-code
 tags: [gates, projections, pre-commit]
 blocked_by: []
 related: [bug--projection-protection-nested-subprojects]
-plan_status: approved
+plan_status: needs-approval
 ---
 
 # projection_protection flags valid along issue sync output in staged mode (External Children)
