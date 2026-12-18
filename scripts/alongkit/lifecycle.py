@@ -1126,7 +1126,8 @@ def _auto_commit_wrapped_work(
         cmd.append("-n")
         cmd.extend(["--reason", bypass_reason or "Automated wrap verification"])
 
-    result = proc.run_capture(cmd, cwd=repo_root, check=False)
+    env = dict(os.environ, ALONG_COMMIT_KEEP_STAGED=json.dumps([history_blob])) if history_blob else None
+    result = proc.run_capture(cmd, cwd=repo_root, env=env, check=False)
     if result.stdout:
         print(result.stdout.rstrip())
     if not result.ok:

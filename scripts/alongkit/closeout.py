@@ -18,6 +18,7 @@ if __name__ == "__main__":
         "Run: python .along/scripts/test.py"
     )
 
+import json
 import os
 import re
 import sys
@@ -585,7 +586,7 @@ def _commit_message(keys: List[str], titles: Dict[str, str], projections: bool =
 
 
 def _commit(repo_root: str, top: str, message: str, key: str, files: List[str],
-            *, defer_projections: bool = False) -> int:
+            *, defer_projections: bool = False, keep_staged: Sequence[str] = ()) -> int:
     real_root = os.path.realpath(os.path.abspath(repo_root))
     real_top = os.path.realpath(os.path.abspath(top))
     script = repo.resolve_tool_script("along_commit.py", real_root)
@@ -593,7 +594,11 @@ def _commit(repo_root: str, top: str, message: str, key: str, files: List[str],
         print("[Error] along_commit.py not found.", file=sys.stderr)
         return 1
     paths = [os.path.join(real_top, *p.split("/")) for p in files]
-    env = dict(os.environ, ALONG_CLOSEOUT_DEFER_PROJECTIONS="1") if defer_projections else None
+    env = dict(os.environ) if (defer_projections or keep_staged) else None
+    if defer_projections and env is not None:
+        env["ALONG_CLOSEOUT_DEFER_PROJECTIONS"] = "1"
+    if keep_staged and env is not None:
+        env["ALONG_COMMIT_KEEP_STAGED"] = json.dumps(list(keep_staged))
     cmd = [sys.executable, script, message, "-i", key]
     if paths:
         cmd += ["--paths", *paths]
@@ -1170,8 +1175,10 @@ def run_closeout(repo_root: str, keys: Optional[List[str]] = None, ready: bool =
         projections = list(dict.fromkeys(state_candidates + safe_kb))
         history_blob = bool(history_rel) and history_rel not in projections
         if projections or history_blob:
+            keep = [history_rel] if history_blob and history_rel else ()
             code = _commit(real_root, top, _commit_message(run["keys"], run["titles"], projections=True),
-                           entities.parse_key(run["keys"][0])[1], projections)
+                           entities.parse_key(run["keys"][0])[1], projections,
+                           keep_staged=keep)
             if code != 0:
                 _save_run(real_root, run)
                 return code

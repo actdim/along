@@ -228,6 +228,47 @@ def _is_along_under_roots(path: str, roots: Sequence[str]) -> bool:
     return False
 
 
+def _nested_repo_contexts(repo_root: str, roots: Sequence[str]) -> List[str]:
+    """POSIX repo-relative agent contexts inside a nested git repo under `roots`."""
+    repo_abs = os.path.abspath(repo_root)
+    repo_norm = os.path.normcase(repo_abs)
+    found: set[str] = set()
+    for root in roots:
+        norm_root = root.replace("\\", "/").strip("/")
+        if norm_root == ".":
+            norm_root = ""
+        base_dir = os.path.join(repo_abs, *norm_root.split("/")) if norm_root else repo_abs
+        if not os.path.isdir(base_dir):
+            continue
+        for ctx in repo.find_agent_contexts(base_dir):
+            ctx_abs = os.path.abspath(ctx)
+            cur = ctx_abs
+            in_nested = False
+            while os.path.normcase(cur) != repo_norm:
+                if os.path.exists(os.path.join(cur, ".git")):
+                    in_nested = True
+                    break
+                parent = os.path.dirname(cur)
+                if parent == cur:
+                    break
+                cur = parent
+            if in_nested:
+                rel = repo.canonical_relpath(ctx_abs, repo_abs)
+                if rel and rel != ".":
+                    found.add(rel.replace("\\", "/").strip("/"))
+    return sorted(found)
+
+
+def _overlay_nested_issue_trees(repo_root: str, roots: Sequence[str], dest: str) -> None:
+    """Copy `.along/ISSUES` from nested git repo contexts into an index snapshot."""
+    for ctx in _nested_repo_contexts(repo_root, roots):
+        rel_parts = ctx.split("/")
+        src = os.path.join(repo_root, *rel_parts, ".along", "ISSUES")
+        dst_along = os.path.join(dest, *rel_parts, ".along")
+        if os.path.isdir(src) and not os.path.exists(dst_along):
+            shutil.copytree(src, os.path.join(dst_along, "ISSUES"), ignore=_SNAPSHOT_IGNORE)
+
+
 def _snapshot_from_index(repo_root: str, roots: Sequence[str], dest: str) -> None:
     if not roots:
         return
@@ -238,6 +279,7 @@ def _snapshot_from_index(repo_root: str, roots: Sequence[str], dest: str) -> Non
     prefix = dest.replace("\\", "/").rstrip("/") + "/"
     proc.run_capture(["git", "checkout-index", "--stdin", "-z", "-f", f"--prefix={prefix}"],
                      cwd=repo_root, stdin_text="\0".join(files) + "\0", check=False)
+    _overlay_nested_issue_trees(repo_root, roots, dest)
 
 
 def sync_index_projections(repo_root: str, roots: Sequence[str]) -> List[str]:
@@ -268,6 +310,7 @@ def sync_index_projections(repo_root: str, roots: Sequence[str]) -> List[str]:
             stdin_text="\0".join(along_files) + "\0",
             check=False,
         )
+        _overlay_nested_issue_trees(repo_root, roots, tmp)
         for root in roots:
             ctx = os.path.join(tmp, root) if root else tmp
             sdir = os.path.join(ctx, ".along")

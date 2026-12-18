@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: projection-protection-false-positive-staged
 type: bug
-status: open
+status: done
+completed: 2026-12-18
 priority: high
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 agent: claude-code
 tags: [gates, projections, pre-commit]
 blocked_by: []
@@ -38,8 +39,8 @@ wrong commit:
 - REQ-4: When `along commit` aborts, it MUST restore the index to its state before the call (unstage what it staged), and a commit run with `--paths` MUST contain only the named paths plus the projections it regenerates.
 
 ## Acceptance Criteria
-- [ ] Test: valid `along issue sync` output passes in staged mode
-- [ ] Test: a hand-edited projection is rejected in staged mode
-- [ ] Test: with piped output, the gate report is the last block of the output of an aborted `along commit`
-- [ ] Test: after an aborted `along commit --paths A`, the index equals its prior state; a following `along commit --paths B` commits only B
-- [ ] Automated tests passing
+- [x] Test: valid `along issue sync` output passes in staged mode
+- [x] Test: a hand-edited projection is rejected in staged mode
+- [x] Test: with piped output, the gate report is the last block of the output of an aborted `along commit`
+- [x] Test: after an aborted `along commit --paths A`, the index equals its prior state; a following `along commit --paths B` commits only B
+- [x] Automated tests passing

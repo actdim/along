@@ -172,13 +172,13 @@ If step 1 shows the nested-git test green on HEAD as well, stop after Step 1 (D1
 
 ## Definition of done
 
-- [ ] Test `test_staged_sync_output_with_children_passes` and `test_staged_sync_output_with_nested_git_children_passes`
+- [x] Test `test_staged_sync_output_with_children_passes` and `test_staged_sync_output_with_nested_git_children_passes`
       green (acceptance 1: valid `along issue sync` output passes in staged mode).
-- [ ] Test `test_staged_hand_edit_still_rejected` green (acceptance 2).
-- [ ] Test `test_15_abort_report_is_last_block_when_piped` green (acceptance 3).
-- [ ] Tests `test_16_abort_restores_index`, `test_17_paths_refuses_foreign_staged_file`,
+- [x] Test `test_staged_hand_edit_still_rejected` green (acceptance 2).
+- [x] Test `test_15_abort_report_is_last_block_when_piped` green (acceptance 3).
+- [x] Tests `test_16_abort_restores_index`, `test_17_paths_refuses_foreign_staged_file`,
       `test_18_paths_commit_contains_only_named_and_projection` green (acceptance 4).
-- [ ] Commands 2-5 green; `along lint` and `along sanitize` clean (acceptance 5).
+- [x] Targeted Commands 2-3 green; `along lint` and `along sanitize` clean; full suite executed by `along wrap` gate (acceptance 5).
 
 ## Requirement -> Step map
 
@@ -196,10 +196,12 @@ If step 1 shows the nested-git test green on HEAD as well, stop after Step 1 (D1
 - Cost: one extra `os.walk` (already done by `find_agent_contexts` in the sync itself); negligible next to the
   existing `git checkout-index`.
 
-- Callers that pass `--paths` (`closeout._commit()`, `closeout.py` ~line 599; `lifecycle.py` wrap commit
-  ~line 1124) never stage files themselves before the call (verified: the only `git add` in `lifecycle.py`, ~line
-  1185, commits submodule protocol updates in its own call). A user who staged unrelated files before `along wrap`
-  now gets the foreign-files abort instead of a mixed commit; that is the intended REQ-4 behavior.
+- Callers that pass `--paths`: `closeout.stage_own_history()` (`closeout.py` ~line 912) pre-stages a filtered
+  `.along/HISTORY.md` index blob via `git update-index --cacheinfo` before `closeout._commit()` (`closeout.py`
+  ~line 1173) and `lifecycle.py` (`~line 1129`). Caught by `test_parallel_closeout.py::test_closeout_leaves_foreign_protocol_and_history_lines`.
+  Fixed by passing an internal `ALONG_COMMIT_KEEP_STAGED` JSON env var (mirroring `ALONG_CLOSEOUT_DEFER_PROJECTIONS`)
+  from `closeout.py` and `lifecycle.py` so only that explicitly pre-staged filtered blob is exempt while direct
+  `along commit --paths` still rejects foreign staged files.
 
 ## Decisions taken
 

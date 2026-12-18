@@ -368,6 +368,67 @@ class TestGitHooksEndToEnd(unittest.TestCase):
             ci_violations,
         )
 
+    def test_staged_sync_output_with_children_passes(self):
+        from alongkit import entities
+
+        child_issue = (
+            "---\nprotocol: along\n"
+            "slug: child\ntype: feat\nstatus: open\npriority: medium\n"
+            "created: 2026-12-16\nupdated: 2026-12-16\n"
+            "parent: feat--a\ntags: [git]\n---\n\n"
+            "# child\n\nChild issue.\n"
+        )
+        sub_root = os.path.join(self.repo, "sub")
+        _gg_write(os.path.join(sub_root, ".along", "ISSUES", "feat--child.md"), child_issue)
+        entities.sync_issues_board(sub_root)
+        entities.sync_issues_board(self.repo)
+        _gg_git(self.repo, "add", "-A")
+
+        self.assertEqual(gitgates.check_pre_commit(self.repo), [])
+        staged_board = _gg_git(self.repo, "cat-file", "-p", ":.along/ISSUES.md").stdout
+        self.assertIn("External Children:", staged_board)
+
+    def test_staged_sync_output_with_nested_git_children_passes(self):
+        from alongkit import entities
+
+        child_issue = (
+            "---\nprotocol: along\n"
+            "slug: child\ntype: feat\nstatus: open\npriority: medium\n"
+            "created: 2026-12-16\nupdated: 2026-12-16\n"
+            "parent: feat--a\ntags: [git]\n---\n\n"
+            "# child\n\nNested git child issue.\n"
+        )
+        sub_root = os.path.join(self.repo, "sub")
+        os.makedirs(sub_root, exist_ok=True)
+        _gg_git(sub_root, "init", "-q", "-b", "main")
+        for key, value in (("user.name", "Along Test"), ("user.email", "test@example.invalid"),
+                           ("commit.gpgsign", "false"), ("core.autocrlf", "false")):
+            _gg_git(sub_root, "config", key, value)
+        _gg_write(os.path.join(sub_root, ".along", "ISSUES", "feat--child.md"), child_issue)
+        entities.sync_issues_board(sub_root)
+        _gg_git(sub_root, "add", "-A")
+        _gg_git(sub_root, "commit", "-q", "-m", "feat: add child (refs #child)")
+
+        _gg_write(os.path.join(self.repo, ".gitignore"), "sub/\n")
+        board = entities.sync_issues_board(self.repo)
+        self.assertIn("External Children:", board)
+        _gg_git(self.repo, "add", "-A")
+
+        self.assertEqual(gitgates.check_pre_commit(self.repo), [])
+
+        gitgates.sync_index_projections(self.repo, [""])
+        synced_blob = _gg_git(self.repo, "cat-file", "-p", ":.along/ISSUES.md").stdout
+        self.assertIn("External Children:", synced_blob)
+
+    def test_staged_hand_edit_still_rejected(self):
+        board_path = os.path.join(self.repo, ".along", "ISSUES.md")
+        with open(board_path, "a", encoding="utf-8", newline="\n") as handle:
+            handle.write("- hand edit\n")
+        _gg_git(self.repo, "add", ".along/ISSUES.md")
+
+        violations = gitgates.check_pre_commit(self.repo)
+        self.assertTrue(any(v.gate == "projection_protection" for v in violations), violations)
+
 
 if __name__ == "__main__":
     unittest.main()

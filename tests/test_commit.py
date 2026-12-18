@@ -445,6 +445,147 @@ class TestAlongCommitStaging(unittest.TestCase):
             finally:
                 os.chdir(orig_cwd)
 
+    def _bad_ref_issue(self) -> str:
+        return (
+            "---\nprotocol: along\nprotocol_version: \"4.9.1\"\nslug: bad-ref\n"
+            "type: bug\nstatus: in-progress\npriority: high\n"
+            "created: 2026-12-18\nupdated: 2026-12-18\nagent: test\ntags: [gates]\n"
+            "blocked_by: [feat--missing]\n---\n\n"
+            "# Bad Ref\n\nReproduces a missing blocked_by entity reference.\n\n"
+            "## Requirements\n- REQ-1: Gate rejects missing reference.\n\n"
+            "## Acceptance Criteria\n- [ ] Rejected by pre-commit gate.\n"
+        )
+
+    def test_15_abort_report_is_last_block_when_piped(self):
+        import subprocess
+        import tempfile
+
+        with repo_fixture() as root, tempfile.TemporaryDirectory(prefix="along-home-") as along_home:
+            self._init_git_repo(root)
+            entities.sync_issues_board(root)
+            proc.git(["add", ".along"], cwd=root)
+            proc.git(["commit", "-m", "chore(along): baseline"], cwd=root)
+
+            issue_rel = ".along/ISSUES/bug--bad-ref.md"
+            textio.write_text(os.path.join(root, issue_rel), self._bad_ref_issue())
+
+            env = dict(os.environ, ALONG_HOME=along_home)
+            env.pop("PYTHONUNBUFFERED", None)
+            res = subprocess.run(
+                [sys.executable, os.path.join(SCRIPTS_DIR, "along_commit.py"),
+                 "fix: x", "-i", "bug--bad-ref", "--paths", issue_rel],
+                cwd=root,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                env=env,
+                check=False,
+            )
+
+            self.assertEqual(res.returncode, 1, res.stdout)
+            lines = [ln for ln in res.stdout.splitlines() if ln.strip()]
+            self.assertEqual(lines[-1], "Commit aborted due to pre-commit quality gate violations.", res.stdout)
+            report_idx = next(
+                (i for i, ln in enumerate(lines) if ln.startswith("[Along gates] Pre-Commit Quality Gate:")),
+                None,
+            )
+            self.assertIsNotNone(report_idx, res.stdout)
+            arrow_indices = [i for i, ln in enumerate(lines) if ln.startswith("->")]
+            self.assertTrue(arrow_indices, res.stdout)
+            self.assertTrue(all(i < report_idx for i in arrow_indices), res.stdout)
+
+    def test_16_abort_restores_index(self):
+        import contextlib
+        import io
+        import tempfile
+        from unittest import mock
+
+        with repo_fixture() as root, tempfile.TemporaryDirectory(prefix="along-home-") as along_home:
+            self._init_git_repo(root)
+            entities.sync_issues_board(root)
+            proc.git(["add", ".along"], cwd=root)
+            proc.git(["commit", "-m", "chore(along): baseline"], cwd=root)
+
+            textio.write_text(os.path.join(root, "pre.txt"), "pre-staged\n")
+            proc.git(["add", "pre.txt"], cwd=root)
+            before_staged = proc.git(["diff", "--cached", "--name-only"], cwd=root).stdout.splitlines()
+            before_subject = proc.git(["log", "-1", "--format=%s"], cwd=root).stdout.strip()
+            self.assertEqual(before_staged, ["pre.txt"])
+
+            issue_rel = ".along/ISSUES/bug--bad-ref.md"
+            textio.write_text(os.path.join(root, issue_rel), self._bad_ref_issue())
+
+            orig_cwd = os.getcwd()
+            err = io.StringIO()
+            try:
+                os.chdir(root)
+                with mock.patch.dict(os.environ, {"ALONG_HOME": along_home}):
+                    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                        with self.assertRaises(SystemExit) as ctx:
+                            along_commit.main(["fix: x", "-i", "bug--bad-ref", "--paths", "pre.txt", issue_rel])
+                self.assertEqual(ctx.exception.code, 1)
+            finally:
+                os.chdir(orig_cwd)
+
+            self.assertIn("Commit aborted due to pre-commit quality gate violations.", err.getvalue())
+            after_staged = proc.git(["diff", "--cached", "--name-only"], cwd=root).stdout.splitlines()
+            after_subject = proc.git(["log", "-1", "--format=%s"], cwd=root).stdout.strip()
+            self.assertEqual(after_staged, before_staged)
+            self.assertEqual(after_subject, before_subject)
+
+    def test_17_paths_refuses_foreign_staged_file(self):
+        import contextlib
+        import io
+        import tempfile
+        from unittest import mock
+
+        with repo_fixture() as root, tempfile.TemporaryDirectory(prefix="along-home-") as along_home:
+            self._init_git_repo(root)
+            textio.write_text(os.path.join(root, "a.txt"), "alpha\n")
+            textio.write_text(os.path.join(root, "b.txt"), "beta\n")
+            proc.git(["add", "a.txt"], cwd=root)
+            before_head = proc.git(["rev-parse", "HEAD"], cwd=root).stdout.strip()
+
+            orig_cwd = os.getcwd()
+            err = io.StringIO()
+            try:
+                os.chdir(root)
+                with mock.patch.dict(os.environ, {"ALONG_HOME": along_home}):
+                    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                        with self.assertRaises(SystemExit) as ctx:
+                            along_commit.main(["test b", "--paths", "b.txt", "-n", "--reason", "fixture"])
+                self.assertEqual(ctx.exception.code, 1)
+            finally:
+                os.chdir(orig_cwd)
+
+            self.assertIn("a.txt", err.getvalue())
+            self.assertIn("--paths", err.getvalue())
+            self.assertEqual(proc.git(["rev-parse", "HEAD"], cwd=root).stdout.strip(), before_head)
+            self.assertEqual(proc.git(["diff", "--cached", "--name-only"], cwd=root).stdout.splitlines(), ["a.txt"])
+
+    def test_18_paths_commit_contains_only_named_and_projection(self):
+        import contextlib
+        import io
+        import tempfile
+        from unittest import mock
+
+        with repo_fixture() as root, tempfile.TemporaryDirectory(prefix="along-home-") as along_home:
+            self._init_git_repo(root)
+            textio.write_text(os.path.join(root, "b.txt"), "beta\n")
+
+            orig_cwd = os.getcwd()
+            try:
+                os.chdir(root)
+                with mock.patch.dict(os.environ, {"ALONG_HOME": along_home}):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        along_commit.main(["test b", "--paths", "b.txt", "-n", "--reason", "fixture"])
+            finally:
+                os.chdir(orig_cwd)
+
+            committed = [ln.strip() for ln in proc.git(["show", "--name-only", "--format=", "HEAD"], cwd=root).stdout.splitlines() if ln.strip()]
+            self.assertEqual(committed, ["b.txt"])
+
 
 if __name__ == "__main__":
     unittest.main()

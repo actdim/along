@@ -17,9 +17,11 @@ rewrite, explicitly and per invocation. See
 """
 
 import argparse
+import json
 import os
 import re
 import sys
+from typing import NoReturn, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -43,9 +45,35 @@ def get_active_issue(repo_root, explicit_slug=None, strict=False):
     return issue
 
 
+_INDEX_SNAPSHOT: Optional[str] = None
+
+
+def _restore_index(repo_root: str) -> None:
+    """Restore the git index from `_INDEX_SNAPSHOT` when one was captured."""
+    global _INDEX_SNAPSHOT
+    tree = _INDEX_SNAPSHOT
+    if not tree:
+        return
+    _INDEX_SNAPSHOT = None
+    res = proc.git(["read-tree", tree], cwd=repo_root)
+    if not res.ok:
+        print(
+            f"[Warning] Could not restore the index; restore it with: git read-tree {tree}",
+            file=sys.stderr,
+        )
+
+
+def _exit_restoring(repo_root: str, code: int) -> NoReturn:
+    sys.stdout.flush()
+    _restore_index(repo_root)
+    sys.exit(code)
+
+
 def _abort(repo_root, message):
     """Abort the commit; the failure is what a later `-n --reason` bypass must follow."""
     bypass.record_failure(repo_root, bypass.PRE_COMMIT)
+    sys.stdout.flush()
+    _restore_index(repo_root)
     print(message, file=sys.stderr)
     sys.exit(1)
 
@@ -123,6 +151,10 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
+    global _INDEX_SNAPSHOT
+    _INDEX_SNAPSHOT = None
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
     parsed = parse_args(argv)
     repo_root = repo.find_repo_root()
 
@@ -206,26 +238,65 @@ def main(argv=None):
     print(f"-> Commit message: \"{final_msg}\"")
 
     # 4. Stage changes according to explicit flags
+    snap = proc.git(["write-tree"], cwd=repo_root)
+    if snap.ok:
+        _INDEX_SNAPSHOT = snap.out.strip()
+    else:
+        _INDEX_SNAPSHOT = None
+        print("[Notice] The index has unmerged entries; it will not be restored if this commit aborts.")
+
     if parsed.all_files:
         print("-> Staging all working tree changes (--all)...")
         staged = proc.git(["add", "-A"], cwd=repo_root)
         if not staged.ok:
+            sys.stdout.flush()
             print(f"[Error] Git staging failed: {staged.stderr.strip()}", file=sys.stderr)
-            sys.exit(1)
+            _exit_restoring(repo_root, 1)
     elif parsed.paths:
         print(f"-> Staging specified paths: {' '.join(parsed.paths)}...")
         staged = proc.git(["add", "--", *parsed.paths], cwd=repo_root)
         if not staged.ok:
+            sys.stdout.flush()
             print(f"[Error] Git staging failed: {staged.stderr.strip()}", file=sys.stderr)
-            sys.exit(1)
+            _exit_restoring(repo_root, 1)
+        all_staged_res = proc.git(["diff", "--cached", "--name-only"], cwd=repo_root)
+        named_staged_res = proc.git(["diff", "--cached", "--name-only", "--", *parsed.paths], cwd=repo_root)
+        if not all_staged_res.ok or not named_staged_res.ok:
+            err = (all_staged_res.stderr or named_staged_res.stderr).strip()
+            _abort(repo_root, f"Commit aborted: could not inspect staged files: {err}")
+        all_staged = {f.strip() for f in (all_staged_res.stdout or "").splitlines() if f.strip()}
+        named_staged = {f.strip() for f in (named_staged_res.stdout or "").splitlines() if f.strip()}
+        keep_staged = set()
+        keep_raw = os.environ.get("ALONG_COMMIT_KEEP_STAGED", "").strip()
+        if keep_raw:
+            try:
+                parsed_keep = json.loads(keep_raw)
+            except json.JSONDecodeError:
+                _abort(repo_root, "Commit aborted: invalid ALONG_COMMIT_KEEP_STAGED value.")
+            if not isinstance(parsed_keep, list) or not all(isinstance(p, str) for p in parsed_keep):
+                _abort(repo_root, "Commit aborted: invalid ALONG_COMMIT_KEEP_STAGED value.")
+            for p in parsed_keep:
+                norm = p.replace("\\", "/")
+                while norm.startswith("./"):
+                    norm = norm[2:]
+                if norm:
+                    keep_staged.add(norm)
+        foreign = sorted(all_staged - named_staged - keep_staged)
+        if foreign:
+            _abort(
+                repo_root,
+                f"Commit aborted: files staged before this call are outside --paths: {', '.join(foreign)}. "
+                "Unstage them or include them in --paths.",
+            )
 
     # Inspect what is currently staged in the index
     staged_status = proc.git(["diff", "--cached", "--name-only"], cwd=repo_root)
     staged_files = [f.strip() for f in (staged_status.stdout or "").splitlines() if f.strip()]
     if not staged_files:
+        sys.stdout.flush()
         print("[Error] No staged changes to commit.", file=sys.stderr)
         print("Stage files with 'git add <files>', pass '--paths <file>...', or pass '--all' / '-a' to stage all changes.", file=sys.stderr)
-        sys.exit(1)
+        _exit_restoring(repo_root, 1)
 
     if bypass_trailer:
         final_msg = f"{final_msg}\n\n{bypass_trailer}"
@@ -273,6 +344,7 @@ def main(argv=None):
                         for r in stub_reasons:
                             staged_issue_violations.append((path, r))
         if staged_issue_violations:
+            sys.stdout.flush()
             print("[Error] [Pre-Commit Quality Gate: Issue Stub Detected]", file=sys.stderr)
             for p, reason in staged_issue_violations:
                 print(f"  - {p}: {reason}", file=sys.stderr)
@@ -287,6 +359,7 @@ def main(argv=None):
             + gitgates.check_message(final_msg, repo_root, "git")
         )
         if violations:
+            sys.stdout.flush()
             print(gitgates.format_report(violations, "Pre-Commit Quality Gate"), file=sys.stderr)
             _abort(repo_root, "Commit aborted due to pre-commit quality gate violations.")
         print("-> [Pre-Commit Quality Gate] Unified index and commit-message gates passed.")
@@ -302,8 +375,10 @@ def main(argv=None):
         if "nothing to commit" in res.stdout or "nothing to commit" in res.stderr:
             print("-> [Notice] Nothing to commit, working tree clean.")
             sys.exit(0)
+        sys.stdout.flush()
         print(f"[Error] Git commit failed:\n{res.stderr}", file=sys.stderr)
-        sys.exit(res.returncode)
+        _exit_restoring(repo_root, res.returncode)
+    _INDEX_SNAPSHOT = None
     print("-> Git commit created successfully.")
     print(res.out)
 
