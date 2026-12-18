@@ -11,7 +11,7 @@ agent: claude-code
 tags: [gates, containment, hooks, windows]
 blocked_by: []
 related: [feat--multi-root-workspace-and-containment, debt--external-runtime-inspection-gaps]
-plan_status: approved
+plan_status: needs-approval
 ---
 
 # workspace-containment reads a Grep regex pattern as a path

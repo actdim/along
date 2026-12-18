@@ -34,7 +34,8 @@ Touches: scripts/alongkit/hooks/adapters/normalize.py, scripts/alongkit/hooks/co
   and `SEARCH_TOOLS = CONTENT_SEARCH_TOOLS + PATH_SEARCH_TOOLS` (same members and order as today, so
   `CANONICAL_TOOLS`, gate `tools:` lists in `default_gates.yaml` and `tests/test_hook_manifest_coverage.py` keep
   working). A raw-name map for the preflight, `RAW_PATH_GLOB_SEARCH_TOOLS = frozenset({"Glob", "find_by_name",
-  "find_files", "file_search", "glob", "FindFiles", "FileSearch", "glob_file_search"})`, lives next to it with a
+  "find_files", "file_search", "glob", "FindFiles", "FileSearch", "glob_file_search", "find"})`
+  (`"find"` = Pi's path-glob tool, `adapters/pi.py` line 42, added in the 2026-12-18 audit), lives next to it with a
   comment pointing at the adapter maps; a test asserts every raw name in it maps to a `PATH_SEARCH_TOOLS` member
   through the adapters.
 - D2. Content-search tools: `pattern` / `Pattern` / `Query` are never read as paths (REQ-1). Their search path is
@@ -51,38 +52,106 @@ Touches: scripts/alongkit/hooks/adapters/normalize.py, scripts/alongkit/hooks/co
 
 ### Step 1: Split the search tools in the canonical table
 **Files**: scripts/alongkit/hooks/adapters/normalize.py
-- Add `CONTENT_SEARCH_TOOLS`, `PATH_SEARCH_TOOLS`, redefine `SEARCH_TOOLS` as their concatenation (D1), add
-  `RAW_PATH_GLOB_SEARCH_TOOLS`. Docstring line: "pattern of a content search is a regex, never a path".
+- At line 90 (today: `SEARCH_TOOLS: Tuple[str, ...] = ("grep_search", "grep", "find_by_name", "find_files",
+  "file_search")`) write:
+  ```python
+  #: Content search: `pattern` is a regex over file contents, never a path.
+  CONTENT_SEARCH_TOOLS: Tuple[str, ...] = ("grep_search", "grep")
+  #: Path-glob search: `pattern` is a path glob; an absolute one names a directory.
+  PATH_SEARCH_TOOLS: Tuple[str, ...] = ("find_by_name", "find_files", "file_search")
+  SEARCH_TOOLS: Tuple[str, ...] = CONTENT_SEARCH_TOOLS + PATH_SEARCH_TOOLS
+  #: Raw runtime names of path-glob search tools, for hookpreflight (runs before any adapter).
+  #: Keep in step with the TOOL_NAME_MAP of each adapter (claude, codex, generic, antigravity, pi, dsh).
+  RAW_PATH_GLOB_SEARCH_TOOLS: FrozenSet[str] = frozenset({
+      "Glob", "glob", "find_by_name", "find_files", "file_search",
+      "FindFiles", "FileSearch", "glob_file_search", "find",
+  })
+  ```
+  `CANONICAL_TOOLS` (line 104) is unchanged (it already uses `SEARCH_TOOLS`).
 
 ### Step 2: Containment reads paths only from path arguments
 **Files**: scripts/alongkit/hooks/containment.py
-- Import the new tuples. In `touched_paths()` replace the block at ~lines 464-468:
-  - `tool in PATH_SEARCH_TOOLS`: unchanged loop over `("pattern", "Pattern")` with `_glob_base()`.
-  - `tool in CONTENT_SEARCH_TOOLS`: loop over `("glob", "Glob", "Includes")`; for a list value (Antigravity
-    `Includes` may be a list) check each string; add `("read", base)` only when `_glob_base()` returns one.
-- Fix the existing dedupe slip on the way: the glob-base branch checks `base not in seen` but never adds it; add it.
+- Line 47: `from .adapters.normalize import CONTENT_SEARCH_TOOLS, PATH_SEARCH_TOOLS, SEARCH_TOOLS, SHELL_TOOLS,
+  WRITE_TOOLS`. `_glob_base()` (line 416) is unchanged. In `touched_paths()` (line 426) replace the block at lines
+  464-468 (`if tool in SEARCH_TOOLS: for key in ("pattern", "Pattern"): ...`) with:
+  ```python
+  if tool in PATH_SEARCH_TOOLS:
+      globs = [args.get("pattern"), args.get("Pattern")]
+  elif tool in CONTENT_SEARCH_TOOLS:
+      globs = []
+      for key in ("glob", "Glob", "Includes"):
+          value = args.get(key)
+          globs.extend(value if isinstance(value, (list, tuple)) else [value])
+  else:
+      globs = []
+  for raw in globs:
+      if not isinstance(raw, str):
+          continue
+      base = _glob_base(raw)
+      if base and base not in seen:
+          seen.add(base)
+          out.append(("read", base))
+  ```
+  This also fixes the existing dedupe slip (the old branch checked `base not in seen` but never added it).
+  `pattern`, `Pattern` and `Query` of a content-search tool are never read.
 
 ### Step 3: Preflight uses the same split
 **Files**: scripts/alongkit/hookpreflight.py
-- Replace `_SEARCH_TOOLS` with an import of `RAW_PATH_GLOB_SEARCH_TOOLS` from `alongkit.hooks.adapters.normalize`
-  (that module imports only `..models` and the standard library; verify the preflight import time stays flat with
-  `python -X importtime` once). In `is_workspace_read()` apply the absolute-pattern bail-out only to those tools;
-  for content-search tools check an absolute `glob` the same way.
+- Delete `_SEARCH_TOOLS` (lines 61-64) and add
+  `from .hooks.adapters.normalize import RAW_PATH_GLOB_SEARCH_TOOLS` next to `from . import repo` (line 33).
+  Import cost measured 2026-12-18: importing `alongkit.hooks.adapters.normalize` runs `alongkit/hooks/__init__.py`
+  (engine, gates, all adapters) and adds about 14 ms cumulative on top of about 150 ms for `alongkit.hookpreflight`;
+  accepted (see Decisions taken). Re-measure once with
+  `python -X importtime -c "import alongkit.hookpreflight"` from `scripts/` and note the number in the wrap summary.
+- In `is_workspace_read()` (line 158) replace the block at lines 163-166 with:
+  ```python
+  if name in RAW_PATH_GLOB_SEARCH_TOOLS:
+      pattern = str(args.get("pattern") or args.get("Pattern") or "")
+      if pattern and os.path.isabs(os.path.expanduser(pattern)):
+          return False
+  else:
+      for key in ("glob", "Glob"):
+          flt = str(args.get(key) or "")
+          if flt and os.path.isabs(os.path.expanduser(flt)):
+              return False
+  ```
+  (`READ_TOOLS` membership is checked first, line 161, so the `else` only sees read/search tools.)
 
 ### Step 4: Tests
 **Files**: tests/test_workspace_containment.py, tests/test_hook_activation.py
-- `test_grep_regex_with_leading_backslash_is_not_a_path`: `grep_search` with in-workspace `path` and
-  `pattern` = backslash-dot regex (built with `chr(92)` to keep the source ASCII and unambiguous) -> allowed; run on
-  every OS (on POSIX also a pattern starting with `/`) (acceptance 1).
-- `test_grep_absolute_glob_filter_outside_is_checked`: `grep_search` with `glob` = absolute sibling glob -> ASK.
-- Keep `test_search_tools_checked` as is: Glob with an absolute outside pattern still asks/denies (acceptance 2),
-  Grep with an outside `path` still asks (acceptance 3).
-- Through the Claude adapter end to end: raw `Grep` payload with the incident shape (path inside, regex starting
-  with a backslash) -> engine allows.
-- `test_search_tool_split_covers_adapters`: every adapter `TOOL_NAME_MAP` value that is in `SEARCH_TOOLS` is in
-  exactly one of the two tuples; every raw name in `RAW_PATH_GLOB_SEARCH_TOOLS` maps to `PATH_SEARCH_TOOLS` in at
-  least one adapter.
-- Preflight: `is_workspace_read()` returns True for the incident Grep payload inside the workspace.
+Fixture: `_ContainmentFixture` (tests/test_workspace_containment.py line 55): temp `base` with `ws`, `home`, `tmp`,
+`sibling` dirs, `HOME`/`USERPROFILE` patched to the temp home, `tempfile.gettempdir` patched; gate called through
+`self.run_gate(tool, args)` (`check_workspace_containment(_wc_event(...), repo_root=self.ws)`). Never the real home.
+The regex in every test is built as `chr(92) + ".along" + chr(92) + ".env|along-home|" + chr(92) + ".env"` (ASCII
+source, the exact incident shape).
+- In class `TestReadWriteAsymmetry` (line 158), next to `test_search_tools_checked` (line 173):
+  - `test_grep_regex_with_leading_backslash_is_not_a_path` (acceptance 1): `self.run_gate("grep_search",
+    {"path": self.ws, "pattern": regex})` returns `None` (allowed); same with `"/etc|foo"` as pattern (leading `/`)
+    and with `"C:" + chr(92) + "x"`; also `containment.touched_paths(_wc_event("grep_search", {"path": self.ws,
+    "pattern": regex}))` equals `[("read", self.ws)]`. Runs on every OS (no skip).
+  - `test_grep_absolute_glob_filter_outside_is_checked`: `self.run_gate("grep_search", {"path": self.ws,
+    "pattern": "TODO", "glob": self.sibling.replace(os.sep, "/") + "/**/*.py"})` -> `res.decision ==
+    GateDecision.ASK`; with `"glob": "*.py"` -> `None`; with `"Includes": [self.sibling + "/*.py"]` (list) -> ASK.
+  - `test_glob_base_is_deduplicated`: `touched_paths(_wc_event("find_by_name", {"path": self.sibling, "pattern":
+    self.sibling}))` has exactly one entry for `self.sibling`.
+  - Keep `test_search_tools_checked` unchanged: Glob with an absolute outside pattern still ASKs (acceptance 2), Grep
+    with an outside `path` still ASKs (acceptance 3). Autonomous DENY for the same is covered by
+    `test_sibling_read_denied_when_autonomous`.
+  - `test_claude_grep_incident_payload_allowed`: `event = ClaudeCodeAdapter().parse(json.dumps({"hook_event_name":
+    "PreToolUse", "tool_name": "Grep", "cwd": self.ws, "tool_input": {"path": self.ws, "pattern": regex}}))`;
+    assert `event.tool_name == "grep_search"` and `check_workspace_containment(event, repo_root=self.ws)` is `None`.
+  - `test_search_tool_split_covers_adapters`: for each of `claude.TOOL_NAME_MAP`, `codex.TOOL_NAME_MAP`,
+    `generic.TOOL_NAME_MAP`, `antigravity.TOOL_NAME_MAP`, `pi.TOOL_NAME_MAP`, `dsh.DSH_TOOL_NAME_MAP`: every value in
+    `SEARCH_TOOLS` is in exactly one of `CONTENT_SEARCH_TOOLS` / `PATH_SEARCH_TOOLS`; every name in
+    `RAW_PATH_GLOB_SEARCH_TOOLS` is either itself in `PATH_SEARCH_TOOLS` or maps to a `PATH_SEARCH_TOOLS` member in at
+    least one of these maps; `set(CONTENT_SEARCH_TOOLS) & set(PATH_SEARCH_TOOLS)` is empty; `SEARCH_TOOLS ==
+    ("grep_search", "grep", "find_by_name", "find_files", "file_search")`.
+- In tests/test_hook_activation.py class `TestHookProcess` (line 166), next to
+  `test_workspace_read_answers_without_the_pipeline` (line 203):
+  - `test_preflight_grep_leading_backslash_regex_is_workspace_read`: `_along(self.root)`; payload
+    `{"tool_name": "Grep", "cwd": self.root, "tool_input": {"path": os.path.join(self.root, "src"), "pattern":
+    regex}}` -> `hookpreflight.preflight(json.dumps(payload), "claude", "PreToolUse") == (0, "")`; a `Glob` payload
+    with `"pattern": os.path.join(os.path.dirname(self.root), "x", "*.py")` -> `None` (falls through to the pipeline).
 
 ## Verification Plan
 
@@ -105,6 +174,44 @@ Touches: scripts/alongkit/hooks/adapters/normalize.py, scripts/alongkit/hooks/co
 - Order 15 will extend the shell branch of `touched_paths()`; the two edits are in different branches of the same
   function and merge cleanly in either order.
 
-## Open questions for the operator
+## Commands (in order)
 
-- None blocking. Default taken: preflight imports the shared table rather than keeping its own copy.
+```bash
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_workspace_containment.py tests/test_hook_activation.py -q
+# expected: all pass, including the 6 new containment tests and the new preflight test
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_hook_manifest_coverage.py tests/test_hooks_tool_coverage.py tests/test_opencode_runtime.py tests/test_hooks_claude.py tests/test_hooks_codex.py tests/test_hooks_generic.py tests/test_hooks_dsh.py tests/test_hooks_pi.py -q
+# expected: all pass (SEARCH_TOOLS members and order unchanged)
+along lint scripts/alongkit/hooks/adapters/normalize.py scripts/alongkit/hooks/containment.py scripts/alongkit/hookpreflight.py tests/test_workspace_containment.py tests/test_hook_activation.py
+# expected: no findings
+along sanitize
+# expected: no typography findings
+python .along/scripts/test.py -q
+# expected: zero failures (acceptance 4; failures not caused by this issue are filed, not fixed)
+```
+
+## Definition of done
+
+- [ ] Acceptance 1: `test_grep_regex_with_leading_backslash_is_not_a_path` passes on Windows and POSIX (no skip),
+      plus the Claude end-to-end and preflight variants.
+- [ ] Acceptance 2: `test_search_tools_checked` (unchanged) still ASKs for an absolute outside Glob; autonomous mode
+      still DENYs (`test_sibling_read_denied_when_autonomous`).
+- [ ] Acceptance 3: Grep with an outside `path` still ASKs/DENYs (`test_search_tools_checked`, first assertion).
+- [ ] Acceptance 4: affected tests and the full suite pass.
+- [ ] REQ-3: one table in `normalize.py` (`CONTENT_SEARCH_TOOLS`, `PATH_SEARCH_TOOLS`, `RAW_PATH_GLOB_SEARCH_TOOLS`),
+      guarded by `test_search_tool_split_covers_adapters`; `hookpreflight.py` has no own copy.
+
+## Decisions taken
+
+- Preflight imports the shared table from `normalize.py` rather than keeping its own copy; the measured extra import
+  cost (about 14 ms, 2026-12-18) is accepted. (default, operator may override)
+- Pi's raw `find` tool is in `RAW_PATH_GLOB_SEARCH_TOOLS` (it maps to `find_by_name`). (default, operator may override)
+- A content-search `Query` (Antigravity) is a regex and is never read as a path. (default, operator may override)
+
+## Do not
+
+- Do not change any adapter `TOOL_NAME_MAP`, the members or order of `SEARCH_TOOLS`, or `CANONICAL_TOOLS`.
+- Do not touch the shell branch of `touched_paths()` (lines 432-444) or the hint text in
+  `check_workspace_containment()` (`predicates.py` line 2742): Order 15 (`debt--external-runtime-inspection-gaps`).
+- Do not touch `predicates.py` at all (Orders 2, 5, 6 edit it).
+- Do not edit `test_search_tools_checked` or other existing tests to make them pass; tests use only the temp fixture,
+  never the real home or this repo's `.along/`.
