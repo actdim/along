@@ -9,9 +9,9 @@ created: 2026-12-17
 updated: 2026-12-17
 agent: claude-code
 tags: [history, changelog, journal, protocol]
-blocked_by: []
-related: []
-plan_status: approved
+blocked_by: [bug--worktree-lifecycle-context-gaps]
+related: [bug--worktree-lifecycle-context-gaps, feat--along-command-permission-allowlist]
+plan_status: needs-approval
 ---
 
 # Typed, classified and derived change journal (HISTORY, CHANGELOG)
