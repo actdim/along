@@ -6,12 +6,11 @@ type: debt
 status: open
 priority: medium
 created: 2026-10-17
-updated: 2026-10-17
+updated: 2026-12-18
 agent: claude-code
 tags: [gates, hooks, simplification, debt]
-parent: feat--autonomous-multi-runtime-mvp
 blocked_by: []
-related: [debt--gate-simplification]
+related: [debt--gate-simplification, feat--autonomous-multi-runtime-mvp]
 ---
 
 # Gate mode resolution: five layers to three
