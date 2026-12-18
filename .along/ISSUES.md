@@ -15,7 +15,7 @@
 - [ ] `(bug)` [linux-container-acp-hook-gaps](ISSUES/bug--linux-container-acp-hook-gaps.md) - plan: needs approval
 - [ ] `(bug)` [nested-subproject-test-run](ISSUES/bug--nested-subproject-test-run.md) - plan: needs approval
 - [ ] `(bug)` [projection-protection-false-positive-staged](ISSUES/bug--projection-protection-false-positive-staged.md) - plan: needs approval
-- [ ] `(bug)` [stop-hook-denial-loop](ISSUES/bug--stop-hook-denial-loop.md) - plan approved
+- [ ] `(bug)` [stop-hook-denial-loop](ISSUES/bug--stop-hook-denial-loop.md) - plan: needs approval
 - [ ] `(bug)` [test-runs-pollute-global-diagnostics](ISSUES/bug--test-runs-pollute-global-diagnostics.md) - plan approved
 - [ ] `(bug)` [worktree-lifecycle-context-gaps](ISSUES/bug--worktree-lifecycle-context-gaps.md) - plan approved
 - [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
