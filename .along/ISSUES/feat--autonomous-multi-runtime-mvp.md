@@ -12,7 +12,7 @@ tags: [epic, vps, multi-runtime, autonomous, mvp]
 milestone: v5.0.0-agent-run-protocol-and-observability
 blocked_by: [bug--linux-container-acp-hook-gaps, debt--docker-config-and-env-file, bug--codex-acp-headless-gaps, feat--harness-config-only-routing, feat--acp-runtime-bridge, feat--agent-interactive-stdin-bridge, feat--agent-execution-gate-telegram]
 related: [feat--agent-run-protocol-and-observability, feat--byoc-kubernetes-operator-and-private-sandboxes]
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Epic: autonomous multi-runtime mode on an isolated VPS (MVP)
