@@ -133,12 +133,12 @@ Touches: `scripts/alongkit/environment.py`, `scripts/alongkit/yamlcfg.py`, `scri
   message pointing to the environment folder on the host).
 - **Windows hosts** use Docker Desktop paths; tests build mount strings through the Order 16 helper.
 
-- **State volume shadows image-installed files (open, reported to coordinator)**: the named volume
-  `state:/home/along/.along` is filled from the image only on first creation. Order 17 installs Along into
-  `/home/along/.along` (`install.sh` writes `bin/along_hook.py`, `rules/`, the install manifest there), so after an
-  image upgrade (`along env update`) the old volume keeps the old engine and hook script. No safe default without a
-  design change (e.g. install the engine outside `~/.along`, or refresh `bin/` from the entrypoint); the executor
-  must not invent one. Implement the plan as written and leave this for the operator.
+- **State volume vs image files (resolved 2026-12-18, operator decision)**: the named volume
+  `state:/home/along/.along` is filled from the image only on first creation, so it must never hold code. Order 17
+  installs the engine at `/opt/along` (`ALONG_ENGINE_DIR`, Step 2a there) and `/home/along/.along` holds only
+  `config.yaml` (ro bind) and mutable state. `along env update` therefore brings a new engine with the new image while
+  sessions and diagnostics survive. Test: `test_dockerfile_has_no_login_volumes` also asserts `ALONG_ENGINE_DIR=/opt/along`
+  in the Dockerfile and no `/home/along/.along/bin` path in it.
 
 ## Decisions taken
 - Q1: deployment fields live in the `environment:` section of the same `config.yaml` (one pair of files), no separate
