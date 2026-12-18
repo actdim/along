@@ -82,6 +82,7 @@
 - [ ] `(feat)` [team-typed-handoff-mailbox](ISSUES/feat--team-typed-handoff-mailbox.md)
 - [ ] `(feat)` [team-worktree-concurrency-rules](ISSUES/feat--team-worktree-concurrency-rules.md)
 - [ ] `(feat)` [team-worktree-lifecycle](ISSUES/feat--team-worktree-lifecycle.md)
+- [ ] `(feat)` [telegram-gateway-extended](ISSUES/feat--telegram-gateway-extended.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
 - [ ] `(feat)` [unified-along-gitignore](ISSUES/feat--unified-along-gitignore.md) - plan approved
 - [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
