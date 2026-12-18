@@ -62,29 +62,65 @@ forged-approval block, Order 5 the other-session scan in the Stop branch.
 
 ### Step 1: Next-step helper
 **Files**: scripts/alongkit/hooks/predicates.py
-- `_plan_next_step(repo_root, slug, how, key) -> str` per D2, using `session.issue_plan_state()`,
-  `session.plan_status()`, `session.issue_plan_file()` / `session.plan_path()` (for the path shown, made
-  repo-relative with `repo.safe_relpath`), `session.get_session_phase()` and `session.EDIT_PHASES`. Pure: reads only.
+- Module constant `PLAN_GATE_HINT_AFTER = 3` next to the other gate constants at the top of `predicates.py`.
+- New function, placed directly above `check_mutation_authorization()` (line 1772):
+  `_plan_next_step(repo_root: str, slug: Optional[str], key: Optional[str]) -> str`. Pure: reads only. Uses
+  `session.issue_plan_state()` (`session.py` line 1678), `session.issue_plan_file()` (line 1503) falling back to
+  `session.plan_path()` (line 1508) for `<path>` (made repo-relative with `repo.safe_relpath(path, repo_root)`,
+  `repo.py` line 475, POSIX slashes), `session.get_session_phase()` (line 919) and `session.EDIT_PHASES` (line 36).
+  Returns exactly one of (D2), checked in this order:
+  1. `slug` is None: `"run 'along start <slug>' to bind this session to its issue first"`.
+  2. state None (no plan or scaffold plan): `f"run 'along plan draft {slug}', write the plan into {path}, show that
+     path to the user, and stop editing until the user answers"`.
+  3. state `needs-approval`: `f"the plan at {path} waits for the user's yes; stop editing and ask the user; after
+     the yes run 'along plan approve {slug}'"`.
+  4. state `needs-rework`: `f"revise the plan with the user: 'along plan revise {slug} --plan-file <file> --reason
+     \"...\"'"`.
+  5. state `session.PLAN_UNCONFIRMED`: `f"the plan of {slug} is approved but not confirmed on this machine; run
+     'along plan approve {slug}' after the user confirms"`.
+  6. state `session.PLAN_READY` and phase not in `session.EDIT_PHASES`: `f"run 'along start {slug}' to re-bind with
+     the approval"`.
+  7. anything else: the current generic `approve` text (lines 1945-1948).
 
 ### Step 2: Streak and message
 **Files**: scripts/alongkit/hooks/predicates.py
-- `_bump_plan_gate_streak(repo_root, key, slug, plan_state) -> int` (D1), saved with `save_activity_trace`.
-- In the PreToolUse tail of `check_mutation_authorization()`: bump the streak; when `count >= PLAN_GATE_HINT_AFTER`
-  build `reason = f"PLAN_REQUIRED [gate: require-plan-approval]: no approved plan for {target}. Next step: {step}
-  (hold {count} for this plan state; every further edit is held the same way)."` and keep the target path; else the
-  current text. The ASK / DENY / autonomous routing below it is unchanged.
-- Stop tail: replace the generic `approve` route text with `_plan_next_step(...)` (D3); id, ack and revert advice
-  unchanged.
+- New function above `check_mutation_authorization()`:
+  `_bump_plan_gate_streak(repo_root: str, key: Optional[str], slug: Optional[str], plan_state: Optional[str]) -> int`
+  (D1): `trace = load_activity_trace(repo_root, key)`; `s = trace.get("plan_gate_streak")`; when `s` is a dict with
+  the same `slug` and `plan_state`, `count = s["count"] + 1`, else `count = 1`; `trace["plan_gate_streak"] =
+  {"slug": slug, "plan_state": plan_state, "count": count}`; `save_activity_trace(repo_root, trace, key)`; return
+  `count`.
+- PreToolUse tail of `check_mutation_authorization()` (the `reason = (...)` at line 1963): before it,
+  `count = _bump_plan_gate_streak(repo_root, key, slug, session.issue_plan_state(repo_root, slug) if slug else None)`.
+  When `count >= PLAN_GATE_HINT_AFTER`: `reason = f"PLAN_REQUIRED [gate: require-plan-approval]: no approved plan
+  for {target} to edit '{changed[0]}'. Next step: {_plan_next_step(repo_root, slug, key)} (hold {count} for this
+  plan state; every further edit is held the same way)."`; else the current text unchanged. The ASK / DENY /
+  autonomous routing below it (lines 1965-1972) is unchanged.
+- Stop tail (lines 1949-1962): in the returned message replace `approve ({approve})` with
+  `approve ({_plan_next_step(repo_root, slug, key)})`; id, ack and revert advice unchanged; no streak bump on Stop
+  (D3).
 
 ### Step 3: Tests
-**Files**: tests/test_inquiry_gate.py
-- `test_third_hold_names_next_step_draft` (acceptance 2): bound issue with no plan; three `edit_file` PreToolUse
-  holds; 1st and 2nd keep the current text; the 3rd contains `along plan draft <slug>`.
-- `test_hint_follows_plan_state`: plan drafted (`needs-approval`) -> the 3rd hold says the plan waits for the user's
-  yes and names `along plan approve <slug>`, not `plan draft`; changing the state restarts the count.
-- `test_read_only_calls_free_end_to_end` (acceptance 1, REQ-2): through `HookEngine` with the Claude adapter and a
-  bound issue without an approved plan, raw `Read`, `Grep`, `Glob` and `Bash` with `along plan status`,
-  `along issue find x`, `git log -n 3` -> all allowed, no `require_plan_approval` audit entry, streak unchanged.
+**Files**: tests/test_inquiry_gate.py (new class `TestPlanGateNextStep`, after `TestHookEngineInquiryIntegration`,
+line 197; fixture as that class's `setUp`: `tempfile.mkdtemp(prefix="along-engine-inquiry-")`, `.along/ISSUES` and
+`.along/.session` created, `write_gates_opt_in(self.temp_dir)`; issue `feat--<slug>.md` with `status: in-progress`,
+`session.init_session(...)`, `session.bind_session(self.temp_dir, slug, key=key)` with
+`key = session.session_key("claude", "sess-plan")` and `mock.patch.dict(os.environ, {"ALONG_SESSION_KEY": key})`;
+`tearDown` removes the temp dir)
+- `test_third_hold_names_next_step_draft` (acceptance 2): no plan file; call `check_mutation_authorization` three
+  times with a PreToolUse `edit_file` event targeting `src/a.py` (runtime `claude`, `conversation_id="sess-plan"`);
+  `str()` of holds 1 and 2 does not contain `Next step:`; hold 3 contains `Next step:` and
+  `along plan draft <slug>` and `hold 3`.
+- `test_hint_follows_plan_state`: write a non-scaffold plan with `session.write_issue_plan(root, slug, text,
+  "test")` (`session.py` line 1580) and `session.set_plan_status(root, slug, "needs-approval")` (line 1603); three
+  holds -> hold 3 names `along plan approve <slug>` and not `along plan draft`; then set
+  `needs-rework` and hold once more -> no `Next step:` (count restarted at 1).
+- `test_read_only_calls_free_end_to_end` (acceptance 1, REQ-2): `HookEngine(config=HooksConfig(),
+  repo_root=self.temp_dir)`; events parsed by `ClaudeCodeAdapter().parse(json.dumps(<payload>), HookEventType.PRE_TOOL_USE)`
+  (`claude.py` line 74; payload keys `tool_name`, `tool_input`, `session_id="sess-plan"`, `cwd=<temp>`) for raw `Read`, `Grep`,
+  `Glob` and `Bash` with commands `along plan status`, `along issue find x`, `git log -n 3`; every result
+  `is_allowed`; the audit log `<temp>/.along/diagnostics/hooks_audit.jsonl` is absent or has no line containing
+  `require_plan_approval`; `load_activity_trace(...)` has no `plan_gate_streak`.
 
 ## Verification Plan
 
@@ -106,8 +142,44 @@ forged-approval block, Order 5 the other-session scan in the Stop branch.
 - `along gates stats` keeps counting legacy entries; `--since` already exists to read current behaviour, so no change
   there.
 
-## Open questions for the operator
+## Commands (in order)
 
-- Q1 (from the ticket): include the plan-supersede checkbox handling for `along wrap`? Default: no, file it as a
-  separate ticket (D4).
-- Q2: threshold 3 as the ticket says? Default: yes, constant `PLAN_GATE_HINT_AFTER = 3`.
+```bash
+# 1. After Steps 1-3: green
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_inquiry_gate.py -q
+# 2. Neighbouring gate tests: green (holds 1-2 keep today's text)
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_inquiry_gate.py tests/test_anti_silent_fallback.py tests/test_autonomous_gate_profile.py tests/test_gate_friction.py -q
+ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_hooks_claude.py tests/test_hooks_core.py -q
+# 3. Lint and typography: no findings
+along lint scripts/alongkit/hooks/predicates.py tests/test_inquiry_gate.py
+along sanitize
+# 4. Full suite before wrap: green
+python .along/scripts/test.py -q
+```
+
+## Definition of done
+
+- [ ] `test_read_only_calls_free_end_to_end` green (acceptance 1: read-only calls are allowed without an approved
+      plan).
+- [ ] `test_third_hold_names_next_step_draft` and `test_hint_follows_plan_state` green (acceptance 2: repeated
+      denial carries the next-step hint).
+- [ ] Commands 2-4 green; existing tests matching the first-contact message unchanged; `along lint` and
+      `along sanitize` clean (acceptance 3).
+
+## Decisions taken
+
+- Plan-supersede checkbox handling for `along wrap` is out of scope; file it as a separate ticket (D4)
+  (default, operator may override).
+- Threshold 3 as the ticket says: `PLAN_GATE_HINT_AFTER = 3` (default, operator may override).
+- The `destructive_command` PowerShell `$var` false alarms (`d-4011b5`, `d-f3fb74`) are out of scope; separate
+  ticket (default, operator may override).
+
+## Do not
+
+- Do not touch the forged-approval block of the Stop branch (Order 2) or the other-session scan in the Stop branch
+  (Order 5), `record_tool_activity`, `_record_stop_denial` or `check_unresolved_denials` (Order 5).
+- Do not change the prefix `PLAN_REQUIRED [gate: require-plan-approval]` or the text of holds 1-2.
+- Do not change which tools the gate holds (REQ-2 is already met; this plan only locks it with a test).
+- Do not change `along gates stats` or clean the legacy audit entries.
+- Do not edit existing tests to make them pass; only add the tests named in Step 3.
+- Do not use the real `~/.along` or this repository's `.along/` in tests.
