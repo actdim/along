@@ -11,7 +11,7 @@ agent: claude-code
 tags: [gates, plan-approval, hooks]
 blocked_by: []
 related: [task--llmhost-concurrency-lock-and-scoping]
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Stop gate revokes a valid plan approval when the baseline slug differs
