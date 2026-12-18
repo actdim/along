@@ -11,7 +11,7 @@ agent: claude-code
 tags: [sessions, subprojects, scope]
 blocked_by: []
 related: []
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Allow one session to bind scope across parent issue and nested subproject without gate churn
