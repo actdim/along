@@ -11,7 +11,7 @@ agent: claude-code
 tags: [ledger, sessions]
 blocked_by: []
 related: []
-plan_status: approved
+plan_status: needs-approval
 ---
 
 # Ledger write fails when .along/.session/<slug>/events.jsonl directory is missing

@@ -83,6 +83,16 @@ Ticket note: the title says "events.jsonl directory"; the missing object is the 
 ### Step 3: Tests
 **Files**: `tests/test_session_ledger_dirs.py` (new; hermetic temp repo, `ALONG_HOME` pointed at a temp dir,
 same fixture style as `tests/test_parallel_closeout.py::LedgerFixture`)
+- Fixture: class `LedgerDirTests(unittest.TestCase)`. `setUp`: `self.root = tempfile.mkdtemp(prefix="along-ledger-dir-")`,
+  `self.home = tempfile.mkdtemp(prefix="along-home-")`; create `<root>/.git/`, `<root>/.along/ISSUES/`,
+  `<root>/.along/.session/`; patch `os.environ` with `mock.patch.dict(os.environ, {**CLEAN_ENV, "ALONG_HOME": self.home}, clear=True)`
+  where `CLEAN_ENV` drops `session.SESSION_ENV_VARS` (copy the definition from `tests/test_parallel_closeout.py` line 36,
+  do not import from that test module); call `session._PURGED_NOTICES.clear()`. A local helper
+  `_write_issue(root, slug, status)` writes `.along/ISSUES/bug--<slug>.md` with front matter
+  `protocol: along`, `slug`, `type: bug`, `status` (same shape as `_closeout_issue()` at line 39 of that file).
+  `tearDown`: stop the patch, `shutil.rmtree` both temp dirs with `ignore_errors=True`.
+- Capture stderr with `contextlib.redirect_stderr(io.StringIO())`; read ledger errors via `session.ledger_errors(self.root)`.
+- Never use this repo's `.along/` or the real `~/.along`.
 - `test_append_recreates_missing_dir_for_in_progress_issue`: issue `in-progress`, `init_session`, remove
   `.along/.session/<slug>/`, `append_event(..., "edit", "src/a.py")` returns the event, file exists, no
   `ledger_errors` entry (acceptance 1).
@@ -124,8 +134,40 @@ same fixture style as `tests/test_parallel_closeout.py::LedgerFixture`)
   stateless slug. `lifecycle.orphan_blackboards()` will not flag it because the issue is in progress.
 - Issue lookup cost (`scan_issues`) only on the missing-dir path; acceptable for a hook.
 
-## Open questions for the operator
+## Commands (in order)
 
-- Q1: Should a recreated directory for an in-progress issue also get a fresh `state.json`
-  (`init_session`)? Proposed default: no; recreate only the directory so the ledger is not lost, and let
-  `along start` restore the blackboard.
+1. `ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_session_ledger_dirs.py tests/test_parallel_closeout.py tests/test_session_blackboard.py tests/test_session_wrap_partial.py tests/test_hooks_pi.py -q`
+   - expected: all pass; the 5 new tests run; `test_failed_write_is_reported` and `test_ledger_error_blocks` pass unchanged.
+2. `along lint scripts/alongkit/session.py tests/test_session_ledger_dirs.py` - expected: no findings.
+3. `along sanitize` - expected: no typography findings in the touched files.
+4. `git diff --stat` - expected: only `scripts/alongkit/session.py` and `tests/test_session_ledger_dirs.py`.
+
+## Definition of done
+
+- [ ] AC "append into a missing session directory succeeds": `test_append_recreates_missing_dir_for_in_progress_issue` passes (REQ-1).
+- [ ] AC "a purged session produces no ledger error": `test_purged_session_skips_without_ledger_error`,
+      `test_resolve_retry_after_wrap_is_silent`, `test_vanished_between_check_and_open` pass (REQ-2).
+- [ ] `test_purge_clears_ledger_error` passes; `purge_session()` drops the slug from `ledger_errors.json`.
+- [ ] AC "automated tests passing": command 1 is green, including the unchanged existing tests.
+- [ ] `along lint` and `along sanitize` clean.
+
+## Decisions taken
+
+- D1: A recreated directory for an in-progress issue gets NO fresh `state.json` (`init_session` is not called);
+  only the directory is recreated so the ledger is not lost, and `along start` restores the blackboard.
+  (default, operator may override)
+- D2: The purged notice text is exactly
+  `[Along] Ledger of '<slug>' skipped: its session was purged (wrapped or archived).` printed once per
+  `(os.path.realpath(ctx), slug)` per process. (default, operator may override)
+- D3: Existing stale entries in `ledger_errors.json` are not migrated. (default, operator may override)
+
+## Do not
+
+- Do not edit `hooks/predicates.py`, `commands/gates.py`, `commands/lifecycle.py` or `closeout.py`: callers stay
+  as they are; the fix is inside `session.append_event()` / `purge_session()` only. (`hooks/predicates.py` Stop
+  recording is owned by bug--stop-hook-denial-loop, Order 5.)
+- Do not call `os.makedirs` unconditionally in `append_event()` (violates REQ-2, see Design 2).
+- Do not change `_report_ledger_error()` behavior for non-`FileNotFoundError` `OSError`s.
+- Do not edit `tests/test_parallel_closeout.py` or any existing test to make it pass.
+- Do not touch the real `~/.along/diagnostics/` or this repo's `.along/` from tests.
+- Do not hand-edit projections (`ISSUES.md` etc.).
