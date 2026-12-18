@@ -10,9 +10,10 @@ updated: 2026-10-30
 agent: antigravity
 tags: [cli, questions, handoff, interactive, human-in-the-loop, orchestrator, clarification]
 milestone: v5.0.0-agent-run-protocol-and-observability
-blocked_by: []
+blocked_by: [feat--acp-runtime-bridge]
 related: [feat--cross-runtime-handoff-entities, feat--cross-runtime-supervisor-orchestrator, feat--agent-execution-gate-telegram]
 parent: feat--autonomous-multi-runtime-mvp
+plan_status: needs-approval
 ---
 
 # Interactive Question Resolution: CLI Console Prompt & Remote Bridge
@@ -58,6 +59,7 @@ While file-based question entities (`.along/.session/<slug>/questions/<id>.md`) 
 
 ### 5. Remote Gateway Projection (REQ-5)
 - When running under `along daemon`, open questions are dispatched to Telegram as interactive cards with inline buttons. Operator answers update the question file and signal the daemon to resume execution.
+- Moved to feat--agent-execution-gate-telegram (2026-12-18); not part of this ticket.
 
 ## Acceptance Criteria
 

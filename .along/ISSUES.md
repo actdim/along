@@ -37,7 +37,7 @@
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan: needs approval
 - [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md) - plan: needs approval
 - [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan: needs approval
-- [ ] `(feat)` [agent-interactive-stdin-bridge](ISSUES/feat--agent-interactive-stdin-bridge.md)
+- [ ] `(feat)` [agent-interactive-stdin-bridge](ISSUES/feat--agent-interactive-stdin-bridge.md) - plan: needs approval
 - [ ] `(feat)` [agent-run-protocol-and-observability](ISSUES/feat--agent-run-protocol-and-observability.md)
 - [ ] `(feat)` [along-acp-agent-server](ISSUES/feat--along-acp-agent-server.md)
 - [ ] `(feat)` [along-plan-strategies](ISSUES/feat--along-plan-strategies.md)
