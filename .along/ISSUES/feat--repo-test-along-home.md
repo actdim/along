@@ -12,7 +12,7 @@ tags: [inference, docker, tests, config]
 milestone: v5.0.0-agent-run-protocol-and-observability
 blocked_by: [debt--compose-style-env-references, debt--unified-repo-config-yaml, bug--test-runs-pollute-global-diagnostics, debt--test-temp-dir-leak]
 related: [feat--harness-config-only-routing, bug--linux-container-acp-hook-gaps, bug--test-runs-pollute-global-diagnostics, debt--test-temp-dir-leak, spike--acp-runtime-hook-parity]
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Add repo-tracked tests/along-home config and Docker host-port plumbing
