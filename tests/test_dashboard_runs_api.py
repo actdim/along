@@ -191,9 +191,9 @@ class TestDashboardRunsAndAuthApi(unittest.TestCase):
         lines = [
             "version: 1",
             "service:",
-            '  cookie_secret: "${env:ALONG_SESSION_SECRET}"',
+            '  cookie_secret: "${ALONG_SESSION_SECRET}"',
             "  telegram:",
-            '    bot_token: "${env:TELEGRAM_BOT_TOKEN}"',
+            '    bot_token: "${TELEGRAM_BOT_TOKEN}"',
             "    bot_username: 'along_test_bot'",
             "  operators:",
             "    - name: Alice",

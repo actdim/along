@@ -76,7 +76,7 @@ class TelegramTransport:
         if not bot_token or not chat_id:
             return False, (
                 'Telegram credentials missing. Set feedback.transports.telegram.bot_token '
-                '("${env:TELEGRAM_BOT_TOKEN}") and chat_id in ~/.along/config.yaml '
+                '("${TELEGRAM_BOT_TOKEN}") and chat_id in ~/.along/config.yaml '
                 "or environment variables (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, ALONG_TELEGRAM_BOT_TOKEN, ALONG_TELEGRAM_CHAT_ID)."
             )
 

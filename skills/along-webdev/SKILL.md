@@ -22,7 +22,7 @@ Provider-agnostic browser execution substrate for web development verification, 
    - Run `along webdev checklist compile <file|issue> --out <scenario.yaml>` to generate check skeletons (`id`, `title`, `ac`, viewport/theme matrix), populate `steps` semantically, or automate compilation via `along orchestrate pipeline pipeline.yaml`.
    - Validate deterministically without launching Playwright: `along webdev validate <scenario.yaml> --strict [--json]`.
 4. **Execute Deterministically (Zero LLM Tokens on Re-runs)**:
-   - Headless CI/regression: `along webdev run <scenario.yaml> [--issue <slug>] [--keep-evidence <dir>]` (services started by the run are stopped automatically in `finally:`, while pre-running/attached services stay intact; supports `${env:VAR:-default}` interpolation).
+   - Headless CI/regression: `along webdev run <scenario.yaml> [--issue <slug>] [--keep-evidence <dir>]` (services started by the run are stopped automatically in `finally:`, while pre-running/attached services stay intact; supports Docker Compose `${VAR:-default}` interpolation).
    - Visible / interactive browser: `along webdev run <scenario.yaml> --headed [--simulate]`
 
 ---

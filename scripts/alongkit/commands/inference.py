@@ -18,7 +18,7 @@ import os
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
-from alongkit import hostconfig, inference, service_config
+from alongkit import envcfg, hostconfig, inference, service_config
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -101,6 +101,19 @@ def _endpoint_payload(
     source_fallback: str,
     probe_health: Optional[bool],
 ) -> Dict[str, Any]:
+    if not ep.api_key_ref:
+        key_status = "none"
+    else:
+        try:
+            resolved_key = envcfg.resolve_env_string(
+                ep.api_key_ref,
+                env_map,
+                key_path=f"inference.endpoints.{ep.name}.api_key",
+                source=ep.source_path or source_fallback,
+            )
+            key_status = "set" if resolved_key else "unset"
+        except envcfg.EnvInterpolationError:
+            key_status = "unset"
     data: Dict[str, Any] = {
         "name": ep.name,
         "default": ep.name == default_name,
@@ -108,8 +121,8 @@ def _endpoint_payload(
         "model": ep.model,
         "context": ep.context,
         "apis": list(ep.apis),
-        "api_key_env": ep.api_key_env,
-        "api_key_status": ("set" if env_map.get(ep.api_key_env) else "unset") if ep.api_key_env else "none",
+        "api_key": ep.api_key_ref,
+        "api_key_status": key_status,
         "health_path": ep.health_path,
         "ensure": list(ep.ensure),
         "ensure_timeout": ep.ensure_timeout,
@@ -179,7 +192,7 @@ def _handle_show(args: List[str]) -> int:
         print(f"  model:          {item['model']}")
         print(f"  context:        {item['context']}")
         print(f"  apis:           {', '.join(item['apis'])}")
-        print(f"  api_key_env:    {item['api_key_env'] or '(none)'} ({item['api_key_status']})")
+        print(f"  api_key:        {item['api_key'] or '(none)'} ({item['api_key_status']})")
         print(f"  health_path:    {item['health_path']}")
         print(f"  ensure:         {json.dumps(item['ensure'])}")
         print(f"  ensure_timeout: {item['ensure_timeout']}")

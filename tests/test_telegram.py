@@ -41,7 +41,7 @@ class TestTelegramResolution(unittest.TestCase):
                 "feedback:\n"
                 "  transports:\n"
                 "    telegram:\n"
-                '      bot_token: "${env:TELEGRAM_BOT_TOKEN:-}"\n'
+                '      bot_token: "${TELEGRAM_BOT_TOKEN:-}"\n'
                 '      chat_id: "1"\n'
                 "      enabled: false\n"
             )

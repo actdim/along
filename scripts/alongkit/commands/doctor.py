@@ -180,6 +180,7 @@ def _doctor_runtime_checks(repo_root: str, errors: int, warnings: int) -> Tuple[
 
     from alongkit import hostconfig, service_config
     errors, warnings = _doctor_host_config_checks(errors, warnings)
+    errors = _doctor_legacy_env_refs_checks(repo_root, errors)
 
     print("\n--- Execution runtime ---")
     try:
@@ -234,8 +235,19 @@ def _doctor_host_config_checks(errors: int, warnings: int) -> Tuple[int, int]:
             )
             warnings += 1
 
+    mig = hostconfig.migrate_legacy_json(global_dir=gdir)
+    for rk in mig.rewritten_keys:
+        print(f"[INFO] Migrated legacy env ref in '{mig.yaml_path}': {rk}")
+
+    seen_warnings: set[str] = set()
+    for warn in mig.warnings:
+        if warn not in seen_warnings:
+            seen_warnings.add(warn)
+            print(f"[WARN] {warn}")
+            warnings += 1
+
     try:
-        hcfg = hostconfig.load_host_config(global_dir=gdir, migrate=True)
+        hcfg = hostconfig.load_host_config(global_dir=gdir, migrate=False)
     except hostconfig.HostConfigError as exc:
         print(f"[FAIL] {exc}")
         return errors + 1, warnings
@@ -244,8 +256,10 @@ def _doctor_host_config_checks(errors: int, warnings: int) -> Tuple[int, int]:
     print(f"[OK] Host config: {hcfg.path} (source: {src_label}).")
 
     for warn in hcfg.warnings:
-        print(f"[WARN] {warn}")
-        warnings += 1
+        if warn not in seen_warnings:
+            seen_warnings.add(warn)
+            print(f"[WARN] {warn}")
+            warnings += 1
 
     legacy_block = hcfg.raw.get("legacy")
     if isinstance(legacy_block, dict) and legacy_block:
@@ -258,6 +272,88 @@ def _doctor_host_config_checks(errors: int, warnings: int) -> Tuple[int, int]:
         errors += 1
 
     return errors, warnings
+
+
+def _find_legacy_api_key_env(obj: Any, prefix: str = "") -> List[Tuple[str, Any]]:
+    """Walk parsed config data and return (dotted_path, value) for leftover 'api_key_env' keys."""
+    hits: List[Tuple[str, Any]] = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            ks = str(k)
+            dotted = f"{prefix}.{ks}" if prefix else ks
+            if ks == "api_key_env":
+                hits.append((dotted, v))
+            else:
+                hits.extend(_find_legacy_api_key_env(v, dotted))
+    elif isinstance(obj, (list, tuple)):
+        for idx, item in enumerate(obj):
+            hits.extend(_find_legacy_api_key_env(item, f"{prefix}[{idx}]"))
+    return hits
+
+
+def _doctor_legacy_env_refs_checks(repo_root: str, errors: int) -> int:
+    """Flag leftover '${env:...}' or 'api_key_env' in tracked repo config, orchestration, and webdev files."""
+    from alongkit import envcfg
+
+    candidates: List[str] = [
+        os.path.join(repo_root, "along.yaml"),
+        os.path.join(repo_root, "along.json"),
+        os.path.join(repo_root, ".along", "config.yaml"),
+        os.path.join(repo_root, ".along", "config.yml"),
+        os.path.join(repo_root, ".along", "config.json"),
+        os.path.join(repo_root, ".along", "webdev.yaml"),
+        os.path.join(repo_root, ".along", "webdev.yml"),
+        os.path.join(repo_root, ".along", "webdev.json"),
+    ]
+    orch_dir = os.path.join(repo_root, ".along", "orchestration")
+    if os.path.isdir(orch_dir):
+        for fname in sorted(os.listdir(orch_dir)):
+            if fname.endswith((".yaml", ".yml", ".json")):
+                candidates.append(os.path.join(orch_dir, fname))
+    webdev_dir = os.path.join(repo_root, "tests", "webdev")
+    if os.path.isdir(webdev_dir):
+        for root, _dirs, files in os.walk(webdev_dir):
+            for fname in sorted(files):
+                if fname.endswith((".yaml", ".yml", ".json")):
+                    candidates.append(os.path.join(root, fname))
+
+    ruamel_yaml = None
+    for fpath in candidates:
+        if not os.path.isfile(fpath):
+            continue
+        try:
+            raw_text = textio.read_text(fpath, strict=False)
+        except OSError:
+            continue
+        if "${env:" not in raw_text and "api_key_env" not in raw_text:
+            continue
+        data = None
+        if fpath.endswith(".json"):
+            try:
+                data = json.loads(raw_text)
+            except (json.JSONDecodeError, ValueError):
+                continue
+        else:
+            if ruamel_yaml is None:
+                from alongkit import bootstrap
+                ruamel_yaml = bootstrap.require("ruamel.yaml")
+            yaml = ruamel_yaml.YAML(typ="safe")
+            try:
+                data = yaml.load(raw_text)
+            except (ruamel_yaml.YAMLError, ValueError, TypeError, AttributeError):
+                continue
+        rel = repo.safe_relpath(fpath, repo_root).replace("\\", "/")
+        for key_path, old_expr, new_expr in envcfg.find_legacy_env_refs(data):
+            print(f"[FAIL] Legacy env ref in '{rel}' at '{key_path}': Replace '{old_expr}' with '{new_expr}'.")
+            errors += 1
+        for key_path, val in _find_legacy_api_key_env(data):
+            val_str = val.strip() if isinstance(val, str) and val.strip() else "<NAME>"
+            print(
+                f"[FAIL] Legacy key 'api_key_env' in '{rel}' at '{key_path}': "
+                f"Replace with 'api_key: \"${{{val_str}}}\"'."
+            )
+            errors += 1
+    return errors
 
 
 def _doctor_zombie_docs_checks(repo_root: str, warnings: int) -> Tuple[int, List[dict]]:

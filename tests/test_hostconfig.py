@@ -86,9 +86,9 @@ class TestHostConfig(unittest.TestCase):
                 "feedback:",
                 "  transports:",
                 "    telegram:",
-                '      bot_token: "${env:TELEGRAM_BOT_TOKEN:-}"',
+                '      bot_token: "${TELEGRAM_BOT_TOKEN:-}"',
                 "service:",
-                '  cookie_secret: "${env:ALONG_SESSION_SECRET:-}"',
+                '  cookie_secret: "${ALONG_SESSION_SECRET:-}"',
             ]) + "\n",
             newline="\n",
         )
@@ -114,9 +114,9 @@ class TestHostConfig(unittest.TestCase):
             hostconfig.load_host_config(environ=self.env)
         msg = str(ctx.exception)
         self.assertIn("feedback.transports.telegram.bot_token", msg)
-        self.assertIn("${env:NAME}", msg)
+        self.assertIn("${NAME}", msg)
 
-    def test_env_var_name_keys_validated(self) -> None:
+    def test_api_key_literal_refused(self) -> None:
         cfg_path = os.path.join(self.along_home, "config.yaml")
         textio.write_text(
             cfg_path,
@@ -125,14 +125,16 @@ class TestHostConfig(unittest.TestCase):
                 "inference:",
                 "  endpoints:",
                 "    local:",
-                '      api_key_env: "sk-not-a-var-name"',
+                '      api_key: "sk-literal"',
             ]) + "\n",
             newline="\n",
         )
         with self.assertRaises(hostconfig.HostConfigError) as ctx:
-            hostconfig.load_host_config(environ=self.env)
-        self.assertIn("inference.endpoints.local.api_key_env", str(ctx.exception))
+            hostconfig.load_host_config(environ=self.env, migrate=False)
+        self.assertIn("inference.endpoints.local.api_key", str(ctx.exception))
 
+    def test_api_key_reference_accepted(self) -> None:
+        cfg_path = os.path.join(self.along_home, "config.yaml")
         textio.write_text(
             cfg_path,
             "\n".join([
@@ -140,12 +142,63 @@ class TestHostConfig(unittest.TestCase):
                 "inference:",
                 "  endpoints:",
                 "    local:",
-                "      api_key_env: LLAMA_LOCAL_API_KEY",
+                '      api_key: "${LLAMA_LOCAL_API_KEY}"',
             ]) + "\n",
             newline="\n",
         )
-        cfg = hostconfig.load_host_config(environ=self.env)
-        self.assertEqual(cfg.inference["endpoints"]["local"]["api_key_env"], "LLAMA_LOCAL_API_KEY")
+        cfg = hostconfig.load_host_config(environ=dict(self.env, LLAMA_LOCAL_API_KEY="real-val"))
+        self.assertEqual(
+            cfg.inference_raw["endpoints"]["local"]["api_key"],
+            "${LLAMA_LOCAL_API_KEY}",
+        )
+
+    def test_escaped_literal_secret_refused(self) -> None:
+        cfg_path = os.path.join(self.along_home, "config.yaml")
+        textio.write_text(
+            cfg_path,
+            "\n".join([
+                "version: 1",
+                "service:",
+                "  telegram:",
+                '    bot_token: "$${FAKE}"',
+            ]) + "\n",
+            newline="\n",
+        )
+        with self.assertRaises(hostconfig.HostConfigError) as ctx:
+            hostconfig.load_host_config(environ=self.env)
+        self.assertIn("service.telegram.bot_token", str(ctx.exception))
+
+    def test_secret_suffix_env_key_no_longer_exempt(self) -> None:
+        cfg_path = os.path.join(self.along_home, "config.yaml")
+        textio.write_text(
+            cfg_path,
+            "version: 1\nfoo_api_key_env: \"sk-x\"\n",
+            newline="\n",
+        )
+        with self.assertRaises(hostconfig.HostConfigError) as ctx:
+            hostconfig.load_host_config(environ=self.env)
+        self.assertIn("foo_api_key_env", str(ctx.exception))
+
+    def test_legacy_api_key_env_in_validation_message(self) -> None:
+        raw = {
+            "version": 1,
+            "inference": {
+                "endpoints": {
+                    "local": {
+                        "base_url": "http://127.0.0.1:8080",
+                        "model": "local",
+                        "context": 4096,
+                        "apis": ["openai-chat"],
+                        "api_key_env": "K",
+                    }
+                }
+            },
+        }
+        errs = hostconfig.validate_host_config(raw)
+        self.assertIn(
+            'inference.endpoints.local.api_key_env was replaced by \'api_key: "${K}"\'.',
+            errs,
+        )
 
     def test_unknown_top_level_key_warns_and_survives(self) -> None:
         cfg_path = os.path.join(self.along_home, "config.yaml")
@@ -315,7 +368,7 @@ class TestHostInferenceValidation(unittest.TestCase):
                         "model": "local",
                         "context": 131072,
                         "apis": ["openai-chat", "openai-responses", "anthropic-messages"],
-                        "api_key_env": "LLAMA_LOCAL_API_KEY",
+                        "api_key": "${LLAMA_LOCAL_API_KEY}",
                         "health_path": "/health",
                         "ensure": ["ensure-tool", "qwen35-9b"],
                         "ensure_timeout": 300,

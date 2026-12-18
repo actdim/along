@@ -131,7 +131,7 @@ class ScriptedPipelineRunner(BaseRunner):
 
 
 class TestEnvCfgAndWebDevIntegration(unittest.TestCase):
-    """Verify .env precedence, ${env:VAR:-default} resolution, and WebDev integration."""
+    """Verify .env precedence, Compose ${VAR:-default} resolution, and WebDev integration."""
 
     def setUp(self) -> None:
         self.repo = hermetic.make_repo_fixture(prefix="along-test-envcfg-")
@@ -170,10 +170,10 @@ class TestEnvCfgAndWebDevIntegration(unittest.TestCase):
 
         resolved = envcfg.interpolate_data(
             {
-                "url": "http://localhost:${env:PORT:-5173}/api?v=${env:VAR_C}",
-                "fallback_empty": "${env:EMPTY_VAR:-default_val}",
-                "missing": "${env:NONEXISTENT_KEY}",
-                "js_literal": "const s = `${window.location.origin}/${item.id}`;",
+                "url": "http://localhost:${PORT:-5173}/api?v=${VAR_C}",
+                "fallback_empty": "${EMPTY_VAR:-default_val}",
+                "missing": "${NONEXISTENT_KEY}",
+                "js_literal": "const s = `$${window.location.origin}/$${item.id}`;",
             },
             env_map,
         )
@@ -192,17 +192,17 @@ class TestEnvCfgAndWebDevIntegration(unittest.TestCase):
             newline="\n",
         )
         raw_cfg = {
-            "defaults": {"origins": ["http://localhost:${env:WEB_PORT:-5173}"]},
+            "defaults": {"origins": ["http://localhost:${WEB_PORT:-5173}"]},
             "services": {
                 "api": {
-                    "command": "python app.py --port ${env:API_PORT:-8011}",
-                    "cwd": "${env:API_CWD:-backend}",
+                    "command": "python app.py --port ${API_PORT:-8011}",
+                    "cwd": "${API_CWD:-backend}",
                     "env": {
-                        "TOKEN": "${env:API_SECRET}",
-                        "MODE": "${env:APP_MODE:-prod}",
+                        "TOKEN": "${API_SECRET}",
+                        "MODE": "${APP_MODE:-prod}",
                     },
                     "probe": {
-                        "http": {"url": "http://127.0.0.1:${env:API_PORT:-8011}/health"}
+                        "http": {"url": "http://127.0.0.1:${API_PORT:-8011}/health"}
                     },
                 }
             },
@@ -215,16 +215,16 @@ class TestEnvCfgAndWebDevIntegration(unittest.TestCase):
         self.assertEqual(svc.probe["http"]["url"], "http://127.0.0.1:8011/health")
 
         # raw_env remains uninterpolated until serve_up so mask_env_dict keeps secrets hidden
-        self.assertEqual(svc.raw_env["TOKEN"], "${env:API_SECRET}")
+        self.assertEqual(svc.raw_env["TOKEN"], "${API_SECRET}")
         masked = webdev_config.mask_env_dict(svc.raw_env)
         self.assertEqual(masked["TOKEN"], "***API_SECRET***")
         self.assertEqual(masked["MODE"], "***APP_MODE***")
 
-        val_secret, is_sec = webdev_config.resolve_env_val("${env:API_SECRET}", envcfg.load_env_vars(self.repo))
+        val_secret, is_sec = webdev_config.resolve_env_val("${API_SECRET}", envcfg.load_env_vars(self.repo))
         self.assertTrue(is_sec)
         self.assertEqual(val_secret, "top-secret-xyz")
 
-        val_def, is_sec2 = webdev_config.resolve_env_val("${env:APP_MODE:-prod}", envcfg.load_env_vars(self.repo))
+        val_def, is_sec2 = webdev_config.resolve_env_val("${APP_MODE:-prod}", envcfg.load_env_vars(self.repo))
         self.assertTrue(is_sec2)
         self.assertEqual(val_def, "prod")
 
@@ -244,15 +244,15 @@ class TestEnvCfgAndWebDevIntegration(unittest.TestCase):
             scen_path,
             (
                 "meta:\n"
-                "  issue: ${env:ISSUE_KEY:-feat--default}\n"
-                "  title: Scenario ${env:SCEN_TITLE:-Smoke}\n"
+                "  issue: ${ISSUE_KEY:-feat--default}\n"
+                "  title: Scenario ${SCEN_TITLE:-Smoke}\n"
                 "defaults:\n"
-                "  origins: ['${env:BASE_URL}']\n"
+                "  origins: ['${BASE_URL}']\n"
                 "checks:\n"
                 "  - id: C1\n"
                 "    title: Check JS literal\n"
                 "    steps:\n"
-                "      - goto: '${env:BASE_URL}/app'\n"
+                "      - goto: '${BASE_URL}/app'\n"
                 "      - eval: \"`${window.location.origin}/ok`\"\n"
             ),
             newline="\n",
@@ -985,8 +985,8 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
                 "name": "pi-stage-pipe",
                 "defaults": {
                     "runtime": "pi",
-                    "model": "${env:PI_TEST_MODEL}",
-                    "effort": "${env:PI_TEST_THINKING}",
+                    "model": "${PI_TEST_MODEL}",
+                    "effort": "${PI_TEST_THINKING}",
                 },
                 "stages": [
                     {

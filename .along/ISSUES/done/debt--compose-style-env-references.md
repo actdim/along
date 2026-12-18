@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: compose-style-env-references
 type: debt
-status: open
+status: done
+completed: 2026-12-19
 priority: high
 created: 2026-12-15
-updated: 2026-12-15
+updated: 2026-12-19
 agent: claude-code
 tags: [config, secrets, host-config, inference]
 blocked_by: []
@@ -50,8 +51,8 @@ matches in shell snippets).
 - REQ-6: All examples, docs, skills, `.env.example` and test fixtures MUST use the new syntax; `along doctor` MUST flag a leftover `${env:` with the rewritten form.
 
 ## Acceptance Criteria
-- [ ] `envcfg` implements the Compose forms with unit tests per form, including `$$` and the required-variable error.
-- [ ] No `${env:` in code, configs, docs, skills or fixtures (grep check), doctor hint for leftovers.
-- [ ] `api_key_env` gone; `api_key: ${VAR}` works for every runtime row of `along inference env` (Codex and OpenCode still receive a variable name, never the value).
-- [ ] Secret guard and redaction tests: literal secrets refused, references accepted, values never printed.
-- [ ] Automated tests passing
+- [x] `envcfg` implements the Compose forms with unit tests per form, including `$$` and the required-variable error.
+- [x] No `${env:` in code, configs, docs, skills or fixtures (grep check), doctor hint for leftovers.
+- [x] `api_key_env` gone; `api_key: ${VAR}` works for every runtime row of `along inference env` (Codex and OpenCode still receive a variable name, never the value).
+- [x] Secret guard and redaction tests: literal secrets refused, references accepted, values never printed.
+- [x] Automated tests passing

@@ -1,5 +1,5 @@
 # ~/.along/config.yaml - host settings for Along.
-# Secrets never go here: put them in ~/.along/.env and reference them as "${env:NAME}".
+# Secrets never go here: put them in ~/.along/.env and reference them as "${NAME}".
 version: 1
 
 telemetry:
@@ -10,7 +10,7 @@ feedback:                      # along-feedback transports
   default_transport: file
   transports:
     file: { enabled: true, export_dir: ~/.along/diagnostics/export }
-    telegram: { enabled: false, bot_token: "${env:TELEGRAM_BOT_TOKEN:-}", chat_id: "" }
+    telegram: { enabled: false, bot_token: "${TELEGRAM_BOT_TOKEN:-}", chat_id: "" }
     webhook: { enabled: false, url: "", headers: { Content-Type: application/json } }
 
 context_roots: []              # [{workspace: <dir>, root: <dir holding .along/>}]
@@ -34,10 +34,10 @@ service:                       # along daemon / dashboard service
   # Set public_url to your HTTPS origin to enable Telegram Login Widget alongside Bot-challenge
   public_url: ""
   # Signed session cookie secret (stored in ~/.along/.env)
-  cookie_secret: "${env:ALONG_SESSION_SECRET:-}"
+  cookie_secret: "${ALONG_SESSION_SECRET:-}"
   telegram:
-    bot_token: "${env:TELEGRAM_BOT_TOKEN:-}"
-    bot_username: "${env:ALONG_TELEGRAM_BOT_USERNAME:-}"
+    bot_token: "${TELEGRAM_BOT_TOKEN:-}"
+    bot_username: "${ALONG_TELEGRAM_BOT_USERNAME:-}"
     # Optional room/group restriction. When set alongside operators, BOTH chat_id and user_id must match.
     allowed_chats: []
   # operators:
@@ -54,7 +54,7 @@ repos: {}                      # per-repo host overrides: <full path | dir basen
 #       model: local
 #       context: 131072
 #       apis: [openai-chat, openai-responses, anthropic-messages]
-#       api_key_env: LLAMA_LOCAL_API_KEY
+#       api_key: "${LLAMA_LOCAL_API_KEY}"
 #       health_path: /health
 #       ensure: ["llama-ensure", "qwen35-9b"]
 #       ensure_timeout: 300

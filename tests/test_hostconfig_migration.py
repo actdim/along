@@ -132,7 +132,8 @@ class TestHostConfigMigration(unittest.TestCase):
         self.assertEqual(parsed_env.get("TELEGRAM_BOT_TOKEN"), secret_tok)
 
         yaml_text = textio.read_text(os.path.join(self.along_home, "config.yaml"), strict=True)
-        self.assertIn("${env:TELEGRAM_BOT_TOKEN}", yaml_text)
+        self.assertIn('"${TELEGRAM_BOT_TOKEN}"', yaml_text)
+        self.assertNotIn("${env:", yaml_text)
         self.assertNotIn(secret_tok, yaml_text)
 
         cfg = hostconfig.load_host_config(environ=self.env, migrate=False)
@@ -222,6 +223,136 @@ class TestHostConfigMigration(unittest.TestCase):
         self.assertEqual(cfg.source, "yaml")
         self.assertEqual(cfg.defaults["runtime"], "pi")
         self.assertFalse(os.path.exists(json_path))
+
+    def test_migration_rewrites_legacy_env_refs(self) -> None:
+        cfg_path = os.path.join(self.along_home, "config.yaml")
+        original = "\n".join([
+            "# Header comment stays",
+            "version: 1",
+            "service:",
+            "  telegram:",
+            '    # Token comment stays',
+            '    bot_token: "${env:TELEGRAM_BOT_TOKEN:-}"',
+            "inference:",
+            "  default: local",
+            "  endpoints:",
+            "    local:",
+            "      base_url: http://127.0.0.1:8080",
+            "      model: local",
+            "      context: 4096",
+            "      apis: [openai-chat]",
+            "      api_key_env: LLAMA_LOCAL_API_KEY",
+        ]) + "\n"
+        textio.write_text(cfg_path, original, newline="\n")
+
+        hostconfig.load_host_config(global_dir=self.along_home, environ=self.env, migrate=True)
+        after = textio.read_text(cfg_path, strict=True)
+        self.assertIn("${TELEGRAM_BOT_TOKEN:-}", after)
+        self.assertIn('api_key: "${LLAMA_LOCAL_API_KEY}"', after)
+        self.assertNotIn("${env:", after)
+        self.assertNotIn("api_key_env", after)
+        self.assertIn("# Header comment stays", after)
+        self.assertIn("# Token comment stays", after)
+
+        backup_root = os.path.join(self.along_home, ".migration-backup")
+        self.assertTrue(os.path.isdir(backup_root))
+        found_backups = [
+            os.path.join(root, name)
+            for root, _dirs, files in os.walk(backup_root)
+            for name in files
+            if name == "config.yaml"
+        ]
+        self.assertEqual(len(found_backups), 1)
+        self.assertEqual(textio.read_text(found_backups[0], strict=True), original)
+
+    def test_migration_env_rewrite_idempotent(self) -> None:
+        cfg_path = os.path.join(self.along_home, "config.yaml")
+        textio.write_text(
+            cfg_path,
+            "\n".join([
+                "version: 1",
+                "service:",
+                "  telegram:",
+                '    bot_token: "${env:TELEGRAM_BOT_TOKEN:-}"',
+                "inference:",
+                "  endpoints:",
+                "    local:",
+                "      base_url: http://127.0.0.1:8080",
+                "      model: local",
+                "      context: 4096",
+                "      apis: [openai-chat]",
+                "      api_key_env: LLAMA_LOCAL_API_KEY",
+            ]) + "\n",
+            newline="\n",
+        )
+        hostconfig.load_host_config(global_dir=self.along_home, environ=self.env, migrate=True)
+        first_bytes = open(cfg_path, "rb").read()
+        backup_root = os.path.join(self.along_home, ".migration-backup")
+        backups_after_first = sorted(os.listdir(backup_root))
+
+        hostconfig.load_host_config(global_dir=self.along_home, environ=self.env, migrate=True)
+        second_bytes = open(cfg_path, "rb").read()
+        backups_after_second = sorted(os.listdir(backup_root))
+        self.assertEqual(first_bytes, second_bytes)
+        self.assertEqual(backups_after_first, backups_after_second)
+
+    def test_json_migration_writes_compose_refs(self) -> None:
+        json_path = os.path.join(self.along_home, "config.json")
+        secret_tok = "json-compose-secret-999"
+        textio.write_text(
+            json_path,
+            json.dumps({
+                "transports": {
+                    "telegram": {
+                        "enabled": True,
+                        "bot_token": secret_tok,
+                        "chat_id": "42",
+                    }
+                }
+            }) + "\n",
+            newline="\n",
+        )
+        hostconfig.migrate_legacy_json(global_dir=self.along_home, environ=self.env, now=self.fixed_now)
+        yaml_text = textio.read_text(os.path.join(self.along_home, "config.yaml"), strict=True)
+        env_text = textio.read_text(os.path.join(self.along_home, ".env"), strict=True)
+        self.assertIn('"${TELEGRAM_BOT_TOKEN}"', yaml_text)
+        self.assertNotIn("${env:", yaml_text)
+        self.assertNotIn(secret_tok, yaml_text)
+        self.assertIn(secret_tok, env_text)
+
+    def test_doctor_reports_host_env_rewrite(self) -> None:
+        from alongkit.commands.doctor import _doctor_host_config_checks
+
+        cfg_path = os.path.join(self.along_home, "config.yaml")
+        textio.write_text(
+            cfg_path,
+            "\n".join([
+                "version: 1",
+                "service:",
+                "  telegram:",
+                '    bot_token: "${env:TELEGRAM_BOT_TOKEN:-}"',
+                "inference:",
+                "  endpoints:",
+                "    local:",
+                "      base_url: http://127.0.0.1:8080",
+                "      model: local",
+                "      context: 4096",
+                "      apis: [openai-chat]",
+                "      api_key_env: LLAMA_LOCAL_API_KEY",
+            ]) + "\n",
+            newline="\n",
+        )
+        out_buf = io.StringIO()
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            with redirect_stdout(out_buf):
+                errors, warnings = _doctor_host_config_checks(0, 0)
+        output = out_buf.getvalue()
+        self.assertEqual(errors, 0, output)
+        self.assertEqual(warnings, 0, output)
+        self.assertIn("[INFO]", output)
+        self.assertIn("service.telegram.bot_token", output)
+        self.assertIn("inference.endpoints.local.api_key_env", output)
+        self.assertNotIn("[FAIL]", output)
 
 
 if __name__ == "__main__":

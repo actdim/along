@@ -1402,7 +1402,12 @@ class PipelineOrchestrator:
             if not p_path:
                 raise FileNotFoundError(f"Stage '{stage['id']}' prompt_file not found: '{prompt_file}'")
             raw_prompt = textio.read_text(p_path, strict=False)
-            raw_prompt = envcfg.resolve_env_string(raw_prompt, self._env_map)
+            raw_prompt = envcfg.resolve_env_string(
+                raw_prompt,
+                self._env_map,
+                key_path="prompt_file",
+                source=p_path,
+            )
             raw_prompt = orchestration_profiles.substitute_vars(raw_prompt, self.vars_map)
         else:
             raw_prompt = str(stage.get("prompt") or "")

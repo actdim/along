@@ -100,7 +100,7 @@ class TestInferenceCli(unittest.TestCase):
                 "      model: local",
                 "      context: 131072",
                 "      apis: [openai-chat, openai-responses, anthropic-messages]",
-                "      api_key_env: LLAMA_LOCAL_API_KEY",
+                '      api_key: "${LLAMA_LOCAL_API_KEY}"',
             ]) + "\n",
             f"LLAMA_LOCAL_API_KEY={INFCLI_SENTINEL}\n",
         )
@@ -111,14 +111,14 @@ class TestInferenceCli(unittest.TestCase):
         self.assertEqual(payload["default"], "local")
         ep = payload["endpoints"][0]
         self.assertTrue(ep["default"])
-        self.assertEqual(ep["api_key_env"], "LLAMA_LOCAL_API_KEY")
+        self.assertEqual(ep["api_key"], "${LLAMA_LOCAL_API_KEY}")
         self.assertEqual(ep["api_key_status"], "set")
         self.assertNotIn("healthy", ep)
 
         txt_res = self._run("inference", "show")
         self.assertEqual(txt_res.returncode, 0)
         self.assertNotIn(INFCLI_SENTINEL, txt_res.stdout + txt_res.stderr)
-        self.assertIn("api_key_env:    LLAMA_LOCAL_API_KEY (set)", txt_res.stdout)
+        self.assertIn("api_key:        ${LLAMA_LOCAL_API_KEY} (set)", txt_res.stdout)
 
     def test_ensure_exit_codes_and_override(self) -> None:
         unconf = self._run("inference", "ensure")
@@ -142,7 +142,7 @@ class TestInferenceCli(unittest.TestCase):
                 "      model: local",
                 "      context: 32768",
                 "      apis: [openai-chat]",
-                "      api_key_env: LLAMA_LOCAL_API_KEY",
+                '      api_key: "${LLAMA_LOCAL_API_KEY}"',
                 f"      ensure: [{json.dumps(sys.executable)}, {json.dumps(fail_script)}]",
             ]) + "\n",
             f"LLAMA_LOCAL_API_KEY={INFCLI_SENTINEL}\n",
@@ -186,7 +186,7 @@ class TestInferenceCli(unittest.TestCase):
                 "      model: local",
                 "      context: 131072",
                 "      apis: [openai-chat, openai-responses, anthropic-messages]",
-                "      api_key_env: LLAMA_LOCAL_API_KEY",
+                '      api_key: "${LLAMA_LOCAL_API_KEY}"',
                 "    chatonly:",
                 f"      base_url: http://127.0.0.1:{dead_port}",
                 "      model: local",
@@ -225,6 +225,31 @@ class TestInferenceCli(unittest.TestCase):
         self.assertEqual(self._run("inference", "env", "--runtime", "pi", "--no-ensure").returncode, 2)
         self.assertEqual(self._run("inference", "env", "--runtime", "claude", "chatonly", "--no-ensure").returncode, 2)
         self.assertEqual(self._run("inference", "env", "--runtime", "claude", "--bogus").returncode, 2)
+
+    def test_inference_show_prints_reference_not_value(self) -> None:
+        secret = "infcli-show-secret-xyz-321"
+        dead_port = _infcli_free_port()
+        self._write_host(
+            "\n".join([
+                "version: 1",
+                "inference:",
+                "  default: local",
+                "  endpoints:",
+                "    local:",
+                f"      base_url: http://127.0.0.1:{dead_port}",
+                "      model: local",
+                "      context: 8192",
+                "      apis: [openai-chat]",
+                '      api_key: "${K}"',
+            ]) + "\n",
+            f"K={secret}\n",
+        )
+        res = self._run("inference", "show")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("api_key:", res.stdout)
+        self.assertIn("${K}", res.stdout)
+        self.assertIn("(set)", res.stdout)
+        self.assertNotIn(secret, res.stdout + res.stderr)
 
 
 if __name__ == "__main__":

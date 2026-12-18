@@ -27,7 +27,7 @@ sources:
 Repositories using Along remain completely decoupled from how a host serves models (for example llama.cpp, Ollama, vLLM, or a dedicated model-host wrapper):
 
 - **"OpenAI-compatible" is not sufficient alone**: Claude Code speaks Anthropic Messages (`anthropic-messages`), Codex CLI speaks OpenAI Responses (`openai-responses`), and OpenCode speaks OpenAI Chat Completions (`openai-chat`). A single local gateway (such as `llama-server`) can serve all three on one port, so every endpoint declares its supported `apis` list explicitly and Along refuses runtimes whose wire API is missing.
-- **No secrets in YAML**: Endpoint descriptors never hold raw tokens (`api_key:` is rejected by `hostconfig.check_secrets`). When authentication is enabled, `api_key_env` names a variable whose value lives in `~/.along/.env` or the process environment. When absent or unset, Along supplies the non-secret placeholder `local-no-key`.
+- **No secrets in YAML**: Endpoint descriptors never hold literal tokens (literal `api_key:` values are rejected by `hostconfig.check_secrets`). When authentication is enabled, `api_key` holds a Docker Compose reference such as `"${LLAMA_LOCAL_API_KEY}"` whose value lives in `~/.along/.env` or the process environment. Single `${NAME}` references pass `NAME` directly to Codex/OpenCode; composite or defaulted expressions use generated `ALONG_INFERENCE_KEY_<ENDPOINT_UPPER>`. When absent or unset, Along supplies the non-secret placeholder `local-no-key`.
 
 ---
 
@@ -44,7 +44,7 @@ inference:
       model: local                           # model identifier sent by runtimes
       context: 131072                        # positive integer context length
       apis: [openai-chat, openai-responses, anthropic-messages]
-      api_key_env: LLAMA_LOCAL_API_KEY       # optional env var name; secret lives in ~/.along/.env
+      api_key: "${LLAMA_LOCAL_API_KEY}"      # optional Compose ref; secret lives in ~/.along/.env
       health_path: /health                   # optional (default: /health)
       ensure: ["llama-ensure", "qwen35-9b"]  # optional argv list (no shell strings)
       ensure_timeout: 300                    # optional positive seconds (default: 300)
@@ -80,8 +80,8 @@ Launcher scripts typically accept requests without restarting when the requested
 
 | Runtime | Wire API Required | Injected Env / Args |
 | :--- | :--- | :--- |
-| `claude`, `claude-code` | `anthropic-messages` | `ANTHROPIC_BASE_URL=<base_url>`, `ANTHROPIC_AUTH_TOKEN` (via `secret_env` when `api_key_env` resolves), `ANTHROPIC_API_KEY=""`, `ANTHROPIC_MODEL` + family/subagent model vars = `<model>`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS=<context>`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `API_TIMEOUT_MS=600000` |
-| `codex` | `openai-responses` | `secret_env[api_key_env]` (or `ALONG_LOCAL_INFERENCE_KEY=local-no-key`), appended `-c` args: `model_provider=along-local`, `model_providers.along-local.{name,base_url=<base_url>/v1,wire_api=responses,env_key}`, `model_context_window=<context>` |
+| `claude`, `claude-code` | `anthropic-messages` | `ANTHROPIC_BASE_URL=<base_url>`, `ANTHROPIC_AUTH_TOKEN` (via `secret_env` when `api_key` resolves), `ANTHROPIC_API_KEY=""`, `ANTHROPIC_MODEL` + family/subagent model vars = `<model>`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS=<context>`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `API_TIMEOUT_MS=600000` |
+| `codex` | `openai-responses` | `secret_env[<var>]` (single ref `NAME` or `ALONG_INFERENCE_KEY_<ENDPOINT_UPPER>`, else `ALONG_LOCAL_INFERENCE_KEY=local-no-key`), appended `-c` args: `model_provider=along-local`, `model_providers.along-local.{name,base_url=<base_url>/v1,wire_api=responses,env_key}`, `model_context_window=<context>` |
 | `opencode` | `openai-chat` | `OPENCODE_CONFIG_CONTENT` inline JSON declaring provider `along-local` (`@ai-sdk/openai-compatible`, `baseURL: <base_url>/v1`, `apiKey: "{env:<var>}"`, `models.<model>.limit`), `model: along-local/<model>` |
 | `pi`, `antigravity`, `deepseek`, `generic`, others | - | Refused with `InferenceUnsupported` (CLI exit code `2`) |
 

@@ -22,7 +22,6 @@
 - [ ] `(bug)` [worktree-lifecycle-context-gaps](ISSUES/bug--worktree-lifecycle-context-gaps.md) - plan approved
 - [ ] `(feat)` [interactive-harness-inference-launch](ISSUES/feat--interactive-harness-inference-launch.md) - plan approved
 - [ ] `(feat)` [multi-subproject-scope](ISSUES/feat--multi-subproject-scope.md) - plan approved
-- [ ] `(debt)` [compose-style-env-references](ISSUES/debt--compose-style-env-references.md) - plan approved
 - [ ] `(debt)` [unified-repo-config-yaml](ISSUES/debt--unified-repo-config-yaml.md) - plan approved
 - [ ] `(feat)` [pi-custom-endpoint-support](ISSUES/feat--pi-custom-endpoint-support.md) - plan approved
 - [ ] `(task)` [require-python-311](ISSUES/task--require-python-311.md)
@@ -34,12 +33,13 @@
 - [ ] `(feat)` [run-telemetry-projection](ISSUES/feat--run-telemetry-projection.md)
 - [ ] `(feat)` [along-acp-agent-server](ISSUES/feat--along-acp-agent-server.md)
 - [ ] `(feat)` [subagent-queue-and-session-binding](ISSUES/feat--subagent-queue-and-session-binding.md) - plan approved
-<!-- 50 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved
+<!-- 49 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(debt)` [compose-style-env-references](ISSUES/done/debt--compose-style-env-references.md)
 - [x] `(feat)` [plan-approval-denial-storm](ISSUES/done/feat--plan-approval-denial-storm.md)
 - [x] `(feat)` [along-command-permission-allowlist](ISSUES/done/feat--along-command-permission-allowlist.md)
 - [x] `(debt)` [issues-md-budget-overflow](ISSUES/done/debt--issues-md-budget-overflow.md)
 - [x] `(bug)` [stop-hook-denial-loop](ISSUES/done/bug--stop-hook-denial-loop.md)
-- [x] `(bug)` [projection-protection-false-positive-staged](ISSUES/done/bug--projection-protection-false-positive-staged.md)
-<!-- 415 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 416 older completed issue(s) archived in .along/ISSUES/done/ -->

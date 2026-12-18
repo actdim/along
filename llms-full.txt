@@ -1557,7 +1557,7 @@ Inspects and configures operational execution defaults (`runtime`, `model`, `eff
   - `show [--role <role>] [--json]`: Print resolved `runtime`, `model`, `effort`, binary path, per-field provenance, and all contributing sources; warns when multiple repo files set the same key.
   - `set [--scope repo|host] [--role <role>] [--runtime <name>] [--model <model>] [--effort <level>] [--json]`: Write `.along/config.yaml` (`--scope repo`, default, round-trip comment-preserving) or `~/.along/config.yaml` `defaults:` (`--scope host`, atomic round-trip write; preserves comments and never touches `service:` / `repos:`). Warns if the runtime binary is missing on `PATH` or if a higher-ranked source shadows the written key.
   - `unset [--scope repo|host] [--role <role>] [--runtime] [--model] [--effort] [--json]`: Remove the specified operational keys from the target scope.
-  - `migrate [--json]`: Migrate legacy `~/.along/config.json` into `~/.along/config.yaml`, backing up the original bytes under `~/.along/.migration-backup/<UTC>/config.json` and extracting any literal secrets into `~/.along/.env` (`${env:NAME}` references in YAML; values are never printed).
+  - `migrate [--json]`: Migrate legacy `~/.along/config.json` into `~/.along/config.yaml`, backing up the original bytes under `~/.along/.migration-backup/<UTC>/config.json` and extracting any literal secrets into `~/.along/.env` (`"${NAME}"` Compose references in YAML; values are never printed). Also rewrites any leftover `${env:...}` references and `api_key_env` keys in existing `~/.along/config.yaml`.
 - **Usage**:
   ```bash
   along config show
@@ -1570,9 +1570,9 @@ Inspects and configures operational execution defaults (`runtime`, `model`, `eff
   ```
 
 ### `along inference`
-Inspects, ensures, and exports launch environments for host local inference endpoints configured under `inference:` in `~/.along/config.yaml` (`scripts/alongkit/commands/inference.py`). Secret key values resolved from `api_key_env` are never printed or returned in JSON payloads.
+Inspects, ensures, and exports launch environments for host local inference endpoints configured under `inference:` in `~/.along/config.yaml` (`scripts/alongkit/commands/inference.py`). Secret key values resolved from `api_key` Compose references (for example `"${LLAMA_LOCAL_API_KEY}"`) are never printed or returned in JSON payloads.
 - **Subcommands**:
-  - `show [<name>] [--health] [--json]`: Display configured endpoints, `default` marker, `source`, and `api_key_env` status (`set` / `unset` / `none`). Health is probed only when `--health` is passed.
+  - `show [<name>] [--health] [--json]`: Display configured endpoints, `default` marker, `source`, and redacted `api_key` reference with status (`set` / `unset` / `none`). Health is probed only when `--health` is passed.
   - `ensure [<name>] [--json]`: Check `health_path`; if unhealthy, execute the endpoint's `ensure` argv command, apply any single-line JSON descriptor overrides on stdout, and poll until healthy. Exits `0` on readiness, `1` if ensure/health fails, `2` if unconfigured or unknown endpoint.
   - `env --runtime <claude|codex|opencode|pi> [<name>] [--format json|sh|ps1] [--no-ensure]`: Ensure endpoint readiness (unless `--no-ensure`) and emit environment overrides, `secret_refs` (never secret values), CLI `args`, and resolved `model`. Exits `2` for refused runtimes (including `pi`, `antigravity`, `deepseek`, `generic`) or when the endpoint lacks the runtime's wire API.
 - **Usage**:
@@ -3405,7 +3405,7 @@ Along adopts the industrial **Diataxis technical writing framework** (standardiz
 Repositories using Along remain completely decoupled from how a host serves models (for example llama.cpp, Ollama, vLLM, or a dedicated model-host wrapper):
 
 - **"OpenAI-compatible" is not sufficient alone**: Claude Code speaks Anthropic Messages (`anthropic-messages`), Codex CLI speaks OpenAI Responses (`openai-responses`), and OpenCode speaks OpenAI Chat Completions (`openai-chat`). A single local gateway (such as `llama-server`) can serve all three on one port, so every endpoint declares its supported `apis` list explicitly and Along refuses runtimes whose wire API is missing.
-- **No secrets in YAML**: Endpoint descriptors never hold raw tokens (`api_key:` is rejected by `hostconfig.check_secrets`). When authentication is enabled, `api_key_env` names a variable whose value lives in `~/.along/.env` or the process environment. When absent or unset, Along supplies the non-secret placeholder `local-no-key`.
+- **No secrets in YAML**: Endpoint descriptors never hold literal tokens (literal `api_key:` values are rejected by `hostconfig.check_secrets`). When authentication is enabled, `api_key` holds a Docker Compose reference such as `"${LLAMA_LOCAL_API_KEY}"` whose value lives in `~/.along/.env` or the process environment. Single `${NAME}` references pass `NAME` directly to Codex/OpenCode; composite or defaulted expressions use generated `ALONG_INFERENCE_KEY_<ENDPOINT_UPPER>`. When absent or unset, Along supplies the non-secret placeholder `local-no-key`.
 
 ---
 
@@ -3422,7 +3422,7 @@ inference:
       model: local                           # model identifier sent by runtimes
       context: 131072                        # positive integer context length
       apis: [openai-chat, openai-responses, anthropic-messages]
-      api_key_env: LLAMA_LOCAL_API_KEY       # optional env var name; secret lives in ~/.along/.env
+      api_key: "${LLAMA_LOCAL_API_KEY}"      # optional Compose ref; secret lives in ~/.along/.env
       health_path: /health                   # optional (default: /health)
       ensure: ["llama-ensure", "qwen35-9b"]  # optional argv list (no shell strings)
       ensure_timeout: 300                    # optional positive seconds (default: 300)
@@ -3458,8 +3458,8 @@ Launcher scripts typically accept requests without restarting when the requested
 
 | Runtime | Wire API Required | Injected Env / Args |
 | :--- | :--- | :--- |
-| `claude`, `claude-code` | `anthropic-messages` | `ANTHROPIC_BASE_URL=<base_url>`, `ANTHROPIC_AUTH_TOKEN` (via `secret_env` when `api_key_env` resolves), `ANTHROPIC_API_KEY=""`, `ANTHROPIC_MODEL` + family/subagent model vars = `<model>`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS=<context>`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `API_TIMEOUT_MS=600000` |
-| `codex` | `openai-responses` | `secret_env[api_key_env]` (or `ALONG_LOCAL_INFERENCE_KEY=local-no-key`), appended `-c` args: `model_provider=along-local`, `model_providers.along-local.{name,base_url=<base_url>/v1,wire_api=responses,env_key}`, `model_context_window=<context>` |
+| `claude`, `claude-code` | `anthropic-messages` | `ANTHROPIC_BASE_URL=<base_url>`, `ANTHROPIC_AUTH_TOKEN` (via `secret_env` when `api_key` resolves), `ANTHROPIC_API_KEY=""`, `ANTHROPIC_MODEL` + family/subagent model vars = `<model>`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS=<context>`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `API_TIMEOUT_MS=600000` |
+| `codex` | `openai-responses` | `secret_env[<var>]` (single ref `NAME` or `ALONG_INFERENCE_KEY_<ENDPOINT_UPPER>`, else `ALONG_LOCAL_INFERENCE_KEY=local-no-key`), appended `-c` args: `model_provider=along-local`, `model_providers.along-local.{name,base_url=<base_url>/v1,wire_api=responses,env_key}`, `model_context_window=<context>` |
 | `opencode` | `openai-chat` | `OPENCODE_CONFIG_CONTENT` inline JSON declaring provider `along-local` (`@ai-sdk/openai-compatible`, `baseURL: <base_url>/v1`, `apiKey: "{env:<var>}"`, `models.<model>.limit`), `model: along-local/<model>` |
 | `pi`, `antigravity`, `deepseek`, `generic`, others | - | Refused with `InferenceUnsupported` (CLI exit code `2`) |
 
@@ -3801,9 +3801,9 @@ along orchestrate pipeline webdev-verify --from-stage verify_browser --set out=s
 
 #### Unified `.env` Interpolation (`alongkit.envcfg`)
 
-`scripts/alongkit/envcfg.py` provides `${env:VAR}` and `${env:VAR:-default}` YAML interpolation across orchestration profiles, `stages:` pipelines, `.along/webdev.yaml`, and WebDev scenario YAMLs:
+`scripts/alongkit/envcfg.py` provides Docker Compose YAML interpolation (`${VAR}`, `${VAR:-default}`, `${VAR-default}`, `${VAR:?err}`, `${VAR?err}`, nested defaults, and `$$` for a literal `$`) across orchestration profiles, `stages:` pipelines, `.along/webdev.yaml`, and WebDev scenario YAMLs:
 - Precedence (highest to lowest): `os.environ` > closest config/scenario directory `.env` > `.along/.env` > `<repo_root>/.env`.
-- Bare `${foo}` expressions (such as JavaScript template literals) are left untouched, `services.*.raw_env` stays masked (`***KEY***`) until `serve_up()`, and child agent processes receive only allowlisted keys (`ENV_ALLOW`, `RUNTIME_ENV_ALLOW`, and explicit `env_passthrough`).
+- Bare `$VAR` and non-identifier `${...}` stay literal; legacy `${env:...}` is rejected with the rewritten Compose form. Preserved fields keep `${...}` verbatim: `stages[*].run`, `stages[*].command`, and `stages[*].prompt` in orchestration pipelines (`PIPELINE_PRESERVE_PATHS`); `services.*.env` in webdev config (`WEBDEV_PRESERVE_PATHS`, masked as `***KEY***` until `serve_up()`); and JS step fields (`eval`, `expr`, `wait_for.{js,expr,function}`) in webdev scenarios (`SCENARIO_PRESERVE_PATHS`). Prompt files loaded via `prompt_file` are interpolated; write `$${X}` for a literal. Child agent processes receive only allowlisted keys (`ENV_ALLOW`, `RUNTIME_ENV_ALLOW`, and explicit `env_passthrough`).
 
 #### Runner `effort`, `allow_adhoc`, `RunResult.text` & Windows Prompt Transport
 
@@ -6069,12 +6069,12 @@ All run state is persisted outside git history in `.along/.daemon/`:
 Security policy and secrets MUST NEVER reside in git-tracked repository files. Along strictly splits configuration into two isolated layers (`scripts/alongkit/service_config.py`):
 
 1. **Layer 1 - Repository Operational Defaults (`.along/config.yaml` / `.along/config.json`)**:
-   - Permitted keys: `runtime`, `model`, `effort`, `roles.<role>.{runtime,model,effort}`, `concurrency`, `worktree`, `poll_interval`, `max_command_age`, `conflict_window` (plus `${env:...}` interpolation via `alongkit.envcfg`). Manage safely via `along config set --runtime <name>`.
+   - Permitted keys: `runtime`, `model`, `effort`, `roles.<role>.{runtime,model,effort}`, `concurrency`, `worktree`, `poll_interval`, `max_command_age`, `conflict_window` (plus Docker Compose `${...}` interpolation via `alongkit.envcfg`). Manage safely via `along config set --runtime <name>`.
    - Precedence: repo operational defaults override host-wide settings under `defaults:` / `service:` in `~/.along/config.yaml` (`host-config`) and explicit override files (`ALONG_SERVICE_CONFIG` / `--config`, `host-override`), while host `repos.<repo_key>` (`host-repo`) overrides repo defaults so a VPS operator can pin a repo runtime without modifying git-tracked files. Env vars (`ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT`) and explicit CLI/UI/API overrides rank highest.
    - Hard defense: security keys (`operators`, `cookie_secret`, `session_secret`, `bot_token`, `allowed_chats`, `allowed_users`, `chat_id`, `chat_ids`, `telegram_id`, `public_url`, `trusted_proxy`, `allow_insecure_bind`, `host`, `port`) found in repo-tracked files are **always ignored** and logged as warnings.
 
 2. **Layer 2 - Host-External Policy & Secrets (`~/.along/config.yaml`, `~/.along/.env`, or `--config <path>`)**:
-   - Template reference: copy `config/along-host-config.example.yaml` to `~/.along/config.yaml` (Linux/macOS) or `%USERPROFILE%\.along\config.yaml` (Windows) and apply restrictive permissions (`chmod 0600`). Secrets live exclusively in `~/.along/.env` and are referenced as `"${env:NAME}"` (literal secret values in `config.yaml` are refused). For host-wide operational defaults without editing YAML by hand, run `along config set --scope host --runtime <name>` (writes under `defaults:`).
+   - Template reference: copy `config/along-host-config.example.yaml` to `~/.along/config.yaml` (Linux/macOS) or `%USERPROFILE%\.along\config.yaml` (Windows) and apply restrictive permissions (`chmod 0600`). Secrets live exclusively in `~/.along/.env` and are referenced as `"${NAME}"` (literal secret values in `config.yaml` are refused). For host-wide operational defaults without editing YAML by hand, run `along config set --scope host --runtime <name>` (writes under `defaults:`).
    - Defines `service.operators` allowlist (strict immutable numeric `telegram_id` entries; Telegram group `chat_id` alone NEVER grants command access; feedback `feedback.transports.telegram.chat_id` is isolated from daemon `service.telegram.allowed_chats`), `service.telegram.bot_token`, `service.telegram.bot_username`, `service.cookie_secret`, `service.host` (default `127.0.0.1`), `service.port` (default `8787`), `service.public_url`, `service.trusted_proxy`, and per-repo overrides (`repos:`).
    - **Explicit runtime preflight**: Along no longer falls back to `claude-code` silently. `along serve` / `along daemon start` emits a `[Warning]` on startup if no runtime is resolved or its binary is missing (read-only Dashboard/KB/git routes and `run:`-only pipelines remain operational); `POST /api/runs` returns HTTP `422` when an issue or agent-stage pipeline run has an unset runtime or missing binary. Existing VPS installs migrating from implicit defaults can run `along config set --scope host --runtime claude-code`.
 
@@ -6087,9 +6087,9 @@ defaults:
 service:
   host: "127.0.0.1"
   port: 8787
-  cookie_secret: "${env:ALONG_SESSION_SECRET}"
+  cookie_secret: "${ALONG_SESSION_SECRET}"
   telegram:
-    bot_token: "${env:TELEGRAM_BOT_TOKEN}"
+    bot_token: "${TELEGRAM_BOT_TOKEN}"
     bot_username: "my_along_bot"
   operators:
     - name: "Primary Operator"
@@ -6239,7 +6239,7 @@ The engine is organized into modular layers:
 - **Engine, Waiting & Probes (`session.py`, `locators.py`, `steps.py`, `capture.py`, `probes.js`)**: Executes semantic actions (`click`, `fill`, `press`, `scroll`), Playwright DOM/JS/load-state/SSE-safe `network_idle` waits, auto-retrying web-first assertions, Shadow-DOM interactive `wait_for_user` handoffs, and in-page geometry probes (`above`, `covered_by`, `overflow_x`).
 - **Interactive Session Daemon (`daemon.py`)**: Runs a persistent browser behind a local token-authenticated HTTP service on `127.0.0.1`, recording exploratory steps into reusable scenario transcripts.
 - **Checklist Skeleton Extractor (`checklist.py`)**: Extracts Markdown verification checklists from files or issue descriptions into declarative scenario skeletons (`id`, `title`, `ac`, viewport/theme matrix) for the harness agent to populate.
-- **Scenario Runner & Failure Filing (`runner.py`, `evidence.py`, `results.py`, `failures.py`)**: Expands checks across viewport and theme matrices, resolves `${env:VAR:-default}` expressions via `envcfg`, tears down only run-started services in `finally:` while preserving pre-running/attached services, writes deterministic evidence to self-ignoring `.along/artifacts/webdev/`, updates issue verification tables, and auto-files reproducible bug tickets on failures.
+- **Scenario Runner & Failure Filing (`runner.py`, `evidence.py`, `results.py`, `failures.py`)**: Expands checks across viewport and theme matrices, resolves Docker Compose `${VAR:-default}` expressions via `envcfg`, tears down only run-started services in `finally:` while preserving pre-running/attached services, writes deterministic evidence to self-ignoring `.along/artifacts/webdev/`, updates issue verification tables, and auto-files reproducible bug tickets on failures.
 - **Playwright-Free Scenario Validator (`schema.py`)**: Validates scenario YAML/JSON structure, non-empty `steps` lists, known step actions, and coordinate safety (`allow_coordinates: true`) via `along webdev validate --strict` without bootstrapping Playwright.
 - **Model Context Protocol (MCP) Server (`mcp_server.py`)**: Exposes stdio MCP tools mapping 1:1 to CLI verbs.
 
@@ -6293,7 +6293,7 @@ Steps in `checks[*].steps` accept concise Maestro-style YAML keys (`- click: ...
 - **Shipped Pipeline Template (`webdev-verify` / `webdev-compile-and-verify`)**: Run `along orchestrate pipeline webdev-verify --set input=<checklist.md> --set out=<scenario.yaml> [--issue <slug>]` (defined in `alongkit.orchestration_profiles.BUILTIN_PIPELINES`) to compile a checklist via `along webdev checklist compile`, synthesize strict YAML via `along-webdev`, and execute `along webdev run --json` with bounded `on_fail` rework on exit `1` and checkpointed pause (`status: "needs-input"`, exit `3`) when `interactive: true` hits `EXIT_NEEDS_INPUT` outside autonomous mode.
 - **`tests/webdev/dashboard-visual-smoke/`**: Full Markdown checklist (`checklist.md`) compiled by the universal `stages:` pipeline (`pipeline.yaml` -> `along webdev checklist compile` -> agent synthesis -> `along webdev validate --strict`) with deterministic `scenario.yaml`, `compile.ps1`, and `run.ps1`.
 - **`tests/webdev/dashboard-interactive-hud/`**: Standalone dual-mode `DEMO-1` scenario (`scenario.yaml` + `run.ps1`) supporting interactive `--headed` human HUD wait by default, `-Headless` automated `simulate_js` execution, and `-Simulate` visible simulation.
-- Scenario files support `${env:VAR:-default}` interpolation (for example `${env:ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}`) resolved via `.env`, `.along/.env`, and environment variables.
+- Scenario files support Docker Compose `${VAR:-default}` interpolation (for example `${ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}`) resolved via `.env`, `.along/.env`, and environment variables; JS step fields (`eval`, `expr`, `wait_for.{js,expr,function}`) are preserved verbatim via `SCENARIO_PRESERVE_PATHS`. In `.along/webdev.yaml`, `services.*.env` is preserved raw for masking while `services.*.command`, `services.*.cwd`, and probe URLs are interpolated (write `$${VAR}` for a literal shell variable).
 
 ---
 

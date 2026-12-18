@@ -181,11 +181,11 @@ python .along/scripts/test.py -q
 ```
 
 ## Definition of done
-- [ ] AC1 "envcfg implements the Compose forms with unit tests per form, including `$$` and the required-variable error": `tests/test_envcfg.py` has the 15 tests above and passes.
-- [ ] AC2 "No `${env:` in code, configs, docs, skills or fixtures (grep check), doctor hint for leftovers": the `git grep` above shows only detector/migration hits; `test_legacy_env_form_rejected` and `test_doctor_reports_host_env_rewrite` pass.
-- [ ] AC3 "`api_key_env` gone; `api_key: ${VAR}` works for every runtime row of `along inference env`": `Endpoint.api_key_env` deleted, `test_codex_and_opencode_never_get_value` and the `resolve_endpoint_key` tests pass.
-- [ ] AC4 "Secret guard and redaction tests": `test_api_key_literal_refused`, `test_escaped_literal_secret_refused`, `test_error_never_contains_values`, `test_inference_show_prints_reference_not_value` pass.
-- [ ] AC5 "Automated tests passing": the three affected runs and the final full run pass; `along lint`, `along sanitize`, `along_kb_sync --check` clean.
+- [x] AC1 "envcfg implements the Compose forms with unit tests per form, including `$$` and the required-variable error": `tests/test_envcfg.py` has the 15 tests above and passes.
+- [x] AC2 "No `${env:` in code, configs, docs, skills or fixtures (grep check), doctor hint for leftovers": the `git grep` above shows only detector/migration hits; `test_legacy_env_form_rejected` and `test_doctor_reports_host_env_rewrite` pass.
+- [x] AC3 "`api_key_env` gone; `api_key: ${VAR}` works for every runtime row of `along inference env`": `Endpoint.api_key_env` deleted, `test_codex_and_opencode_never_get_value` and the `resolve_endpoint_key` tests pass.
+- [x] AC4 "Secret guard and redaction tests": `test_api_key_literal_refused`, `test_escaped_literal_secret_refused`, `test_error_never_contains_values`, `test_inference_show_prints_reference_not_value` pass.
+- [x] AC5 "Automated tests passing": the three affected runs and the final full run pass; `along lint`, `along sanitize`, `along_kb_sync --check` clean.
 
 ## Decisions taken
 - D1 `HostConfig` keeps the raw block as a new field `inference_raw: Dict[str, Any]` (plain dict after `check_secrets`, before `interpolate_data`), set at all four construction sites (1093, 1137, 1153, 1199); `_endpoint_from_raw` reads `api_key_ref` from it. The "or attach `raw_api_key_ref`" alternative in the body is dropped. (default, operator may override)

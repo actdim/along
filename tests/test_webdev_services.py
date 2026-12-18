@@ -168,7 +168,7 @@ class TestWebdevServicesLifecycle(unittest.TestCase):
                 "auth_app": {
                     "command": f"{sys.executable} {os.path.join(self.fixtures_dir, 'good_service.py')} {port}",
                     "env": {
-                        "AUTH_KEY": "${env:MY_TOKEN}",
+                        "AUTH_KEY": "${MY_TOKEN}",
                         "NORMAL": "public_val",
                     },
                     "probe": {"port": port},
@@ -219,6 +219,44 @@ class TestWebdevServicesLifecycle(unittest.TestCase):
             self.assertTrue(opened_handles[0].closed)
             # Clear mock state before tearDown serve_down
             services.save_services_state(self.temp_repo, {})
+
+    def test_service_env_preserved_and_masked(self):
+        with open(os.path.join(self.temp_repo, ".env"), "w", encoding="utf-8") as f:
+            f.write("API_TOKEN=top_secret_xyz\n")
+        raw_cfg = {
+            "services": {
+                "api": {
+                    "command": "python app.py",
+                    "env": {
+                        "TOKEN": "${API_TOKEN}",
+                        "LITERAL": "$${KEEP_ME}",
+                        "PLAIN": "ok",
+                    },
+                }
+            }
+        }
+        cfg = config.parse_webdev_config(raw_cfg, self.temp_repo)
+        self.assertEqual(cfg.services["api"].raw_env["TOKEN"], "${API_TOKEN}")
+        self.assertEqual(cfg.services["api"].raw_env["LITERAL"], "$${KEEP_ME}")
+        masked = config.mask_env_dict(cfg.services["api"].raw_env)
+        self.assertEqual(masked["TOKEN"], "***API_TOKEN***")
+        self.assertEqual(masked["LITERAL"], "$${KEEP_ME}")
+        self.assertEqual(masked["PLAIN"], "ok")
+
+    def test_service_command_interpolated(self):
+        with open(os.path.join(self.temp_repo, ".env"), "w", encoding="utf-8") as f:
+            f.write("SVC_PORT=8123\nSVC_DIR=backend\n")
+        raw_cfg = {
+            "services": {
+                "api": {
+                    "command": "python app.py --port ${SVC_PORT:-8000} --home $${HOME}",
+                    "cwd": "${SVC_DIR:-.}",
+                }
+            }
+        }
+        cfg = config.parse_webdev_config(raw_cfg, self.temp_repo)
+        self.assertEqual(cfg.services["api"].command, "python app.py --port 8123 --home ${HOME}")
+        self.assertEqual(cfg.services["api"].cwd, "backend")
 
 
 if __name__ == "__main__":

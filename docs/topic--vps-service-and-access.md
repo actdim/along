@@ -37,12 +37,12 @@ All run state is persisted outside git history in `.along/.daemon/`:
 Security policy and secrets MUST NEVER reside in git-tracked repository files. Along strictly splits configuration into two isolated layers (`scripts/alongkit/service_config.py`):
 
 1. **Layer 1 - Repository Operational Defaults (`.along/config.yaml` / `.along/config.json`)**:
-   - Permitted keys: `runtime`, `model`, `effort`, `roles.<role>.{runtime,model,effort}`, `concurrency`, `worktree`, `poll_interval`, `max_command_age`, `conflict_window` (plus `${env:...}` interpolation via `alongkit.envcfg`). Manage safely via `along config set --runtime <name>`.
+   - Permitted keys: `runtime`, `model`, `effort`, `roles.<role>.{runtime,model,effort}`, `concurrency`, `worktree`, `poll_interval`, `max_command_age`, `conflict_window` (plus Docker Compose `${...}` interpolation via `alongkit.envcfg`). Manage safely via `along config set --runtime <name>`.
    - Precedence: repo operational defaults override host-wide settings under `defaults:` / `service:` in `~/.along/config.yaml` (`host-config`) and explicit override files (`ALONG_SERVICE_CONFIG` / `--config`, `host-override`), while host `repos.<repo_key>` (`host-repo`) overrides repo defaults so a VPS operator can pin a repo runtime without modifying git-tracked files. Env vars (`ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT`) and explicit CLI/UI/API overrides rank highest.
    - Hard defense: security keys (`operators`, `cookie_secret`, `session_secret`, `bot_token`, `allowed_chats`, `allowed_users`, `chat_id`, `chat_ids`, `telegram_id`, `public_url`, `trusted_proxy`, `allow_insecure_bind`, `host`, `port`) found in repo-tracked files are **always ignored** and logged as warnings.
 
 2. **Layer 2 - Host-External Policy & Secrets (`~/.along/config.yaml`, `~/.along/.env`, or `--config <path>`)**:
-   - Template reference: copy `config/along-host-config.example.yaml` to `~/.along/config.yaml` (Linux/macOS) or `%USERPROFILE%\.along\config.yaml` (Windows) and apply restrictive permissions (`chmod 0600`). Secrets live exclusively in `~/.along/.env` and are referenced as `"${env:NAME}"` (literal secret values in `config.yaml` are refused). For host-wide operational defaults without editing YAML by hand, run `along config set --scope host --runtime <name>` (writes under `defaults:`).
+   - Template reference: copy `config/along-host-config.example.yaml` to `~/.along/config.yaml` (Linux/macOS) or `%USERPROFILE%\.along\config.yaml` (Windows) and apply restrictive permissions (`chmod 0600`). Secrets live exclusively in `~/.along/.env` and are referenced as `"${NAME}"` (literal secret values in `config.yaml` are refused). For host-wide operational defaults without editing YAML by hand, run `along config set --scope host --runtime <name>` (writes under `defaults:`).
    - Defines `service.operators` allowlist (strict immutable numeric `telegram_id` entries; Telegram group `chat_id` alone NEVER grants command access; feedback `feedback.transports.telegram.chat_id` is isolated from daemon `service.telegram.allowed_chats`), `service.telegram.bot_token`, `service.telegram.bot_username`, `service.cookie_secret`, `service.host` (default `127.0.0.1`), `service.port` (default `8787`), `service.public_url`, `service.trusted_proxy`, and per-repo overrides (`repos:`).
    - **Explicit runtime preflight**: Along no longer falls back to `claude-code` silently. `along serve` / `along daemon start` emits a `[Warning]` on startup if no runtime is resolved or its binary is missing (read-only Dashboard/KB/git routes and `run:`-only pipelines remain operational); `POST /api/runs` returns HTTP `422` when an issue or agent-stage pipeline run has an unset runtime or missing binary. Existing VPS installs migrating from implicit defaults can run `along config set --scope host --runtime claude-code`.
 
@@ -55,9 +55,9 @@ defaults:
 service:
   host: "127.0.0.1"
   port: 8787
-  cookie_secret: "${env:ALONG_SESSION_SECRET}"
+  cookie_secret: "${ALONG_SESSION_SECRET}"
   telegram:
-    bot_token: "${env:TELEGRAM_BOT_TOKEN}"
+    bot_token: "${TELEGRAM_BOT_TOKEN}"
     bot_username: "my_along_bot"
   operators:
     - name: "Primary Operator"

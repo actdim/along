@@ -4,15 +4,12 @@
 from __future__ import annotations
 
 import os
-import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from .. import envcfg, repo
 
 CONFIG_FILENAME = "webdev.yaml"
 ALONG_CONFIG_FILENAME = "along.yaml"
-
-ENV_REF_RE = re.compile(r"^\$\{env:([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}$")
 
 
 def load_env_file(repo_root: str) -> Dict[str, str]:
@@ -21,7 +18,7 @@ def load_env_file(repo_root: str) -> Dict[str, str]:
 
 
 def resolve_env_val(val: Any, env_dict: Mapping[str, str]) -> Tuple[Any, bool]:
-    """Resolve ${env:KEY} and ${env:KEY:-default} values against env_dict and os.environ.
+    """Resolve ${KEY} and Compose ${KEY...} expressions against env_dict and os.environ.
 
     Returns (resolved_value, is_secret).
     """
@@ -41,11 +38,11 @@ def mask_secret(key: str) -> str:
 
 
 def mask_env_dict(env_spec: Dict[str, Any]) -> Dict[str, str]:
-    """Return dictionary with ${env:KEY} or ${env:KEY:-default} values replaced by ***KEY***."""
+    """Return dictionary with Compose ${KEY...} references replaced by ***KEY***."""
     masked: Dict[str, str] = {}
     for k, v in env_spec.items():
         if isinstance(v, str) and envcfg.has_env_ref(v):
-            masked[k] = envcfg.ENV_VAR_RE.sub(lambda m: mask_secret(m.group(1)), v.strip())
+            masked[k] = envcfg.mask_env_refs(v.strip())
             continue
         masked[k] = str(v)
     return masked
@@ -94,23 +91,30 @@ class WebdevConfig:
         self.origins: List[str] = list(defaults.get("origins") or [])
 
 
+#: Paths preserved from Compose interpolation in webdev config (services.*.env stays raw for masking).
+WEBDEV_PRESERVE_PATHS: Tuple[Tuple[str, ...], ...] = (("services", "*", "env"),)
+
+
 def parse_webdev_config(
     data: Dict[str, Any],
     repo_root: str,
     env_dir: Optional[str] = None,
+    source: str = "webdev.yaml",
 ) -> WebdevConfig:
     """Validate and construct WebdevConfig from parsed YAML dictionary.
 
-    Interpolates ${env:VAR:-default} in defaults and service command/cwd/probe while
-    preserving services.*.env (ServiceConfig.raw_env) uninterpolated so secret
-    masking remains active until services.serve_up().
+    Interpolates Compose ${VAR...} expressions in defaults and service command/cwd/probe
+    (write $${VAR} for a literal shell variable) while preserving services.*.env
+    (ServiceConfig.raw_env) uninterpolated so secret masking remains active until
+    services.serve_up().
     """
     extra_dirs = (env_dir,) if env_dir else ()
     env_map = envcfg.load_env_vars(repo_root=repo_root, extra_dirs=extra_dirs)
     resolved_data = envcfg.interpolate_data(
         data,
         env_map,
-        preserve_paths=(("services", "*", "env"),),
+        preserve_paths=WEBDEV_PRESERVE_PATHS,
+        source=source,
     )
 
     services_dict: Dict[str, ServiceConfig] = {}
@@ -166,7 +170,7 @@ def load_config(repo_root: Optional[str] = None) -> WebdevConfig:
             with open(state_cfg, "r", encoding="utf-8") as handle:
                 parsed = yaml.load(handle) or {}
                 if isinstance(parsed, dict):
-                    return parse_webdev_config(parsed, root)
+                    return parse_webdev_config(parsed, root, source=state_cfg)
         except (OSError, ruamel.yaml.YAMLError):
             pass
 
@@ -176,7 +180,7 @@ def load_config(repo_root: Optional[str] = None) -> WebdevConfig:
             with open(along_yaml, "r", encoding="utf-8") as handle:
                 parsed = yaml.load(handle) or {}
                 if isinstance(parsed, dict) and "webdev" in parsed:
-                    return parse_webdev_config(parsed["webdev"], root)
+                    return parse_webdev_config(parsed["webdev"], root, source=along_yaml)
         except (OSError, ruamel.yaml.YAMLError):
             pass
 

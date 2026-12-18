@@ -72,7 +72,7 @@ class TestRunnerInferenceIntegration(unittest.TestCase):
             model="local",
             context=131072,
             apis=("openai-chat", "openai-responses", "anthropic-messages"),
-            api_key_env="LOCAL_KEY",
+            api_key_ref="${LOCAL_KEY}",
         )
 
     def tearDown(self) -> None:
@@ -150,7 +150,7 @@ class TestOpsAndOrchestratorInference(unittest.TestCase):
                 "      model: local",
                 "      context: 65536",
                 "      apis: [openai-chat, openai-responses, anthropic-messages]",
-                "      api_key_env: LOCAL_KEY",
+                '      api_key: "${LOCAL_KEY}"',
             ]) + "\n",
             newline="\n",
         )
@@ -276,7 +276,7 @@ class TestAcpProbeAndSkipHelper(unittest.TestCase):
                 "      model: local",
                 "      context: 65536",
                 "      apis: [openai-chat, openai-responses, anthropic-messages]",
-                "      api_key_env: LOCAL_KEY",
+                '      api_key: "${LOCAL_KEY}"',
             ]) + "\n",
             newline="\n",
         )

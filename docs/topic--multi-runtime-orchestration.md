@@ -182,9 +182,9 @@ along orchestrate pipeline webdev-verify --from-stage verify_browser --set out=s
 
 #### Unified `.env` Interpolation (`alongkit.envcfg`)
 
-`scripts/alongkit/envcfg.py` provides `${env:VAR}` and `${env:VAR:-default}` YAML interpolation across orchestration profiles, `stages:` pipelines, `.along/webdev.yaml`, and WebDev scenario YAMLs:
+`scripts/alongkit/envcfg.py` provides Docker Compose YAML interpolation (`${VAR}`, `${VAR:-default}`, `${VAR-default}`, `${VAR:?err}`, `${VAR?err}`, nested defaults, and `$$` for a literal `$`) across orchestration profiles, `stages:` pipelines, `.along/webdev.yaml`, and WebDev scenario YAMLs:
 - Precedence (highest to lowest): `os.environ` > closest config/scenario directory `.env` > `.along/.env` > `<repo_root>/.env`.
-- Bare `${foo}` expressions (such as JavaScript template literals) are left untouched, `services.*.raw_env` stays masked (`***KEY***`) until `serve_up()`, and child agent processes receive only allowlisted keys (`ENV_ALLOW`, `RUNTIME_ENV_ALLOW`, and explicit `env_passthrough`).
+- Bare `$VAR` and non-identifier `${...}` stay literal; legacy `${env:...}` is rejected with the rewritten Compose form. Preserved fields keep `${...}` verbatim: `stages[*].run`, `stages[*].command`, and `stages[*].prompt` in orchestration pipelines (`PIPELINE_PRESERVE_PATHS`); `services.*.env` in webdev config (`WEBDEV_PRESERVE_PATHS`, masked as `***KEY***` until `serve_up()`); and JS step fields (`eval`, `expr`, `wait_for.{js,expr,function}`) in webdev scenarios (`SCENARIO_PRESERVE_PATHS`). Prompt files loaded via `prompt_file` are interpolated; write `$${X}` for a literal. Child agent processes receive only allowlisted keys (`ENV_ALLOW`, `RUNTIME_ENV_ALLOW`, and explicit `env_passthrough`).
 
 #### Runner `effort`, `allow_adhoc`, `RunResult.text` & Windows Prompt Transport
 

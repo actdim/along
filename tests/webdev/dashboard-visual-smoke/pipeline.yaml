@@ -5,8 +5,8 @@ vars:
   skeleton_file: "testing/dashboard-visual-smoke/compiled-skeleton.yaml"
   out_scenario: "testing/dashboard-visual-smoke/scenario.yaml"
 defaults:
-  runtime: "${env:ALONG_PIPELINE_RUNTIME:-}"
-  model: "${env:ALONG_OPENCODE_MODEL}"
+  runtime: "${ALONG_PIPELINE_RUNTIME:-}"
+  model: "${ALONG_OPENCODE_MODEL}"
   timeout: 300
 stages:
   - id: compile-skeleton
@@ -26,7 +26,7 @@ stages:
       - Preserve `meta`, `services: [dashboard]`, `defaults`, and every check's `id`, `title`, `ac`, and `matrix`.
       - Populate non-empty `steps` for every check without using fixed sleep delays (use `wait_for` with
         `network_idle: true`, `js`, or `selector` + `state`).
-      - Target `${env:ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}` (or `http://127.0.0.1:8765/`).
+      - Target `${ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}` (or `http://127.0.0.1:8765/`).
       - Output ONLY valid YAML inside a single ```yaml fenced block.
     output_file: "{out_scenario}"
     extract: yaml

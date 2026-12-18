@@ -7,7 +7,7 @@ services:
 
 defaults:
   origins:
-    - "${env:ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}"
+    - "${ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}"
     - http://localhost:8765
   viewport: desktop-1440x900
   theme: light
@@ -22,7 +22,7 @@ checks:
       theme:
         - light
     steps:
-      - goto: "${env:ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}/"
+      - goto: "${ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}/"
       - wait_for:
           network_idle: true
           idle_ms: 300
@@ -127,7 +127,7 @@ checks:
       theme:
         - light
     steps:
-      - goto: "${env:ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}/"
+      - goto: "${ALONG_WEBDEV_BASE_URL:-http://127.0.0.1:8765}/"
       - wait_for:
           network_idle: true
           idle_ms: 300

@@ -219,6 +219,55 @@ class TestOrchestrationProfiles(unittest.TestCase):
                 self.assertEqual([s["id"] for s in resolved["stages"]], ["custom_only"])
                 self.assertEqual(resolved["stages"][0]["run"], "echo override.md")
 
+    def test_pipeline_run_preserves_shell_var(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipe = {
+                "name": "shell-var-pipe",
+                "stages": [
+                    {"id": "s1", "run": "echo ${HOME} && true"},
+                    {"id": "s2", "type": "run", "command": "echo ${USER}"},
+                ],
+            }
+            with mock.patch.dict(os.environ, {"HOME": "/fake-home", "USER": "fake-user"}):
+                resolved = orchestration_profiles.resolve_pipeline_config(pipe, repo_root=tmpdir)
+            self.assertEqual(resolved["stages"][0]["run"], "echo ${HOME} && true")
+            self.assertEqual(resolved["stages"][1]["command"], "echo ${USER}")
+
+    def test_pipeline_prompt_preserves_literal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipe = {
+                "name": "prompt-preserve-pipe",
+                "stages": [
+                    {"id": "s1", "prompt": "Keep literal ${API_KEY} and ${HOME}"},
+                ],
+            }
+            with mock.patch.dict(os.environ, {"API_KEY": "should-not-expand", "HOME": "/fake-home"}):
+                resolved = orchestration_profiles.resolve_pipeline_config(pipe, repo_root=tmpdir)
+            self.assertEqual(resolved["stages"][0]["prompt"], "Keep literal ${API_KEY} and ${HOME}")
+
+    def test_pipeline_runtime_interpolated(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with mock.patch.dict(os.environ, {"ALONG_PIPELINE_RUNTIME": "codex"}):
+                resolved = orchestration_profiles.resolve_pipeline_config("team-loop", repo_root=tmpdir)
+            self.assertEqual(resolved["defaults"]["runtime"], "codex")
+            self.assertEqual(resolved["stages"][0]["runtime"], "codex")
+
+    def test_prompt_file_compose_interpolation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            os.makedirs(os.path.join(tmpdir, ".along"), exist_ok=True)
+            prompt_path = os.path.join(tmpdir, "prompt.md")
+            with open(prompt_path, "w", encoding="utf-8") as fh:
+                fh.write("Target=${TARGET:-fallback} Lit=$${KEEP}")
+            pipe = {
+                "name": "prompt-file-pipe",
+                "defaults": {"runtime": "codex"},
+                "stages": [{"id": "s1", "prompt_file": "prompt.md"}],
+            }
+            with mock.patch.dict(os.environ, {"TARGET": "prod", "KEEP": "nope"}):
+                orch = orchestrator.PipelineOrchestrator(pipe, repo_root=tmpdir, dry_run=True)
+                brief, _ = orch._build_agent_brief(orch.config["stages"][0], tmpdir, None, 1)
+            self.assertEqual(brief.strip(), "Target=prod Lit=${KEEP}")
+
 
 if __name__ == "__main__":
     unittest.main()

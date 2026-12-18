@@ -46,6 +46,7 @@ bootstrap.ensure_deps()
 
 from alongkit.session import SESSION_ENV_VARS, session_key  # noqa: E402
 from alongkit.telemetry.redactor import Redactor  # noqa: E402
+from alongkit import envcfg as along_envcfg  # noqa: E402
 from alongkit import inference as along_inference  # noqa: E402
 
 PROTOCOL_VERSION = 1
@@ -582,7 +583,7 @@ def _codex_acp_config_toml(ep: along_inference.Endpoint, launch: along_inference
     key_env = (
         next(iter(launch.secret_refs.values()), None)
         or next(iter(launch.env), None)
-        or ep.api_key_env
+        or along_envcfg.extract_single_env_var(ep.api_key_ref or "")
         or along_inference.DEFAULT_CODEX_KEY_ENV
     )
     base_url = f"{ep.base_url.rstrip('/')}/v1"

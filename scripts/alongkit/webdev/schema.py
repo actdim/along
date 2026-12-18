@@ -14,6 +14,15 @@ import ruamel.yaml
 from .. import envcfg, repo
 from . import locators, steps
 
+#: JS-carrying scenario fields preserved from Compose interpolation (list indices ignored by envcfg).
+SCENARIO_PRESERVE_PATHS: Tuple[Tuple[str, ...], ...] = (
+    ("checks", "steps", "eval"),
+    ("checks", "steps", "expr"),
+    ("checks", "steps", "wait_for", "js"),
+    ("checks", "steps", "wait_for", "expr"),
+    ("checks", "steps", "wait_for", "function"),
+)
+
 SCENARIO_JSON_SCHEMA: Dict[str, Any] = {
     "$schema": "http://json-schema.org/draft-07/schema#",
     "title": "Along WebDev Scenario",
@@ -157,16 +166,18 @@ def load_scenario(
 ) -> Dict[str, Any]:
     """Load scenario from file path, content string, or dict (supporting YAML and JSON).
 
-    Resolves ${env:VAR} and ${env:VAR:-default} expressions using os.environ,
+    Resolves Compose ${VAR...} expressions using os.environ,
     scenario directory .env, <repo_root>/.along/.env, and <repo_root>/.env before
-    schema validation while leaving JS ${...} template literals untouched.
+    schema validation while preserving JS-carrying step fields via SCENARIO_PRESERVE_PATHS.
     """
     effective_env_dir = env_dir
+    source_label = "<scenario>"
     if isinstance(path_or_content, dict):
         data = copy.deepcopy(path_or_content)
     else:
         raw_text = path_or_content
         if isinstance(path_or_content, str) and os.path.isfile(path_or_content):
+            source_label = path_or_content
             if not effective_env_dir:
                 effective_env_dir = os.path.dirname(os.path.abspath(path_or_content))
             with open(path_or_content, "r", encoding="utf-8") as handle:
@@ -184,7 +195,12 @@ def load_scenario(
             effective_root = repo.find_repo_root(effective_env_dir)
         extra_dirs = (effective_env_dir,) if effective_env_dir else ()
         env_map = envcfg.load_env_vars(repo_root=effective_root, extra_dirs=extra_dirs)
-        data = envcfg.interpolate_data(data, env_map)
+        data = envcfg.interpolate_data(
+            data,
+            env_map,
+            preserve_paths=SCENARIO_PRESERVE_PATHS,
+            source=source_label,
+        )
 
     ok, errors = validate_scenario_dict(data, strict=strict)
     if not ok:
@@ -239,7 +255,12 @@ def handle_validate_cli(args: argparse.Namespace) -> int:
     if isinstance(data, dict):
         env_dir = os.path.dirname(os.path.abspath(resolved_path))
         env_map = envcfg.load_env_vars(repo_root=repo_root, extra_dirs=(env_dir,))
-        data = envcfg.interpolate_data(data, env_map)
+        data = envcfg.interpolate_data(
+            data,
+            env_map,
+            preserve_paths=SCENARIO_PRESERVE_PATHS,
+            source=raw_target,
+        )
 
     ok, errors = validate_scenario_dict(data, strict=strict_mode)
     checks_count = len(data.get("checks") or []) if isinstance(data, dict) and isinstance(data.get("checks"), list) else 0

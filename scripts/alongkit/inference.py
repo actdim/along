@@ -3,8 +3,8 @@
 alongkit.inference - Host local inference endpoint resolution, readiness, and runtime launch wiring.
 
 Reads endpoint descriptors from `~/.along/config.yaml` (`inference:`), resolves secrets only
-from `api_key_env` against process environment or `~/.along/.env`, checks or starts servers
-idempotently via opaque `ensure` argv commands, and builds non-guessing runtime launch
+from `api_key` Compose references against process environment or `~/.along/.env`, checks or starts
+servers idempotently via opaque `ensure` argv commands, and builds non-guessing runtime launch
 environments/arguments per wire API.
 """
 
@@ -19,12 +19,13 @@ if __name__ == "__main__":
 
 from dataclasses import dataclass, field, replace
 import json
+import re
 import time
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 import urllib.error
 import urllib.request
 
-from . import hostconfig, proc, service_config
+from . import envcfg, hostconfig, proc, service_config
 from .exceptions import AlongError
 from .telemetry.redactor import Redactor
 
@@ -76,7 +77,7 @@ class Endpoint:
     model: str
     context: int
     apis: Tuple[str, ...]
-    api_key_env: Optional[str] = None
+    api_key_ref: Optional[str] = None
     health_path: str = DEFAULT_HEALTH_PATH
     ensure: Tuple[str, ...] = ()
     ensure_timeout: float = DEFAULT_ENSURE_TIMEOUT
@@ -133,7 +134,19 @@ def redact_secrets_in_text(text: str, secrets: Iterable[str] = ()) -> str:
     return scrub_literal_secrets(Redactor().sanitize_text(text or ""), secrets)
 
 
-def _endpoint_from_raw(name: str, raw_ep: Mapping[str, Any], source_path: Optional[str]) -> Endpoint:
+def generated_key_env_name(endpoint_name: str) -> str:
+    """Derive deterministic env var name for composite/defaulted inference api_key expressions."""
+    sanitized = re.sub(r"[^A-Z0-9]", "_", (endpoint_name or "").upper())
+    return f"ALONG_INFERENCE_KEY_{sanitized}"
+
+
+def _endpoint_from_raw(
+    name: str,
+    raw_ep: Mapping[str, Any],
+    source_path: Optional[str],
+    *,
+    raw_api_key_ref: Optional[Any] = None,
+) -> Endpoint:
     health_path = str(raw_ep.get("health_path") or DEFAULT_HEALTH_PATH).strip() or DEFAULT_HEALTH_PATH
     if not health_path.startswith("/"):
         health_path = "/" + health_path
@@ -141,8 +154,8 @@ def _endpoint_from_raw(name: str, raw_ep: Mapping[str, Any], source_path: Option
     ensure_tuple = tuple(str(a) for a in raw_ensure) if isinstance(raw_ensure, Sequence) and not isinstance(raw_ensure, (str, bytes)) else ()
     raw_timeout = raw_ep.get("ensure_timeout")
     ensure_timeout = float(raw_timeout) if raw_timeout is not None else DEFAULT_ENSURE_TIMEOUT
-    raw_key_env = raw_ep.get("api_key_env")
-    api_key_env = str(raw_key_env).strip() if isinstance(raw_key_env, str) and raw_key_env.strip() else None
+    candidate_key = raw_api_key_ref if raw_api_key_ref is not None else raw_ep.get("api_key")
+    api_key_ref = str(candidate_key).strip() if isinstance(candidate_key, str) and candidate_key.strip() else None
     raw_profile = raw_ep.get("profile")
     profile = str(raw_profile).strip() if isinstance(raw_profile, str) and raw_profile.strip() else None
     return Endpoint(
@@ -151,7 +164,7 @@ def _endpoint_from_raw(name: str, raw_ep: Mapping[str, Any], source_path: Option
         model=str(raw_ep["model"]).strip(),
         context=int(raw_ep["context"]),
         apis=tuple(str(a).strip() for a in raw_ep["apis"]),
-        api_key_env=api_key_env,
+        api_key_ref=api_key_ref,
         health_path=health_path,
         ensure=ensure_tuple,
         ensure_timeout=ensure_timeout,
@@ -182,10 +195,20 @@ def load_endpoints(
             f"Invalid inference configuration in {_host_source_label(cfg)}: {'; '.join(errors)}"
         )
     raw_eps = raw_inf.get("endpoints") or {}
-    return {
-        str(name): _endpoint_from_raw(str(name), ep, cfg.path)
-        for name, ep in raw_eps.items()
-    }
+    raw_inf_uninterp = cfg.inference_raw if isinstance(cfg.inference_raw, Mapping) else {}
+    raw_eps_uninterp = raw_inf_uninterp.get("endpoints") if isinstance(raw_inf_uninterp.get("endpoints"), Mapping) else {}
+    endpoints_out: Dict[str, Endpoint] = {}
+    for name, ep in raw_eps.items():
+        s_name = str(name)
+        orig_ep = raw_eps_uninterp.get(s_name)
+        orig_key = orig_ep.get("api_key") if isinstance(orig_ep, Mapping) else None
+        endpoints_out[s_name] = _endpoint_from_raw(
+            s_name,
+            ep,
+            cfg.path,
+            raw_api_key_ref=orig_key,
+        )
+    return endpoints_out
 
 
 def resolve(
@@ -266,10 +289,18 @@ def _apply_ensure_overrides(endpoint: Endpoint, stdout_text: str) -> Endpoint:
 
 def _collect_known_secrets(endpoint: Endpoint, env_map: Mapping[str, str], extra: Sequence[str] = ()) -> Tuple[str, ...]:
     vals: List[str] = [s for s in extra if s]
-    if endpoint.api_key_env:
-        val = env_map.get(endpoint.api_key_env)
-        if val:
-            vals.append(val)
+    if endpoint.api_key_ref:
+        try:
+            val = envcfg.resolve_env_string(
+                endpoint.api_key_ref,
+                env_map,
+                key_path=f"inference.endpoints.{endpoint.name}.api_key",
+                source=endpoint.source_path or "",
+            )
+            if val:
+                vals.append(val)
+        except envcfg.EnvInterpolationError:
+            pass
     return tuple(vals)
 
 
@@ -329,10 +360,18 @@ def resolve_endpoint_key(
     env_map: Mapping[str, str],
 ) -> Tuple[str, str, bool]:
     """Return `(key_value, source_var_name, is_secret)` for `endpoint`."""
-    if endpoint.api_key_env:
-        val = env_map.get(endpoint.api_key_env)
+    if endpoint.api_key_ref:
+        val = envcfg.resolve_env_string(
+            endpoint.api_key_ref,
+            env_map,
+            key_path=f"inference.endpoints.{endpoint.name}.api_key",
+            source=endpoint.source_path or "~/.along/config.yaml",
+        )
         if val is not None and val != "":
-            return val, endpoint.api_key_env, True
+            single_var = envcfg.extract_single_env_var(endpoint.api_key_ref)
+            if single_var:
+                return val, single_var, True
+            return val, generated_key_env_name(endpoint.name), True
     return NON_SECRET_PLACEHOLDER_KEY, DEFAULT_CODEX_KEY_ENV, False
 
 
@@ -470,6 +509,7 @@ __all__ = [
     "VALID_APIS",
     "canonical_runtime_name",
     "ensure",
+    "generated_key_env_name",
     "health",
     "load_endpoints",
     "redact_secrets_in_text",

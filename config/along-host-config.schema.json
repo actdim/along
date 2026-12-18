@@ -178,9 +178,9 @@
                     "enum": ["openai-chat", "openai-responses", "anthropic-messages"]
                   }
                 },
-                "api_key_env": {
+                "api_key": {
                   "type": "string",
-                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  "description": "Optional API key expressed as a Docker Compose env reference (for example '${LLAMA_LOCAL_API_KEY}')."
                 },
                 "health_path": { "type": "string", "pattern": "^/" },
                 "ensure": {

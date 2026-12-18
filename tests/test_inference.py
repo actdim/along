@@ -260,7 +260,7 @@ class TestInferenceEnsure(unittest.TestCase):
                     model="m",
                     context=1024,
                     apis=("openai-chat",),
-                    api_key_env="LOCAL_KEY",
+                    api_key_ref="${LOCAL_KEY}",
                     ensure=(sys.executable, fail_script),
                     ensure_timeout=10.0,
                 ),
@@ -288,14 +288,19 @@ class TestInferenceEnsure(unittest.TestCase):
 
 
 class TestInferenceRuntimeLaunch(unittest.TestCase):
-    def _ep(self, apis=("openai-chat", "openai-responses", "anthropic-messages"), api_key_env="LOCAL_KEY"):
+    def _ep(
+        self,
+        apis=("openai-chat", "openai-responses", "anthropic-messages"),
+        api_key_ref="${LOCAL_KEY}",
+        name="local",
+    ):
         return inference.Endpoint(
-            name="local",
+            name=name,
             base_url="http://127.0.0.1:8080",
             model="local",
             context=131072,
             apis=apis,
-            api_key_env=api_key_env,
+            api_key_ref=api_key_ref,
             profile="qwen35-9b",
         )
 
@@ -327,7 +332,7 @@ class TestInferenceRuntimeLaunch(unittest.TestCase):
         self.assertIn("model_context_window=131072", launch.args)
         self.assertNotIn(sentinel, repr(launch))
 
-        ep_nokey = self._ep(api_key_env=None)
+        ep_nokey = self._ep(api_key_ref=None)
         launch_nokey = inference.runtime_launch("codex", ep_nokey, {})
         self.assertEqual(launch_nokey.secret_env, {})
         self.assertEqual(launch_nokey.env[inference.DEFAULT_CODEX_KEY_ENV], inference.NON_SECRET_PLACEHOLDER_KEY)
@@ -362,6 +367,43 @@ class TestInferenceRuntimeLaunch(unittest.TestCase):
         with self.assertRaises(inference.InferenceUnsupported) as x_ctx:
             inference.runtime_launch("codex", chat_only, {})
         self.assertIn("openai-responses", str(x_ctx.exception))
+
+    def test_resolve_key_single_ref(self) -> None:
+        ep = self._ep(api_key_ref="${K}")
+        self.assertEqual(inference.resolve_endpoint_key(ep, {"K": "v"}), ("v", "K", True))
+
+    def test_resolve_key_composite_uses_generated_var(self) -> None:
+        ep = self._ep(api_key_ref="${A:-${B}}", name="local-gpu")
+        self.assertEqual(
+            inference.resolve_endpoint_key(ep, {"B": "v"}),
+            ("v", "ALONG_INFERENCE_KEY_LOCAL_GPU", True),
+        )
+
+    def test_resolve_key_empty_is_placeholder(self) -> None:
+        ep = self._ep(api_key_ref="${MISSING}")
+        self.assertEqual(
+            inference.resolve_endpoint_key(ep, {}),
+            (inference.NON_SECRET_PLACEHOLDER_KEY, inference.DEFAULT_CODEX_KEY_ENV, False),
+        )
+
+    def test_codex_and_opencode_never_get_value(self) -> None:
+        sentinel = "super-secret-value-never-inline-987"
+        ep_single = self._ep(api_key_ref="${K}")
+        ep_comp = self._ep(api_key_ref="${A:-${B}}", name="local-gpu")
+        for ep, env_map, expected_var in (
+            (ep_single, {"K": sentinel}, "K"),
+            (ep_comp, {"B": sentinel}, "ALONG_INFERENCE_KEY_LOCAL_GPU"),
+        ):
+            codex_launch = inference.runtime_launch("codex", ep, env_map)
+            self.assertNotIn(sentinel, " ".join(codex_launch.args))
+            self.assertIn(f"model_providers.along-local.env_key={expected_var}", codex_launch.args)
+            self.assertEqual(codex_launch.secret_env, {expected_var: sentinel})
+
+            oc_launch = inference.runtime_launch("opencode", ep, env_map)
+            oc_content = oc_launch.env["OPENCODE_CONFIG_CONTENT"]
+            self.assertNotIn(sentinel, oc_content)
+            self.assertIn(f"{{env:{expected_var}}}", oc_content)
+            self.assertEqual(oc_launch.secret_env, {expected_var: sentinel})
 
 
 if __name__ == "__main__":

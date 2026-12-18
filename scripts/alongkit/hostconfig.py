@@ -3,7 +3,7 @@
 
 Manages `~/.along/config.yaml` (resolved via `service_config.resolve_global_dir()` so
 `ALONG_HOME` is honoured), keeping secrets strictly out of YAML in `~/.along/.env` or the
-process environment via `${env:...}` references and `*_env` variable names.
+process environment via Docker Compose `${...}` references.
 """
 
 from __future__ import annotations
@@ -52,10 +52,9 @@ SECRET_EXACT_KEYS: frozenset[str] = frozenset({
     "session_secret",
 })
 SECRET_SUFFIXES: Tuple[str, ...] = ("token", "secret", "password", "api_key")
-ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 EXAMPLE_TEMPLATE: str = """# ~/.along/config.yaml - host settings for Along.
-# Secrets never go here: put them in ~/.along/.env and reference them as "${env:NAME}".
+# Secrets never go here: put them in ~/.along/.env and reference them as "${NAME}".
 version: 1
 
 telemetry:
@@ -66,7 +65,7 @@ feedback:                      # along-feedback transports
   default_transport: file
   transports:
     file: { enabled: true, export_dir: ~/.along/diagnostics/export }
-    telegram: { enabled: false, bot_token: "${env:TELEGRAM_BOT_TOKEN:-}", chat_id: "" }
+    telegram: { enabled: false, bot_token: "${TELEGRAM_BOT_TOKEN:-}", chat_id: "" }
     webhook: { enabled: false, url: "", headers: { Content-Type: application/json } }
 
 context_roots: []              # [{workspace: <dir>, root: <dir holding .along/>}]
@@ -90,10 +89,10 @@ service:                       # along daemon / dashboard service
   # Set public_url to your HTTPS origin to enable Telegram Login Widget alongside Bot-challenge
   public_url: ""
   # Signed session cookie secret (stored in ~/.along/.env)
-  cookie_secret: "${env:ALONG_SESSION_SECRET:-}"
+  cookie_secret: "${ALONG_SESSION_SECRET:-}"
   telegram:
-    bot_token: "${env:TELEGRAM_BOT_TOKEN:-}"
-    bot_username: "${env:ALONG_TELEGRAM_BOT_USERNAME:-}"
+    bot_token: "${TELEGRAM_BOT_TOKEN:-}"
+    bot_username: "${ALONG_TELEGRAM_BOT_USERNAME:-}"
     # Optional room/group restriction. When set alongside operators, BOTH chat_id and user_id must match.
     allowed_chats: []
   # operators:
@@ -110,7 +109,7 @@ repos: {}                      # per-repo host overrides: <full path | dir basen
 #       model: local
 #       context: 131072
 #       apis: [openai-chat, openai-responses, anthropic-messages]
-#       api_key_env: LLAMA_LOCAL_API_KEY
+#       api_key: "${LLAMA_LOCAL_API_KEY}"
 #       health_path: /health
 #       ensure: ["llama-ensure", "qwen35-9b"]
 #       ensure_timeout: 300
@@ -209,11 +208,12 @@ class HostConfig:
     warnings: Tuple[str, ...]
     source: Literal["yaml", "legacy-json", "absent"]
     containment: Dict[str, Any] = field(default_factory=dict)
+    inference_raw: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class MigrationResult:
-    """Result of migrating legacy `~/.along/config.json` into `~/.along/config.yaml`."""
+    """Result of migrating legacy `~/.along/config.json` or legacy env refs in `~/.along/config.yaml`."""
 
     status: Literal["none", "migrated", "stale-json"]
     yaml_path: Optional[str]
@@ -221,6 +221,7 @@ class MigrationResult:
     moved_env_vars: Tuple[str, ...]
     legacy_keys: Tuple[str, ...]
     warnings: Tuple[str, ...]
+    rewritten_keys: Tuple[str, ...] = ()
 
 
 def _to_plain(obj: Any) -> Any:
@@ -247,11 +248,14 @@ def _deep_merge_dicts(base: Mapping[str, Any], override: Mapping[str, Any]) -> D
 
 def _is_secret_key(key: str) -> bool:
     low = key.strip().lower()
-    if not low or low.endswith("_env"):
+    if not low:
         return False
-    if low in SECRET_EXACT_KEYS:
-        return True
-    return any(low.endswith(sfx) for sfx in SECRET_SUFFIXES)
+    # Check both exact key and base name without trailing '_env' so '*_api_key_env' cannot bypass the guard.
+    candidates = (low, low[:-4]) if low.endswith("_env") and len(low) > 4 else (low,)
+    for cand in candidates:
+        if cand in SECRET_EXACT_KEYS or any(cand.endswith(sfx) for sfx in SECRET_SUFFIXES):
+            return True
+    return False
 
 
 def check_secrets(raw: Any, prefix: str = "") -> List[str]:
@@ -275,26 +279,6 @@ def check_secrets(raw: Any, prefix: str = "") -> List[str]:
         for idx, item in enumerate(raw):
             found.extend(check_secrets(item, prefix=f"{prefix}[{idx}]" if prefix else f"[{idx}]"))
     return found
-
-
-def check_env_var_names(raw: Any, prefix: str = "") -> List[Tuple[str, Any]]:
-    """Return `(dotted_path, value)` pairs for `*_env` keys whose value is not a valid env var name."""
-    bad: List[Tuple[str, Any]] = []
-    if isinstance(raw, Mapping):
-        for raw_key, val in raw.items():
-            key = str(raw_key).strip()
-            dotted = f"{prefix}.{key}" if prefix else key
-            if key.lower().endswith("_env"):
-                if val is None or (isinstance(val, str) and not val.strip()):
-                    continue
-                if not isinstance(val, str) or not ENV_VAR_NAME_RE.match(val.strip()):
-                    bad.append((dotted, val))
-                continue
-            bad.extend(check_env_var_names(val, prefix=dotted))
-    elif isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
-        for idx, item in enumerate(raw):
-            bad.extend(check_env_var_names(item, prefix=f"{prefix}[{idx}]" if prefix else f"[{idx}]"))
-    return bad
 
 
 def _is_int(value: Any) -> bool:
@@ -559,6 +543,17 @@ def _validate_inference_endpoint(name: str, ep: Any, errors: List[str]) -> None:
                     f"{prefix}.apis[{idx}] must be one of {list(INFERENCE_APIS)}, got {item!r}."
                 )
 
+    if "api_key_env" in ep:
+        legacy_val = ep.get("api_key_env")
+        val_str = legacy_val.strip() if isinstance(legacy_val, str) and legacy_val.strip() else "<NAME>"
+        errors.append(
+            f"{prefix}.api_key_env was replaced by 'api_key: \"${{{val_str}}}\"'."
+        )
+
+    if "api_key" in ep and ep["api_key"] is not None:
+        if not isinstance(ep["api_key"], str):
+            errors.append(f"{prefix}.api_key must be a string (such as '${{LLAMA_LOCAL_API_KEY}}').")
+
     if "health_path" in ep and ep["health_path"] is not None:
         hp = ep["health_path"]
         if not isinstance(hp, str) or not hp.startswith("/"):
@@ -639,11 +634,6 @@ def validate_host_config(raw: Any) -> List[str]:
     _validate_repos(raw.get("repos"), errors)
     _validate_mapping_section(raw.get("legacy"), "legacy", errors)
     _validate_inference(raw.get("inference"), errors)
-
-    for dotted, bad_val in check_env_var_names(raw):
-        errors.append(
-            f"{dotted} must be a valid environment variable name matching ^[A-Za-z_][A-Za-z0-9_]*$, got {bad_val!r}."
-        )
     return errors
 
 
@@ -651,15 +641,7 @@ def _format_secret_error(paths: Sequence[str]) -> str:
     joined = ", ".join(paths)
     return (
         f"Literal secret value refused in host config for key(s): {joined}. "
-        'Store secrets in ~/.along/.env and reference them as "${env:NAME}".'
-    )
-
-
-def _format_env_name_error(bad_items: Sequence[Tuple[str, Any]]) -> str:
-    details = ", ".join(f"{p}={v!r}" for p, v in bad_items)
-    return (
-        f"Invalid *_env variable name in host config ({details}); "
-        "expected an environment variable name matching ^[A-Za-z_][A-Za-z0-9_]*$."
+        'Store secrets in ~/.along/.env and reference them as "${NAME}".'
     )
 
 
@@ -913,11 +895,165 @@ def _fallback_env_name(dotted_path: str, taken: Mapping[str, str], existing_env:
     return cand
 
 
+_LEGACY_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _rewrite_yaml_legacy_env(doc: Any, ruamel_yaml: Any) -> Tuple[List[str], List[str]]:
+    """Rewrite legacy '${env:...}' refs and 'inference.endpoints.<name>.api_key_env' in-place.
+
+    Preserves ruamel round-trip comments and key ordering. Returns (rewritten_keys, warnings).
+    """
+    dq = ruamel_yaml.scalarstring.DoubleQuotedScalarString
+    rewritten: List[str] = []
+    warnings: List[str] = []
+
+    def _walk(node: Any, prefix: str, in_endpoint: bool = False) -> None:
+        if isinstance(node, Mapping):
+            keys = list(node.keys())
+            for k in keys:
+                ks = str(k)
+                dotted = f"{prefix}.{ks}" if prefix else ks
+                if in_endpoint and ks == "api_key_env":
+                    raw_val = node[k]
+                    if raw_val is None or (isinstance(raw_val, str) and not raw_val.strip()):
+                        del node[k]
+                        rewritten.append(f"{dotted} (removed empty)")
+                        continue
+                    if not isinstance(raw_val, str) or not _LEGACY_ENV_NAME_RE.match(raw_val.strip()):
+                        warnings.append(
+                            f"Cannot auto-rewrite '{dotted}' ({raw_val!r}) to 'api_key': "
+                            "expected an environment variable name."
+                        )
+                        continue
+                    var_name = raw_val.strip()
+                    if "api_key" in node and str(node["api_key"] or "").strip():
+                        del node[k]
+                        warnings.append(
+                            f"Removed legacy '{dotted}' because 'api_key' is already set at '{prefix}.api_key'."
+                        )
+                        rewritten.append(f"{dotted} (dropped; api_key already set)")
+                        continue
+                    idx = list(node.keys()).index(k)
+                    del node[k]
+                    new_val = dq(f"${{{var_name}}}")
+                    if hasattr(node, "insert"):
+                        node.insert(idx, "api_key", new_val)
+                    else:
+                        node["api_key"] = new_val
+                    rewritten.append(f"{dotted} -> {prefix}.api_key")
+                    continue
+                val = node[k]
+                if isinstance(val, str):
+                    new_str, changes = envcfg.rewrite_legacy_env_string(val)
+                    if changes:
+                        node[k] = dq(new_str) if type(val).__name__ == "DoubleQuotedScalarString" else new_str
+                        rewritten.append(dotted)
+                else:
+                    child_is_ep = prefix == "inference.endpoints"
+                    _walk(val, dotted, in_endpoint=child_is_ep)
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                item_path = f"{prefix}[{idx}]" if prefix else f"[{idx}]"
+                if isinstance(item, str):
+                    new_str, changes = envcfg.rewrite_legacy_env_string(item)
+                    if changes:
+                        node[idx] = dq(new_str) if type(item).__name__ == "DoubleQuotedScalarString" else new_str
+                        rewritten.append(item_path)
+                else:
+                    _walk(item, item_path, in_endpoint=False)
+
+    _walk(doc, "", in_endpoint=False)
+    return rewritten, warnings
+
+
+def _migrate_existing_yaml_env_refs(
+    yaml_path: str,
+    resolved_global: str,
+    now: Optional[datetime],
+) -> MigrationResult:
+    """In-place backup-backed rewrite of legacy '${env:...}' and 'api_key_env' in config.yaml."""
+    with open(yaml_path, "rb") as handle:
+        raw_bytes = handle.read()
+    try:
+        raw_text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise HostConfigError(f"Failed to decode YAML host config: {exc}", path=yaml_path) from exc
+
+    if "${env:" not in raw_text and "api_key_env" not in raw_text:
+        return MigrationResult(
+            status="none",
+            yaml_path=yaml_path,
+            backup_path=None,
+            moved_env_vars=(),
+            legacy_keys=(),
+            warnings=(),
+            rewritten_keys=(),
+        )
+
+    ruamel_yaml = bootstrap.require("ruamel.yaml")
+    yaml = ruamel_yaml.YAML(typ="rt")
+    yaml.preserve_quotes = True
+    try:
+        doc = yaml.load(raw_text) if raw_text.strip() else None
+    except ruamel_yaml.YAMLError:
+        return MigrationResult(
+            status="none",
+            yaml_path=yaml_path,
+            backup_path=None,
+            moved_env_vars=(),
+            legacy_keys=(),
+            warnings=(),
+            rewritten_keys=(),
+        )
+
+    if not isinstance(doc, Mapping):
+        return MigrationResult(
+            status="none",
+            yaml_path=yaml_path,
+            backup_path=None,
+            moved_env_vars=(),
+            legacy_keys=(),
+            warnings=(),
+            rewritten_keys=(),
+        )
+
+    rewritten, warnings = _rewrite_yaml_legacy_env(doc, ruamel_yaml)
+    if not rewritten:
+        return MigrationResult(
+            status="none",
+            yaml_path=yaml_path,
+            backup_path=None,
+            moved_env_vars=(),
+            legacy_keys=(),
+            warnings=tuple(warnings),
+            rewritten_keys=(),
+        )
+
+    ts = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup_path = os.path.join(resolved_global, ".migration-backup", ts, HOST_CONFIG_NAME)
+    _write_bytes_atomic(backup_path, raw_bytes)
+
+    buf = io.StringIO()
+    yaml.dump(doc, buf)
+    textio.write_text(yaml_path, buf.getvalue(), atomic=True, newline="\n")
+    clear_cache()
+
+    return MigrationResult(
+        status="migrated",
+        yaml_path=yaml_path,
+        backup_path=backup_path,
+        moved_env_vars=(),
+        legacy_keys=(),
+        warnings=tuple(warnings),
+        rewritten_keys=tuple(rewritten),
+    )
+
+
 def _extract_legacy_secrets_to_env(
     mapped: Dict[str, Any],
     env_path: str,
 ) -> Tuple[List[str], List[Tuple[str, str]], List[str]]:
-    """Replace literal secrets in `mapped` with `${env:NAME}` references, returning new `.env` entries."""
+    """Replace literal secrets in `mapped` with Docker Compose '${NAME}' references, returning new `.env` entries."""
     existing_env = envcfg.parse_env_file(env_path)
     moved_vars: List[str] = []
     new_assignments: Dict[str, str] = {}
@@ -946,7 +1082,7 @@ def _extract_legacy_secrets_to_env(
                             warned_existing.add(chosen)
                             warnings.append(
                                 f"Environment variable '{chosen}' is already defined in '{env_path}'; "
-                                f"keeping existing value and referencing '${{env:{chosen}}}' for '{dotted}'."
+                                f"keeping existing value and referencing '${{{chosen}}}' for '{dotted}'."
                             )
                     elif preferred in new_assignments and new_assignments[preferred] != secret_val:
                         chosen = _fallback_env_name(dotted, new_assignments, existing_env, secret_val)
@@ -958,7 +1094,7 @@ def _extract_legacy_secrets_to_env(
                             new_assignments[chosen] = secret_val
                             moved_vars.append(chosen)
 
-                    node[k] = f"${{env:{chosen}}}"
+                    node[k] = f"${{{chosen}}}"
                 else:
                     _walk(v, dotted)
         elif isinstance(node, list):
@@ -976,7 +1112,7 @@ def migrate_legacy_json(
     environ: Optional[Mapping[str, str]] = None,
     now: Optional[datetime] = None,
 ) -> MigrationResult:
-    """Migrate `~/.along/config.json` -> `~/.along/config.yaml` with backup and `.env` secret extraction."""
+    """Migrate `~/.along/config.json` -> `~/.along/config.yaml` and rewrite legacy env refs in YAML."""
     from . import service_config
 
     resolved_global = service_config.resolve_global_dir(environ=environ, global_dir=global_dir)
@@ -994,9 +1130,11 @@ def migrate_legacy_json(
     yaml_path = os.path.join(resolved_global, HOST_CONFIG_NAME)
 
     if not os.path.isfile(json_path):
+        if os.path.isfile(yaml_path):
+            return _migrate_existing_yaml_env_refs(yaml_path, resolved_global, now)
         return MigrationResult(
             status="none",
-            yaml_path=yaml_path if os.path.isfile(yaml_path) else None,
+            yaml_path=None,
             backup_path=None,
             moved_env_vars=(),
             legacy_keys=(),
@@ -1051,6 +1189,24 @@ def migrate_legacy_json(
     ruamel_yaml = bootstrap.require("ruamel.yaml")
     yaml = ruamel_yaml.YAML(typ="rt")
     yaml.preserve_quotes = True
+    dq = ruamel_yaml.scalarstring.DoubleQuotedScalarString
+
+    def _quote_env_refs(node: Any) -> None:
+        if isinstance(node, dict):
+            for k in list(node.keys()):
+                v = node[k]
+                if isinstance(v, str) and envcfg.has_env_ref(v):
+                    node[k] = dq(v)
+                else:
+                    _quote_env_refs(v)
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                if isinstance(item, str) and envcfg.has_env_ref(item):
+                    node[idx] = dq(item)
+                else:
+                    _quote_env_refs(item)
+
+    _quote_env_refs(mapped)
     buf = io.StringIO()
     yaml.dump(mapped, buf)
     header = _example_header_comments()
@@ -1094,6 +1250,7 @@ def load_host_config(
             warnings=(),
             source="absent",
             containment=merged_absent["containment"],
+            inference_raw={},
         )
 
     warnings: List[str] = []
@@ -1123,7 +1280,8 @@ def load_host_config(
                 global_dir=resolved_global,
                 environ=environ,
             )
-            interpolated = envcfg.interpolate_data(_coerce_empty_sections(mapped), env_map)
+            coerced_json = _coerce_empty_sections(mapped)
+            interpolated = envcfg.interpolate_data(coerced_json, env_map, preserve_paths=(), source=json_path)
             merged = _deep_merge_dicts(DEFAULTS, interpolated)
             return HostConfig(
                 path=json_path,
@@ -1138,6 +1296,7 @@ def load_host_config(
                 warnings=tuple(warnings),
                 source="legacy-json",
                 containment=merged["containment"],
+                inference_raw=copy.deepcopy(coerced_json.get("inference") or {}),
             )
 
         merged_absent = copy.deepcopy(DEFAULTS)
@@ -1154,6 +1313,7 @@ def load_host_config(
             warnings=tuple(warnings),
             source="absent",
             containment=merged_absent["containment"],
+            inference_raw={},
         )
 
     if not migrate and os.path.isfile(json_path):
@@ -1170,10 +1330,6 @@ def load_host_config(
     if secret_paths:
         raise HostConfigError(_format_secret_error(secret_paths), path=yaml_path)
 
-    bad_env_names = check_env_var_names(raw_plain)
-    if bad_env_names:
-        raise HostConfigError(_format_env_name_error(bad_env_names), path=yaml_path)
-
     for top_key in raw_plain:
         if top_key not in ALLOWED_TOP_LEVEL_KEYS:
             warnings.append(f"Unknown top-level key '{top_key}' in '{yaml_path}'; keeping and ignoring.")
@@ -1184,7 +1340,7 @@ def load_host_config(
         environ=environ,
     )
     cleaned = _coerce_empty_sections(raw_plain)
-    interpolated = envcfg.interpolate_data(cleaned, env_map)
+    interpolated = envcfg.interpolate_data(cleaned, env_map, preserve_paths=(), source=yaml_path)
     merged = _deep_merge_dicts(DEFAULTS, interpolated)
 
     return HostConfig(
@@ -1200,6 +1356,7 @@ def load_host_config(
         warnings=tuple(warnings),
         source="yaml",
         containment=merged["containment"],
+        inference_raw=copy.deepcopy(cleaned.get("inference") or {}),
     )
 
 
@@ -1308,10 +1465,6 @@ def edit_host_config(
     if secret_paths:
         raise HostConfigError(_format_secret_error(secret_paths), path=yaml_path)
 
-    bad_env_names = check_env_var_names(plain)
-    if bad_env_names:
-        raise HostConfigError(_format_env_name_error(bad_env_names), path=yaml_path)
-
     buf = io.StringIO()
     yaml.dump(doc, buf)
     textio.write_text(yaml_path, buf.getvalue(), atomic=True, newline="\n")
@@ -1322,7 +1475,6 @@ def edit_host_config(
 __all__ = [
     "ALLOWED_TOP_LEVEL_KEYS",
     "DEFAULTS",
-    "ENV_VAR_NAME_RE",
     "EXAMPLE_TEMPLATE",
     "HOST_CONFIG_NAME",
     "HostConfig",
@@ -1332,7 +1484,6 @@ __all__ = [
     "SECRET_EXACT_KEYS",
     "SECRET_SUFFIXES",
     "VALIDATED_TOP_LEVEL_KEYS",
-    "check_env_var_names",
     "check_secrets",
     "clear_cache",
     "edit_host_config",

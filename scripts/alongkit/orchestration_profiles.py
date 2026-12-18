@@ -52,6 +52,13 @@ VALID_EXTRACTS: Tuple[str, ...] = ("raw", "markdown", "yaml", "json")
 DEFAULT_STAGE_MAX_RETRIES: int = 2
 _VAR_REF_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
+#: Pipeline fields preserved from Compose interpolation so shell vars and inline {var} prompts stay literal.
+PIPELINE_PRESERVE_PATHS: Tuple[Tuple[str, ...], ...] = (
+    ("stages", "run"),
+    ("stages", "command"),
+    ("stages", "prompt"),
+)
+
 PIPELINE_ALIASES: Dict[str, str] = {
     "webdev-compile-and-verify": "webdev-verify",
 }
@@ -67,7 +74,7 @@ BUILTIN_PIPELINES: Dict[str, Dict[str, Any]] = {
             "headless_flags": "",
         },
         "defaults": {
-            "runtime": "${env:ALONG_PIPELINE_RUNTIME:-}",
+            "runtime": "${ALONG_PIPELINE_RUNTIME:-}",
             "timeout": 600,
         },
         "stages": [
@@ -111,7 +118,7 @@ BUILTIN_PIPELINES: Dict[str, Dict[str, Any]] = {
             "review_out": "{out_dir}/review.md",
         },
         "defaults": {
-            "runtime": "${env:ALONG_PIPELINE_RUNTIME:-}",
+            "runtime": "${ALONG_PIPELINE_RUNTIME:-}",
             "timeout": 900,
         },
         "stages": [
@@ -647,7 +654,13 @@ def resolve_pipeline_config(
     effective_root = repo.canonical_path(repo_root) if repo_root else repo.find_repo_root(config_dir)
 
     env_map = envcfg.load_env_vars(repo_root=effective_root, extra_dirs=(config_dir,))
-    data = envcfg.interpolate_data(data, env_map)
+    pipeline_source = config_path or builtin_name or "<pipeline>"
+    data = envcfg.interpolate_data(
+        data,
+        env_map,
+        preserve_paths=PIPELINE_PRESERVE_PATHS,
+        source=pipeline_source,
+    )
 
     vars_map: Dict[str, str] = {
         "workspace": effective_root,
@@ -661,7 +674,12 @@ def resolve_pipeline_config(
                 raw_var_specs[str(k)] = str(v)
     if set_vars:
         for k, v in set_vars.items():
-            raw_var_specs[str(k)] = envcfg.resolve_env_string(str(v), env_map)
+            raw_var_specs[str(k)] = envcfg.resolve_env_string(
+                str(v),
+                env_map,
+                key_path=f"vars.{k}",
+                source=pipeline_source,
+            )
     for k, v in raw_var_specs.items():
         vars_map[k] = v
     for _ in range(5):
@@ -791,7 +809,12 @@ def load_profile_from_file(file_path: str, repo_root: Optional[str] = None) -> D
     file_dir = os.path.dirname(os.path.abspath(file_path))
     effective_root = repo_root or repo.find_repo_root(file_dir)
     env_map = envcfg.load_env_vars(repo_root=effective_root, extra_dirs=(file_dir,))
-    data = envcfg.interpolate_data(data, env_map)
+    data = envcfg.interpolate_data(
+        data,
+        env_map,
+        preserve_paths=PIPELINE_PRESERVE_PATHS,
+        source=file_path,
+    )
 
     base_name = os.path.splitext(os.path.basename(file_path))[0]
     if "name" not in data:
@@ -844,7 +867,12 @@ def resolve_orchestration_profile(
                     data = json.loads(content)
                 if isinstance(data, dict):
                     env_map = envcfg.load_env_vars(repo_root=repo_root, extra_dirs=(os.path.dirname(cpath),))
-                    data = envcfg.interpolate_data(data, env_map)
+                    data = envcfg.interpolate_data(
+                        data,
+                        env_map,
+                        preserve_paths=PIPELINE_PRESERVE_PATHS,
+                        source=cpath,
+                    )
                     orch = data.get("orchestration") or data.get("orchestrator")
                     if isinstance(orch, str) and orch.strip():
                         clean_name = orch.strip()

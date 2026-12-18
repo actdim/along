@@ -5,7 +5,7 @@ Enforces the strict trust boundary between repository-tracked operational defaul
 and host-external security policy & secrets:
 - Layer 1 (Repo-tracked `.along/config.yaml` / `.along/config.json`):
   Loads non-secret operational defaults (`runtime`, `model`, `effort`, `concurrency`,
-  `worktree`, `poll_interval`, `max_command_age`, `conflict_window`) with `${env:...}`
+  `worktree`, `poll_interval`, `max_command_age`, `conflict_window`) with Compose `${...}`
   interpolation via `alongkit.envcfg`. Security keys (`operators`, `cookie_secret`,
   `bot_token`, `allowed_chats`, etc.) in repo files are ALWAYS ignored with a warning.
 - Layer 2 (Host-external `~/.along/config.yaml`, `--config`, `ALONG_SERVICE_CONFIG`,
@@ -764,7 +764,7 @@ def _collect_config_layers(
                 f"Override config '{opath}' uses deprecated flat daemon layout; "
                 "move keys under 'service:', 'defaults:', and 'repos:' matching ~/.along/config.yaml."
             )
-        interp = envcfg.interpolate_data(raw_data, env_map)
+        interp = envcfg.interpolate_data(raw_data, env_map, preserve_paths=(), source=opath)
         host_override_entries.append((opath, interp))
 
     state_dir = repo.state_dir(root)
@@ -784,8 +784,8 @@ def _collect_config_layers(
         except ValueError as exc:
             warnings.append(str(exc))
             continue
-        interp_repo = envcfg.interpolate_data(raw_repo, env_map)
         rel_label = repo.canonical_relpath(rpath, root).replace("\\", "/")
+        interp_repo = envcfg.interpolate_data(raw_repo, env_map, preserve_paths=(), source=rel_label)
         _scan_repo_security_keys(interp_repo, rel_label, warnings)
         repo_entries.append((rpath, rel_label, interp_repo))
 

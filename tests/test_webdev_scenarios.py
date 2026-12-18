@@ -72,6 +72,51 @@ class TestScenarioSchemaValidation(unittest.TestCase):
             schema.load_scenario(invalid)
         self.assertIn("meta", str(ctx.exception))
 
+    def test_scenario_js_fields_preserved(self):
+        raw = {
+            "meta": {"issue": "feat--js", "title": "JS preserve"},
+            "checks": [
+                {
+                    "id": "C1",
+                    "title": "Keep JS literals",
+                    "steps": [
+                        {"eval": "() => `${x}`"},
+                        {"eval": {"expr": "() => `${y}`", "expect": {"$": True}}},
+                        {"wait_for": {"js": "window.val === `${x}`"}},
+                        {"wait_for": {"expr": "`${x}` === 'ok'"}},
+                        {"wait_for": {"function": "() => `${x}`"}},
+                        {"expr": "`${x}`"},
+                    ],
+                }
+            ],
+        }
+        with patch.dict(os.environ, {"x": "REPLACED", "y": "REPLACED"}):
+            loaded = schema.load_scenario(raw)
+        steps_out = loaded["checks"][0]["steps"]
+        self.assertEqual(steps_out[0]["eval"], "() => `${x}`")
+        self.assertEqual(steps_out[1]["eval"]["expr"], "() => `${y}`")
+        self.assertEqual(steps_out[2]["wait_for"]["js"], "window.val === `${x}`")
+        self.assertEqual(steps_out[3]["wait_for"]["expr"], "`${x}` === 'ok'")
+        self.assertEqual(steps_out[4]["wait_for"]["function"], "() => `${x}`")
+        self.assertEqual(steps_out[5]["expr"], "`${x}`")
+
+    def test_scenario_goto_interpolated(self):
+        raw = {
+            "meta": {"issue": "feat--goto", "title": "Goto interpolate"},
+            "defaults": {"origins": ["${BASE_URL}"]},
+            "checks": [
+                {
+                    "id": "C1",
+                    "title": "Interpolate goto",
+                    "steps": [{"goto": "${BASE_URL}/home"}],
+                }
+            ],
+        }
+        with patch.dict(os.environ, {"BASE_URL": "http://127.0.0.1:9000"}):
+            loaded = schema.load_scenario(raw)
+        self.assertEqual(loaded["defaults"]["origins"], ["http://127.0.0.1:9000"])
+        self.assertEqual(loaded["checks"][0]["steps"][0]["goto"], "http://127.0.0.1:9000/home")
+
 
 class TestEvidenceAndArtifactIsolation(unittest.TestCase):
     """Artifact directory and untracked exports checks (REQ-8)."""

@@ -139,7 +139,7 @@ Inspects and configures operational execution defaults (`runtime`, `model`, `eff
   - `show [--role <role>] [--json]`: Print resolved `runtime`, `model`, `effort`, binary path, per-field provenance, and all contributing sources; warns when multiple repo files set the same key.
   - `set [--scope repo|host] [--role <role>] [--runtime <name>] [--model <model>] [--effort <level>] [--json]`: Write `.along/config.yaml` (`--scope repo`, default, round-trip comment-preserving) or `~/.along/config.yaml` `defaults:` (`--scope host`, atomic round-trip write; preserves comments and never touches `service:` / `repos:`). Warns if the runtime binary is missing on `PATH` or if a higher-ranked source shadows the written key.
   - `unset [--scope repo|host] [--role <role>] [--runtime] [--model] [--effort] [--json]`: Remove the specified operational keys from the target scope.
-  - `migrate [--json]`: Migrate legacy `~/.along/config.json` into `~/.along/config.yaml`, backing up the original bytes under `~/.along/.migration-backup/<UTC>/config.json` and extracting any literal secrets into `~/.along/.env` (`${env:NAME}` references in YAML; values are never printed).
+  - `migrate [--json]`: Migrate legacy `~/.along/config.json` into `~/.along/config.yaml`, backing up the original bytes under `~/.along/.migration-backup/<UTC>/config.json` and extracting any literal secrets into `~/.along/.env` (`"${NAME}"` Compose references in YAML; values are never printed). Also rewrites any leftover `${env:...}` references and `api_key_env` keys in existing `~/.along/config.yaml`.
 - **Usage**:
   ```bash
   along config show
@@ -152,9 +152,9 @@ Inspects and configures operational execution defaults (`runtime`, `model`, `eff
   ```
 
 ### `along inference`
-Inspects, ensures, and exports launch environments for host local inference endpoints configured under `inference:` in `~/.along/config.yaml` (`scripts/alongkit/commands/inference.py`). Secret key values resolved from `api_key_env` are never printed or returned in JSON payloads.
+Inspects, ensures, and exports launch environments for host local inference endpoints configured under `inference:` in `~/.along/config.yaml` (`scripts/alongkit/commands/inference.py`). Secret key values resolved from `api_key` Compose references (for example `"${LLAMA_LOCAL_API_KEY}"`) are never printed or returned in JSON payloads.
 - **Subcommands**:
-  - `show [<name>] [--health] [--json]`: Display configured endpoints, `default` marker, `source`, and `api_key_env` status (`set` / `unset` / `none`). Health is probed only when `--health` is passed.
+  - `show [<name>] [--health] [--json]`: Display configured endpoints, `default` marker, `source`, and redacted `api_key` reference with status (`set` / `unset` / `none`). Health is probed only when `--health` is passed.
   - `ensure [<name>] [--json]`: Check `health_path`; if unhealthy, execute the endpoint's `ensure` argv command, apply any single-line JSON descriptor overrides on stdout, and poll until healthy. Exits `0` on readiness, `1` if ensure/health fails, `2` if unconfigured or unknown endpoint.
   - `env --runtime <claude|codex|opencode|pi> [<name>] [--format json|sh|ps1] [--no-ensure]`: Ensure endpoint readiness (unless `--no-ensure`) and emit environment overrides, `secret_refs` (never secret values), CLI `args`, and resolved `model`. Exits `2` for refused runtimes (including `pi`, `antigravity`, `deepseek`, `generic`) or when the endpoint lacks the runtime's wire API.
 - **Usage**:
