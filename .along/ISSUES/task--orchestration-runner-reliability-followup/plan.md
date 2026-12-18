@@ -35,6 +35,22 @@ is covered by a test, not the pipeline-run command built in the same function.
   `_build_worker_command({"kind": "pipeline", "pipeline": "team-loop", "slug": "some-task", "run_id": "run-e2",
   "overrides": {"effort": "high", "model": "m1"}})` and assert `--effort high` and `--model m1` follow
   `pipeline team-loop` in the command.
+- Exact shape (same class and `self._daemon()` helper as the issue test at line 804; the pipeline branch is
+  `daemon.py` lines 1498-1529):
+  ```python
+  def test_pipeline_worker_command_passes_effort(self) -> None:
+      cmd = self._daemon()._build_worker_command(
+          {"kind": "pipeline", "pipeline": "team-loop", "slug": "some-task", "run_id": "run-e2",
+           "overrides": {"effort": "high", "model": "m1"}}
+      )
+      p = cmd.index("pipeline")
+      self.assertEqual(cmd[p + 1], "team-loop")
+      self.assertEqual(cmd[cmd.index("--effort") + 1], "high")
+      self.assertEqual(cmd[cmd.index("--model") + 1], "m1")
+      self.assertGreater(cmd.index("--effort"), p)
+      self.assertEqual(cmd[cmd.index("--issue") + 1], "some-task")
+  ```
+- Hermetic: `self._daemon()` already builds the daemon over a temp repo fixture; no runtime is spawned.
 
 ### Step 2: Manual Windows cancel check (REQ-2, operator)
 - The operator starts a pipeline run with a real runtime from the dashboard, stops it, checks with
@@ -65,7 +81,33 @@ is covered by a test, not the pipeline-run command built in the same function.
 - `feat--acp-runtime-bridge` (Order 23) changes how agents are launched and killed; running Step 2 before
   it gives a baseline for the one-shot runners.
 
-## Open questions for the operator
-- Close the ticket without the manual Windows check if the operator cannot run it soon? Proposed default:
-  keep it open (`--keep-open`) until the check is done, since `feat--acp-runtime-bridge` relies on the same
-  cancel path.
+## Commands (in order)
+1. `ALONG_TEST_MODE=affected python .along/scripts/test.py tests/test_daemon.py tests/test_orchestration_profiles.py -q`
+   - expected: all pass, including the new `test_pipeline_worker_command_passes_effort`.
+2. `along lint tests/test_daemon.py .along/ISSUES/task--orchestration-runner-reliability-followup/plan.md` - expected: clean.
+3. `along sanitize` - expected: clean.
+4. Operator only: Step 2 manual check on the Windows host.
+5. `along wrap orchestration-runner-reliability-followup --summary "..." --no-decisions` (add `--keep-open` if Step 2
+   was not run) - expected: session log written; issue closed only when Step 2 passed.
+
+## Definition of done
+- [x] AC "hermetic test: hooks/predicates.py handles TimeoutError ..." (REQ-1): already done in `ab55d6d1`; no change.
+- [x] AC "pnpm test, typecheck and full suite pass" (REQ-2 Vitest part): already done in `ab55d6d1`.
+- [ ] REQ-3: `test_pipeline_worker_command_passes_effort` passes next to `test_issue_worker_command_passes_effort`.
+- [ ] AC "manual Windows check completed" (REQ-2 manual part): operator result recorded in the wrap summary; on failure
+      a new `bug--` issue exists and this ticket stays open (`--keep-open`).
+- [ ] AC "DeepSeek telemetry test passes in the full suite" (REQ-4): recorded as "watch, not reproduced" in the wrap
+      summary; if it recurs, the traceback is attached to a new `bug--` issue. This box is ticked only by the operator.
+- [ ] Commands 1-3 green.
+
+## Decisions taken
+- D1: Do not close the ticket without the manual Windows check; wrap with `--keep-open` until the operator has run
+  Step 2, since `feat--acp-runtime-bridge` (Order 23) relies on the same cancel path. (default, operator may override)
+- D2: REQ-4 stays a watch item; no speculative fix under this ticket. (default, operator may override)
+
+## Do not
+- Do not edit product code (`daemon.py`, `orchestrator.py`, `orchestration_profiles.py`, `hooks/predicates.py`).
+- Do not edit `tests/test_runtime_adapters.py` (REQ-4) without a captured traceback; file a new issue instead.
+- Do not run the manual Step 2 check yourself or tick its acceptance box; it needs the operator and a real runtime.
+- Do not run `along wrap` without `--keep-open` unless the operator reported Step 2 as passed.
+- Do not hand-edit projections.

@@ -11,7 +11,7 @@ agent: antigravity
 tags: [orchestrator, daemon, hooks, windows]
 blocked_by: []
 related: [bug--orchestration-runner-reliability, feat--explicit-runtime-config-and-cli]
-plan_status: approved
+plan_status: needs-approval
 ---
 
 # Follow-up on orchestration-runner-reliability: hook state_lock TimeoutError and Windows manual cancel check
