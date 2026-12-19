@@ -23,6 +23,61 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .. import entities, frontmatter, lifecycle, proc, repo, session, textio
 
+DOCTOR_GIT_TIMEOUT = 5.0
+
+
+def _doctor_git_timeout() -> float:
+    """Read ALONG_DOCTOR_GIT_TIMEOUT (seconds), clamped to [0.1, 60.0]."""
+    raw = os.environ.get("ALONG_DOCTOR_GIT_TIMEOUT", "").strip()
+    if not raw:
+        return DOCTOR_GIT_TIMEOUT
+    try:
+        value = float(raw)
+    except ValueError:
+        return DOCTOR_GIT_TIMEOUT
+    if value != value:  # NaN
+        return DOCTOR_GIT_TIMEOUT
+    return max(0.1, min(60.0, value))
+
+
+def _doctor_git_budget_report(warnings: int) -> int:
+    """Print the git subprocess budget section and return updated warning count."""
+    budget = proc.active_git_budget()
+    if budget is None:
+        return warnings
+    limit_label = f"{budget.timeout:g}s"
+    print("\n--- Git subprocesses ---")
+    if not budget.failures:
+        print(f"[OK] All git subprocesses finished within {limit_label}.")
+        return warnings
+    skipped_count = 0
+    for item in budget.failures:
+        kind = item.get("kind")
+        if kind == "timeout":
+            cwd = item.get("cwd") or ""
+            cwd_part = f" in {cwd}" if cwd else ""
+            print(
+                f"[WARN] {item.get('cmd', 'git')}{cwd_part} timed out after {limit_label}; "
+                "result skipped. Override with ALONG_DOCTOR_GIT_TIMEOUT."
+            )
+            warnings += 1
+        elif kind == "dubious-ownership":
+            path = item.get("path") or item.get("cwd") or "<unknown>"
+            print(
+                f"[WARN] git refused '{path}': detected dubious ownership. "
+                f"Fix the owner, or run: git config --global --add safe.directory '{path}'"
+            )
+            warnings += 1
+        elif kind == "skipped":
+            skipped_count += 1
+    if skipped_count:
+        print(
+            f"[WARN] Skipped {skipped_count} additional git subprocess(es) after "
+            f"{budget.max_timeouts} timeout(s) (budget exhausted; override with ALONG_DOCTOR_GIT_TIMEOUT)."
+        )
+        warnings += 1
+    return warnings
+
 
 def _doctor_runtime_checks(repo_root: str, errors: int, warnings: int, *, fix: bool = False) -> Tuple[int, int]:
     """Runtime section of along doctor: who runs, what is enforced, environment hazards."""
@@ -606,12 +661,18 @@ def _doctor_runner_telemetry_checks(repo_root: str, warnings: int) -> int:
 
 
 def handle_doctor_command(repo_root: str, args: List[str]):
+    with proc.git_budget(timeout=_doctor_git_timeout()):
+        return _doctor_main(repo_root, args)
+
+
+def _doctor_main(repo_root: str, args: List[str]):
     if args and args[0] in ("-h", "--help", "help"):
         print("Usage: along doctor [entities|docs|issues|--entities|--docs|--issues] [--fix]")
         print("  (no args)            Report protocol, config, hooks, runtime, bindings, doc quality, issue stubs and blackboard health; --fix migrates legacy repo config")
         print("  entities [--fix]     Validate entity schemas and references; --fix drops dangling milestone fields")
         print("  docs                 Validate documentation quality and detect abandoned zombie stubs")
         print("  issues               Validate issue quality and detect empty scaffold stubs or incomplete criteria")
+        print("  Note: git subprocesses are bounded (ALONG_DOCTOR_GIT_TIMEOUT, default 5s).")
         return 0
     check_entities = "--entities" in args or (bool(args) and args[0].lower() == "entities")
     if check_entities:
@@ -1101,6 +1162,7 @@ def handle_doctor_command(repo_root: str, args: List[str]):
 
     errors, warnings = _doctor_runtime_checks(repo_root, errors, warnings, fix=("--fix" in args))
     warnings = _doctor_runner_telemetry_checks(repo_root, warnings)
+    warnings = _doctor_git_budget_report(warnings)
 
     print(f"\nDoctor Summary: {errors} errors, {warnings} warnings.")
     return 1 if errors > 0 else 0

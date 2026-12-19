@@ -183,15 +183,15 @@ an env var: `sleep` (sleeps 30 s, spawns a sleeping child that inherits stdout t
 
 ## Definition of done
 
-- [ ] REQ-1: while `along doctor` runs, every `git` call through `proc.run_capture()` / `proc.git()` has timeout 5 s
+- [x] REQ-1: while `along doctor` runs, every `git` call through `proc.run_capture()` / `proc.git()` has timeout 5 s
       (or `ALONG_DOCTOR_GIT_TIMEOUT`) and `GIT_TERMINAL_PROMPT=0`; each timeout / dubious-ownership / skip is printed as
       a `[WARN]` in `--- Git subprocesses ---` (`test_budget_times_out_git_and_returns`, `test_dubious_ownership_is_reported`).
-- [ ] REQ-2: doctor finishes in bounded time with hanging git (`test_doctor_finishes_with_hanging_git`,
+- [x] REQ-2: doctor finishes in bounded time with hanging git (`test_doctor_finishes_with_hanging_git`,
       `test_budget_circuit_breaker`).
-- [ ] AC "a submodule with dubious ownership is reported, and doctor exits": `test_dubious_ownership_is_reported` and
+- [x] AC "a submodule with dubious ownership is reported, and doctor exits": `test_dubious_ownership_is_reported` and
       `test_doctor_finishes_with_hanging_git` pass.
-- [ ] Outside doctor nothing changes (`test_no_budget_no_change`).
-- [ ] AC "automated tests passing": command 1 green; lint and sanitize clean.
+- [x] Outside doctor nothing changes (`test_no_budget_no_change`).
+- [x] AC "automated tests passing": command 1 green; lint and sanitize clean.
 
 ## Decisions taken
 

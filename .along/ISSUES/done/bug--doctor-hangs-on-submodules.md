@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: doctor-hangs-on-submodules
 type: bug
-status: open
+status: done
+completed: 2026-12-19
 priority: medium
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-19
 agent: claude-code
 tags: [doctor, submodules, timeouts]
 blocked_by: [debt--unified-repo-config-yaml]
@@ -24,6 +25,6 @@ plan_status: approved
 - REQ-2: doctor MUST finish in bounded time when a submodule is unreadable.
 
 ## Acceptance Criteria
-- [ ] Test: a submodule with dubious ownership is reported, and doctor exits
-- [ ] Automated tests passing
-- [ ] Automated tests passing
+- [x] Test: a submodule with dubious ownership is reported, and doctor exits
+- [x] Automated tests passing
+- [x] Automated tests passing

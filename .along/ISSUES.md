@@ -14,7 +14,6 @@
 - [ ] `(feat)` [harness-config-only-routing](ISSUES/feat--harness-config-only-routing.md) - plan approved
 - [ ] `(feat)` [repo-test-along-home](ISSUES/feat--repo-test-along-home.md) - plan approved
 - [ ] `(debt)` [external-runtime-inspection-gaps](ISSUES/debt--external-runtime-inspection-gaps.md) - plan approved
-- [ ] `(bug)` [doctor-hangs-on-submodules](ISSUES/bug--doctor-hangs-on-submodules.md) - plan approved
 - [ ] `(feat)` [interactive-harness-inference-launch](ISSUES/feat--interactive-harness-inference-launch.md) - plan approved
 - [ ] `(feat)` [multi-subproject-scope](ISSUES/feat--multi-subproject-scope.md) - plan approved
 - [ ] `(feat)` [pi-custom-endpoint-support](ISSUES/feat--pi-custom-endpoint-support.md) - plan approved
@@ -34,7 +33,8 @@
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
 - [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
-<!-- 42 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(docs)` [tiered-model-workflow-guide](ISSUES/docs--tiered-model-workflow-guide.md)
+<!-- 41 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(feat)` [history-typed-entries](ISSUES/done/feat--history-typed-entries.md)
@@ -42,4 +42,4 @@
 - [x] `(debt)` [test-temp-dir-leak](ISSUES/done/debt--test-temp-dir-leak.md)
 - [x] `(debt)` [compose-style-env-references](ISSUES/done/debt--compose-style-env-references.md)
 - [x] `(bug)` [worktree-lifecycle-context-gaps](ISSUES/done/bug--worktree-lifecycle-context-gaps.md)
-<!-- 423 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 424 older completed issue(s) archived in .along/ISSUES/done/ -->

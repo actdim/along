@@ -23,13 +23,16 @@ if __name__ == "__main__":
     )
 
 
+import contextlib
+import contextvars
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Union
+from dataclasses import dataclass, field
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Union
 
 Command = Union[str, Sequence[str]]
 
@@ -94,6 +97,92 @@ def child_env(extra: Optional[Dict[str, str]] = None,
     return env
 
 
+_DUBIOUS_OWNERSHIP_RE = re.compile(
+    r"detected dubious ownership in repository at '([^']+)'"
+)
+
+
+@dataclass
+class GitBudget:
+    """Per-context time and timeout-count budget for git subprocesses."""
+
+    timeout: float = 5.0
+    max_timeouts: int = 3
+    failures: List[Dict[str, str]] = field(default_factory=list)
+    timeouts: int = 0
+
+    @property
+    def exhausted(self) -> bool:
+        return self.timeouts >= self.max_timeouts
+
+    def record_skipped(self, cmd: Command, cwd: Optional[str]) -> None:
+        cmd_str = cmd if isinstance(cmd, str) else " ".join(str(part) for part in cmd)
+        self.failures.append({
+            "cmd": cmd_str,
+            "cwd": str(cwd) if cwd else "",
+            "kind": "skipped",
+            "path": "",
+        })
+
+    def observe(self, cmd: Command, cwd: Optional[str], result: Result) -> None:
+        cwd_str = str(cwd) if cwd else ""
+        if result.returncode == 124:
+            self.timeouts += 1
+            self.failures.append({
+                "cmd": result.display,
+                "cwd": cwd_str,
+                "kind": "timeout",
+                "path": "",
+            })
+            return
+        stderr = result.stderr or ""
+        matches = _DUBIOUS_OWNERSHIP_RE.findall(stderr)
+        if matches:
+            for path in matches:
+                self.failures.append({
+                    "cmd": result.display,
+                    "cwd": cwd_str,
+                    "kind": "dubious-ownership",
+                    "path": path,
+                })
+        elif "detected dubious ownership" in stderr.lower():
+            self.failures.append({
+                "cmd": result.display,
+                "cwd": cwd_str,
+                "kind": "dubious-ownership",
+                "path": cwd_str,
+            })
+
+
+_GIT_BUDGET: contextvars.ContextVar[Optional[GitBudget]] = contextvars.ContextVar(
+    "along_git_budget", default=None
+)
+
+
+def active_git_budget() -> Optional[GitBudget]:
+    """Return the active GitBudget for this context, or None."""
+    return _GIT_BUDGET.get()
+
+
+@contextlib.contextmanager
+def git_budget(timeout: float = 5.0, max_timeouts: int = 3) -> Iterator[GitBudget]:
+    """Bound git subprocesses executed via run_capture() inside this block."""
+    budget = GitBudget(timeout=timeout, max_timeouts=max_timeouts)
+    token = _GIT_BUDGET.set(budget)
+    try:
+        yield budget
+    finally:
+        _GIT_BUDGET.reset(token)
+
+
+def _is_git_cmd(cmd: Command) -> bool:
+    """Return True if argv `cmd` invokes git (matching git, git.exe, git.cmd)."""
+    if not isinstance(cmd, (list, tuple)) or not cmd:
+        return False
+    base = os.path.splitext(os.path.basename(str(cmd[0])))[0].lower()
+    return base == "git"
+
+
 def _resolve_cmd(cmd: Command, shell: bool) -> Command:
     if os.name == "nt" and not shell and isinstance(cmd, (list, tuple)) and cmd:
         resolved = shutil.which(cmd[0])
@@ -145,6 +234,23 @@ def run_capture(cmd: Command,
     if active_span is None and active_tracer is not None:
         active_span = active_tracer.active_span
 
+    effective_timeout = timeout
+    effective_env = env
+    budget = active_git_budget() if _is_git_cmd(cmd) else None
+    if budget is not None:
+        if budget.exhausted:
+            budget.record_skipped(cmd, cwd)
+            skipped = Result(cmd, 124, "", "skipped: doctor git budget exhausted")
+            if check:
+                raise ProcessError(skipped)
+            return skipped
+        if effective_timeout is None or effective_timeout > budget.timeout:
+            effective_timeout = budget.timeout
+        effective_env = child_env(
+            extra={"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"},
+            base=env,
+        )
+
     target_cmd = _resolve_cmd(cmd, shell)
 
     popen_kwargs: Dict[str, Any] = {}
@@ -173,13 +279,13 @@ def run_capture(cmd: Command,
             stdin=subprocess.PIPE if has_stdin else None,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            env=child_env(base=env) if env is not None else child_env(),
+            env=child_env(base=effective_env) if effective_env is not None else child_env(),
             **io_kwargs,
             **popen_kwargs,
         )
         pid = proc.pid
         comm_input: Union[str, bytes, None] = stdin_bytes if binary_mode else stdin_text
-        stdout_data, stderr_data = proc.communicate(input=comm_input, timeout=timeout)
+        stdout_data, stderr_data = proc.communicate(input=comm_input, timeout=effective_timeout)
         result = Result(
             cmd,
             proc.returncode,
@@ -190,25 +296,31 @@ def run_capture(cmd: Command,
         if "proc" in locals():
             try:
                 proc.kill()
-                stdout_data, stderr_data = proc.communicate()
+                stdout_data, stderr_data = proc.communicate(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                kill_process_tree(proc, grace=0.5)
+                stdout_data, stderr_data = "", ""
             except (OSError, subprocess.SubprocessError):
                 stdout_data, stderr_data = "", ""
             result = Result(
                 cmd,
                 124,
                 _as_text(stdout_data, normalize_newlines=binary_mode),
-                _as_text(stderr_data, normalize_newlines=binary_mode) or f"timed out after {timeout}s",
+                _as_text(stderr_data, normalize_newlines=binary_mode) or f"timed out after {effective_timeout}s",
             )
         else:
             result = Result(
                 cmd,
                 124,
                 _as_text(exc.stdout, normalize_newlines=binary_mode),
-                _as_text(exc.stderr, normalize_newlines=binary_mode) or f"timed out after {timeout}s",
+                _as_text(exc.stderr, normalize_newlines=binary_mode) or f"timed out after {effective_timeout}s",
             )
     except (OSError, ValueError) as exc:
         # Missing executable, bad arguments: a normal outcome for optional tooling.
         result = Result(cmd, 127, "", str(exc))
+
+    if budget is not None:
+        budget.observe(cmd, cwd, result)
 
     if distill:
         from . import distill as distill_mod
