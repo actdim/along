@@ -25,7 +25,7 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 # `python .along/scripts/test.py` works from a bare interpreter as documented.
 sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts"))
-from alongkit import bootstrap, gates, repo, testruns
+from alongkit import bootstrap, gates, repo, testenv, testruns
 
 # The suite also needs the `dev` group (the dashboard stack), which the shared runtime
 # environment `~/.along/venv` does not carry: run inside the project environment first.
@@ -572,143 +572,145 @@ def main():
         print("[CRITICAL] Syntax validation failed before test discovery. Aborting.", file=sys.stderr)
         sys.exit(1)
 
-    tests_dir = os.path.join(repo_root, "tests")
-    if tests_dir not in sys.path:
-        sys.path.insert(0, tests_dir)
-    
-    os.environ["ALONG_TEST_RUNNER"] = "1"
-    # The suite must not see the agent session that launched it: gates bind per session id.
-    from alongkit import session
-    for var in session.SESSION_ENV_VARS:
-        os.environ.pop(var, None)
+    run = testenv.start_run()
+    try:
+        tests_dir = os.path.join(repo_root, "tests")
+        if tests_dir not in sys.path:
+            sys.path.insert(0, tests_dir)
 
-    is_doc = any(arg in ("--doc", "--doc-tests") for arg in sys.argv[1:])
+        os.environ["ALONG_TEST_RUNNER"] = "1"
+        # The suite must not see the agent session that launched it: gates bind per session id.
+        from alongkit import session
+        for var in session.SESSION_ENV_VARS:
+            os.environ.pop(var, None)
 
-    # Parse CLI arguments for options (-q, --slowest, -k, --unit, --fast, -n) and test targets
-    k_pattern = None
-    is_unit = False
-    xdist_workers = None
-    positional_args = []
-    i = 1
-    while i < len(sys.argv):
-        arg = sys.argv[i]
-        if arg in ("-q", "--quiet", "--doc", "--doc-tests"):
-            i += 1
-            continue
-        elif arg.startswith("--slowest="):
-            i += 1
-            continue
-        elif arg in ("--unit", "--fast"):
-            is_unit = True
-            i += 1
-            continue
-        elif arg == "-n":
-            if i + 1 < len(sys.argv):
-                xdist_workers = sys.argv[i + 1]
-                i += 2
-                continue
-            else:
-                print("[Error] Option '-n' requires an argument (<count> or 'auto').", file=sys.stderr)
-                sys.exit(2)
-        elif arg.startswith("-n="):
-            xdist_workers = arg.split("=", 1)[1]
-            i += 1
-            continue
-        elif arg.startswith("-n") and len(arg) > 2 and not arg.startswith("-no"):
-            xdist_workers = arg[2:]
-            i += 1
-            continue
-        elif arg == "-k":
-            if i + 1 < len(sys.argv):
-                k_pattern = sys.argv[i + 1]
-                i += 2
-                continue
-            else:
-                print("[Error] Option '-k' requires a pattern argument.", file=sys.stderr)
-                sys.exit(2)
-        elif arg.startswith("-k="):
-            k_pattern = arg.split("=", 1)[1]
-            i += 1
-            continue
-        elif arg.startswith("-k") and len(arg) > 2:
-            k_pattern = arg[2:]
-            i += 1
-            continue
-        elif not arg.startswith("-"):
-            positional_args.append(arg)
-            i += 1
-        else:
-            i += 1
+        is_doc = any(arg in ("--doc", "--doc-tests") for arg in sys.argv[1:])
 
-    if xdist_workers is not None and xdist_workers.strip().lower() in ("0", "none", "false"):
+        # Parse CLI arguments for options (-q, --slowest, -k, --unit, --fast, -n) and test targets
+        k_pattern = None
+        is_unit = False
         xdist_workers = None
-        force_sequential = True
-    else:
-        force_sequential = False
+        positional_args = []
+        i = 1
+        while i < len(sys.argv):
+            arg = sys.argv[i]
+            if arg in ("-q", "--quiet", "--doc", "--doc-tests"):
+                i += 1
+                continue
+            elif arg.startswith("--slowest="):
+                i += 1
+                continue
+            elif arg in ("--unit", "--fast"):
+                is_unit = True
+                i += 1
+                continue
+            elif arg == "-n":
+                if i + 1 < len(sys.argv):
+                    xdist_workers = sys.argv[i + 1]
+                    i += 2
+                    continue
+                else:
+                    print("[Error] Option '-n' requires an argument (<count> or 'auto').", file=sys.stderr)
+                    sys.exit(2)
+            elif arg.startswith("-n="):
+                xdist_workers = arg.split("=", 1)[1]
+                i += 1
+                continue
+            elif arg.startswith("-n") and len(arg) > 2 and not arg.startswith("-no"):
+                xdist_workers = arg[2:]
+                i += 1
+                continue
+            elif arg == "-k":
+                if i + 1 < len(sys.argv):
+                    k_pattern = sys.argv[i + 1]
+                    i += 2
+                    continue
+                else:
+                    print("[Error] Option '-k' requires a pattern argument.", file=sys.stderr)
+                    sys.exit(2)
+            elif arg.startswith("-k="):
+                k_pattern = arg.split("=", 1)[1]
+                i += 1
+                continue
+            elif arg.startswith("-k") and len(arg) > 2:
+                k_pattern = arg[2:]
+                i += 1
+                continue
+            elif not arg.startswith("-"):
+                positional_args.append(arg)
+                i += 1
+            else:
+                i += 1
 
-    # Affected mode: map ALONG_ATTRIBUTED_FILES to covered tests + guard tests, or fall back to full suite.
-    env_test_mode = (os.environ.get("ALONG_TEST_MODE") or "").strip().lower()
-    affected_targets: Optional[List[str]] = None
-    effective_record_mode = env_test_mode or "full"
-    if env_test_mode == "affected" and not positional_args and not is_doc and not k_pattern:
-        attr_path = (os.environ.get("ALONG_ATTRIBUTED_FILES") or "").strip()
-        if not attr_path:
-            print("-> [affected] ALONG_ATTRIBUTED_FILES is not set; falling back to full suite.", flush=True)
-            effective_record_mode = "full"
+        if xdist_workers is not None and xdist_workers.strip().lower() in ("0", "none", "false"):
+            xdist_workers = None
+            force_sequential = True
         else:
-            attributed = _read_attributed_files(attr_path)
-            if attributed is None:
-                print(
-                    f"-> [affected] Could not read ALONG_ATTRIBUTED_FILES ({attr_path}); falling back to full suite.",
-                    flush=True,
-                )
+            force_sequential = False
+
+        # Affected mode: map ALONG_ATTRIBUTED_FILES to covered tests + guard tests, or fall back to full suite.
+        env_test_mode = (os.environ.get("ALONG_TEST_MODE") or "").strip().lower()
+        affected_targets: Optional[List[str]] = None
+        effective_record_mode = env_test_mode or "full"
+        if env_test_mode == "affected" and not positional_args and not is_doc and not k_pattern:
+            attr_path = (os.environ.get("ALONG_ATTRIBUTED_FILES") or "").strip()
+            if not attr_path:
+                print("-> [affected] ALONG_ATTRIBUTED_FILES is not set; falling back to full suite.", flush=True)
                 effective_record_mode = "full"
             else:
-                affected_targets, fallback_reason = _resolve_affected_tests(repo_root, attributed)
-                if affected_targets is None:
-                    print(f"-> [affected] {fallback_reason}; falling back to full suite.", flush=True)
-                    effective_record_mode = "full"
-                else:
+                attributed = _read_attributed_files(attr_path)
+                if attributed is None:
                     print(
-                        f"-> [affected] Running {len(affected_targets)} test file(s): {', '.join(affected_targets)}",
+                        f"-> [affected] Could not read ALONG_ATTRIBUTED_FILES ({attr_path}); falling back to full suite.",
                         flush=True,
                     )
-                    effective_record_mode = "affected"
+                    effective_record_mode = "full"
+                else:
+                    affected_targets, fallback_reason = _resolve_affected_tests(repo_root, attributed)
+                    if affected_targets is None:
+                        print(f"-> [affected] {fallback_reason}; falling back to full suite.", flush=True)
+                        effective_record_mode = "full"
+                    else:
+                        print(
+                            f"-> [affected] Running {len(affected_targets)} test file(s): {', '.join(affected_targets)}",
+                            flush=True,
+                        )
+                        effective_record_mode = "affected"
 
-    use_xdist_auto = (
-        xdist_workers is None
-        and not force_sequential
-        and not positional_args
-        and not is_doc
-        and not k_pattern
-        and os.environ.get("ALONG_NO_XDIST") != "1"
-        and (affected_targets is None or len(affected_targets) > AFFECTED_XDIST_THRESHOLD)
-    )
-    if use_xdist_auto:
-        try:
-            import xdist  # noqa: F401
-            xdist_workers = "auto"
-        except ImportError:
-            pass
-
-    if xdist_workers:
-        try:
-            import xdist  # noqa: F401
-            has_xdist = True
-        except ImportError:
-            has_xdist = False
-
-        if not has_xdist:
-            print("[Notice] pytest-xdist is not installed; falling back to sequential test runner.", file=sys.stderr)
-        else:
-            from test_zz_hermetic_suite import (
-                TestSuiteLeavesTheRepositoryAlone,
-                classify_snapshot_changes,
-                porcelain_snapshot,
-            )
-            baseline = porcelain_snapshot(repo_root)
-            pytest_tmp_root = tempfile.mkdtemp(prefix="along-pytest-")
+        use_xdist_auto = (
+            xdist_workers is None
+            and not force_sequential
+            and not positional_args
+            and not is_doc
+            and not k_pattern
+            and os.environ.get("ALONG_NO_XDIST") != "1"
+            and (affected_targets is None or len(affected_targets) > AFFECTED_XDIST_THRESHOLD)
+        )
+        if use_xdist_auto:
             try:
+                import xdist  # noqa: F401
+                xdist_workers = "auto"
+            except ImportError:
+                pass
+
+        if xdist_workers:
+            try:
+                import xdist  # noqa: F401
+                has_xdist = True
+            except ImportError:
+                has_xdist = False
+
+            if not has_xdist:
+                print("[Notice] pytest-xdist is not installed; falling back to sequential test runner.", file=sys.stderr)
+            else:
+                from test_zz_hermetic_suite import (
+                    TestSuiteLeavesTheRepositoryAlone,
+                    classify_snapshot_changes,
+                    porcelain_snapshot,
+                )
+                baseline = porcelain_snapshot(repo_root)
+                pytest_tmp_root = os.path.join(run.root, "pytest")
+                os.makedirs(pytest_tmp_root, exist_ok=True)
                 pytest_cmd = [
                     sys.executable, "-m", "pytest",
                     f"-n={xdist_workers}",
@@ -729,108 +731,108 @@ def main():
 
                 env = dict(os.environ, ALONG_TEST_RUNNER="pytest")
                 res = subprocess.run(pytest_cmd, cwd=repo_root, env=env)
-            finally:
-                shutil.rmtree(pytest_tmp_root, ignore_errors=True)
-            if res.returncode != 0:
-                sys.exit(res.returncode)
+                if res.returncode != 0:
+                    sys.exit(res.returncode)
 
-            # In full or affected runs, execute the hermetic test serially against the pre-run baseline
-            if not is_unit and not positional_args and not k_pattern and not is_doc:
-                after = porcelain_snapshot(repo_root)
-                if after is not None and baseline is not None:
-                    report = classify_snapshot_changes(baseline, after, repo_root)
-                    if report:
-                        print(
-                            "[Error] Hermeticity violation after parallel run:\n" + "\n".join(report),
-                            file=sys.stderr,
-                        )
+                # In full or affected runs, execute the hermetic test serially against the pre-run baseline
+                if not is_unit and not positional_args and not k_pattern and not is_doc:
+                    after = porcelain_snapshot(repo_root)
+                    if after is not None and baseline is not None:
+                        report = classify_snapshot_changes(baseline, after, repo_root)
+                        if report:
+                            print(
+                                "[Error] Hermeticity violation after parallel run:\n" + "\n".join(report),
+                                file=sys.stderr,
+                            )
+                            sys.exit(1)
+
+                    meta_suite = unittest.TestSuite([
+                        TestSuiteLeavesTheRepositoryAlone("test_02_no_test_targets_the_repository_root"),
+                        TestSuiteLeavesTheRepositoryAlone("test_03_no_unapproved_derived_projections_are_tracked"),
+                    ])
+                    meta_res = unittest.TextTestRunner(verbosity=0 if quiet else 1).run(meta_suite)
+                    if not meta_res.wasSuccessful():
                         sys.exit(1)
 
-                meta_suite = unittest.TestSuite([
-                    TestSuiteLeavesTheRepositoryAlone("test_02_no_test_targets_the_repository_root"),
-                    TestSuiteLeavesTheRepositoryAlone("test_03_no_unapproved_derived_projections_are_tracked"),
-                ])
-                meta_res = unittest.TextTestRunner(verbosity=0 if quiet else 1).run(meta_suite)
-                if not meta_res.wasSuccessful():
-                    sys.exit(1)
+                    tree = testruns.tree_hash(repo_root)
+                    if tree:
+                        testruns.record_run(
+                            repo_root,
+                            True,
+                            tree,
+                            "test.py",
+                            mode=effective_record_mode,
+                            scope=os.environ.get("ALONG_TEST_SCOPE", ""),
+                        )
 
-                tree = testruns.tree_hash(repo_root)
-                if tree:
-                    testruns.record_run(
-                        repo_root,
-                        True,
-                        tree,
-                        "test.py",
-                        mode=effective_record_mode,
-                        scope=os.environ.get("ALONG_TEST_SCOPE", ""),
-                    )
+                sys.exit(0)
 
-            sys.exit(0)
+        loader = unittest.TestLoader()
+        normalized_args = [_normalize_test_target(a) for a in positional_args]
 
-    loader = unittest.TestLoader()
-    normalized_args = [_normalize_test_target(a) for a in positional_args]
+        if is_doc:
+            suite = _load_targets_suite(loader, tests_dir, gates.get_doc_tests(repo_root))
+        elif normalized_args:
+            suite = _load_targets_suite(loader, tests_dir, normalized_args)
+        elif affected_targets:
+            suite = _load_targets_suite(loader, tests_dir, affected_targets)
+        else:
+            suite = loader.discover(start_dir=tests_dir, pattern="test_*.py")
 
-    if is_doc:
-        suite = _load_targets_suite(loader, tests_dir, gates.get_doc_tests(repo_root))
-    elif normalized_args:
-        suite = _load_targets_suite(loader, tests_dir, normalized_args)
-    elif affected_targets:
-        suite = _load_targets_suite(loader, tests_dir, affected_targets)
-    else:
-        suite = loader.discover(start_dir=tests_dir, pattern="test_*.py")
+        if is_unit:
+            suite = _filter_suite_exclude_integration(suite)
 
-    if is_unit:
-        suite = _filter_suite_exclude_integration(suite)
+        if k_pattern:
+            suite = _filter_suite_by_pattern(suite, k_pattern)
 
-    if k_pattern:
-        suite = _filter_suite_by_pattern(suite, k_pattern)
+        # Zero-Test Safeguard: reject runs that collected 0 tests
+        if suite.countTestCases() == 0:
+            print("[Error] No tests collected matching the specified arguments or pattern.", file=sys.stderr)
+            sys.exit(1)
 
-    # Zero-Test Safeguard: reject runs that collected 0 tests
-    if suite.countTestCases() == 0:
-        print("[Error] No tests collected matching the specified arguments or pattern.", file=sys.stderr)
-        sys.exit(1)
+        runner = TimingTestRunner(verbosity=1 if quiet else 2)
+        result = runner.run(suite)
 
-    runner = TimingTestRunner(verbosity=1 if quiet else 2)
-    result = runner.run(suite)
+        # Zero-Test Safeguard: reject runs that executed 0 tests
+        if result.testsRun == 0:
+            print("[Error] Zero tests were executed.", file=sys.stderr)
+            sys.exit(1)
 
-    # Zero-Test Safeguard: reject runs that executed 0 tests
-    if result.testsRun == 0:
-        print("[Error] Zero tests were executed.", file=sys.stderr)
-        sys.exit(1)
+        durations = sorted(getattr(result, "durations", []), key=lambda x: x[0], reverse=True)
+        slowest_limit = 5
+        for a in sys.argv[1:]:
+            if a.startswith("--slowest="):
+                try:
+                    slowest_limit = int(a.split("=")[1])
+                except ValueError:
+                    pass
+        if not quiet and durations and slowest_limit > 0:
+            top = durations[:slowest_limit]
+            print(f"\nSlowest tests (top {len(top)}):")
+            for dur, tid in top:
+                print(f"  {dur:6.2f}s  {tid}")
 
-    durations = sorted(getattr(result, "durations", []), key=lambda x: x[0], reverse=True)
-    slowest_limit = 5
-    for a in sys.argv[1:]:
-        if a.startswith("--slowest="):
-            try:
-                slowest_limit = int(a.split("=")[1])
-            except ValueError:
-                pass
-    if not quiet and durations and slowest_limit > 0:
-        top = durations[:slowest_limit]
-        print(f"\nSlowest tests (top {len(top)}):")
-        for dur, tid in top:
-            print(f"  {dur:6.2f}s  {tid}")
+        # [feat--test-gate-cost-reduction] REQ-1 & REQ-6, [feat--test-gate-scope] REQ-6: record run for full/affected suite
+        if not is_doc and not normalized_args and not k_pattern and not is_unit:
+            tree = testruns.tree_hash(repo_root)
+            if tree:
+                testruns.record_run(
+                    repo_root,
+                    result.wasSuccessful(),
+                    tree,
+                    "test.py",
+                    mode=effective_record_mode,
+                    scope=os.environ.get("ALONG_TEST_SCOPE", ""),
+                )
 
-    # [feat--test-gate-cost-reduction] REQ-1 & REQ-6, [feat--test-gate-scope] REQ-6: record run for full/affected suite
-    if not is_doc and not normalized_args and not k_pattern and not is_unit:
-        tree = testruns.tree_hash(repo_root)
-        if tree:
-            testruns.record_run(
-                repo_root,
-                result.wasSuccessful(),
-                tree,
-                "test.py",
-                mode=effective_record_mode,
-                scope=os.environ.get("ALONG_TEST_SCOPE", ""),
-            )
+        if not result.wasSuccessful():
+            note = testruns.baseline_note(repo_root)
+            if note:
+                print(note, file=sys.stderr)
 
-    if not result.wasSuccessful():
-        note = testruns.baseline_note(repo_root)
-        if note:
-            print(note, file=sys.stderr)
-
-    sys.exit(0 if result.wasSuccessful() else 1)
+        sys.exit(0 if result.wasSuccessful() else 1)
+    finally:
+        testenv.finish_run(run)
 
 if __name__ == "__main__":
     main()

@@ -266,6 +266,10 @@ def record_audit_entry(
     if not repo_root:
         return
 
+    from .. import testenv
+    if testenv.refuses_repo_write(repo_root):
+        return
+
     try:
         diagnostics_dir = repo.ensure_diagnostics_dir(repo_root)
         audit_file = os.path.join(diagnostics_dir, "hooks_audit.jsonl")

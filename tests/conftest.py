@@ -30,9 +30,13 @@ def pytest_configure(config):
             sys.path.insert(0, p)
 
     # Clear active agent session variables so tests remain hermetic
-    from alongkit import session
+    from alongkit import session, testenv
     for var in session.SESSION_ENV_VARS:
         os.environ.pop(var, None)
+
+    if not (os.environ.get(testenv.RUN_ROOT_ENV) or "").strip():
+        run = testenv.start_run()
+        config.add_cleanup(lambda: testenv.finish_run(run))
 
 
 def pytest_collection_modifyitems(config, items):

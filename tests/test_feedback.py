@@ -3,12 +3,14 @@
 tests/test_feedback.py - Unit tests for Along self-diagnostics and feedback engine.
 """
 
+import io
 import os
 import sys
 import json
 import unittest
 import tempfile
 import shutil
+from contextlib import redirect_stderr
 from unittest.mock import patch, MagicMock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -519,6 +521,143 @@ class TestAlongFeedbackEngine(unittest.TestCase):
         channel_names = [ch for ch, _, _ in results]
         self.assertNotIn("github", channel_names)
         self.assertIn("file", channel_names)
+
+    def _seed_synthetic_events(self):
+        os.makedirs(along_feedback.EVENTS_DIR, exist_ok=True)
+        payloads = {
+            "inc-real.json": {
+                "id": "inc-real",
+                "status": "unresolved",
+                "component": "wrap",
+                "error_message": "real failure",
+                "metadata": {},
+            },
+            "inc-cli.json": {
+                "id": "inc-cli",
+                "status": "unresolved",
+                "component": "cli_test",
+                "error_message": "Mock CLI error",
+                "metadata": {},
+            },
+            "inc-kb.json": {
+                "id": "inc-kb",
+                "status": "unresolved",
+                "component": "along_kb_search",
+                "error_message": "Failed parsing bug--broken-syntax.md",
+                "metadata": {},
+            },
+            "inc-env.json": {
+                "id": "inc-env",
+                "status": "unresolved",
+                "component": "custom_component",
+                "error_message": "recorded under test runner",
+                "metadata": {"environment": "test"},
+            },
+        }
+        for fname, payload in payloads.items():
+            with open(os.path.join(along_feedback.EVENTS_DIR, fname), "w", encoding="utf-8") as handle:
+                json.dump(payload, handle)
+
+    def test_clear_synthetic_removes_only_synthetic(self):
+        self._seed_synthetic_events()
+        with patch.object(along_feedback.DiagnosticsStore, "update_report") as mock_update:
+            count = along_feedback.DiagnosticsStore.clear_incidents(synthetic_only=True)
+        self.assertEqual(count, 3)
+        self.assertEqual(os.listdir(along_feedback.EVENTS_DIR), ["inc-real.json"])
+        self.assertEqual(mock_update.call_count, 1)
+
+    def test_clear_synthetic_dry_run_removes_nothing(self):
+        self._seed_synthetic_events()
+        with patch.object(along_feedback.DiagnosticsStore, "update_report") as mock_update:
+            count = along_feedback.DiagnosticsStore.clear_incidents(synthetic_only=True, dry_run=True)
+        self.assertEqual(count, 3)
+        self.assertEqual(
+            sorted(os.listdir(along_feedback.EVENTS_DIR)),
+            ["inc-cli.json", "inc-env.json", "inc-kb.json", "inc-real.json"],
+        )
+        self.assertEqual(mock_update.call_count, 0)
+
+    def test_clear_synthetic_cli_prints_breakdown(self):
+        self._seed_synthetic_events()
+        fb_script = os.path.join(REPO_ROOT, "scripts", "along_feedback.py")
+        cli_env = dict(os.environ, ALONG_HOME=self.temp_dir)
+        dry_res = proc.run_capture([sys.executable, fb_script, "clear", "--synthetic", "--dry-run"], env=cli_env)
+        self.assertEqual(dry_res.returncode, 0, dry_res.stderr)
+        self.assertIn("Would clear 3 synthetic incident(s)", dry_res.stdout)
+        self.assertIn("cli_test: 1", dry_res.stdout)
+        self.assertIn("along_kb_search:bug--broken-syntax.md: 1", dry_res.stdout)
+        self.assertIn("metadata.environment=test: 1", dry_res.stdout)
+        self.assertEqual(len(os.listdir(along_feedback.EVENTS_DIR)), 4)
+
+
+class TestDiagnosticsHomeResolution(unittest.TestCase):
+    def _make_temp_dir(self, prefix):
+        path = tempfile.mkdtemp(prefix=prefix)
+        self.addCleanup(shutil.rmtree, path, True)
+        return path
+
+    def test_record_incident_follows_along_home_set_after_import(self):
+        tmp_a = self._make_temp_dir("along_diag_a_")
+        tmp_b = self._make_temp_dir("along_diag_b_")
+
+        with patch.dict(os.environ, {"ALONG_HOME": tmp_a}):
+            inc_a = along_feedback.DiagnosticsStore.record_incident(
+                component="lazy_test",
+                error_message="error in A",
+            )
+        with patch.dict(os.environ, {"ALONG_HOME": tmp_b}):
+            inc_b = along_feedback.DiagnosticsStore.record_incident(
+                component="lazy_test",
+                error_message="error in B",
+            )
+
+        self.assertIsNotNone(inc_a)
+        self.assertIsNotNone(inc_b)
+        events_a = os.listdir(os.path.join(tmp_a, "diagnostics", "events"))
+        events_b = os.listdir(os.path.join(tmp_b, "diagnostics", "events"))
+        self.assertEqual(len(events_a), 1)
+        self.assertEqual(len(events_b), 1)
+
+    def test_guard_refuses_real_home_under_test_runner(self):
+        tmp_h = self._make_temp_dir("along_diag_home_")
+        env = dict(os.environ, ALONG_TEST_RUNNER="1")
+        env.pop("ALONG_HOME", None)
+
+        def fake_expanduser(path):
+            if path == "~":
+                return tmp_h
+            if path.startswith("~/") or path.startswith("~\\"):
+                return tmp_h + path[1:]
+            return path
+
+        stderr_buf = io.StringIO()
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch("os.path.expanduser", side_effect=fake_expanduser),
+            redirect_stderr(stderr_buf),
+        ):
+            result = along_feedback.DiagnosticsStore.record_incident(
+                component="guard_test",
+                error_message="should be refused",
+            )
+
+        self.assertIsNone(result)
+        self.assertFalse(os.path.exists(os.path.join(tmp_h, ".along", "diagnostics", "events")))
+        self.assertIn("refusing to record an incident", stderr_buf.getvalue())
+
+    def test_incident_tagged_test_environment(self):
+        tmp = self._make_temp_dir("along_diag_env_")
+        with patch.dict(os.environ, {"ALONG_TEST_RUNNER": "1", "ALONG_HOME": tmp}):
+            inc = along_feedback.DiagnosticsStore.record_incident(
+                component="env_tag_test",
+                error_message="tagged incident",
+            )
+
+        self.assertIsNotNone(inc)
+        event_path = os.path.join(tmp, "diagnostics", "events", f"{inc['id']}.json")
+        with open(event_path, "r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+        self.assertEqual(payload["metadata"]["environment"], "test")
 
 
 if __name__ == "__main__":

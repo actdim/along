@@ -44,8 +44,10 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
-from alongkit import bootstrap, textio
+from alongkit import bootstrap, testenv, textio
 from alongkit.version import CURRENT_PROTOCOL_VERSION
+
+rmtree = testenv.rmtree_robust
 
 #: Skips a test that needs the dashboard stack (`dev` group: `actdim-along[dash]`) when the
 #: interpreter lacks it, e.g. no `uv` to enter the project environment.
@@ -225,9 +227,14 @@ def isolated_home() -> str:
     """One empty throwaway home directory per test process, removed at exit."""
     global _ISOLATED_HOME
     if _ISOLATED_HOME is None or not os.path.isdir(_ISOLATED_HOME):
-        raw = _mkdtemp_outside_repo(prefix="along-home-")
-        _ISOLATED_HOME = to_short_path(raw)
-        atexit.register(shutil.rmtree, raw, True)
+        run_root = (os.environ.get(testenv.RUN_ROOT_ENV) or "").strip()
+        if run_root and os.path.isdir(run_root):
+            raw = tempfile.mkdtemp(prefix="along-home-", dir=run_root)
+            _ISOLATED_HOME = to_short_path(raw)
+        else:
+            raw = _mkdtemp_outside_repo(prefix="along-home-")
+            _ISOLATED_HOME = to_short_path(raw)
+            atexit.register(testenv.rmtree_robust, raw)
     return _ISOLATED_HOME
 
 

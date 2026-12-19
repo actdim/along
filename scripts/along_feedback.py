@@ -12,7 +12,7 @@ Usage:
     python scripts/along_feedback.py show <incident_id>
     python scripts/along_feedback.py report [--output <path>]
     python scripts/along_feedback.py send [--channel telegram|webhook|file|github|all] [--title <title>] [--body-file <path>] [--note <text>] [--yes] [--dry-run]
-    python scripts/along_feedback.py clear [--all]
+    python scripts/along_feedback.py clear [--all] [--synthetic] [--dry-run]
     python scripts/along_feedback.py config [init|show|path]
 """
 
@@ -136,7 +136,8 @@ class FileTransport:
     @staticmethod
     def send(report_text: str, incidents: List[Dict[str, Any]], config: Dict[str, Any], custom_path: Optional[str] = None) -> Tuple[bool, str]:
         DiagnosticsStore.ensure_dirs()
-        out_dir = custom_path or EXPORT_DIR
+        _, _, export_dir, _ = diagnostics._dirs()
+        out_dir = custom_path or export_dir
         out_dir = os.path.expanduser(out_dir)
         os.makedirs(out_dir, exist_ok=True)
 
@@ -281,6 +282,8 @@ def main():
     # clear
     p_clr = subparsers.add_parser("clear", help="Clear diagnostic incident logs")
     p_clr.add_argument("--all", action="store_true", help="Clear all including resolved")
+    p_clr.add_argument("--synthetic", action="store_true", help="Clear only test-environment and known legacy synthetic incidents")
+    p_clr.add_argument("--dry-run", action="store_true", help="Count matching incidents without deleting files")
 
     # config
     p_cfg = subparsers.add_parser("config", help="Manage Along global configuration")
@@ -312,9 +315,10 @@ def main():
             note=args.note
         )
         if payload:
+            _, events_dir, _, report_file = diagnostics._dirs()
             print(f"-> Diagnostic incident recorded: {payload['id']}")
-            print(f"   Log path: {os.path.join(EVENTS_DIR, payload['id'] + '.json')}")
-            print(f"   Report:   {REPORT_FILE}")
+            print(f"   Log path: {os.path.join(events_dir, payload['id'] + '.json')}")
+            print(f"   Report:   {report_file}")
         sys.exit(0)
 
     if args.action == "show":
@@ -358,8 +362,24 @@ def main():
         sys.exit(0 if any(ok for _, ok, _ in results) else 1)
 
     if args.action == "clear":
-        count = DiagnosticsStore.clear_incidents(all_status=args.all)
-        print(f"-> Cleared {count} diagnostic event(s).")
+        if args.synthetic:
+            count, counts = DiagnosticsStore.clear_incidents_with_counts(
+                all_status=args.all,
+                synthetic_only=True,
+                dry_run=args.dry_run,
+            )
+            verb = "Would clear" if args.dry_run else "Cleared"
+            print(f"{verb} {count} synthetic incident(s)")
+            for fp, fp_count in sorted(counts.items()):
+                print(f"  {fp}: {fp_count}")
+        else:
+            count = DiagnosticsStore.clear_incidents(
+                all_status=args.all,
+                synthetic_only=False,
+                dry_run=args.dry_run,
+            )
+            verb = "Would clear" if args.dry_run else "Cleared"
+            print(f"-> {verb} {count} diagnostic event(s).")
         sys.exit(0)
 
     if args.action == "config":

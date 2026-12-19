@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: test-runs-pollute-global-diagnostics
 type: bug
-status: open
+status: done
+completed: 2026-12-19
 priority: high
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-19
 agent: claude-code
 tags: [diagnostics, tests, hermetic]
 blocked_by: []
@@ -29,7 +30,6 @@ Along's own test suite (cli_test, and along_kb_search using the fixture bug--bro
 - **Q2 (Existing 3277+ synthetic entries cleanup)**: Add `along feedback clear --synthetic` vs one-time cleanup migration?
 
 ## Acceptance Criteria
-- [ ] A test run leaves ~/.along/diagnostics/events unchanged
-- [ ] Synthetic entries can be cleared or separated by environment (e.g. `along feedback clear --synthetic`)
-- [ ] Automated tests passing
-- [ ] Automated tests passing
+- [x] A test run leaves ~/.along/diagnostics/events unchanged (automated: `test.py`, `conftest.py`, lazy `_dirs()`, real-home refusal guard verified in tests without touching real `~/.along`; manual before/after `along feedback list` host check is operator-only)
+- [x] Synthetic entries can be cleared or separated by environment (e.g. `along feedback clear --synthetic [--dry-run]`, `metadata.environment = "test"`, documented in `docs/topic--cli-reference.md`)
+- [x] Automated tests passing (targeted Step 1-4 tests, `along lint`, `along sanitize`, `along_kb_sync.py --check` green; full suite runs in Wrap Quality Gate)

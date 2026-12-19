@@ -638,13 +638,15 @@ System diagnostics and incident dispatch engine.
   - `record --component <name> --error <msg>`: Records an incident manually.
   - `report`: Generates markdown diagnostics report (`--output <path>` saves to file).
   - `send`: Dispatches report or feedback note (`--channel {all,telegram,webhook,file,github}`, `--title <title>`, `--body-file <path>`, `--yes`, `--dry-run`).
-  - `clear`: Purges diagnostic incident logs (`--all` purges resolved too).
+  - `clear`: Purges diagnostic incident logs (`--all` purges resolved too; `--synthetic` targets only `metadata.environment == "test"` and known legacy synthetic fingerprints; `--dry-run` counts matches per fingerprint without deleting).
   - `config`: Manages feedback transport configuration (`show`, `init`, `path`).
 - **Usage**:
   ```bash
   along feedback list
   along feedback send --dry-run
   along feedback send --channel github --title "Feedback Title" --body-file feedback.md --yes
+  along feedback clear --synthetic --dry-run
+  along feedback clear --synthetic
   ```
 
 ### `along graph-check`

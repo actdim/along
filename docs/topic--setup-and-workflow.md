@@ -198,6 +198,29 @@ reader accepts. See [ADR-2026-09-01--frontmatter-on-ruamel-yaml](./decisions/ADR
 The dashboard (`/along-dash`) additionally needs FastAPI, Uvicorn, Pydantic, and Rich,
 declared as the `dash` extra and resolved automatically by `uv run scripts/along_dash.py`.
 
+### Test isolation
+
+The test runner (`.along/scripts/test.py`) and raw `pytest` sessions (`tests/conftest.py`)
+start a shared run-scoped fixture via `alongkit.testenv.start_run()`:
+
+- Each run creates one temporary root directory under the system temp dir and exports
+  `ALONG_TEST_RUN_ROOT` so child processes and pytest-xdist workers reuse it without
+  creating extra roots.
+- `ALONG_HOME` is pointed at `<run_root>/along-home` (empty and writable by default), so
+  diagnostics, events, and reports never touch the developer's real `~/.along`. The runner
+  never reads, copies, or stats `~/.along`, and removes the run root in `finally` when it
+  owns it (clearing read-only bits such as `.git/objects` via `rmtree_robust`).
+- `alongkit.diagnostics` resolves paths at call time, stamps incidents recorded while
+  `ALONG_TEST_RUNNER` is set with `metadata.environment = "test"`, and refuses to record
+  into the default real `~/.along` when `ALONG_TEST_RUNNER` is set without `ALONG_HOME`.
+- `alongkit.hooks.config.record_audit_entry` refuses to write `.along/diagnostics/hooks_audit.jsonl`
+  into the Along checkout itself while `ALONG_TEST_RUN_ROOT` is set.
+- To inspect or remove historical synthetic incidents from a developer host manually:
+  ```bash
+  along feedback clear --synthetic --dry-run
+  along feedback clear --synthetic
+  ```
+
 ---
 ## 3. Bootstrapping a New or Existing Repository
 

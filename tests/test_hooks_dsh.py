@@ -11,6 +11,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
@@ -154,8 +155,14 @@ class TestDshHookConfig(unittest.TestCase):
         profiles_dir = os.path.join(dsh_home, "profiles")
         desktop_dir = os.path.join(profiles_dir, "desktop")
         os.makedirs(desktop_dir)
+        fake_along_home = os.path.join(self.tmp, ".along")
+        fake_bin = os.path.join(fake_along_home, "bin")
+        os.makedirs(fake_bin)
+        with open(os.path.join(fake_bin, "along_hook.py"), "w", encoding="utf-8") as fh:
+            fh.write("# fake installed hook\n")
 
-        status, msg = install_dsh_hooks(target_home=dsh_home, dry_run=False, is_global=True)
+        with mock.patch.dict(os.environ, {"ALONG_HOME": fake_along_home}):
+            status, msg = install_dsh_hooks(target_home=dsh_home, dry_run=False, is_global=True)
         self.assertEqual(status, "installed")
 
         patch_file = os.path.join(desktop_dir, "cordis.patch.yml")

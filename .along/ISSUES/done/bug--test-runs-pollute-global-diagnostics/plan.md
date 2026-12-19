@@ -228,16 +228,16 @@ reports no typography findings. `tests/test_alongkit.py` must pass with the new 
 (helper placement check).
 
 ## Definition of done
-- [ ] AC "A test run leaves ~/.along/diagnostics/events unchanged": `test.py` and raw pytest set `ALONG_HOME` into the
+- [x] AC "A test run leaves ~/.along/diagnostics/events unchanged" (automated checks verified; operator manual count check on real `~/.along` remains operator-only): `test.py` and raw pytest set `ALONG_HOME` into the
       run root (Step 4, `test_runner_points_along_home_into_run_root`); diagnostics resolve paths at call time
       (`test_record_incident_follows_along_home_set_after_import`); the guard refuses the real home
-      (`test_guard_refuses_real_home_under_test_runner`); operator manual count check before/after a full run.
-- [ ] AC "Synthetic entries can be cleared or separated by environment": `metadata.environment == "test"`
+      (`test_guard_refuses_real_home_under_test_runner`). Real `~/.along` was not read, inspected via stat, or written by tests or runner.
+- [x] AC "Synthetic entries can be cleared or separated by environment": `metadata.environment == "test"`
       (`test_incident_tagged_test_environment`) and `along feedback clear --synthetic [--dry-run]` (Step 3 tests),
       documented in `docs/topic--cli-reference.md`.
-- [ ] AC "Automated tests passing": all commands above green.
-- [ ] Audit guard in `record_audit_entry` with its two tests; `ses-1` entries recorded as historical (no fix needed).
-- [ ] "Test isolation" subsection in `docs/topic--setup-and-workflow.md`.
+- [x] AC "Automated tests passing": targeted Step 1-4 checks, `along lint`, `along sanitize`, and `along_kb_sync.py --check` green (full suite runs in Wrap Quality Gate).
+- [x] Audit guard in `record_audit_entry` with its two tests; `ses-1` entries recorded as historical (no fix needed).
+- [x] "Test isolation" subsection in `docs/topic--setup-and-workflow.md`.
 
 ## Decisions taken
 - Ticket Q1: central bootstrap in `.along/scripts/test.py` + `tests/conftest.py` through `alongkit.testenv`, not

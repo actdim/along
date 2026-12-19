@@ -148,7 +148,9 @@ class TestDiagnosticsPlacement(_TempRoot):
     def test_no_state_dir_goes_to_global_diagnostics(self):
         home = tempfile.mkdtemp(prefix="along-home-")
         try:
-            with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
+            env = dict(os.environ, HOME=home, USERPROFILE=home)
+            env.pop("ALONG_HOME", None)
+            with mock.patch.dict(os.environ, env, clear=True):
                 path = repo.ensure_diagnostics_dir(self.root)
             self.assertFalse(os.path.exists(os.path.join(self.root, ".along")))
             self.assertTrue(repo.is_within(path, os.path.join(home, ".along", "diagnostics")))

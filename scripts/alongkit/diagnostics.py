@@ -23,7 +23,7 @@ import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import hostconfig, repo, telegram, textio, version
 
@@ -31,12 +31,35 @@ CURRENT_VERSION = version.CURRENT_VERSION
 
 _INITIAL_GLOBAL_ALONG_DIR = repo.global_along_dir()
 GLOBAL_ALONG_DIR = _INITIAL_GLOBAL_ALONG_DIR
-DIAGNOSTICS_DIR = os.path.join(GLOBAL_ALONG_DIR, "diagnostics")
-EVENTS_DIR = os.path.join(DIAGNOSTICS_DIR, "events")
-EXPORT_DIR = os.path.join(DIAGNOSTICS_DIR, "export")
-REPORT_FILE = os.path.join(DIAGNOSTICS_DIR, "REPORT.md")
+_INITIAL_DIAGNOSTICS_DIR = os.path.join(_INITIAL_GLOBAL_ALONG_DIR, "diagnostics")
+DIAGNOSTICS_DIR = _INITIAL_DIAGNOSTICS_DIR
+_INITIAL_EVENTS_DIR = os.path.join(_INITIAL_DIAGNOSTICS_DIR, "events")
+EVENTS_DIR = _INITIAL_EVENTS_DIR
+_INITIAL_EXPORT_DIR = os.path.join(_INITIAL_DIAGNOSTICS_DIR, "export")
+EXPORT_DIR = _INITIAL_EXPORT_DIR
+_INITIAL_REPORT_FILE = os.path.join(_INITIAL_DIAGNOSTICS_DIR, "REPORT.md")
+REPORT_FILE = _INITIAL_REPORT_FILE
 _INITIAL_GLOBAL_CONFIG_FILE = os.path.join(GLOBAL_ALONG_DIR, hostconfig.HOST_CONFIG_NAME)
 GLOBAL_CONFIG_FILE = _INITIAL_GLOBAL_CONFIG_FILE
+
+#: Legacy synthetic incident fingerprints: (label, component, error_substring).
+SYNTHETIC_FINGERPRINTS: Tuple[Tuple[str, str, str], ...] = (
+    ("cli_test", "cli_test", ""),
+    ("along_kb_search:bug--broken-syntax.md", "along_kb_search", "bug--broken-syntax.md"),
+)
+
+
+def synthetic_fingerprint(data: Dict[str, Any]) -> Optional[str]:
+    """Return the matching synthetic fingerprint label for an incident payload, or None."""
+    meta = data.get("metadata")
+    if isinstance(meta, dict) and meta.get("environment") == "test":
+        return "metadata.environment=test"
+    component = str(data.get("component") or "")
+    error_message = str(data.get("error_message") or "")
+    for label, fp_component, fp_substr in SYNTHETIC_FINGERPRINTS:
+        if component == fp_component and (not fp_substr or fp_substr in error_message):
+            return label
+    return None
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "version": "1.0",
@@ -70,6 +93,16 @@ def _effective_global_dir() -> Optional[str]:
     if GLOBAL_ALONG_DIR != _INITIAL_GLOBAL_ALONG_DIR:
         return os.path.abspath(GLOBAL_ALONG_DIR)
     return None
+
+
+def _dirs() -> Tuple[str, str, str, str]:
+    """Resolve (diagnostics, events, export, report) paths at call time, honoring overrides."""
+    global_dir = _effective_global_dir() or repo.global_along_dir()
+    diag_dir = DIAGNOSTICS_DIR if DIAGNOSTICS_DIR != _INITIAL_DIAGNOSTICS_DIR else os.path.join(global_dir, "diagnostics")
+    events_dir = EVENTS_DIR if EVENTS_DIR != _INITIAL_EVENTS_DIR else os.path.join(diag_dir, "events")
+    export_dir = EXPORT_DIR if EXPORT_DIR != _INITIAL_EXPORT_DIR else os.path.join(diag_dir, "export")
+    report_file = REPORT_FILE if REPORT_FILE != _INITIAL_REPORT_FILE else os.path.join(diag_dir, "REPORT.md")
+    return diag_dir, events_dir, export_dir, report_file
 
 
 class ConfigManager:
@@ -206,8 +239,9 @@ class Redactor:
 class DiagnosticsStore:
     @staticmethod
     def ensure_dirs() -> None:
-        os.makedirs(EVENTS_DIR, exist_ok=True)
-        os.makedirs(EXPORT_DIR, exist_ok=True)
+        _, events_dir, export_dir, _ = _dirs()
+        os.makedirs(events_dir, exist_ok=True)
+        os.makedirs(export_dir, exist_ok=True)
 
     @classmethod
     def record_incident(
@@ -221,6 +255,20 @@ class DiagnosticsStore:
         note: Optional[str] = None,
         extra_metadata: Optional[Dict[str, Any]] = None,
     ) -> Optional[Dict[str, Any]]:
+        _, events_dir, _, _ = _dirs()
+        default_real_home = os.path.join(os.path.expanduser("~"), ".along")
+        if (
+            os.environ.get("ALONG_TEST_RUNNER")
+            and not (os.environ.get("ALONG_HOME") or "").strip()
+            and repo._same_path(events_dir, os.path.join(default_real_home, "diagnostics", "events"))
+        ):
+            print(
+                "[Warning] diagnostics: refusing to record an incident into the real ~/.along "
+                "while the test runner is active (set ALONG_HOME).",
+                file=sys.stderr,
+            )
+            return None
+
         config = ConfigManager.load_config(repo_root)
         if not config.get("telemetry_enabled", True):
             return None
@@ -242,6 +290,10 @@ class DiagnosticsStore:
         repo_name = os.path.basename(repo_root) if repo_root else "unknown"
         has_along = bool(repo_root and (os.path.exists(os.path.join(repo_root, ".along")) or os.path.exists(os.path.join(repo_root, "AGENTS.md"))))
 
+        metadata = dict(extra_metadata) if extra_metadata else {}
+        if os.environ.get("ALONG_TEST_RUNNER"):
+            metadata["environment"] = "test"
+
         payload: Dict[str, Any] = {
             "id": incident_id,
             "timestamp": now.isoformat(),
@@ -258,10 +310,10 @@ class DiagnosticsStore:
             "repo_name": repo_name,
             "has_along": has_along,
             "note": clean_note,
-            "metadata": extra_metadata or {}
+            "metadata": metadata
         }
 
-        event_path = os.path.join(EVENTS_DIR, f"{incident_id}.json")
+        event_path = os.path.join(events_dir, f"{incident_id}.json")
         with open(event_path, "w", encoding="utf-8", newline="\n") as f:
             json.dump(payload, f, indent=2, ensure_ascii=False)
 
@@ -271,8 +323,9 @@ class DiagnosticsStore:
     @classmethod
     def list_incidents(cls, all_status: bool = False) -> List[Dict[str, Any]]:
         cls.ensure_dirs()
+        _, events_dir, _, _ = _dirs()
         incidents = []
-        for p in sorted(Path(EVENTS_DIR).glob("*.json"), reverse=True):
+        for p in sorted(Path(events_dir).glob("*.json"), reverse=True):
             try:
                 with open(p, "r", encoding="utf-8") as f:
                     data = json.load(f)
@@ -287,7 +340,8 @@ class DiagnosticsStore:
     @classmethod
     def get_incident(cls, incident_id: str) -> Optional[Dict[str, Any]]:
         cls.ensure_dirs()
-        for p in Path(EVENTS_DIR).glob(f"*{incident_id}*.json"):
+        _, events_dir, _, _ = _dirs()
+        for p in Path(events_dir).glob(f"*{incident_id}*.json"):
             try:
                 with open(p, "r", encoding="utf-8") as f:
                     loaded = json.load(f)
@@ -301,7 +355,8 @@ class DiagnosticsStore:
     @classmethod
     def mark_resolved(cls, incident_id: str) -> bool:
         cls.ensure_dirs()
-        for p in Path(EVENTS_DIR).glob(f"*{incident_id}*.json"):
+        _, events_dir, _, _ = _dirs()
+        for p in Path(events_dir).glob(f"*{incident_id}*.json"):
             try:
                 with open(p, "r", encoding="utf-8") as f:
                     data = json.load(f)
@@ -318,22 +373,60 @@ class DiagnosticsStore:
         return False
 
     @classmethod
-    def clear_incidents(cls, all_status: bool = False) -> int:
-        cls.ensure_dirs()
+    def clear_incidents_with_counts(
+        cls,
+        all_status: bool = False,
+        synthetic_only: bool = False,
+        dry_run: bool = False,
+    ) -> Tuple[int, Dict[str, int]]:
+        _, events_dir, _, _ = _dirs()
+        if not dry_run:
+            cls.ensure_dirs()
+        elif not os.path.isdir(events_dir):
+            return 0, {}
+
         count = 0
-        for p in Path(EVENTS_DIR).glob("*.json"):
+        counts: Dict[str, int] = {}
+        for p in Path(events_dir).glob("*.json"):
             try:
-                if not all_status:
+                needs_read = (not all_status) or synthetic_only
+                data: Optional[Dict[str, Any]] = None
+                if needs_read:
                     with open(p, "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                    if isinstance(data, dict) and data.get("status") != "unresolved":
+                        loaded = json.load(f)
+                    if isinstance(loaded, dict):
+                        data = loaded
+                if not all_status and data is not None and data.get("status") != "unresolved":
+                    continue
+                if synthetic_only:
+                    if data is None:
                         continue
-                os.remove(p)
+                    fp = synthetic_fingerprint(data)
+                    if fp is None:
+                        continue
+                    counts[fp] = counts.get(fp, 0) + 1
+                if not dry_run:
+                    os.remove(p)
                 count += 1
             except (OSError, json.JSONDecodeError, ValueError) as exc:
                 print(f"[Warning] Failed to remove incident '{p}': {exc}", file=sys.stderr)
                 continue
-        cls.update_report()
+        if not dry_run:
+            cls.update_report()
+        return count, counts
+
+    @classmethod
+    def clear_incidents(
+        cls,
+        all_status: bool = False,
+        synthetic_only: bool = False,
+        dry_run: bool = False,
+    ) -> int:
+        count, _ = cls.clear_incidents_with_counts(
+            all_status=all_status,
+            synthetic_only=synthetic_only,
+            dry_run=dry_run,
+        )
         return count
 
     @classmethod
@@ -385,13 +478,14 @@ class DiagnosticsStore:
 
     @classmethod
     def update_report(cls) -> None:
+        _, _, _, report_file = _dirs()
         try:
             cls.ensure_dirs()
             report_md = cls.generate_markdown_report(unresolved_only=True)
-            with open(REPORT_FILE, "w", encoding="utf-8", newline="\n") as f:
+            with open(report_file, "w", encoding="utf-8", newline="\n") as f:
                 f.write(report_md)
         except OSError as exc:
-            print(f"[Warning] Could not update diagnostic report '{REPORT_FILE}': {exc}", file=sys.stderr)
+            print(f"[Warning] Could not update diagnostic report '{report_file}': {exc}", file=sys.stderr)
 
 
 def record_incident(

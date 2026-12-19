@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -13,6 +14,9 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from unittest import mock
+
+import hermetic
+from alongkit import testenv
 
 if not os.environ.get("ALONG_TEST_RUNNER"):
     raise SystemExit(
@@ -205,6 +209,48 @@ class TestTestRunnerSubprocessExecution(unittest.TestCase):
         self.assertEqual(res.returncode, 0, f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}")
         self.assertIn("Ran 1 test", combined)
         self.assertNotIn("falling back to full suite", combined)
+
+    def test_runner_points_along_home_into_run_root(self):
+        tmp_dir = tempfile.mkdtemp(prefix="along-runner-env-probe-")
+        self.addCleanup(testenv.rmtree_robust, tmp_dir)
+        out_path = os.path.join(tmp_dir, "env.json")
+        mod_name = "test_along_home_env_probe"
+        mod_path = os.path.join(tmp_dir, f"{mod_name}.py")
+        with open(mod_path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(
+                "import json, os, unittest\n"
+                "class TestProbe(unittest.TestCase):\n"
+                "    def test_record_env(self):\n"
+                f"        with open({out_path!r}, 'w', encoding='utf-8') as f:\n"
+                "            json.dump({\n"
+                "                'along_home': os.environ['ALONG_HOME'],\n"
+                "                'run_root': os.environ['ALONG_TEST_RUN_ROOT'],\n"
+                "            }, f)\n"
+            )
+
+        child_env = hermetic.isolated_home_env()
+        child_env.pop(testenv.RUN_ROOT_ENV, None)
+        child_env.pop("ALONG_HOME", None)
+        child_env["ALONG_NO_XDIST"] = "1"
+        existing_py = child_env.get("PYTHONPATH", "")
+        child_env["PYTHONPATH"] = (
+            f"{tmp_dir}{os.pathsep}{existing_py}" if existing_py else tmp_dir
+        )
+        fake_home = child_env["HOME"]
+
+        res = subprocess.run(
+            [sys.executable, TEST_SCRIPT, mod_name, "-q"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            env=child_env,
+        )
+        self.assertEqual(res.returncode, 0, f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}")
+        with open(out_path, "r", encoding="utf-8") as handle:
+            observed = json.load(handle)
+        self.assertTrue(observed["along_home"].startswith(observed["run_root"]))
+        self.assertFalse(os.path.exists(observed["run_root"]))
+        self.assertFalse(os.path.exists(os.path.join(fake_home, ".along")))
 
 
 class TestAffectedModeResolution(unittest.TestCase):
