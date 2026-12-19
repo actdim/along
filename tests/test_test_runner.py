@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from unittest import mock
@@ -211,8 +212,7 @@ class TestTestRunnerSubprocessExecution(unittest.TestCase):
         self.assertNotIn("falling back to full suite", combined)
 
     def test_runner_points_along_home_into_run_root(self):
-        tmp_dir = tempfile.mkdtemp(prefix="along-runner-env-probe-")
-        self.addCleanup(testenv.rmtree_robust, tmp_dir)
+        tmp_dir = hermetic.temp_dir(self, "runner-env-probe")
         out_path = os.path.join(tmp_dir, "env.json")
         mod_name = "test_along_home_env_probe"
         mod_path = os.path.join(tmp_dir, f"{mod_name}.py")
@@ -251,6 +251,67 @@ class TestTestRunnerSubprocessExecution(unittest.TestCase):
         self.assertTrue(observed["along_home"].startswith(observed["run_root"]))
         self.assertFalse(os.path.exists(observed["run_root"]))
         self.assertFalse(os.path.exists(os.path.join(fake_home, ".along")))
+
+    def _run_synthetic_leak_module(self, dir_name: str, mod_name: str) -> subprocess.CompletedProcess:
+        tmp_dir = hermetic.temp_dir(self, "leak-probe")
+        mod_path = os.path.join(tmp_dir, f"{mod_name}.py")
+        with open(mod_path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(
+                "import os, tempfile, unittest\n"
+                "class TestLeak(unittest.TestCase):\n"
+                "    def test_leave_dir(self):\n"
+                f"        os.makedirs(os.path.join(tempfile.gettempdir(), {dir_name!r}), exist_ok=True)\n"
+            )
+        child_env = hermetic.isolated_home_env()
+        child_env.pop(testenv.RUN_ROOT_ENV, None)
+        child_env.pop("ALONG_HOME", None)
+        child_env["ALONG_NO_XDIST"] = "1"
+        existing_py = child_env.get("PYTHONPATH", "")
+        child_env["PYTHONPATH"] = (
+            f"{tmp_dir}{os.pathsep}{existing_py}" if existing_py else tmp_dir
+        )
+        return subprocess.run(
+            [sys.executable, TEST_SCRIPT, mod_name, "-q"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            env=child_env,
+        )
+
+    def test_leak_check_fails_on_hermetic_leftover(self):
+        res = self._run_synthetic_leak_module("along-test-leak-x", "test_hermetic_leak_probe")
+        self.assertEqual(res.returncode, 1, f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}")
+        self.assertIn("Leak check", res.stderr)
+        self.assertIn("along-test-leak-x", res.stderr)
+
+    def test_leak_check_notice_for_legacy_leftover(self):
+        res = self._run_synthetic_leak_module("legacy-leak-x", "test_legacy_leak_probe")
+        self.assertEqual(res.returncode, 0, f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}")
+        self.assertIn("[Notice]", res.stderr)
+
+    def test_clean_temp_without_yes_deletes_nothing(self):
+        temp_root = hermetic.temp_dir(self, "clean-probe")
+        old_dir = os.path.join(temp_root, "along-tlu-old")
+        os.makedirs(old_dir)
+        old_ts = time.time() - (25 * 3600)
+        os.utime(old_dir, (old_ts, old_ts))
+
+        child_env = hermetic.isolated_home_env()
+        child_env.pop(testenv.RUN_ROOT_ENV, None)
+        child_env.pop("ALONG_HOME", None)
+        for key in ("TMP", "TEMP", "TMPDIR"):
+            child_env[key] = temp_root
+
+        res = subprocess.run(
+            [sys.executable, TEST_SCRIPT, "--clean-temp"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            env=child_env,
+        )
+        self.assertEqual(res.returncode, 0, f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}")
+        self.assertIn("along-tlu-old", res.stdout)
+        self.assertTrue(os.path.isdir(old_dir))
 
 
 class TestAffectedModeResolution(unittest.TestCase):
@@ -312,42 +373,39 @@ class TestAffectedModeResolution(unittest.TestCase):
         self.assertIn("tests/test_zz_hermetic_suite.py", targets)
 
     def test_changed_script_module_maps_transitively_in_synthetic_repo(self):
-        tmp_repo = tempfile.mkdtemp(prefix="along-affected-graph-")
-        try:
-            os.makedirs(os.path.join(tmp_repo, "scripts", "alongkit"), exist_ok=True)
-            os.makedirs(os.path.join(tmp_repo, "tests"), exist_ok=True)
-            with open(os.path.join(tmp_repo, "scripts", "alongkit", "__init__.py"), "w", encoding="utf-8") as h:
-                h.write("")
-            with open(os.path.join(tmp_repo, "scripts", "alongkit", "leaf.py"), "w", encoding="utf-8") as h:
-                h.write("VALUE = 1\n")
-            with open(os.path.join(tmp_repo, "scripts", "alongkit", "mid.py"), "w", encoding="utf-8") as h:
-                h.write("from . import leaf\n")
-            with open(os.path.join(tmp_repo, "scripts", "along_tool.py"), "w", encoding="utf-8") as h:
-                h.write("from alongkit import mid\n")
-            with open(os.path.join(tmp_repo, "tests", "test_mid.py"), "w", encoding="utf-8") as h:
-                h.write("from alongkit import mid\n")
-            with open(os.path.join(tmp_repo, "tests", "test_tool_cli.py"), "w", encoding="utf-8") as h:
-                h.write('SCRIPT = "along_tool.py"\n')
-            with open(os.path.join(tmp_repo, "tests", "test_unrelated.py"), "w", encoding="utf-8") as h:
-                h.write("import os\n")
-            with open(os.path.join(tmp_repo, "tests", "test_alongkit.py"), "w", encoding="utf-8") as h:
-                h.write("import unittest\n")
+        tmp_repo = hermetic.temp_dir(self, "affected-graph")
+        os.makedirs(os.path.join(tmp_repo, "scripts", "alongkit"), exist_ok=True)
+        os.makedirs(os.path.join(tmp_repo, "tests"), exist_ok=True)
+        with open(os.path.join(tmp_repo, "scripts", "alongkit", "__init__.py"), "w", encoding="utf-8") as h:
+            h.write("")
+        with open(os.path.join(tmp_repo, "scripts", "alongkit", "leaf.py"), "w", encoding="utf-8") as h:
+            h.write("VALUE = 1\n")
+        with open(os.path.join(tmp_repo, "scripts", "alongkit", "mid.py"), "w", encoding="utf-8") as h:
+            h.write("from . import leaf\n")
+        with open(os.path.join(tmp_repo, "scripts", "along_tool.py"), "w", encoding="utf-8") as h:
+            h.write("from alongkit import mid\n")
+        with open(os.path.join(tmp_repo, "tests", "test_mid.py"), "w", encoding="utf-8") as h:
+            h.write("from alongkit import mid\n")
+        with open(os.path.join(tmp_repo, "tests", "test_tool_cli.py"), "w", encoding="utf-8") as h:
+            h.write('SCRIPT = "along_tool.py"\n')
+        with open(os.path.join(tmp_repo, "tests", "test_unrelated.py"), "w", encoding="utf-8") as h:
+            h.write("import os\n")
+        with open(os.path.join(tmp_repo, "tests", "test_alongkit.py"), "w", encoding="utf-8") as h:
+            h.write("import unittest\n")
 
-            targets, reason = test_runner._resolve_affected_tests(
-                tmp_repo,
-                ["scripts/alongkit/leaf.py"],
-            )
-            self.assertEqual(reason, "")
-            self.assertEqual(
-                targets,
-                [
-                    "tests/test_alongkit.py",
-                    "tests/test_mid.py",
-                    "tests/test_tool_cli.py",
-                ],
-            )
-        finally:
-            shutil.rmtree(tmp_repo, ignore_errors=True)
+        targets, reason = test_runner._resolve_affected_tests(
+            tmp_repo,
+            ["scripts/alongkit/leaf.py"],
+        )
+        self.assertEqual(reason, "")
+        self.assertEqual(
+            targets,
+            [
+                "tests/test_alongkit.py",
+                "tests/test_mid.py",
+                "tests/test_tool_cli.py",
+            ],
+        )
 
     def test_unmapped_files_trigger_fallback_with_file_names(self):
         for unmapped in ("pyproject.toml", "tests/conftest.py", ".along/rules/gates.yaml", "unknown/file.txt"):
@@ -359,27 +417,27 @@ class TestAffectedModeResolution(unittest.TestCase):
             self.assertIn(unmapped, reason)
 
     def test_worktree_prefixed_attributed_paths_strip_active_worktree(self):
-        with tempfile.TemporaryDirectory(prefix="along-wt-test-") as tmp:
-            wt_root = os.path.join(tmp, ".along", "worktrees", "my-slug")
-            os.makedirs(os.path.join(wt_root, "tests"), exist_ok=True)
-            os.makedirs(os.path.join(wt_root, ".along", "scripts"), exist_ok=True)
-            with open(os.path.join(wt_root, ".along", "scripts", "test.py"), "w", encoding="utf-8") as h:
-                h.write("# test\n")
-            with open(os.path.join(wt_root, "tests", "test_test_runner.py"), "w", encoding="utf-8") as h:
-                h.write("import unittest\n")
-            with open(os.path.join(wt_root, "tests", "test_alongkit.py"), "w", encoding="utf-8") as h:
-                h.write("import unittest\n")
+        tmp = hermetic.temp_dir(self, "wt-test")
+        wt_root = os.path.join(tmp, ".along", "worktrees", "my-slug")
+        os.makedirs(os.path.join(wt_root, "tests"), exist_ok=True)
+        os.makedirs(os.path.join(wt_root, ".along", "scripts"), exist_ok=True)
+        with open(os.path.join(wt_root, ".along", "scripts", "test.py"), "w", encoding="utf-8") as h:
+            h.write("# test\n")
+        with open(os.path.join(wt_root, "tests", "test_test_runner.py"), "w", encoding="utf-8") as h:
+            h.write("import unittest\n")
+        with open(os.path.join(wt_root, "tests", "test_alongkit.py"), "w", encoding="utf-8") as h:
+            h.write("import unittest\n")
 
-            targets, reason = test_runner._resolve_affected_tests(
-                wt_root,
-                [
-                    ".along/worktrees/my-slug/.along/scripts/test.py",
-                    ".along/worktrees/my-slug/tests/test_test_runner.py",
-                    ".along/ISSUES/debt--my-slug/plan.md",
-                ],
-            )
-            self.assertEqual(reason, "")
-            self.assertEqual(targets, ["tests/test_alongkit.py", "tests/test_test_runner.py"])
+        targets, reason = test_runner._resolve_affected_tests(
+            wt_root,
+            [
+                ".along/worktrees/my-slug/.along/scripts/test.py",
+                ".along/worktrees/my-slug/tests/test_test_runner.py",
+                ".along/ISSUES/debt--my-slug/plan.md",
+            ],
+        )
+        self.assertEqual(reason, "")
+        self.assertEqual(targets, ["tests/test_alongkit.py", "tests/test_test_runner.py"])
 
     def test_empty_or_inert_only_triggers_fallback(self):
         targets, reason = test_runner._resolve_affected_tests(REPO_ROOT, [])

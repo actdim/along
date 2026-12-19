@@ -25,6 +25,7 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
+import hermetic
 from alongkit import bootstrap
 bootstrap.ensure_deps()
 
@@ -88,7 +89,7 @@ class _ErRepo(unittest.TestCase):
     """A git repository with two linked issues, a milestone and a session log."""
 
     def setUp(self):
-        self.root = tempfile.mkdtemp(prefix="along_entity_refs_")
+        self.root = hermetic.temp_dir(self, "entity-refs")
         _er_git(self.root, "init", "-q")
         _er_git(self.root, "config", "user.email", "t@example.com")
         _er_git(self.root, "config", "user.name", "t")
@@ -102,9 +103,6 @@ class _ErRepo(unittest.TestCase):
         self.s = _er_write(self.root, ".along/SESSIONS/2026/2026-09-30--fixture-session.md",
                            _er_session(["feat--alpha-task"]))
         os.makedirs(os.path.join(self.root, ".along", "ISSUES", "done"), exist_ok=True)
-
-    def tearDown(self):
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def commit_all(self):
         _er_git(self.root, "add", "-A")
@@ -545,7 +543,7 @@ class TestMigrationMilestones(unittest.TestCase):
         from alongkit import migration
         self.mp = migrate_protocol
         self.migration = migration
-        self.root = tempfile.mkdtemp(prefix="along_mig_milestones_")
+        self.root = hermetic.temp_dir(self, "mig-milestones")
         os.makedirs(os.path.join(self.root, ".git"))
         self.along = os.path.join(self.root, ".along")
         _er_write(self.root, ".along/MILESTONES/v1.0.0-first-release.md",
@@ -559,9 +557,6 @@ class TestMigrationMilestones(unittest.TestCase):
                               "priority: medium\ncreated: 2026-09-01\nupdated: 2026-09-01\n---\n\n# Open\n")
         self.session = _er_write(self.root, ".along/SESSIONS/2026/2026-09-02--work.md",
                                  "---\nprotocol: along\nslug: work\ndate: 2026-09-02\n---\n\n# Work\n")
-
-    def tearDown(self):
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def migrate(self):
         mig = self.migration.Migration(self.root, dry_run=False, printer=lambda _m: None)

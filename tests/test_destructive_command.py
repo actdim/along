@@ -22,6 +22,7 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
+import hermetic
 from alongkit import bootstrap
 bootstrap.ensure_deps()
 
@@ -37,7 +38,7 @@ def _git_in(root, *args):
 
 class _Repo(unittest.TestCase):
     def setUp(self):
-        self.root = os.path.realpath(tempfile.mkdtemp(prefix="along-destructive-"))
+        self.root = os.path.realpath(hermetic.temp_dir(self, "destructive"))
         # Outside both the repository and the temp dir; never created (the check is by path).
         self.outside = os.path.join(os.path.dirname(os.path.realpath(tempfile.gettempdir())),
                                     "along-destructive-outside-never-created")
@@ -48,9 +49,6 @@ class _Repo(unittest.TestCase):
         _git_in(self.root, "init", "-q")
         _git_in(self.root, "add", "-A")
         _git_in(self.root, "commit", "-q", "-m", "init")
-
-    def tearDown(self):
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def _put(self, rel, text):
         path = os.path.join(self.root, rel)
@@ -101,11 +99,8 @@ class TestRecursiveDeletes(_Repo):
             self.assertIsNone(self.held("rm -rf $ALONG_BUILD_DIR"))
 
     def test_temp_directory_children_pass(self):
-        scratch = tempfile.mkdtemp(prefix="along-destructive-tmp-")
-        try:
-            self.assertIsNone(self.held(f"rm -rf {scratch}"))
-        finally:
-            shutil.rmtree(scratch, ignore_errors=True)
+        scratch = hermetic.temp_dir(self, "destructive-tmp")
+        self.assertIsNone(self.held(f"rm -rf {scratch}"))
 
     def test_held_segment_found_in_a_chain(self):
         self.assertIsNotNone(self.held(f"git status && rm -rf {self.outside}"))

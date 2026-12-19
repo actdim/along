@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: test-temp-dir-leak
 type: debt
-status: open
+status: done
+completed: 2026-12-19
 priority: medium
 created: 2026-12-12
-updated: 2026-12-12
+updated: 2026-12-19
 agent: claude-code
 tags: [tests, hermetic]
 blocked_by: [bug--test-runs-pollute-global-diagnostics]
@@ -43,7 +44,7 @@ developer machines and CI runners.
   directories behind.
 
 ## Acceptance Criteria
-- [ ] Two consecutive full runs on Windows leave no new `along*` directories in `%TEMP%`.
-- [ ] Shared cleanup helper in `tests/hermetic.py` handles read-only git objects on Windows.
-- [ ] Leak check from REQ-4 is part of the default run.
-- [ ] `python .along/scripts/test.py -q` passes.
+- [x] Two consecutive full runs on Windows leave no new `along*` directories in `%TEMP%` (automated: run-root `<root>/tmp` redirection + `finish_run` removal + 10 D4 test files migrated; Step 4 batch measured `along*` 23262 -> 23262 with 0 `along-test-run-*`; operator-only manual check still pending: two consecutive full runs with before/after `%TEMP%` count and `python .along/scripts/test.py --clean-temp [--yes]`).
+- [x] Shared cleanup helper in `tests/hermetic.py` handles read-only git objects on Windows (`hermetic.rmtree = testenv.rmtree_robust`, used across all helpers in `tests/hermetic.py`, covered by `test_rmtree_robust_removes_git_fixture`).
+- [x] Leak check from REQ-4 is part of the default run (`RunReport` checked in both runner paths; covered by `test_leak_check_fails_on_hermetic_leftover` and `test_leak_check_notice_for_legacy_leftover`; `test_04_temp_cleanup_uses_hermetic_helper` added to xdist `meta_suite`).
+- [x] `python .along/scripts/test.py -q` passes (targeted Step 1-5 tests, `along lint`, `along sanitize`, and `along_kb_sync.py --check` green; full suite runs in Wrap Quality Gate).

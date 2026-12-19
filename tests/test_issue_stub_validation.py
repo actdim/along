@@ -211,13 +211,9 @@ class TestLifecycleCommandGates(unittest.TestCase):
     EXEC = os.path.join(REPO_ROOT, "scripts", "along_exec.py")
 
     def setUp(self):
-        self.root = hermetic.make_repo_fixture()
+        self.root = hermetic.make_repo_fixture(test=self)
         self.issues = os.path.join(self.root, ".along", "ISSUES")
         self.done = os.path.join(self.issues, "done")
-
-
-    def tearDown(self):
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def _write_issue(self, filename: str, content: str) -> str:
         path = os.path.join(self.issues, filename)

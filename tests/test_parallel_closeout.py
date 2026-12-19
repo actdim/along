@@ -26,6 +26,7 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
+import hermetic
 from alongkit import bootstrap
 bootstrap.ensure_deps()
 
@@ -55,7 +56,7 @@ class LedgerFixture(unittest.TestCase):
     def setUp(self):
         self.env = mock.patch.dict(os.environ, CLEAN_ENV, clear=True)
         self.env.start()
-        self.root = tempfile.mkdtemp(prefix="along-closeout-test-")
+        self.root = hermetic.temp_dir(self, "closeout-test")
         os.makedirs(os.path.join(self.root, ".git"), exist_ok=True)
         os.makedirs(os.path.join(self.root, ".along", "ISSUES"))
         os.makedirs(os.path.join(self.root, ".along", ".session"))
@@ -64,7 +65,6 @@ class LedgerFixture(unittest.TestCase):
 
     def tearDown(self):
         self.env.stop()
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def start(self, slug: str, key: str, body: str = "") -> None:
         _closeout_issue(self.root, slug, body=body)
@@ -196,7 +196,7 @@ class GitFixture(unittest.TestCase):
     def setUp(self):
         self.env = mock.patch.dict(os.environ, CLEAN_ENV, clear=True)
         self.env.start()
-        self.root = tempfile.mkdtemp(prefix="along-closeout-git-")
+        self.root = hermetic.temp_dir(self, "closeout-git")
         _co_git(self.root, "init", "-q")
         _co_git(self.root, "config", "user.email", "t@example.com")
         _co_git(self.root, "config", "user.name", "T")
@@ -210,7 +210,6 @@ class GitFixture(unittest.TestCase):
 
     def tearDown(self):
         self.env.stop()
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def runs(self) -> int:
         path = os.path.join(self.root, ".along", "runs.txt")
@@ -301,12 +300,9 @@ class TestTestRunReuse(GitFixture):
 
     def test_head_tree_hash_none_without_commits(self):
         from alongkit import testruns
-        empty_git = tempfile.mkdtemp(prefix="along-empty-git-")
-        try:
-            _co_git(empty_git, "init", "-q")
-            self.assertIsNone(testruns.head_tree_hash(empty_git))
-        finally:
-            shutil.rmtree(empty_git, ignore_errors=True)
+        empty_git = hermetic.temp_dir(self, "empty-git")
+        _co_git(empty_git, "init", "-q")
+        self.assertIsNone(testruns.head_tree_hash(empty_git))
 
     def test_baseline_note_states(self):
         from alongkit import testruns
@@ -586,14 +582,12 @@ class TestReopenAndDoctor(unittest.TestCase):
     """REQ-7, REQ-9."""
 
     def setUp(self):
-        from tests import hermetic
         self.env = mock.patch.dict(os.environ, CLEAN_ENV, clear=True)
         self.env.start()
-        self.root = hermetic.make_repo_fixture()
+        self.root = hermetic.make_repo_fixture(test=self)
 
     def tearDown(self):
         self.env.stop()
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def test_reopen_round_trip(self):
         from alongkit import entities, frontmatter
@@ -665,11 +659,10 @@ class TestCloseoutScenario(unittest.TestCase):
     one closeout closes both ready issues, commits by attribution, pushes once."""
 
     def setUp(self):
-        from tests import hermetic
         self.env = mock.patch.dict(os.environ, CLEAN_ENV, clear=True)
         self.env.start()
-        self.root = hermetic.make_repo_fixture(prefix="along-closeout-scenario-")
-        self.remote = tempfile.mkdtemp(prefix="along-closeout-remote-")
+        self.root = hermetic.make_repo_fixture(prefix="along-test-closeout-scenario-", test=self)
+        self.remote = hermetic.temp_dir(self, "closeout-remote")
         _co_git(self.remote, "init", "-q", "--bare")
         _co_git(self.root, "init", "-q")
         _co_git(self.root, "config", "user.email", "t@example.com")
@@ -691,8 +684,6 @@ class TestCloseoutScenario(unittest.TestCase):
 
     def tearDown(self):
         self.env.stop()
-        shutil.rmtree(self.root, ignore_errors=True)
-        shutil.rmtree(self.remote, ignore_errors=True)
 
     def work(self, slug: str, sid: str, files, body: str = AC_DONE) -> None:
         key = session.session_key("claude", sid)

@@ -560,10 +560,144 @@ def _load_targets_suite(
     return suite
 
 
+_BASE_TEMP_PREFIXES = (
+    "along-test-",
+    "along-test-run-",
+    "along-pytest-",
+    "along-home-",
+    "along-fixture-",
+    "along-closeout-git-",
+    "along-closeout-scenario-",
+    "along-closeout-remote-",
+    "along-closeout-test-",
+    "along-wt-test-",
+    "along-nongit-",
+    "along-nohead-",
+    "along-ws-test-",
+    "along-ws-child-",
+    "along-wt-harden-",
+    "along-destructive-",
+    "along_entity_refs",
+    "along-tlu-",
+    "along-record-git-",
+    "along-gitgates-",
+    "along_wrap_engine",
+    "along_retired_",
+    "along-shell-result-",
+)
+
+
+def _collect_suite_temp_prefixes(repo_root: str) -> List[str]:
+    """Collect suite temp-dir prefixes from tests/*.py plus migrated legacy prefixes."""
+    prefixes: Set[str] = set(_BASE_TEMP_PREFIXES)
+    tests_dir = os.path.join(repo_root, "tests")
+    if os.path.isdir(tests_dir):
+        temp_funcs = {
+            "mkdtemp",
+            "mkstemp",
+            "TemporaryDirectory",
+            "make_repo_fixture",
+            "repo_fixture",
+            "make_installer_checkout",
+            "installer_checkout",
+        }
+        for name in sorted(os.listdir(tests_dir)):
+            if not name.endswith(".py"):
+                continue
+            path = os.path.join(tests_dir, name)
+            try:
+                with open(path, "r", encoding="utf-8") as handle:
+                    tree = ast.parse(handle.read(), filename=path)
+            except (OSError, SyntaxError):
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                func_name = ""
+                if isinstance(node.func, ast.Name):
+                    func_name = node.func.id
+                elif isinstance(node.func, ast.Attribute):
+                    func_name = node.func.attr
+                if func_name not in temp_funcs:
+                    continue
+                for kw in node.keywords:
+                    if kw.arg == "prefix" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                        val = kw.value.value
+                        if val and val.strip() and val.strip() != "along":
+                            prefixes.add(val)
+    return sorted(prefixes)
+
+
+def _dir_size_bytes(path: str) -> int:
+    total = 0
+    for root, dirs, files in os.walk(path, followlinks=False):
+        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+        for name in files:
+            fpath = os.path.join(root, name)
+            if os.path.islink(fpath):
+                continue
+            try:
+                total += os.lstat(fpath).st_size
+            except OSError:
+                continue
+    return total
+
+
+def _handle_clean_temp(repo_root: str, apply: bool) -> int:
+    prefixes = _collect_suite_temp_prefixes(repo_root)
+    candidates = testenv.legacy_temp_candidates(prefixes=prefixes, max_age_hours=24)
+    total_bytes = sum(_dir_size_bytes(p) for p in candidates)
+    size_mb = total_bytes / (1024 * 1024)
+    noun = "directory" if len(candidates) == 1 else "directories"
+    print(f"{len(candidates)} {noun}, {size_mb:.1f} MB")
+    for path in candidates:
+        print(path)
+        if apply and not os.path.islink(path):
+            testenv.rmtree_robust(path)
+    return 0
+
+
+def _leftover_prefix(name: str) -> str:
+    for sep in ("-", "_"):
+        idx = name.rfind(sep)
+        if idx > 0:
+            return name[:idx + 1]
+    return name
+
+
+def _report_leftovers(report: testenv.RunReport, exit_code: int) -> int:
+    hermetic_left = [p for p in report.leftovers if os.path.basename(p).startswith("along-test-")]
+    legacy_left = [p for p in report.leftovers if not os.path.basename(p).startswith("along-test-")]
+
+    if hermetic_left:
+        noun = "directory" if len(hermetic_left) == 1 else "directories"
+        print(
+            f"[Error] Leak check: {len(hermetic_left)} temp {noun} created through tests/hermetic.py were not removed:",
+            file=sys.stderr,
+        )
+        for path in hermetic_left:
+            print(f"  - {os.path.basename(path)}", file=sys.stderr)
+
+    if legacy_left:
+        noun = "directory" if len(legacy_left) == 1 else "directories"
+        prefixes = ", ".join(sorted({_leftover_prefix(os.path.basename(p)) for p in legacy_left}))
+        print(
+            f"[Notice] {len(legacy_left)} legacy temp {noun} left by tests not yet using hermetic.temp_dir (removed with the run root): {prefixes}",
+            file=sys.stderr,
+        )
+
+    if hermetic_left and exit_code == 0:
+        return 1
+    return exit_code
+
+
 def main():
     repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     if repo_root not in sys.path:
         sys.path.insert(0, repo_root)
+
+    if "--clean-temp" in sys.argv[1:]:
+        sys.exit(_handle_clean_temp(repo_root, apply="--yes" in sys.argv[1:]))
 
     quiet = any(arg in ("-q", "--quiet") for arg in sys.argv[1:])
 
@@ -573,6 +707,8 @@ def main():
         sys.exit(1)
 
     run = testenv.start_run()
+    exit_code = 0
+    report: Optional[testenv.RunReport] = None
     try:
         tests_dir = os.path.join(repo_root, "tests")
         if tests_dir not in sys.path:
@@ -749,6 +885,7 @@ def main():
                     meta_suite = unittest.TestSuite([
                         TestSuiteLeavesTheRepositoryAlone("test_02_no_test_targets_the_repository_root"),
                         TestSuiteLeavesTheRepositoryAlone("test_03_no_unapproved_derived_projections_are_tracked"),
+                        TestSuiteLeavesTheRepositoryAlone("test_04_temp_cleanup_uses_hermetic_helper"),
                     ])
                     meta_res = unittest.TextTestRunner(verbosity=0 if quiet else 1).run(meta_suite)
                     if not meta_res.wasSuccessful():
@@ -831,8 +968,17 @@ def main():
                 print(note, file=sys.stderr)
 
         sys.exit(0 if result.wasSuccessful() else 1)
+    except SystemExit as exc:
+        code = exc.code
+        exit_code = code if isinstance(code, int) else (1 if code else 0)
     finally:
-        testenv.finish_run(run)
+        report = testenv.finish_run(run)
+
+    if report is not None and report.leftovers:
+        exit_code = _report_leftovers(report, exit_code)
+    if run.owner and report is not None and not report.removed:
+        print(f"[Notice] Could not fully remove test run root: {run.root}", file=sys.stderr)
+    sys.exit(exit_code)
 
 if __name__ == "__main__":
     main()

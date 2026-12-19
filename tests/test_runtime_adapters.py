@@ -833,12 +833,9 @@ class TestPorcelainParsing(unittest.TestCase):
     """Verify porcelain status parsing without path corruption."""
 
     def setUp(self) -> None:
-        self.repo = hermetic.make_repo_fixture(prefix="along-test-porcelain-")
+        self.repo = hermetic.make_repo_fixture(prefix="along-test-porcelain-", test=self)
         self.slug = "porcelain-task"
         session.init_session(self.repo, self.slug, title="Porcelain Task")
-
-    def tearDown(self) -> None:
-        shutil.rmtree(self.repo, ignore_errors=True)
 
     def test_porcelain_parsing_with_leading_space(self) -> None:
         runner = GenericCliRunner(repo_root=self.repo)

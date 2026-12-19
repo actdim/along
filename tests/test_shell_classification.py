@@ -23,6 +23,7 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
+import hermetic
 from alongkit import bootstrap
 bootstrap.ensure_deps()
 
@@ -91,7 +92,7 @@ class _GitFixture(unittest.TestCase):
     SESSION = "sess-shell-1"
 
     def setUp(self):
-        self.root = tempfile.mkdtemp(prefix="along-shell-result-")
+        self.root = hermetic.temp_dir(self, "shell-result")
         os.makedirs(os.path.join(self.root, ".along", "ISSUES"))
         os.makedirs(os.path.join(self.root, ".along", "rules"))
         os.makedirs(os.path.join(self.root, "src"))
@@ -111,7 +112,6 @@ class _GitFixture(unittest.TestCase):
         for k, v in self._env.items():
             if v is not None:
                 os.environ[k] = v
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def _write(self, rel, text):
         path = os.path.join(self.root, rel)

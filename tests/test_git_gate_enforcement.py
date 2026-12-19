@@ -23,6 +23,7 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
+import hermetic
 from alongkit import bootstrap
 bootstrap.ensure_deps()
 
@@ -130,7 +131,7 @@ class TestMessageChecks(unittest.TestCase):
 @unittest.skipUnless(shutil.which("git"), "git not available")
 class TestGitHooksEndToEnd(unittest.TestCase):
     def setUp(self):
-        self.repo = tempfile.mkdtemp(prefix="along-gitgates-")
+        self.repo = hermetic.temp_dir(self, "gitgates")
         _gg_git(self.repo, "init", "-q", "-b", "main")
         for key, value in (("user.name", "Along Test"), ("user.email", "test@example.invalid"),
                            ("commit.gpgsign", "false"), ("core.autocrlf", "false")):
@@ -143,9 +144,6 @@ class TestGitHooksEndToEnd(unittest.TestCase):
         _gg_git(self.repo, "add", "-A")
         _gg_git(self.repo, "commit", "-q", "-m", "base (refs #a)")
         self.hooks = gitgates.hooks_dir(self.repo)[0]
-
-    def tearDown(self):
-        shutil.rmtree(self.repo, ignore_errors=True)
 
     def _commit(self, message):
         return _gg_git(self.repo, "commit", "-q", "-m", message, check=False)

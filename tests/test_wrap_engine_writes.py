@@ -63,8 +63,7 @@ def _we_write(root, rel, text):
 class _GitRepo(unittest.TestCase):
 
     def setUp(self):
-        self.root = os.path.realpath(tempfile.mkdtemp(prefix="along_wrap_engine_"))
-        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.root = os.path.realpath(hermetic.temp_dir(self, "wrap-engine"))
         _we_git(self.root, "init", "-q")
         _we_write(self.root, ".along/ISSUES.md", "# Active Issues\n")
         _we_write(self.root, "AGENTS.md", AGENTS_V1)
@@ -206,8 +205,7 @@ class TestRetiredGateArtifacts(unittest.TestCase):
     def setUp(self):
         import migrate_protocol
         self.mp = migrate_protocol
-        self.root = os.path.realpath(tempfile.mkdtemp(prefix="along_retired_"))
-        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.root = os.path.realpath(hermetic.temp_dir(self, "retired"))
         _we_write(self.root, ".along/ISSUES.md", "# Active Issues\n")
         for rel in self.RETIRED + self.LIVE:
             _we_write(self.root, rel, "{}\n")

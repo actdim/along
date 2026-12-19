@@ -27,6 +27,7 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
+import hermetic
 from alongkit import bootstrap
 bootstrap.ensure_deps()
 
@@ -51,7 +52,7 @@ class RecordFixture(unittest.TestCase):
     def setUp(self):
         self.env = mock.patch.dict(os.environ, CLEAN_ENV, clear=True)
         self.env.start()
-        self.root = tempfile.mkdtemp(prefix="along-records-test-")
+        self.root = hermetic.temp_dir(self, "records-test")
         os.makedirs(os.path.join(self.root, ".git"), exist_ok=True)
         os.makedirs(os.path.join(self.root, ".along", "ISSUES"))
         os.makedirs(os.path.join(self.root, ".along", ".session"))
@@ -59,7 +60,6 @@ class RecordFixture(unittest.TestCase):
 
     def tearDown(self):
         self.env.stop()
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def start(self, slug: str) -> None:
         _record_issue(self.root, slug)
@@ -289,16 +289,14 @@ class ArchiveFixture(unittest.TestCase):
     SLUG = "fixture-sample-task"
 
     def setUp(self):
-        from tests import hermetic
         self.env = mock.patch.dict(os.environ, CLEAN_ENV, clear=True)
         self.env.start()
-        self.root = hermetic.make_repo_fixture()
+        self.root = hermetic.make_repo_fixture(test=self)
         session.init_session(self.root, self.SLUG)
         self.sdir = session.get_session_dir(self.root, self.SLUG)
 
     def tearDown(self):
         self.env.stop()
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def log_text(self) -> str:
         from alongkit import entities, lifecycle
@@ -535,7 +533,7 @@ class TestSessionRecordAppendOnly(unittest.TestCase):
 
     def setUp(self):
         import subprocess
-        self.root = tempfile.mkdtemp(prefix="along-record-git-")
+        self.root = hermetic.temp_dir(self, "record-git")
         self.git = lambda *a: subprocess.run(["git", *a], cwd=self.root, capture_output=True, text=True,
                                              encoding="utf-8", check=True)
         self.git("init", "-q")
@@ -544,9 +542,6 @@ class TestSessionRecordAppendOnly(unittest.TestCase):
         self.write(SESSION_LOG)
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "log")
-
-    def tearDown(self):
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def write(self, text):
         path = os.path.join(self.root, *LOG_REL.split("/"))

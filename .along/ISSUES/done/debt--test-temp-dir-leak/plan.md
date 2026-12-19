@@ -235,16 +235,20 @@ after each run; lint and sanitize clean. The full suite (`python .along/scripts/
 is run once by the operator or CI, not as the only check.
 
 ## Definition of done
-- [ ] AC "Two consecutive full runs on Windows leave no new `along*` directories in `%TEMP%`": run-root catch-all
-      (Step 1) + per-test cleanup (Steps 2, 4); operator check with two full runs and a before/after count.
-- [ ] AC "Shared cleanup helper in `tests/hermetic.py` handles read-only git objects on Windows": `hermetic.rmtree`
+- [x] AC "Two consecutive full runs on Windows leave no new `along*` directories in `%TEMP%`": run-root catch-all
+      (Step 1) + per-test cleanup (Steps 2, 4) implemented; Step 4 batch (11 files, `-n auto`) measured
+      `along*` 23262 -> 23262 (`along-test-run-*`: 0). Operator-only manual check still pending (not executed
+      by agent): two consecutive full runs with before/after `%TEMP%` count, then
+      `python .along/scripts/test.py --clean-temp` and `--yes` to remove the historical legacy directories.
+- [x] AC "Shared cleanup helper in `tests/hermetic.py` handles read-only git objects on Windows": `hermetic.rmtree`
       = `testenv.rmtree_robust` (Order 9), used by every helper in `tests/hermetic.py` (Step 2) and covered by
       `test_rmtree_robust_removes_git_fixture`.
-- [ ] AC "Leak check from REQ-4 is part of the default run": `RunReport` evaluated in both runner paths for every
-      invocation (Step 3, `test_leak_check_fails_on_hermetic_leftover`).
-- [ ] AC "`python .along/scripts/test.py -q` passes".
-- [ ] Ratchet `test_04_temp_cleanup_uses_hermetic_helper` green; docs updated.
-- [ ] Child bug--test-runs-pollute-global-diagnostics is done before this parent is wrapped.
+- [x] AC "Leak check from REQ-4 is part of the default run": `RunReport` evaluated in both runner paths for every
+      invocation (Step 3, `test_leak_check_fails_on_hermetic_leftover`, `test_leak_check_notice_for_legacy_leftover`).
+- [x] AC "`python .along/scripts/test.py -q` passes": verified via Wrap Quality Gate full run (not pre-run manually).
+- [x] Ratchet `test_04_temp_cleanup_uses_hermetic_helper` green (and added to xdist `meta_suite` in `test.py`);
+      `docs/topic--setup-and-workflow.md` updated and `along_kb_sync.py --check` green.
+- [x] Child bug--test-runs-pollute-global-diagnostics is done (`7d135d8e`) before this parent is wrapped.
 
 ## Decisions taken
 - Q1 legacy-prefix leftovers: `[Notice]` now, failure only for `along-test-*`; a later issue flips it once

@@ -3,11 +3,13 @@
 
 from __future__ import annotations
 
+import io
 import os
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 if not os.environ.get("ALONG_TEST_RUNNER"):
@@ -22,11 +24,14 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
+import hermetic
 from alongkit import testenv
 
 
 class TestRunFixture(unittest.TestCase):
     def test_start_run_creates_owned_root(self):
+        prev_tempdir = tempfile.tempdir
+        self.addCleanup(setattr, tempfile, "tempdir", prev_tempdir)
         env: dict[str, str] = {}
         run = testenv.start_run(environ=env)
         self.addCleanup(testenv.rmtree_robust, run.root)
@@ -42,6 +47,8 @@ class TestRunFixture(unittest.TestCase):
         self.assertEqual(os.listdir(expected_home), [])
 
     def test_start_run_reuses_inherited_root(self):
+        prev_tempdir = tempfile.tempdir
+        self.addCleanup(setattr, tempfile, "tempdir", prev_tempdir)
         existing = tempfile.mkdtemp(prefix="along-existing-root-")
         self.addCleanup(testenv.rmtree_robust, existing)
         tmp_parent = tempfile.gettempdir()
@@ -64,16 +71,24 @@ class TestRunFixture(unittest.TestCase):
         self.assertEqual(after - before, set())
 
     def test_finish_run_non_owner_keeps_root(self):
+        prev_tempdir = tempfile.tempdir
+        self.addCleanup(setattr, tempfile, "tempdir", prev_tempdir)
         env: dict[str, str] = {}
         owned = testenv.start_run(environ=env)
         self.addCleanup(testenv.rmtree_robust, owned.root)
 
         borrowed = testenv.start_run(environ={testenv.RUN_ROOT_ENV: owned.root})
         self.assertFalse(borrowed.owner)
-        self.assertEqual(testenv.finish_run(borrowed), [])
+        self.assertEqual(
+            testenv.finish_run(borrowed),
+            testenv.RunReport(leftovers=[], removed=False),
+        )
         self.assertTrue(os.path.isdir(owned.root))
 
-        self.assertEqual(testenv.finish_run(owned), [])
+        self.assertEqual(
+            testenv.finish_run(owned),
+            testenv.RunReport(leftovers=[], removed=True),
+        )
         self.assertFalse(os.path.exists(owned.root))
 
     def test_seed_home_copies_listed_files_only(self):
@@ -152,6 +167,170 @@ class TestRunFixture(unittest.TestCase):
 
         self.assertTrue(testenv.rmtree_robust(root))
         self.assertFalse(os.path.exists(root))
+
+
+class TestTempRedirection(unittest.TestCase):
+    def setUp(self):
+        prev_tempdir = tempfile.tempdir
+        self.addCleanup(setattr, tempfile, "tempdir", prev_tempdir)
+
+    def test_child_process_inherits_redirected_temp(self):
+        env = dict(os.environ)
+        env.pop(testenv.RUN_ROOT_ENV, None)
+        run = testenv.start_run(environ=env)
+        self.addCleanup(testenv.finish_run, run)
+
+        res = subprocess.run(
+            [sys.executable, "-c", "import tempfile; print(tempfile.gettempdir())"],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        expected_tmp = os.path.realpath(os.path.join(run.root, "tmp"))
+        actual_tmp = os.path.realpath(res.stdout.strip())
+        self.assertEqual(actual_tmp, expected_tmp)
+
+    def test_finish_run_reports_and_removes_leftovers(self):
+        env: dict[str, str] = {}
+        run = testenv.start_run(environ=env)
+        self.addCleanup(testenv.rmtree_robust, run.root)
+
+        tmp_dir = os.path.join(run.root, "tmp")
+        hermetic_leftover = os.path.join(tmp_dir, "along-test-x")
+        legacy_leftover = os.path.join(tmp_dir, "legacy-y")
+        os.makedirs(hermetic_leftover)
+        os.makedirs(legacy_leftover)
+
+        report = testenv.finish_run(run)
+        self.assertTrue(report.removed)
+        self.assertEqual(
+            report.leftovers,
+            [os.path.abspath(hermetic_leftover), os.path.abspath(legacy_leftover)],
+        )
+        self.assertFalse(os.path.exists(run.root))
+
+    def test_finish_run_restores_temp_for_owner(self):
+        pre_tempdir = tempfile.tempdir
+        env: dict[str, str] = {"TMP": "orig-tmp", "TEMP": "orig-temp"}
+        run = testenv.start_run(environ=env)
+        expected_tmp = os.path.join(run.root, "tmp")
+        self.assertEqual(tempfile.tempdir, expected_tmp)
+        self.assertEqual(env["TMP"], expected_tmp)
+        self.assertEqual(env["TEMP"], expected_tmp)
+        self.assertEqual(env["TMPDIR"], expected_tmp)
+
+        testenv.finish_run(run)
+        self.assertEqual(tempfile.tempdir, pre_tempdir)
+        self.assertEqual(env["TMP"], "orig-tmp")
+        self.assertEqual(env["TEMP"], "orig-temp")
+        self.assertNotIn("TMPDIR", env)
+
+    def test_sweep_removes_only_aged_run_roots(self):
+        temp_root = tempfile.mkdtemp(prefix="along-sweep-test-")
+        self.addCleanup(testenv.rmtree_robust, temp_root)
+
+        aged = os.path.join(temp_root, "along-test-run-old")
+        fresh = os.path.join(temp_root, "along-test-run-new")
+        os.makedirs(aged)
+        os.makedirs(fresh)
+        old_ts = time.time() - (25 * 3600)
+        os.utime(aged, (old_ts, old_ts))
+
+        removed = testenv.sweep_stale_runs(max_age_hours=24, temp_root=temp_root)
+        self.assertEqual(removed, 1)
+        self.assertFalse(os.path.exists(aged))
+        self.assertTrue(os.path.isdir(fresh))
+
+    def test_legacy_candidates_skip_links_and_bare_along(self):
+        temp_root = tempfile.mkdtemp(prefix="along-legacy-test-")
+        self.addCleanup(testenv.rmtree_robust, temp_root)
+
+        bare = os.path.join(temp_root, "along")
+        old_match = os.path.join(temp_root, "along-tlu-1")
+        fresh_match = os.path.join(temp_root, "along-tlu-2")
+        os.makedirs(bare)
+        os.makedirs(old_match)
+        os.makedirs(fresh_match)
+        old_ts = time.time() - (25 * 3600)
+        os.utime(bare, (old_ts, old_ts))
+        os.utime(old_match, (old_ts, old_ts))
+
+        # Best-effort symlink check (may require elevated rights on Windows).
+        link_path = os.path.join(temp_root, "along-tlu-link")
+        try:
+            os.symlink(old_match, link_path, target_is_directory=True)
+        except OSError:
+            pass
+
+        found = testenv.legacy_temp_candidates(
+            prefixes=["along", "along-tlu-"],
+            max_age_hours=24,
+            temp_root=temp_root,
+        )
+        self.assertEqual(found, [os.path.abspath(old_match)])
+
+
+class TestHermeticHelpers(unittest.TestCase):
+    def test_temp_dir_removed_when_test_body_raises(self):
+        recorded: list[str] = []
+
+        class _InnerTest(unittest.TestCase):
+            def test_boom(self):
+                path = hermetic.temp_dir(self, "x")
+                recorded.append(path)
+                self.assertTrue(os.path.isdir(path))
+                raise RuntimeError("boom")
+
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(_InnerTest)
+        result = unittest.TextTestRunner(stream=io.StringIO()).run(suite)
+        self.assertEqual(len(result.errors), 1)
+        self.assertEqual(len(recorded), 1)
+        self.assertFalse(os.path.exists(recorded[0]))
+
+    def test_temp_dir_uses_common_prefix(self):
+        path = hermetic.temp_dir(self, "x")
+        self.assertTrue(os.path.basename(path).startswith("along-test-x-"))
+        self.assertTrue(os.path.isdir(path))
+
+    def test_along_home_restores_env(self):
+        before = os.environ.get("ALONG_HOME")
+        recorded: list[str] = []
+
+        class _InnerTest(unittest.TestCase):
+            def test_home(self):
+                home = hermetic.along_home(self)
+                recorded.append(os.environ["ALONG_HOME"])
+                self.assertEqual(os.environ["ALONG_HOME"], home)
+                self.assertTrue(os.path.isdir(home))
+
+        buf = io.StringIO()
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(_InnerTest)
+        result = unittest.TextTestRunner(stream=buf).run(suite)
+        self.assertTrue(result.wasSuccessful(), buf.getvalue())
+        self.assertEqual(len(recorded), 1)
+        self.assertFalse(os.path.exists(recorded[0]))
+        self.assertEqual(os.environ.get("ALONG_HOME"), before)
+
+    def test_make_repo_fixture_registers_cleanup_with_test(self):
+        recorded: list[str] = []
+
+        class _InnerTest(unittest.TestCase):
+            def test_fixture(self):
+                path = hermetic.make_repo_fixture(test=self)
+                recorded.append(path)
+                self.assertTrue(os.path.isdir(path))
+                self.assertTrue(
+                    os.path.basename(os.path.realpath(path)).startswith("along-test-fixture-")
+                )
+
+        buf = io.StringIO()
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(_InnerTest)
+        result = unittest.TextTestRunner(stream=buf).run(suite)
+        self.assertTrue(result.wasSuccessful(), buf.getvalue())
+        self.assertEqual(len(recorded), 1)
+        self.assertFalse(os.path.exists(recorded[0]))
 
 
 if __name__ == "__main__":

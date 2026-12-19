@@ -23,7 +23,6 @@
 - [ ] `(feat)` [multi-subproject-scope](ISSUES/feat--multi-subproject-scope.md) - plan approved
 - [ ] `(feat)` [pi-custom-endpoint-support](ISSUES/feat--pi-custom-endpoint-support.md) - plan approved
 - [ ] `(task)` [require-python-311](ISSUES/task--require-python-311.md)
-- [ ] `(debt)` [test-temp-dir-leak](ISSUES/debt--test-temp-dir-leak.md) - plan approved
 - [ ] `(debt)` [daemon-run-record-retention](ISSUES/debt--daemon-run-record-retention.md)
 - [ ] `(feat)` [unified-along-gitignore](ISSUES/feat--unified-along-gitignore.md) - plan approved
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -34,12 +33,13 @@
 - [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved
 - [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md) - plan: needs approval
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
-<!-- 47 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
+<!-- 46 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [unified-repo-config-yaml](ISSUES/done/debt--unified-repo-config-yaml.md)
+- [x] `(debt)` [test-temp-dir-leak](ISSUES/done/debt--test-temp-dir-leak.md)
 - [x] `(debt)` [compose-style-env-references](ISSUES/done/debt--compose-style-env-references.md)
 - [x] `(bug)` [test-runs-pollute-global-diagnostics](ISSUES/done/bug--test-runs-pollute-global-diagnostics.md)
 - [x] `(feat)` [plan-approval-denial-storm](ISSUES/done/feat--plan-approval-denial-storm.md)
-- [x] `(feat)` [along-command-permission-allowlist](ISSUES/done/feat--along-command-permission-allowlist.md)
-<!-- 418 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 419 older completed issue(s) archived in .along/ISSUES/done/ -->

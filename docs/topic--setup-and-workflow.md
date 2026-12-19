@@ -203,13 +203,39 @@ declared as the `dash` extra and resolved automatically by `uv run scripts/along
 The test runner (`.along/scripts/test.py`) and raw `pytest` sessions (`tests/conftest.py`)
 start a shared run-scoped fixture via `alongkit.testenv.start_run()`:
 
-- Each run creates one temporary root directory under the system temp dir and exports
-  `ALONG_TEST_RUN_ROOT` so child processes and pytest-xdist workers reuse it without
-  creating extra roots.
+- Each run creates one temporary root directory (`along-test-run-*`) under the system temp
+  dir and exports `ALONG_TEST_RUN_ROOT` so child processes and pytest-xdist workers reuse it
+  without creating extra roots. `start_run()` also creates `<run_root>/tmp`, redirects `TMP`,
+  `TEMP`, `TMPDIR`, and in-process `tempfile.tempdir` into it, restores the saved values for
+  the owner in `finish_run()`, and sweeps `along-test-run-*` directories older than 24 hours
+  from the original system temp dir when starting as owner.
 - `ALONG_HOME` is pointed at `<run_root>/along-home` (empty and writable by default), so
   diagnostics, events, and reports never touch the developer's real `~/.along`. The runner
   never reads, copies, or stats `~/.along`, and removes the run root in `finally` when it
   owns it (clearing read-only bits such as `.git/objects` via `rmtree_robust`).
+- Tests should allocate per-test temp directories and homes through `tests/hermetic.py`:
+  - `hermetic.temp_dir(self, name)` creates an `along-test-<name>-*` directory outside
+    `REPO_ROOT` and registers `addCleanup(hermetic.rmtree, path)` immediately so failed
+    tests and failed `setUp` calls still clean up.
+  - `hermetic.along_home(self, seed_from=None)` creates a per-test writable `ALONG_HOME`
+    under `temp_dir(self, "home")`, restores `ALONG_HOME`, and clears the `hostconfig` cache.
+  - `hermetic.HermeticTestCase` provides `self.tmp(name)` and `self.home(seed_from=None)`.
+  - `hermetic.make_repo_fixture(..., test=self)` uses the `along-test-fixture-` prefix and
+    registers cleanup on `test`.
+  - `hermetic.rmtree` aliases `alongkit.testenv.rmtree_robust`.
+- Leak check: `testenv.finish_run(run)` returns `RunReport(leftovers, removed)`. In both the
+  unittest and pytest-xdist paths, `.along/scripts/test.py` reports leftover `along-test-*`
+  directories as `[Error] Leak check:` and fails a passing run with exit code 1. Leftovers
+  with legacy prefixes print a `[Notice]` and are removed with the run root.
+- Legacy ratchet: `test_04_temp_cleanup_uses_hermetic_helper` in
+  `tests/test_zz_hermetic_suite.py` blocks new `shutil.rmtree(..., ignore_errors=True)` calls
+  outside the shrinking `LEGACY_RMTREE_IGNORE_ERRORS` allowlist.
+- To inspect or remove old suite temp directories already left on a developer machine (older
+  than 24 hours, suite prefixes only, never matching bare `along` or following symlinks):
+  ```bash
+  python .along/scripts/test.py --clean-temp
+  python .along/scripts/test.py --clean-temp --yes
+  ```
 - `alongkit.diagnostics` resolves paths at call time, stamps incidents recorded while
   `ALONG_TEST_RUNNER` is set with `metadata.environment = "test"`, and refuses to record
   into the default real `~/.along` when `ALONG_TEST_RUNNER` is set without `ALONG_HOME`.

@@ -18,6 +18,7 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
+import hermetic
 from alongkit import bootstrap
 bootstrap.ensure_deps()
 
@@ -49,7 +50,7 @@ def _tlu_git(cwd: str, *args: str) -> subprocess.CompletedProcess:
 
 class TestLintUnstagedAndDoctorSubprojects(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="along-tlu-")
+        self.tmp = hermetic.temp_dir(self, "tlu")
         _tlu_git(self.tmp, "init", "-q")
         _tlu_git(self.tmp, "config", "user.name", "Along Tester")
         _tlu_git(self.tmp, "config", "user.email", "tester@along.local")
@@ -60,9 +61,6 @@ class TestLintUnstagedAndDoctorSubprojects(unittest.TestCase):
         _tlu_write(self.tmp, ".along/ISSUES.md", "# Active Issues\n")
         _tlu_git(self.tmp, "add", "-A")
         _tlu_git(self.tmp, "commit", "-m", "init root", "-q")
-
-    def tearDown(self):
-        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_check_files_detects_typography_without_staging(self):
         # Create an unstaged file with a forbidden em-dash (\u2014)

@@ -45,7 +45,7 @@ import hermetic
 class TestWorktreeIsolation(unittest.TestCase):
 
     def setUp(self):
-        self.root = hermetic.make_repo_fixture(prefix="along-wt-test-")
+        self.root = hermetic.make_repo_fixture(prefix="along-test-wt-test-", test=self)
         # Initialize throwaway Git repository
         proc.git(["init"], cwd=self.root)
         proc.git(["config", "user.name", "Test Committer"], cwd=self.root)
@@ -67,20 +67,16 @@ class TestWorktreeIsolation(unittest.TestCase):
             for item in os.listdir(wt_dir):
                 sub = os.path.join(wt_dir, item)
                 worktree.unlink_environment(sub)
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def test_01_is_supported_in_git_repo(self):
         supported, reason = worktree.is_worktree_supported(self.root)
         self.assertTrue(supported, f"Expected worktree supported in clean Git repo, got: {reason}")
 
         # In a bare non-git directory:
-        non_git = hermetic.make_repo_fixture(prefix="along-nongit-")
-        try:
-            n_sup, n_reason = worktree.is_worktree_supported(non_git)
-            self.assertFalse(n_sup)
-            self.assertIn("Git", n_reason)
-        finally:
-            shutil.rmtree(non_git, ignore_errors=True)
+        non_git = hermetic.make_repo_fixture(prefix="along-test-nongit-", test=self)
+        n_sup, n_reason = worktree.is_worktree_supported(non_git)
+        self.assertFalse(n_sup)
+        self.assertIn("Git", n_reason)
 
     def test_02_create_worktree_and_environment_links(self):
         # Create primary repository dependencies and configs
@@ -223,14 +219,11 @@ class TestWorktreeIsolation(unittest.TestCase):
 
     def test_08_fail_fast_on_repo_without_head(self):
         # Create fresh git repo without commits
-        empty_git = hermetic.make_repo_fixture(prefix="along-nohead-")
-        try:
-            proc.git(["init"], cwd=empty_git)
-            with self.assertRaises(RuntimeError) as ctx:
-                worktree.create_worktree(empty_git, "no-head-test")
-            self.assertIn("fail-fast", str(ctx.exception))
-        finally:
-            shutil.rmtree(empty_git, ignore_errors=True)
+        empty_git = hermetic.make_repo_fixture(prefix="along-test-nohead-", test=self)
+        proc.git(["init"], cwd=empty_git)
+        with self.assertRaises(RuntimeError) as ctx:
+            worktree.create_worktree(empty_git, "no-head-test")
+        self.assertIn("fail-fast", str(ctx.exception))
 
     def test_09_predicate_worktree_env_readiness(self):
         # Primary repo has node_modules
@@ -488,37 +481,34 @@ class TestWorktreeIsolation(unittest.TestCase):
             os.chdir(old_cwd)
 
     def test_17_workspace_root_node_modules_satisfies_nested_worktree(self):
-        ws_root = hermetic.make_repo_fixture(prefix="along-ws-test-")
-        try:
-            # 1. Initialize Git in primary subproject
-            proc.git(["init"], cwd=ws_root)
-            pkg_dir = os.path.join(ws_root, "packages", "core")
-            os.makedirs(pkg_dir, exist_ok=True)
-            proc.git(["init"], cwd=pkg_dir)
-            proc.git(["config", "user.name", "Test Committer"], cwd=pkg_dir)
-            proc.git(["config", "user.email", "test@example.com"], cwd=pkg_dir)
-            proc.git(["config", "commit.gpgSign", "false"], cwd=pkg_dir)
-            initial_file = os.path.join(pkg_dir, "README.md")
-            textio.write_text(initial_file, "# Core\n")
-            proc.git(["add", "README.md"], cwd=pkg_dir)
-            proc.git(["commit", "-m", "init core"], cwd=pkg_dir)
+        ws_root = hermetic.make_repo_fixture(prefix="along-test-ws-test-", test=self)
+        # 1. Initialize Git in primary subproject
+        proc.git(["init"], cwd=ws_root)
+        pkg_dir = os.path.join(ws_root, "packages", "core")
+        os.makedirs(pkg_dir, exist_ok=True)
+        proc.git(["init"], cwd=pkg_dir)
+        proc.git(["config", "user.name", "Test Committer"], cwd=pkg_dir)
+        proc.git(["config", "user.email", "test@example.com"], cwd=pkg_dir)
+        proc.git(["config", "commit.gpgSign", "false"], cwd=pkg_dir)
+        initial_file = os.path.join(pkg_dir, "README.md")
+        textio.write_text(initial_file, "# Core\n")
+        proc.git(["add", "README.md"], cwd=pkg_dir)
+        proc.git(["commit", "-m", "init core"], cwd=pkg_dir)
 
-            # 2. Workspace root has pnpm-workspace.yaml and node_modules
-            textio.write_text(os.path.join(ws_root, "pnpm-workspace.yaml"), "packages:\n  - 'packages/*'\n")
-            os.makedirs(os.path.join(ws_root, "node_modules"), exist_ok=True)
+        # 2. Workspace root has pnpm-workspace.yaml and node_modules
+        textio.write_text(os.path.join(ws_root, "pnpm-workspace.yaml"), "packages:\n  - 'packages/*'\n")
+        os.makedirs(os.path.join(ws_root, "node_modules"), exist_ok=True)
 
-            # 3. Create worktree of subproject without its own node_modules
-            info = worktree.create_worktree(pkg_dir, "wt-core")
+        # 3. Create worktree of subproject without its own node_modules
+        info = worktree.create_worktree(pkg_dir, "wt-core")
 
-            event = models.HookEvent(
-                event_type=models.HookEventType.PRE_TOOL_USE,
-                tool_name="write_to_file",
-                tool_args={"TargetFile": os.path.join(info.path, "index.ts"), "CodeContent": "pass\n"},
-            )
-            violation = predicates.check_worktree_env_readiness(event, repo_root=pkg_dir)
-            self.assertIsNone(violation, f"Ancestor workspace node_modules must satisfy readiness: {violation}")
-        finally:
-            shutil.rmtree(ws_root, ignore_errors=True)
+        event = models.HookEvent(
+            event_type=models.HookEventType.PRE_TOOL_USE,
+            tool_name="write_to_file",
+            tool_args={"TargetFile": os.path.join(info.path, "index.ts"), "CodeContent": "pass\n"},
+        )
+        violation = predicates.check_worktree_env_readiness(event, repo_root=pkg_dir)
+        self.assertIsNone(violation, f"Ancestor workspace node_modules must satisfy readiness: {violation}")
 
     def test_18_violation_message_diagnostics(self):
         os.makedirs(os.path.join(self.root, "node_modules"), exist_ok=True)
@@ -561,40 +551,37 @@ class TestWorktreeIsolation(unittest.TestCase):
         self.assertFalse(predicates._is_recovery_command(cmd3))
 
     def test_21_immediate_child_workspace_detection(self):
-        ws_root = hermetic.make_repo_fixture(prefix="along-ws-child-")
-        try:
-            # Workspace root with pnpm-workspace.yaml and node_modules
-            textio.write_text(os.path.join(ws_root, "pnpm-workspace.yaml"), "packages:\n  - '*'\n")
-            os.makedirs(os.path.join(ws_root, "node_modules"), exist_ok=True)
+        ws_root = hermetic.make_repo_fixture(prefix="along-test-ws-child-", test=self)
+        # Workspace root with pnpm-workspace.yaml and node_modules
+        textio.write_text(os.path.join(ws_root, "pnpm-workspace.yaml"), "packages:\n  - '*'\n")
+        os.makedirs(os.path.join(ws_root, "node_modules"), exist_ok=True)
 
-            # Subproject directly inside ws_root (immediate child, e.g. ws_root/app)
-            pkg_dir = os.path.join(ws_root, "app")
-            os.makedirs(pkg_dir, exist_ok=True)
-            proc.git(["init"], cwd=pkg_dir)
-            proc.git(["config", "user.name", "Test Committer"], cwd=pkg_dir)
-            proc.git(["config", "user.email", "test@example.com"], cwd=pkg_dir)
-            proc.git(["config", "commit.gpgSign", "false"], cwd=pkg_dir)
-            textio.write_text(os.path.join(pkg_dir, "README.md"), "# App\n")
-            proc.git(["add", "README.md"], cwd=pkg_dir)
-            proc.git(["commit", "-m", "init app"], cwd=pkg_dir)
+        # Subproject directly inside ws_root (immediate child, e.g. ws_root/app)
+        pkg_dir = os.path.join(ws_root, "app")
+        os.makedirs(pkg_dir, exist_ok=True)
+        proc.git(["init"], cwd=pkg_dir)
+        proc.git(["config", "user.name", "Test Committer"], cwd=pkg_dir)
+        proc.git(["config", "user.email", "test@example.com"], cwd=pkg_dir)
+        proc.git(["config", "commit.gpgSign", "false"], cwd=pkg_dir)
+        textio.write_text(os.path.join(pkg_dir, "README.md"), "# App\n")
+        proc.git(["add", "README.md"], cwd=pkg_dir)
+        proc.git(["commit", "-m", "init app"], cwd=pkg_dir)
 
-            # Worktree of immediate child subproject
-            info = worktree.create_worktree(pkg_dir, "wt-app")
+        # Worktree of immediate child subproject
+        info = worktree.create_worktree(pkg_dir, "wt-app")
 
-            event = models.HookEvent(
-                event_type=models.HookEventType.PRE_TOOL_USE,
-                tool_name="write_to_file",
-                tool_args={"TargetFile": os.path.join(info.path, "main.ts"), "CodeContent": "console.log(1);\n"},
-            )
-            violation = predicates.check_worktree_env_readiness(event, repo_root=pkg_dir)
-            self.assertIsNone(violation, f"Immediate child workspace node_modules must satisfy readiness: {violation}")
-        finally:
-            shutil.rmtree(ws_root, ignore_errors=True)
+        event = models.HookEvent(
+            event_type=models.HookEventType.PRE_TOOL_USE,
+            tool_name="write_to_file",
+            tool_args={"TargetFile": os.path.join(info.path, "main.ts"), "CodeContent": "console.log(1);\n"},
+        )
+        violation = predicates.check_worktree_env_readiness(event, repo_root=pkg_dir)
+        self.assertIsNone(violation, f"Immediate child workspace node_modules must satisfy readiness: {violation}")
 
 
 class TestWorktreeLifecycleHardening(unittest.TestCase):
     def setUp(self):
-        self.root = hermetic.make_repo_fixture(prefix="along-wt-harden-")
+        self.root = hermetic.make_repo_fixture(prefix="along-test-wt-harden-", test=self)
         proc.git(["init"], cwd=self.root)
         proc.git(["config", "user.name", "Test Committer"], cwd=self.root)
         proc.git(["config", "user.email", "test@example.com"], cwd=self.root)
@@ -612,7 +599,6 @@ class TestWorktreeLifecycleHardening(unittest.TestCase):
             for item in os.listdir(wt_dir):
                 sub = os.path.join(wt_dir, item)
                 worktree.unlink_environment(sub)
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def _setup_issue(self, slug: str = "feature-wt"):
         ipath = os.path.join(self.root, ".along", "ISSUES", f"feat--{slug}.md")

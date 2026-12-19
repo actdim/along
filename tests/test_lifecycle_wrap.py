@@ -43,7 +43,7 @@ import hermetic
 class TestLifecycleWrap(unittest.TestCase):
 
     def setUp(self):
-        self.root = hermetic.make_repo_fixture()
+        self.root = hermetic.make_repo_fixture(test=self)
         # Initialize session blackboard for sample task
         session.init_session(
             self.root,
@@ -57,9 +57,6 @@ class TestLifecycleWrap(unittest.TestCase):
         self.assertTrue(
             os.path.isdir(session.get_session_dir(self.root, "fixture-sample-task"))
         )
-
-    def tearDown(self):
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def test_01_wrap_success(self):
         """Standard wrap: updates frontmatter, moves to done/, recompiles board, purges scratch."""

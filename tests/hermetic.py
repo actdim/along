@@ -37,7 +37,9 @@ import os
 import shutil
 import sys
 import tempfile
+from typing import Optional
 import unittest
+from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
@@ -47,6 +49,7 @@ if SCRIPTS_DIR not in sys.path:
 from alongkit import bootstrap, testenv, textio
 from alongkit.version import CURRENT_PROTOCOL_VERSION
 
+TEST_PREFIX = "along-test-"
 rmtree = testenv.rmtree_robust
 
 #: Skips a test that needs the dashboard stack (`dev` group: `actdim-along[dash]`) when the
@@ -148,7 +151,7 @@ def _mkdtemp_outside_repo(prefix: str) -> str:
     except ValueError:
         inside = False
     if inside:
-        shutil.rmtree(raw, ignore_errors=True)
+        rmtree(raw)
         raise RuntimeError(
             f"Refusing to create test fixture inside REPO_ROOT ({raw}). "
             "Check TEMP/TMP/TMPDIR environment variables."
@@ -156,18 +159,61 @@ def _mkdtemp_outside_repo(prefix: str) -> str:
     return raw
 
 
-def make_repo_fixture(prefix: str = "along-fixture-",
+def _clear_hostconfig_cache() -> None:
+    hostconfig_mod = sys.modules.get("alongkit.hostconfig")
+    if hostconfig_mod is not None:
+        clear_fn = getattr(hostconfig_mod, "clear_cache", None)
+        if callable(clear_fn):
+            clear_fn()
+
+
+def temp_dir(test: unittest.TestCase, name: str = "") -> str:
+    """Create a temp directory under `TEST_PREFIX` and register `addCleanup(rmtree, path)`."""
+    prefix = f"{TEST_PREFIX}{name}-" if name else TEST_PREFIX
+    path = _mkdtemp_outside_repo(prefix=prefix)
+    test.addCleanup(rmtree, path)
+    return path
+
+
+def along_home(test: unittest.TestCase, seed_from: Optional[str] = None) -> str:
+    """Create a per-test writable `ALONG_HOME` and restore env and cache on cleanup."""
+    path = temp_dir(test, "home")
+    if seed_from:
+        testenv.seed_home(path, seed_from)
+    test.addCleanup(_clear_hostconfig_cache)
+    patcher = mock.patch.dict(os.environ, {"ALONG_HOME": path})
+    patcher.start()
+    test.addCleanup(patcher.stop)
+    _clear_hostconfig_cache()
+    return path
+
+
+class HermeticTestCase(unittest.TestCase):
+    """Base TestCase exposing `tmp()` and `home()` backed by `temp_dir` / `along_home`."""
+
+    def tmp(self, name: str = "") -> str:
+        return temp_dir(self, name)
+
+    def home(self, seed_from: Optional[str] = None) -> str:
+        return along_home(self, seed_from)
+
+
+def make_repo_fixture(prefix: str = "along-test-fixture-",
                       protocol_version: str | None = None,
                       with_docs: bool = True,
-                      simulate_short_path: bool = True) -> str:
+                      simulate_short_path: bool = True,
+                      *,
+                      test: Optional[unittest.TestCase] = None) -> str:
     """Create a throwaway repository that looks like a current Along project.
 
-    Returns its path; the caller removes it (or uses `repo_fixture()`, which does).
+    Returns its path; the caller removes it (or passes `test=self`, or uses `repo_fixture()`).
     Deliberately NOT a git repository: nothing a test runs here should be able to reach
     a real index or history.
     """
     version = protocol_version or CURRENT_PROTOCOL_VERSION
     raw_root = _mkdtemp_outside_repo(prefix=prefix)
+    if test is not None:
+        test.addCleanup(rmtree, raw_root)
     root = to_short_path(raw_root) if simulate_short_path else raw_root
     put = textio.write_text
 
@@ -203,7 +249,7 @@ def make_repo_fixture(prefix: str = "along-fixture-",
 
 
 @contextlib.contextmanager
-def repo_fixture(prefix: str = "along-fixture-",
+def repo_fixture(prefix: str = "along-test-fixture-",
                  protocol_version: str | None = None,
                  with_docs: bool = True,
                  simulate_short_path: bool = True):
@@ -214,7 +260,7 @@ def repo_fixture(prefix: str = "along-fixture-",
     try:
         yield root
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        rmtree(root)
 
 
 #: Provider-specific overrides that would point an engine back at real user state.
@@ -234,7 +280,7 @@ def isolated_home() -> str:
         else:
             raw = _mkdtemp_outside_repo(prefix="along-home-")
             _ISOLATED_HOME = to_short_path(raw)
-            atexit.register(testenv.rmtree_robust, raw)
+            atexit.register(rmtree, raw)
     return _ISOLATED_HOME
 
 
@@ -296,4 +342,4 @@ def installer_checkout(prefix: str = "along checkout "):
     try:
         yield root
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        rmtree(root)

@@ -73,7 +73,7 @@ class TestDaemonSubprocessPool(unittest.TestCase):
         proc.git(["commit", "-m", "initial commit"], cwd=self.repo, check=True)
 
     def setUp(self) -> None:
-        self.repo = hermetic.make_repo_fixture(prefix="along-test-subproc-pool-")
+        self.repo = hermetic.make_repo_fixture(prefix="along-test-subproc-pool-", test=self)
         self._init_repo()
         iso_home = hermetic.isolated_home()
         self._env_patch = patch.dict(
@@ -85,7 +85,6 @@ class TestDaemonSubprocessPool(unittest.TestCase):
 
     def tearDown(self) -> None:
         self._env_patch.stop()
-        shutil.rmtree(self.repo, ignore_errors=True)
 
     def test_headless_alongkit_daemon_requires_zero_fastapi(self) -> None:
         """ADR-2026-10-29: Core alongkit daemon must import and run without FastAPI/Uvicorn."""
