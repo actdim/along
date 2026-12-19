@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: nested-subproject-test-run
 type: bug
-status: open
+status: done
+completed: 2026-12-19
 priority: high
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-19
 agent: claude-code
 tags: [wrap, test-runner, subprojects, monorepo]
 blocked_by: [debt--unified-repo-config-yaml]
@@ -27,7 +28,7 @@ plan_status: approved
 - **Q1 (Fallback behavior & monorepo delegation)**: Coordinate with `bug--worktree-lifecycle-context-gaps` (worktree path prefix stripping in `.along/scripts/test.py` `ALONG_ATTRIBUTED_FILES`) and verify how `along wrap` finds the monorepo root test command cleanly without leaving lockfiles in child packages.
 
 ## Acceptance Criteria
-- [ ] Wrap in a nested workspace creates no lockfile or node_modules in the child
-- [ ] Auto-detection ignores a 0-test runner
-- [ ] Automated tests passing
-- [ ] Automated tests passing
+- [x] Wrap in a nested workspace creates no lockfile or node_modules in the child
+- [x] Auto-detection ignores a 0-test runner
+- [x] Automated tests passing
+- [x] Automated tests passing

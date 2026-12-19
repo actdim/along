@@ -611,6 +611,30 @@ def monorepo_root_markers(path: str) -> List[str]:
     return found
 
 
+def workspace_root_of(path: str) -> Optional[str]:
+    """Return the nearest ancestor workspace root in the same git repository, or None.
+
+    Walks upward from `dirname(path)` and stops at a `.git` entry (directory or file),
+    checking that directory's markers before stopping so the repository root itself can
+    be the workspace root. Returns None when `path` is itself a `.git` boundary or a
+    workspace root with no enclosing workspace root in the same repository.
+    """
+    root = os.path.abspath(path)
+    if os.path.exists(os.path.join(root, ".git")):
+        return None
+    cur = os.path.dirname(root)
+    while True:
+        is_git_root = os.path.exists(os.path.join(cur, ".git"))
+        if monorepo_root_markers(cur):
+            return os.path.abspath(cur)
+        if is_git_root:
+            return None
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return None
+        cur = parent
+
+
 def is_intentional_subproject(context_dir: str) -> bool:
     """`<context>/.along/config.yaml` declares `subproject: { intentional: true }`."""
     from . import repoconfig

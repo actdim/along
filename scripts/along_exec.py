@@ -451,6 +451,56 @@ def main():
                 i += 1
             extra_args = clean_args
 
+        if cmd == "test":
+            runner = lifecycle.resolve_test_runner(repo_root)
+            if runner.note:
+                print(runner.note)
+            if runner.source == "workspace-skip":
+                sys.exit(0)
+            if runner.source in ("hook", "enclosing-hook"):
+                repo_root = runner.root
+                script_file = get_lifecycle_script_path(repo_root, cmd)
+                if gates.is_unconfigured_hook(script_file):
+                    print(f"[Warning] {script_file} is unconfigured: nothing is verified. "
+                          "Please customize it for this repository.", file=sys.stderr)
+
+                print(f"-> Executing .along/scripts/{os.path.basename(script_file)}...")
+                full_cmd = lifecycle.build_interpreter_cmd(script_file, extra_args)
+                sys.exit(run_lifecycle_command(cmd, full_cmd, repo_root, output_mode,
+                                               test_mode=test_mode, test_scope=test_scope))
+
+            script_file = get_lifecycle_script_path(repo_root, cmd)
+            if runner.source == "detected":
+                primary_cmd = list(runner.commands[0])
+                fallback_cmds = [list(c) + extra_args for c in runner.commands[1:]]
+                detected_cmd = shlex.join(primary_cmd)
+                if not repo.is_installed(repo_root):
+                    print(f"-> Along is not installed in {repo_root}: running {detected_cmd} without writing a hook.")
+                    sys.exit(run_lifecycle_command(cmd, primary_cmd + extra_args,
+                                                   repo_root, output_mode,
+                                                   test_mode=test_mode, test_scope=test_scope,
+                                                   fallback_cmds=fallback_cmds))
+                status_tag = "verified"
+                py_content = lifecycle.render_lifecycle_script(cmd, base_cmd=primary_cmd, status_tag=status_tag)
+                synthesize_lifecycle_script(script_file, py_content)
+                print(f"-> Running: {detected_cmd}")
+                sys.exit(run_lifecycle_command(cmd, primary_cmd + extra_args,
+                                               repo_root, output_mode,
+                                               test_mode=test_mode, test_scope=test_scope,
+                                               fallback_cmds=fallback_cmds))
+
+            if not repo.is_installed(repo_root):
+                print(f"[Error] No {cmd} command detected in {repo_root}, and Along is not installed "
+                      "there (no hook is written outside an installation).", file=sys.stderr)
+                sys.exit(2)
+            status_tag = "unconfigured"
+            py_content = lifecycle.render_lifecycle_script(cmd, base_cmd=None, status_tag=status_tag)
+            synthesize_lifecycle_script(script_file, py_content)
+            print(f"[Warning] Created unconfigured template: {script_file} "
+                  "(nothing is verified until it is configured)", file=sys.stderr)
+            print(f"Please customize .along/scripts/{cmd}.py for your repository build/test configuration.")
+            sys.exit(0)
+
         script_file = get_lifecycle_script_path(repo_root, cmd)
         if not os.path.exists(script_file):
             enclosing = lifecycle.enclosing_hook(repo_root, cmd)

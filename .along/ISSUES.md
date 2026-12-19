@@ -15,7 +15,6 @@
 - [ ] `(feat)` [harness-config-only-routing](ISSUES/feat--harness-config-only-routing.md) - plan approved
 - [ ] `(feat)` [repo-test-along-home](ISSUES/feat--repo-test-along-home.md) - plan approved
 - [ ] `(debt)` [external-runtime-inspection-gaps](ISSUES/debt--external-runtime-inspection-gaps.md) - plan approved
-- [ ] `(bug)` [nested-subproject-test-run](ISSUES/bug--nested-subproject-test-run.md) - plan approved
 - [ ] `(bug)` [doctor-hangs-on-submodules](ISSUES/bug--doctor-hangs-on-submodules.md) - plan approved
 - [ ] `(bug)` [ledger-missing-events-dir](ISSUES/bug--ledger-missing-events-dir.md) - plan approved
 - [ ] `(bug)` [worktree-lifecycle-context-gaps](ISSUES/bug--worktree-lifecycle-context-gaps.md) - plan approved
@@ -34,12 +33,13 @@
 - [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md) - plan: needs approval
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
-<!-- 46 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [doctor-detect-protocol-leak](ISSUES/feat--doctor-detect-protocol-leak.md)
+<!-- 45 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [unified-repo-config-yaml](ISSUES/done/debt--unified-repo-config-yaml.md)
 - [x] `(debt)` [test-temp-dir-leak](ISSUES/done/debt--test-temp-dir-leak.md)
 - [x] `(debt)` [compose-style-env-references](ISSUES/done/debt--compose-style-env-references.md)
 - [x] `(bug)` [test-runs-pollute-global-diagnostics](ISSUES/done/bug--test-runs-pollute-global-diagnostics.md)
-- [x] `(feat)` [plan-approval-denial-storm](ISSUES/done/feat--plan-approval-denial-storm.md)
-<!-- 419 older completed issue(s) archived in .along/ISSUES/done/ -->
+- [x] `(bug)` [nested-subproject-test-run](ISSUES/done/bug--nested-subproject-test-run.md)
+<!-- 420 older completed issue(s) archived in .along/ISSUES/done/ -->

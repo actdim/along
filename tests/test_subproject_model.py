@@ -37,6 +37,7 @@ from alongkit.hooks.predicates import (
     check_subproject_boundary,
 )
 
+import hermetic
 from test_entity_reference_integrity import _er_git, _er_issue, _er_write
 from test_subproject_and_team_gates import KEY, Workspace, _put_issue, _write_event
 
@@ -218,6 +219,45 @@ class TestUpdateInSolutionRepository(unittest.TestCase):
         self.assertTrue(os.path.isfile(self.legacy_issue))
         self.assertIn("- ext (run 'along init' there only if", res.stdout)
         self.assertNotIn("/along-init", res.stdout)
+
+
+class TestWorkspaceRootOf(unittest.TestCase):
+    """[bug--nested-subproject-test-run] workspace membership stops at git boundaries."""
+
+    def setUp(self):
+        self.root = hermetic.temp_dir(self, "wsroot")
+        os.makedirs(os.path.join(self.root, ".git"))
+
+    def test_member_of_pnpm_workspace(self):
+        textio.write_text(os.path.join(self.root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n")
+        member = os.path.join(self.root, "packages", "a")
+        textio.write_text(os.path.join(member, "package.json"), "{}\n")
+        self.assertEqual(repo.workspace_root_of(member), os.path.abspath(self.root))
+
+    def test_member_of_package_json_workspaces(self):
+        textio.write_text(os.path.join(self.root, "package.json"),
+                          json.dumps({"workspaces": ["packages/*"]}) + "\n")
+        member = os.path.join(self.root, "packages", "a")
+        os.makedirs(member)
+        self.assertEqual(repo.workspace_root_of(member), os.path.abspath(self.root))
+
+    def test_workspace_root_itself_is_none(self):
+        textio.write_text(os.path.join(self.root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n")
+        self.assertIsNone(repo.workspace_root_of(self.root))
+
+    def test_submodule_boundary_is_none(self):
+        textio.write_text(os.path.join(self.root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n")
+        sub = os.path.join(self.root, "sub")
+        textio.write_text(os.path.join(sub, ".git"), "gitdir: ../.git/modules/sub\n")
+        member = os.path.join(sub, "pkg")
+        os.makedirs(member)
+        self.assertIsNone(repo.workspace_root_of(member))
+        self.assertIsNone(repo.workspace_root_of(sub))
+
+    def test_no_marker_is_none(self):
+        member = os.path.join(self.root, "a", "b")
+        os.makedirs(member)
+        self.assertIsNone(repo.workspace_root_of(member))
 
 
 if __name__ == "__main__":

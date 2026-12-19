@@ -212,14 +212,14 @@ along sanitize
 Expected: all exit 0 with non-zero test counts; lint and sanitize clean.
 
 ## Definition of done
-- [ ] AC "Wrap in a nested workspace creates no lockfile or node_modules in the child":
+- [x] AC "Wrap in a nested workspace creates no lockfile or node_modules in the child":
       `test_member_test_run_writes_nothing_in_child` and `test_workspace_skip_returns_skipped` green; `along_exec` never
       synthesizes a hook for `enclosing-hook` / `workspace-skip`.
-- [ ] AC "Auto-detection ignores a 0-test runner": `test_zero_test_candidate_falls_through_to_next`,
+- [x] AC "Auto-detection ignores a 0-test runner": `test_zero_test_candidate_falls_through_to_next`,
       `test_pytest_configured_without_pytest_on_path` green; `shutil.which("pytest")` rule removed.
-- [ ] AC "Automated tests passing": commands above green.
-- [ ] `gates.detect_test_command` and `detect_lifecycle_action("test")` both derive from `detect_test_candidates`.
-- [ ] Docs section updated (Step 4).
+- [x] AC "Automated tests passing": commands above green.
+- [x] `gates.detect_test_command` and `detect_lifecycle_action("test")` both derive from `detect_test_candidates`.
+- [x] Docs section updated (Step 4).
 
 ## Decisions taken
 - Q1: an auto-generated hook in a workspace member is ignored with the one-line notice; the file is kept, never

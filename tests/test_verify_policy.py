@@ -10,12 +10,15 @@ in a throwaway fixture; fake hooks stand in for npm / vitest.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
@@ -136,6 +139,52 @@ class TestPolicyRequired(_Fixture):
         self.assertNotEqual(lifecycle.detect_lifecycle_action(self.root, "test")[0], "npm test")
         textio.write_text(os.path.join(self.root, "package.json"), json.dumps({"scripts": {"test": "vitest run"}}))
         self.assertEqual(lifecycle.detect_lifecycle_action(self.root, "test"), ("npm test", True))
+
+    def test_zero_test_candidate_falls_through_to_next(self):
+        fake_unittest = os.path.join(self.root, "fake_unittest.py")
+        fake_pytest = os.path.join(self.root, "fake_pytest.py")
+        textio.write_text(fake_unittest, "print('Ran 0 tests in 0.000s')\n")
+        textio.write_text(fake_pytest, "print('3 passed in 0.01s')\n")
+        runner = lifecycle.TestRunner(
+            self.root,
+            [[sys.executable, fake_unittest], [sys.executable, fake_pytest]],
+            "detected",
+        )
+        out = io.StringIO()
+        with mock.patch.object(lifecycle, "resolve_test_runner", return_value=runner), \
+                contextlib.redirect_stdout(out):
+            outcome = gates.run_test_gate(self.root, "T")
+        self.assertEqual(outcome, gates.TESTS_PASSED)
+        self.assertIn("0 tests discovered; trying", out.getvalue())
+
+    def test_all_candidates_zero_keeps_none_executed(self):
+        fake_one = os.path.join(self.root, "fake_one.py")
+        fake_two = os.path.join(self.root, "fake_two.py")
+        textio.write_text(fake_one, "print('Ran 0 tests in 0.000s')\n")
+        textio.write_text(fake_two, "print('Ran 0 tests in 0.000s')\n")
+        runner = lifecycle.TestRunner(
+            self.root,
+            [[sys.executable, fake_one], [sys.executable, fake_two]],
+            "detected",
+        )
+        with mock.patch.object(lifecycle, "resolve_test_runner", return_value=runner), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            outcome = gates.run_test_gate(self.root, "T")
+        self.assertEqual(outcome, gates.TESTS_NONE_EXECUTED)
+
+    def test_workspace_skip_returns_skipped(self):
+        runner = lifecycle.TestRunner(
+            self.root,
+            [],
+            "workspace-skip",
+            note="-> packages/a is a member of the workspace at /ws: skipped.",
+        )
+        out = io.StringIO()
+        with mock.patch.object(lifecycle, "resolve_test_runner", return_value=runner), \
+                contextlib.redirect_stdout(out):
+            outcome = gates.run_test_gate(self.root, "T")
+        self.assertEqual(outcome, gates.TESTS_SKIPPED)
+        self.assertIn("is a member of the workspace at", out.getvalue())
 
 
 class TestDocsOnlyChange(unittest.TestCase):

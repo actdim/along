@@ -44,39 +44,11 @@ from . import bootstrap, proc, repo, sanitizer, session, testruns, textio
 
 
 def detect_test_command(repo_root: str) -> Optional[List[str]]:
-    """The command that runs this repository's tests, or None when there are none.
+    """The first resolved command that runs this repository's tests, or None when there are none."""
+    from . import lifecycle
 
-    Order of preference: the repository's own `.along/scripts/test.py` lifecycle hook, a
-    `tests/` directory, then an npm `test` script.
-    """
-    hook = os.path.join(repo.state_dir(repo_root), "scripts", "test.py")
-    if os.path.exists(hook):
-        return [sys.executable, hook]
-
-    tests_dir = os.path.join(repo_root, "tests")
-    if os.path.isdir(tests_dir):
-        try:
-            test_files = [f for f in os.listdir(tests_dir) if f.startswith("test_") and f.endswith(".py")]
-        except OSError:
-            test_files = []
-        if test_files:
-            return [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]
-
-    manifest = os.path.join(repo_root, "package.json")
-    if os.path.exists(manifest):
-        try:
-            with open(manifest, "r", encoding="utf-8") as handle:
-                package = json.load(handle)
-        except (OSError, ValueError) as exc:
-            # Previously `json` was not even imported here and the NameError was swallowed
-            # by a bare `except Exception: pass`, so a repository with a package.json
-            # silently ran no tests at all.
-            print(f"[Warning] cannot read package.json: {exc}", file=sys.stderr)
-            return None
-        if isinstance(package.get("scripts"), dict) and "test" in package["scripts"]:
-            # No `--silent`: executed tests are counted from the runner summary.
-            return ["npm", "test"]
-    return None
+    runner = lifecycle.resolve_test_runner(repo_root)
+    return runner.commands[0] if runner.commands else None
 
 
 #: Outcomes of `run_test_gate`.
@@ -156,7 +128,12 @@ def run_test_gate(repo_root: str, label: str = "Quality Gate",
         mode = "full"
         print(f"-> [{label}] affected mode has no attributed files; falling back to full suite.")
 
-    cmd = detect_test_command(repo_root)
+    runner = lifecycle.resolve_test_runner(repo_root)
+    if runner.note:
+        print(runner.note)
+    if runner.source == "workspace-skip":
+        return TESTS_SKIPPED
+    cmd = runner.commands[0] if runner.commands else None
     if not cmd:
         if policy.declared:
             if repo.is_intentional_subproject(repo_root) or entities.ancestor_contexts(repo_root):
@@ -203,12 +180,23 @@ def run_test_gate(repo_root: str, label: str = "Quality Gate",
             extra_env["ALONG_ATTRIBUTED_FILES"] = tmp_files_path
 
         hook_env = proc.child_env(extra=extra_env)
-        print(f"-> [{label}] Running automated tests: {' '.join(cmd)}")
-        # No anomaly classification: a failing suite prints fixture signatures such as
-        # "bad signature" [bug--breaker-trips-on-test-output].
-        res = proc.run_capture(cmd, cwd=repo_root, env=hook_env)
-        output = res.stdout + "\n" + res.stderr
-        executed = lifecycle.tests_ran(cmd, output, repo_root) if res.ok else None
+        candidates = runner.commands if runner.source == "detected" else [cmd]
+        res = None
+        output = ""
+        executed = None
+        for idx, candidate in enumerate(candidates):
+            cmd = candidate
+            print(f"-> [{label}] Running automated tests: {' '.join(cmd)}")
+            # No anomaly classification: a failing suite prints fixture signatures such as
+            # "bad signature" [bug--breaker-trips-on-test-output].
+            res = proc.run_capture(cmd, cwd=runner.root, env=hook_env)
+            output = res.stdout + "\n" + res.stderr
+            executed = lifecycle.tests_ran(cmd, output, runner.root) if res.ok else None
+            if res.ok and executed == 0 and idx + 1 < len(candidates):
+                next_cmd = candidates[idx + 1]
+                print(f"-> [{label}] {' '.join(cmd)}: 0 tests discovered; trying {' '.join(next_cmd)}")
+                continue
+            break
         passed = res.ok and executed != 0
         testruns.record_run(repo_root, passed, tree, label, mode=mode, scope=scope)
         session.trace_test_run(repo_root, passed, label)
