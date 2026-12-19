@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: external-runtime-inspection-gaps
 type: debt
-status: open
+status: done
+completed: 2026-12-19
 priority: medium
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-19
 agent: antigravity
 tags: [hooks, containment, doctor, security, runtimes]
 milestone: v5.0.0-agent-run-protocol-and-observability
@@ -39,6 +40,6 @@ Three gaps cause this pattern:
 - **Q3 (`along doctor` runtime diagnostics scope)**: Should `along doctor` display installed runtime versions and package variants (e.g. `opencode-ai` vs `@opencode/cli`, cached `codex-acp`, `pi`) by default, or under a dedicated flag / `along inference` preflight?
 
 ## Acceptance Criteria
-- [ ] `along doctor` prints runtime package/version compatibility hints cleanly in JSON and text modes.
-- [ ] `workspace_containment` blocks external package-cache/shim reads cleanly for both `read_file` and `run_command` (`rg`/`cat`/`Get-Content`) with clear CLI-query hints.
-- [ ] Automated tests pass (`python .along/scripts/test.py -q`).
+- [x] `along doctor` prints runtime package/version compatibility hints cleanly in JSON and text modes.
+- [x] `workspace_containment` blocks external package-cache/shim reads cleanly for both `read_file` and `run_command` (`rg`/`cat`/`Get-Content`) with clear CLI-query hints.
+- [x] Automated tests pass (`python .along/scripts/test.py -q`).

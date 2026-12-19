@@ -2960,7 +2960,7 @@ def check_workspace_containment(event: HookEvent, repo_root: str, options: Optio
     if not bad:
         return None
     access, path = bad[0]
-    what = {"write": "Write", "read": "Read", "cwd": "Shell working directory"}[access]
+    what = {"write": "Write", "read": "Read", "cwd": "Shell working directory", "shell-read": "Shell read"}[access]
     hint = ("declare it in read_roots (alias allowed_roots) via ~/.along/config.yaml, "
             ".along/rules/gates.yaml, issue frontmatter, or 'along start <slug> --read-root <path>'")
     if access == "write":
@@ -2972,7 +2972,13 @@ def check_workspace_containment(event: HookEvent, repo_root: str, options: Optio
     if policy.is_secret(path):
         reason = (f"Workspace containment violation [gate: workspace-containment]: '{path}' is a "
                   f"credential store and is never accessible to agents.")
-    if access == "write" or policy.is_secret(path) or containment.is_autonomous(event, policy):
+    elif policy.is_package_cache(path):
+        reason = (f"Workspace containment violation [gate: workspace-containment]: '{path}' is a "
+                  f"third-party package cache or runtime shim; agents do not read it. "
+                  f"Ask the tool instead: '<cli> --version', 'along doctor runtimes', "
+                  f"'npm view <pkg> version', 'pnpm list -g --depth 0', or the package docs.")
+    if (access == "write" or policy.is_secret(path) or policy.is_package_cache(path)
+            or containment.is_autonomous(event, policy)):
         return GateResult(decision=GateDecision.DENY, reason=reason, exit_code=2)
     return GateResult(decision=GateDecision.ASK, reason=reason, exit_code=2)
 

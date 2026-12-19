@@ -660,6 +660,33 @@ def _doctor_runner_telemetry_checks(repo_root: str, warnings: int) -> int:
     return warnings
 
 
+def _doctor_runtime_cli_checks(warnings: int) -> int:
+    """Print installed runtime CLI versions, package variants, and cached codex-acp."""
+    from .. import runtime_inventory
+
+    data = runtime_inventory.inventory()
+    print("\n--- Runtime CLIs ---")
+    for entry in data.get("runtimes") or []:
+        rt = entry["runtime"]
+        if not entry.get("found"):
+            print(f"[INFO] {rt}: not installed")
+            continue
+        ver_desc = entry.get("version") or "unknown"
+        pkg = entry.get("package")
+        pkg_ver = entry.get("package_version")
+        pkg_desc = f", package: {pkg}@{pkg_ver}" if (pkg and pkg_ver) else (f", package: {pkg}" if pkg else "")
+        hints = entry.get("hints") or []
+        tag = "[WARN]" if hints else "[OK]"
+        print(f"{tag} {rt}: {ver_desc}{pkg_desc} ({entry.get('binary')})")
+        for hint in hints:
+            print(f"       {hint}")
+            warnings += 1
+    codex_acp = data.get("codex_acp")
+    if codex_acp:
+        print(f"[INFO] codex-acp (cached): {codex_acp.get('version') or 'unknown'} ({codex_acp.get('dir')})")
+    return warnings
+
+
 def handle_doctor_command(repo_root: str, args: List[str]):
     with proc.git_budget(timeout=_doctor_git_timeout()):
         return _doctor_main(repo_root, args)
@@ -667,11 +694,12 @@ def handle_doctor_command(repo_root: str, args: List[str]):
 
 def _doctor_main(repo_root: str, args: List[str]):
     if args and args[0] in ("-h", "--help", "help"):
-        print("Usage: along doctor [entities|docs|issues|--entities|--docs|--issues] [--fix]")
+        print("Usage: along doctor [entities|docs|issues|runtimes|--entities|--docs|--issues|--runtimes] [--fix] [--json]")
         print("  (no args)            Report protocol, config, hooks, runtime, bindings, doc quality, issue stubs and blackboard health; --fix migrates legacy repo config")
         print("  entities [--fix]     Validate entity schemas and references; --fix drops dangling milestone fields")
         print("  docs                 Validate documentation quality and detect abandoned zombie stubs")
         print("  issues               Validate issue quality and detect empty scaffold stubs or incomplete criteria")
+        print("  runtimes [--json]    Report installed runtime CLI versions, package variants, and cached codex-acp")
         print("  Note: git subprocesses are bounded (ALONG_DOCTOR_GIT_TIMEOUT, default 5s).")
         return 0
     check_entities = "--entities" in args or (bool(args) and args[0].lower() == "entities")
@@ -716,6 +744,15 @@ def _doctor_main(repo_root: str, args: List[str]):
         print("=== Along Issue Quality & Stub Validation (Doctor) ===")
         warns, findings = _doctor_stub_issues_checks(repo_root, 0)
         print(f"\nIssues Doctor Summary: 0 errors, {len(findings)} warning(s).")
+        return 0
+
+    check_runtimes = "--runtimes" in args or (bool(args) and args[0].lower() == "runtimes")
+    if check_runtimes:
+        from .. import runtime_inventory
+        if "--json" in args:
+            print(json.dumps(runtime_inventory.inventory(), indent=2))
+            return 0
+        _doctor_runtime_cli_checks(0)
         return 0
 
     print("=== Along Protocol Diagnostics (Doctor) ===")
@@ -1161,6 +1198,7 @@ def _doctor_main(repo_root: str, args: List[str]):
     warnings = _doctor_webdev_checks(repo_root, warnings)
 
     errors, warnings = _doctor_runtime_checks(repo_root, errors, warnings, fix=("--fix" in args))
+    warnings = _doctor_runtime_cli_checks(warnings)
     warnings = _doctor_runner_telemetry_checks(repo_root, warnings)
     warnings = _doctor_git_budget_report(warnings)
 

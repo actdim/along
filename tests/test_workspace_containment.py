@@ -558,5 +558,112 @@ class TestMultiRootAndHostContainment(_ContainmentFixture):
         )
 
 
+class TestPackageCacheReads(_ContainmentFixture):
+    def setUp(self):
+        super().setUp()
+        self.local_appdata = os.path.join(self.home, "AppData", "Local")
+        self.appdata = os.path.join(self.home, "AppData", "Roaming")
+        self.pnpm_home = os.path.join(self.base, "pnpm")
+        self.npm_cache = os.path.join(self.local_appdata, "npm-cache")
+        os.makedirs(self.npm_cache, exist_ok=True)
+        os.makedirs(self.appdata, exist_ok=True)
+        os.makedirs(self.pnpm_home, exist_ok=True)
+        cache_patch = mock.patch.dict(
+            os.environ,
+            {
+                "LOCALAPPDATA": self.local_appdata,
+                "APPDATA": self.appdata,
+                "PNPM_HOME": self.pnpm_home,
+                "npm_config_cache": "",
+                "npm_config_store_dir": "",
+            },
+        )
+        cache_patch.start()
+        self.addCleanup(cache_patch.stop)
+
+    def test_read_file_npx_cache_denied_with_cli_hint(self):
+        target = os.path.join(self.npm_cache, "_npx", "x", "node_modules", "a", "index.js")
+        res = self.run_gate("read_file", {"Path": target})
+        self.assertEqual(res.decision, GateDecision.DENY)
+        self.assertIn("package cache", res.reason)
+        self.assertIn("--version", res.reason)
+        self.assertNotIn("read_roots", res.reason)
+
+    def test_read_file_cache_denied_in_autonomous_mode(self):
+        target = os.path.join(self.npm_cache, "_npx", "x", "node_modules", "a", "index.js")
+        with mock.patch.dict(os.environ, {containment.AUTONOMOUS_ENV: "1"}):
+            res = self.run_gate("read_file", {"Path": target})
+        self.assertEqual(res.decision, GateDecision.DENY)
+        self.assertIn("package cache", res.reason)
+
+    def test_shell_cat_npx_cache_denied(self):
+        target = os.path.join(self.npm_cache, "_npx", "x", "node_modules", "a", "index.js")
+        res = self.run_gate("run_command", {"CommandLine": f"cat {target}"})
+        self.assertEqual(res.decision, GateDecision.DENY)
+        self.assertTrue(
+            res.reason.startswith("Workspace containment violation [gate: workspace-containment]"),
+            res.reason,
+        )
+        self.assertIn("package cache", res.reason)
+
+    def test_shell_rg_pnpm_bin_denied(self):
+        target = os.path.join(self.pnpm_home, "bin", "opencode.ps1")
+        res = self.run_gate("run_command", {"CommandLine": f"rg foo {target}"})
+        self.assertEqual(res.decision, GateDecision.DENY)
+        self.assertTrue(
+            res.reason.startswith("Workspace containment violation [gate: workspace-containment]"),
+            res.reason,
+        )
+        self.assertIn("package cache", res.reason)
+
+    def test_shell_get_content_env_path_denied(self):
+        res = self.run_gate(
+            "run_command",
+            {"CommandLine": r"Get-Content -Path $env:LOCALAPPDATA\npm-cache\x.js"},
+        )
+        self.assertEqual(res.decision, GateDecision.DENY)
+        self.assertTrue(
+            res.reason.startswith("Workspace containment violation [gate: workspace-containment]"),
+            res.reason,
+        )
+        self.assertIn("package cache", res.reason)
+
+    def test_codex_packages_denied_despite_global_read_dir(self):
+        pkg_file = os.path.join(self.home, ".codex", "packages", "x")
+        res = self.run_gate("read_file", {"Path": pkg_file})
+        self.assertEqual(res.decision, GateDecision.DENY)
+        self.assertIn("package cache", res.reason)
+        cfg_file = os.path.join(self.home, ".codex", "config.toml")
+        res_cfg = self.run_gate("read_file", {"Path": cfg_file})
+        self.assertTrue(res_cfg is None or res_cfg.decision != GateDecision.DENY)
+
+    def test_shell_commands_without_cache_paths_allowed(self):
+        commands = (
+            "python -m pytest -q",
+            "rg TODO scripts",
+            "cat README.md",
+            "npm --version",
+            "pnpm list -g --depth 0",
+            f"cat {os.path.join(self.sibling, 'file')}",
+        )
+        for cmd in commands:
+            res = self.run_gate("run_command", {"CommandLine": cmd})
+            self.assertTrue(
+                res is None or res.decision != GateDecision.DENY,
+                f"unexpected DENY for {cmd!r}: {res}",
+            )
+
+    def test_read_roots_do_not_reopen_cache(self):
+        target = os.path.join(self.npm_cache, "_npx", "x", "index.js")
+        res = self.run_gate("read_file", {"Path": target}, options={"read_roots": [self.npm_cache]})
+        self.assertEqual(res.decision, GateDecision.DENY)
+        self.assertIn("package cache", res.reason)
+
+    def test_workspace_inside_pnpm_home_not_blocked(self):
+        with mock.patch.dict(os.environ, {"PNPM_HOME": self.base}):
+            res = self.run_gate("read_file", {"Path": os.path.join(self.ws, "src", "a.py")})
+        self.assertTrue(res is None or res.decision != GateDecision.DENY)
+
+
 if __name__ == "__main__":
     unittest.main()

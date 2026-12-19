@@ -12,7 +12,6 @@ if __name__ == "__main__":
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -20,14 +19,8 @@ import tempfile
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .. import handoff, proc, runtime as along_runtime
+from ..runtime_inventory import parse_semver as _parse_semver
 from .base import BaseRunner, merge_args
-
-
-def _parse_semver(raw: str) -> Optional[Tuple[int, int, int]]:
-    m = re.search(r"(\d+)\.(\d+)\.(\d+)", raw or "")
-    if not m:
-        return None
-    return int(m.group(1)), int(m.group(2)), int(m.group(3))
 
 
 class OpenCodeRunner(BaseRunner):

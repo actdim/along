@@ -237,15 +237,15 @@ via `build_policy(home=...)`, fake `env` mapping for `LOCALAPPDATA`/`APPDATA`/`P
 
 ## Definition of done
 
-- [ ] AC "doctor prints runtime package/version hints in JSON and text modes" (REQ-1): `test_doctor_runtimes_json`,
+- [x] AC "doctor prints runtime package/version hints in JSON and text modes" (REQ-1): `test_doctor_runtimes_json`,
       `test_doctor_runtimes_text`, `test_probe_cli_reports_version`, `test_opencode_deprecated_variant_hint`,
       `test_opencode_below_min_version_warns`, `test_cached_codex_acp_reported` pass; the full `along doctor` report
       has the `--- Runtime CLIs ---` section.
-- [ ] AC "containment blocks package-cache reads for read_file and run_command with CLI hints" (REQ-2):
+- [x] AC "containment blocks package-cache reads for read_file and run_command with CLI hints" (REQ-2):
       the `TestPackageCacheReads` tests pass, including `test_shell_commands_without_cache_paths_allowed` (no false positives).
-- [ ] REQ-3: hermetic tests in `tests/test_workspace_containment.py` and `tests/test_doctor_runtimes.py`; no test
+- [x] REQ-3: hermetic tests in `tests/test_workspace_containment.py` and `tests/test_doctor_runtimes.py`; no test
       touches the real home, npm cache or `PATH` outside `mock.patch.dict`.
-- [ ] AC "automated tests pass": command 1 green; lint and sanitize clean; docs section updated (Step 7).
+- [x] AC "automated tests pass": command 1 green; lint and sanitize clean; docs section updated (Step 7).
 
 ## Decisions taken
 

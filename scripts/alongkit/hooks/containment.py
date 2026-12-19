@@ -15,7 +15,9 @@ escape, and compared case-insensitively where the filesystem is):
 - read: everything writable, plus declared `allowed_roots`, the main checkout of a git
   worktree, and the global skill/config dirs (`~/.gemini`, `~/.claude`, `~/.codex`,
   `~/.cursor`, `~/.along`), which are read-only.
-- never: credential stores in the home directory (`~/.ssh`, `~/.aws`, ...), for reads too.
+- never: credential stores in the home directory (`~/.ssh`, `~/.aws`, ...), and third-party
+  package-manager caches or runtime shims (`npm-cache`, `_npx`, `~/.npm`, `PNPM_HOME`,
+  `~/.codex/packages`, ...), for reads and writes alike.
 
 Configuration sources, merged: the gate entry in `.along/rules/gates.yaml`
 (`allowed_roots`, `write_scope`, `on_violation`), the in-progress issue frontmatter
@@ -41,9 +43,10 @@ import os
 import re
 import tempfile
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .. import frontmatter, hostconfig, repo, session, textio
+from . import shellparse
 from .adapters.normalize import (
     CONTENT_SEARCH_TOOLS, PATH_SEARCH_TOOLS, SEARCH_TOOLS, SHELL_TOOLS, WRITE_TOOLS,
 )
@@ -63,6 +66,18 @@ PATH_ARG_KEYS: Tuple[str, ...] = (
     "AbsolutePath", "DirectoryPath", "SearchDirectory", "SearchPath", "Directory", "filename",
 )
 CWD_ARG_KEYS: Tuple[str, ...] = ("Cwd", "cwd", "working_directory", "WorkingDirectory")
+COMMAND_ARG_KEYS: Tuple[str, ...] = ("CommandLine", "command", "cmd")
+#: Explicit read commands inspected narrowly for package-cache and credential-store paths.
+SHELL_READ_COMMANDS = frozenset({
+    "cat", "type", "gc", "get-content", "head", "tail", "less", "more", "bat",
+    "sed", "awk", "grep", "rg", "findstr", "sls", "select-string", "strings",
+    "xxd", "od",
+})
+_PATH_VALUE_FLAGS = frozenset({"-path", "-literalpath", "-filepath"})
+_SHELL_ENV_VARS = frozenset({"LOCALAPPDATA", "APPDATA", "HOME", "USERPROFILE", "PNPM_HOME"})
+_WIN_PCT_ENV_RE = re.compile(r"%([A-Za-z_][A-Za-z0-9_]*)%")
+_PS_ENV_RE = re.compile(r"\$env:([A-Za-z_][A-Za-z0-9_]*)", re.IGNORECASE)
+_POSIX_ENV_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)(?![A-Za-z0-9_])")
 
 #: Home-relative global dirs readable by default (skills, rules, installed engines).
 GLOBAL_READ_DIRS: Tuple[str, ...] = (".gemini", ".claude", ".codex", ".cursor", ".along")
@@ -161,12 +176,88 @@ def _harness_write_roots(runtime: Optional[str], home_dir: str) -> List[str]:
     return out
 
 
+def _env_lookup(env: Mapping[str, str], key: str) -> str:
+    """Case-insensitive lookup returning a stripped string, or ''."""
+    if key in env:
+        val = env.get(key)
+        return val.strip() if isinstance(val, str) else ""
+    key_lower = key.lower()
+    for k, val in env.items():
+        if isinstance(k, str) and k.lower() == key_lower and isinstance(val, str):
+            return val.strip()
+    return ""
+
+
+def package_cache_roots(
+    home_dir: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+    workspace_root: Optional[str] = None,
+) -> List[str]:
+    """Canonical third-party package-manager cache and runtime shim roots (no subprocesses).
+
+    Drops any root that contains `workspace_root` so a repo living inside a cache-like
+    directory is never locked out of itself.
+    """
+    env_map: Mapping[str, str] = os.environ if env is None else env
+    home = home_dir or _env_lookup(env_map, "HOME") or _env_lookup(env_map, "USERPROFILE") or os.path.expanduser("~")
+    candidates: List[str] = []
+
+    npm_cache = _env_lookup(env_map, "npm_config_cache")
+    if npm_cache:
+        candidates.append(npm_cache)
+
+    local_app_data = _env_lookup(env_map, "LOCALAPPDATA")
+    if local_app_data:
+        candidates.append(os.path.join(local_app_data, "npm-cache"))
+        candidates.append(os.path.join(local_app_data, "pnpm"))
+    elif os.name == "nt" and home:
+        candidates.append(os.path.join(home, "AppData", "Local", "npm-cache"))
+        candidates.append(os.path.join(home, "AppData", "Local", "pnpm"))
+
+    app_data = _env_lookup(env_map, "APPDATA")
+    if app_data:
+        candidates.append(os.path.join(app_data, "npm-cache"))
+    elif os.name == "nt" and home:
+        candidates.append(os.path.join(home, "AppData", "Roaming", "npm-cache"))
+
+    pnpm_home = _env_lookup(env_map, "PNPM_HOME")
+    if pnpm_home:
+        candidates.append(pnpm_home)
+
+    pnpm_store = _env_lookup(env_map, "npm_config_store_dir")
+    if pnpm_store:
+        candidates.append(pnpm_store)
+
+    if home:
+        candidates.extend([
+            os.path.join(home, ".npm"),
+            os.path.join(home, ".local", "share", "pnpm"),
+            os.path.join(home, "Library", "pnpm"),
+            os.path.join(home, ".pnpm-store"),
+            os.path.join(home, ".codex", "packages"),
+        ])
+
+    ws_canon = canonical(workspace_root) if workspace_root else ""
+    out: List[str] = []
+    seen = set()
+    for raw in candidates:
+        cand = canonical(raw)
+        if cand in seen:
+            continue
+        if ws_canon and is_within(ws_canon, cand):
+            continue
+        seen.add(cand)
+        out.append(cand)
+    return out
+
+
 @dataclass
 class ContainmentPolicy:
     root: str                                   # canonical workspace root
     write_roots: List[str] = field(default_factory=list)
     read_roots: List[str] = field(default_factory=list)
     denied_roots: List[str] = field(default_factory=list)
+    package_cache_roots: List[str] = field(default_factory=list)
     write_scope: List[str] = field(default_factory=list)   # empty: whole workspace
     on_violation: str = "auto"
     builtin_write_roots: List[str] = field(default_factory=list)
@@ -175,6 +266,8 @@ class ContainmentPolicy:
     def can_write(self, path: str) -> bool:
         path = canonical(path)
         if any(is_within(path, d) for d in self.denied_roots):
+            return False
+        if any(is_within(path, c) for c in self.package_cache_roots):
             return False
         if is_within(path, self.root):
             if not self.write_scope:
@@ -190,6 +283,8 @@ class ContainmentPolicy:
         path = canonical(path)
         if any(is_within(path, d) for d in self.denied_roots):
             return False
+        if any(is_within(path, c) for c in self.package_cache_roots):
+            return False
         if is_within(path, self.root):
             return True
         return any(
@@ -199,6 +294,10 @@ class ContainmentPolicy:
 
     def is_secret(self, path: str) -> bool:
         return any(is_within(path, d) for d in self.denied_roots)
+
+    def is_package_cache(self, path: str) -> bool:
+        canon = canonical(path)
+        return any(is_within(canon, c) for c in self.package_cache_roots)
 
 
 def _worktree_main_checkout(root: str) -> Optional[str]:
@@ -314,7 +413,8 @@ def build_policy(repo_root: str, options: Optional[Dict[str, Any]] = None,
                  temp_dir: Optional[str] = None,
                  session_key: Optional[str] = None,
                  workspace_roots: Optional[Sequence[str]] = None,
-                 runtime: Optional[str] = None) -> ContainmentPolicy:
+                 runtime: Optional[str] = None,
+                 env: Optional[Mapping[str, str]] = None) -> ContainmentPolicy:
     """Policy from built-in defaults, host config, harness roots, gate options, and the bound issue."""
     opts = options or {}
     root = canonical(repo_root)
@@ -379,11 +479,14 @@ def build_policy(repo_root: str, options: Optional[Dict[str, Any]] = None,
         denied.append(canonical(os.path.join(home_dir, ".along", "bin")))
         denied.append(canonical(os.path.join(root, ".along", "bin")))
 
+    cache_roots = package_cache_roots(home_dir, os.environ if env is None else env, workspace_root=root)
+
     return ContainmentPolicy(
         root=root,
         write_roots=write_roots,
         read_roots=read_roots,
         denied_roots=denied,
+        package_cache_roots=cache_roots,
         write_scope=write_scope,
         on_violation=mode if mode in VIOLATION_MODES else "auto",
         builtin_write_roots=builtin_write_roots,
@@ -482,8 +585,113 @@ def touched_paths(event: HookEvent) -> List[Tuple[str, str]]:
     return out
 
 
-def violations(event: HookEvent, policy: ContainmentPolicy, base: Optional[str] = None
-               ) -> List[Tuple[str, str]]:
+def _expand_env_refs(raw: str, env: Mapping[str, str]) -> str:
+    """Expand `~` and `%VAR%` / `$env:VAR` / `$VAR` forms of known cache/home env vars."""
+    text = raw
+    used_win_ref = False
+
+    def _replace(match: re.Match[str], win_style: bool = False) -> str:
+        nonlocal used_win_ref
+        name = match.group(1)
+        if name.upper() not in _SHELL_ENV_VARS:
+            return match.group(0)
+        val = _env_lookup(env, name)
+        if not val:
+            return match.group(0)
+        if win_style:
+            used_win_ref = True
+        return val
+
+    text = _WIN_PCT_ENV_RE.sub(lambda m: _replace(m, win_style=True), text)
+    text = _PS_ENV_RE.sub(lambda m: _replace(m, win_style=True), text)
+    text = _POSIX_ENV_RE.sub(lambda m: _replace(m, win_style=False), text)
+
+    if used_win_ref and os.sep == "/":
+        text = text.replace("\\", "/")
+
+    if text == "~" or text.startswith(("~/", "~\\")):
+        home = _env_lookup(env, "HOME") or _env_lookup(env, "USERPROFILE")
+        if home:
+            rest = text[2:]
+            if os.sep == "/":
+                rest = rest.replace("\\", "/")
+            text = os.path.join(home, rest) if rest else home
+    return text
+
+
+def shell_read_paths(event: HookEvent, env: Optional[Mapping[str, str]] = None) -> List[str]:
+    """Candidate path arguments from explicit read commands in `SHELL_TOOLS`.
+
+    Fails open (returns `[]` or skips a segment) when a command cannot be parsed cleanly or
+    contains a command substitution (`SUBST`).
+    """
+    if event.tool_name not in SHELL_TOOLS:
+        return []
+    args = event.tool_args or {}
+    command = ""
+    for key in COMMAND_ARG_KEYS:
+        val = args.get(key)
+        if isinstance(val, str) and val.strip():
+            command = val
+            break
+    if not command:
+        return []
+    segments = shellparse.split_segments(command)
+    if segments is None:
+        return []
+    env_map: Mapping[str, str] = os.environ if env is None else env
+    eff_cwd = ""
+    for key in CWD_ARG_KEYS:
+        val = args.get(key)
+        if isinstance(val, str) and val.strip():
+            eff_cwd = val.strip()
+            break
+
+    out: List[str] = []
+    seen = set()
+    for seg in segments:
+        seg_words = shellparse.words(seg)
+        if not seg_words:
+            continue
+        cmd_name = seg_words[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+        if cmd_name.endswith(".exe"):
+            cmd_name = cmd_name[:-4]
+        if cmd_name not in SHELL_READ_COMMANDS:
+            continue
+        if any(w == shellparse.SUBSTITUTION for w in seg_words):
+            continue
+        candidates: List[str] = []
+        idx = 1
+        while idx < len(seg_words):
+            word = seg_words[idx]
+            if word.lower() in _PATH_VALUE_FLAGS:
+                if idx + 1 < len(seg_words):
+                    candidates.append(seg_words[idx + 1])
+                    idx += 2
+                    continue
+                idx += 1
+                continue
+            if word.startswith("-"):
+                idx += 1
+                continue
+            candidates.append(word)
+            idx += 1
+        for cand in candidates:
+            if not cand or "\x00" in cand:
+                continue
+            expanded = _expand_env_refs(cand, env_map)
+            if not expanded or "\x00" in expanded:
+                continue
+            if eff_cwd and not os.path.isabs(expanded) and not expanded.startswith("~"):
+                expanded = os.path.join(eff_cwd, expanded)
+            if expanded not in seen:
+                seen.add(expanded)
+                out.append(expanded)
+    return out
+
+
+def violations(event: HookEvent, policy: ContainmentPolicy, base: Optional[str] = None,
+               env: Optional[Mapping[str, str]] = None) -> List[Tuple[str, str]]:
     """(access, canonical path) pairs outside the policy."""
     anchor = base or policy.root
     bad: List[Tuple[str, str]] = []
@@ -492,10 +700,16 @@ def violations(event: HookEvent, policy: ContainmentPolicy, base: Optional[str] 
         allowed = policy.can_write(path) if access == "write" else policy.can_read(path)
         if not allowed:
             bad.append((access, path))
+    for raw in shell_read_paths(event, env=env):
+        path = canonical(raw, anchor)
+        if policy.is_package_cache(path) or policy.is_secret(path):
+            bad.append(("shell-read", path))
     return bad
 
 
 __all__: Sequence[str] = (
-    "ContainmentPolicy", "build_policy", "canonical", "is_within", "is_autonomous",
-    "issue_scope", "session_write_roots", "touched_paths", "violations", "AUTONOMOUS_ENV",
+    "COMMAND_ARG_KEYS", "ContainmentPolicy", "SHELL_READ_COMMANDS", "build_policy",
+    "canonical", "is_within", "is_autonomous", "issue_scope", "package_cache_roots",
+    "session_write_roots", "shell_read_paths", "touched_paths", "violations",
+    "AUTONOMOUS_ENV",
 )
