@@ -144,12 +144,12 @@ same fixture style as `tests/test_parallel_closeout.py::LedgerFixture`)
 
 ## Definition of done
 
-- [ ] AC "append into a missing session directory succeeds": `test_append_recreates_missing_dir_for_in_progress_issue` passes (REQ-1).
-- [ ] AC "a purged session produces no ledger error": `test_purged_session_skips_without_ledger_error`,
+- [x] AC "append into a missing session directory succeeds": `test_append_recreates_missing_dir_for_in_progress_issue` passes (REQ-1).
+- [x] AC "a purged session produces no ledger error": `test_purged_session_skips_without_ledger_error`,
       `test_resolve_retry_after_wrap_is_silent`, `test_vanished_between_check_and_open` pass (REQ-2).
-- [ ] `test_purge_clears_ledger_error` passes; `purge_session()` drops the slug from `ledger_errors.json`.
-- [ ] AC "automated tests passing": command 1 is green, including the unchanged existing tests.
-- [ ] `along lint` and `along sanitize` clean.
+- [x] `test_purge_clears_ledger_error` passes; `purge_session()` drops the slug from `ledger_errors.json`.
+- [x] AC "automated tests passing": command 1 is green, including the unchanged existing tests.
+- [x] `along lint` and `along sanitize` clean.
 
 ## Decisions taken
 

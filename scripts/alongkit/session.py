@@ -1175,6 +1175,8 @@ PATH_KINDS: Tuple[str, ...] = ("source", "docs", "state")
 EVENTS_MAX: int = 2000
 _EVENTS_COMPACT_BYTES: int = 400_000
 LEDGER_ERRORS_FILENAME: str = "ledger_errors.json"
+#: (realpath(ctx), slug) pairs already noticed as purged in this process.
+_PURGED_NOTICES: set = set()
 
 
 def path_kind(rel: str) -> str:
@@ -1226,24 +1228,77 @@ def _report_ledger_error(repo_root: str, slug: str, error: str) -> None:
         pass
 
 
+def _clear_ledger_error(repo_root: str, slug: str) -> None:
+    """Drop any recorded ledger error for `slug` when its session is purged."""
+    try:
+        errors = ledger_errors(repo_root)
+        if slug not in errors:
+            return
+        errors.pop(slug, None)
+        textio.write_text(_ledger_errors_file(repo_root), json.dumps(errors, indent=2) + "\n", newline="\n")
+    except OSError:
+        pass
+
+
+def _session_dir_is_live(ctx: str, slug: str) -> bool:
+    """True only when `slug` resolves in `ctx` to an `in-progress`, not-done issue."""
+    try:
+        from . import entities
+        iss = entities.find_issue_by_slug(ctx, slug)
+    except (OSError, ValueError):
+        return False
+    return bool(iss) and iss.get("status") == "in-progress" and not iss.get("done")
+
+
+def _notice_purged(ctx: str, slug: str) -> None:
+    """Print one stderr notice per `(realpath(ctx), slug)` per process for a purged session."""
+    key = (os.path.realpath(ctx), slug)
+    if key in _PURGED_NOTICES:
+        return
+    _PURGED_NOTICES.add(key)
+    print(
+        f"[Along] Ledger of '{slug}' skipped: its session was purged (wrapped or archived).",
+        file=sys.stderr,
+    )
+
+
 def append_event(ctx: str, slug: str, key: Optional[str], kind: str, path: Optional[str] = None,
                  ok: Optional[bool] = None, extra: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """Append one ledger record to the blackboard of `slug` in `ctx`. `path` is already
     workspace-relative. `extra` adds the `EVENT_EXTRA_FIELDS` it holds (others are dropped);
     the record stays schema 1, readers ignore fields they do not know.
-    A failed write is reported (stderr + ledger_errors.json), not raised."""
+    If the session directory is missing, it is recreated for a live (`in-progress`) issue;
+    for a purged session (closed, done, or missing issue) the write is skipped with one stderr
+    notice and no ledger error. Any other failed write is reported (stderr + ledger_errors.json),
+    not raised."""
     event: Dict[str, Any] = {"schema": EVENT_SCHEMA, "ts": _utc_now_iso(), "session": key, "slug": slug,
                              "kind": kind, "path": path, "path_kind": path_kind(path) if path else None,
                              "ok": ok}
     for field in EVENT_EXTRA_FIELDS:
         if extra and extra.get(field) is not None:
             event[field] = extra[field]
+    sdir = get_session_dir(ctx, slug)
+    if not os.path.isdir(sdir):
+        if not _session_dir_is_live(ctx, slug):
+            _notice_purged(ctx, slug)
+            return None
+        try:
+            os.makedirs(sdir, exist_ok=True)
+        except OSError as exc:
+            _report_ledger_error(ctx, slug, str(exc))
+            return None
     target = events_path(ctx, slug)
     try:
         with open(target, "a", encoding="utf-8", newline="\n") as handle:
             handle.write(json.dumps(event, separators=(",", ":")) + "\n")
         if os.path.getsize(target) > _EVENTS_COMPACT_BYTES:
             _compact_events(ctx, slug)
+    except FileNotFoundError as exc:
+        if not os.path.isdir(sdir) and not _session_dir_is_live(ctx, slug):
+            _notice_purged(ctx, slug)
+            return None
+        _report_ledger_error(ctx, slug, str(exc))
+        return None
     except OSError as exc:
         _report_ledger_error(ctx, slug, str(exc))
         return None
@@ -2303,6 +2358,7 @@ def purge_session(repo_root: str, slug: str, key: Optional[str] = None, complete
     if complete:
         record_completion_token(repo_root, key or current_session_key(), slug)
     unbind_slug(repo_root, slug)
+    _clear_ledger_error(repo_root, slug)
     gst = load_global_session_state(repo_root)
     if gst and gst.get("active_slug") == slug:
         try:
