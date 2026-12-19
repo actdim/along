@@ -1,0 +1,33 @@
+---
+protocol: along
+protocol_version: "4.9.1"
+slug: release-v5-0-cut
+type: task
+status: open
+priority: high
+created: 2026-12-19
+updated: 2026-12-19
+agent: claude-code
+tags: []
+milestone: v5.0.0-agent-run-protocol-and-observability
+blocked_by: []
+related: []
+plan_status: approved
+---
+
+# Release v5.0.0: readiness gaps and cut plan
+
+## Problem
+Milestone `v5.0.0-agent-run-protocol-and-observability` is in progress. Its target set still has open items: the parent epic `feat--agent-run-protocol-and-observability`, `feat--agent-execution-gate-telegram`, `feat--agent-interactive-stdin-bridge`, `feat--acp-runtime-bridge`, `feat--operational-assets-and-playbooks`, `feat--system-invariants-and-health-probes`, `feat--run-telemetry-projection`, `feat--orchestrator-delegated-subagents`, `feat--autonomous-multi-runtime-mvp`, `feat--harness-config-only-routing`, `bug--codex-acp-headless-gaps`, `bug--linux-container-acp-hook-gaps`, `docs--operations-and-autonomous-systems-paradigm`, plus the new `feat--otlp-grpc-transport` and `feat--telegram-approval-callback-and-timeout`. The ASSETS/PLAYBOOKS and invariant-probe DoD items have no implementation. The current version is 4.9.5 (`pyproject.toml`, `package.json`), last tag v4.9.5.
+
+## Requirements
+- REQ-1: Each open target issue MUST be either closed with evidence or moved to a milestone (v5.1.0) by an explicit operator decision, before the cut.
+- REQ-2: The version MUST be bumped to 5.0.0 through `/along-version-bump`, which updates CHANGELOG and creates the annotated tag `v5.0.0`.
+- REQ-3: The cut MUST NOT happen while `python .along/scripts/test.py` fails or `along doctor` reports errors.
+
+## Acceptance Criteria
+- [ ] Every v5.0.0 target issue is done or moved, and the milestone `target_issues` list matches.
+- [ ] Test suite green at the cut commit.
+- [ ] `along doctor` reports 0 errors.
+- [ ] CHANGELOG has a 5.0.0 section and the milestone is marked completed.
+- [ ] Tag `v5.0.0` created after operator approval.
