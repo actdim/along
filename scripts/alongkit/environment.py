@@ -37,6 +37,9 @@ COMPOSE_YAML_NAME = "compose.yaml"
 ENV_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 HOST_RE = re.compile(r"^[A-Za-z0-9.-]+$")
 CIDR_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(/[0-9]+)?$")
+HOSTPORT_RE = re.compile(r"^[A-Za-z0-9.-]+:([0-9]{1,5})$")
+CIDRPORT_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(/[0-9]+)?:([0-9]{1,5})$")
+EXTRA_HOST_RE = re.compile(r"^[A-Za-z0-9.-]+:(host-gateway|[0-9]{1,3}(?:\.[0-9]{1,3}){3})$")
 RUNTIME_RE = re.compile(r"^[a-z0-9-]+$")
 
 SECRETS_TEMPLATE = """# Model API Keys (per-VPS keys with spend limits recommended)
@@ -73,13 +76,38 @@ def validate_env_name(name: str) -> str:
 
 
 def validate_egress_host(host: str) -> str:
-    """Validate host name or IPv4 CIDR for firewall allowlist."""
+    """Validate host, IPv4 CIDR, host:port, or CIDR:port for firewall allowlist."""
     if not host or not isinstance(host, str):
         raise ValueError("Egress host cannot be empty.")
     h = host.strip()
-    if not (HOST_RE.match(h) or CIDR_RE.match(h)):
-        raise ValueError(f"Invalid egress host or CIDR: '{host}'")
-    return h
+    if HOST_RE.match(h) or CIDR_RE.match(h):
+        return h
+    port_match = HOSTPORT_RE.match(h) or CIDRPORT_RE.match(h)
+    if port_match:
+        port_str = port_match.group(port_match.lastindex)
+        port_num = int(port_str)
+        if 1 <= port_num <= 65535:
+            return h
+        raise ValueError(f"Invalid egress port in '{host}' (must be 1..65535)")
+    raise ValueError(f"Invalid egress host or CIDR: '{host}'")
+
+
+def validate_extra_host(entry: str) -> str:
+    """Validate compose extra_hosts entry (`name:host-gateway` or `name:IPv4`)."""
+    if not entry or not isinstance(entry, str):
+        raise ValueError("extra_hosts entry cannot be empty.")
+    item = entry.strip()
+    match = EXTRA_HOST_RE.match(item)
+    if not match:
+        raise ValueError(
+            f"Invalid extra_hosts entry '{entry}' (expected name:host-gateway or name:IPv4)"
+        )
+    target = match.group(1)
+    if target != "host-gateway":
+        octets = [int(part) for part in target.split(".")]
+        if any(o < 0 or o > 255 for o in octets):
+            raise ValueError(f"Invalid IPv4 address in extra_hosts entry '{entry}'")
+    return item
 
 
 def _dump_yaml(data: Any) -> str:
@@ -179,6 +207,19 @@ def load_env_config(env_dir: str) -> Dict[str, Any]:
             except ValueError as exc:
                 raise EnvConfigError(f"Invalid egress host in {env_file}: {exc}") from exc
 
+    raw_extra_hosts = data.get("extra_hosts")
+    if raw_extra_hosts is None:
+        extra_hosts = []
+    elif not isinstance(raw_extra_hosts, list) or not all(isinstance(e, str) for e in raw_extra_hosts):
+        raise EnvConfigError(f"Invalid 'extra_hosts' in {env_file}: must be a list of strings")
+    else:
+        extra_hosts = []
+        for entry in raw_extra_hosts:
+            try:
+                extra_hosts.append(validate_extra_host(entry))
+            except ValueError as exc:
+                raise EnvConfigError(f"Invalid extra_hosts entry in {env_file}: {exc}") from exc
+
     image = data.get("image")
     if image is None:
         image = DEFAULT_IMAGE
@@ -198,6 +239,7 @@ def load_env_config(env_dir: str) -> Dict[str, Any]:
         "runtimes": runtimes,
         "telegram_chat_id": telegram_chat_id,
         "egress_allowlist": egress_allowlist,
+        "extra_hosts": extra_hosts,
         "image": image,
         "gvisor": gvisor,
     }
@@ -228,6 +270,14 @@ def save_env_config(env_dir: str, config: Dict[str, Any]) -> str:
     else:
         egress_allowlist = [validate_egress_host(h) for h in raw_egress]
 
+    raw_extra_hosts = config.get("extra_hosts")
+    if raw_extra_hosts is None:
+        extra_hosts = []
+    elif not isinstance(raw_extra_hosts, list):
+        raise ValueError("extra_hosts must be a list")
+    else:
+        extra_hosts = [validate_extra_host(e) for e in raw_extra_hosts]
+
     image = str(config.get("image") or DEFAULT_IMAGE)
     gvisor = bool(config.get("gvisor", False))
 
@@ -240,6 +290,8 @@ def save_env_config(env_dir: str, config: Dict[str, Any]) -> str:
         "egress_allowlist": egress_allowlist,
         "gvisor": gvisor,
     }
+    if extra_hosts:
+        data["extra_hosts"] = extra_hosts
     if image != DEFAULT_IMAGE:
         data["image"] = image
 
@@ -272,6 +324,8 @@ def generate_compose_yaml(config: Dict[str, Any]) -> str:
     telegram_chat_id = str(config.get("telegram_chat_id") or "")
     raw_egress = config.get("egress_allowlist") or []
     egress_allowlist = [validate_egress_host(h) for h in raw_egress]
+    raw_extra_hosts = config.get("extra_hosts") or []
+    extra_hosts = [validate_extra_host(e) for e in raw_extra_hosts]
     gvisor = bool(config.get("gvisor", False))
 
     runtimes_csv = ",".join(runtimes)
@@ -302,6 +356,8 @@ def generate_compose_yaml(config: Dict[str, Any]) -> str:
     }
     if gvisor:
         runner_service["runtime"] = "runsc"
+    if extra_hosts:
+        runner_service["extra_hosts"] = extra_hosts
 
     runner_service["env_file"] = ["secrets.env"]
     runner_service["environment"] = env_mapping

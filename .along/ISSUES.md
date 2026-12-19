@@ -12,7 +12,6 @@
 - [ ] `(bug)` [codex-acp-headless-gaps](ISSUES/bug--codex-acp-headless-gaps.md) - plan approved
 - [ ] `(bug)` [linux-container-acp-hook-gaps](ISSUES/bug--linux-container-acp-hook-gaps.md) - plan approved
 - [ ] `(feat)` [harness-config-only-routing](ISSUES/feat--harness-config-only-routing.md) - plan approved
-- [ ] `(feat)` [repo-test-along-home](ISSUES/feat--repo-test-along-home.md) - plan approved
 - [ ] `(feat)` [interactive-harness-inference-launch](ISSUES/feat--interactive-harness-inference-launch.md) - plan approved
 - [ ] `(feat)` [multi-subproject-scope](ISSUES/feat--multi-subproject-scope.md) - plan approved
 - [ ] `(feat)` [pi-custom-endpoint-support](ISSUES/feat--pi-custom-endpoint-support.md) - plan approved
@@ -34,12 +33,13 @@
 - [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
 - [ ] `(docs)` [tiered-model-workflow-guide](ISSUES/docs--tiered-model-workflow-guide.md)
 - [ ] `(feat)` [clean-turn-context-isolation-in-along-team](ISSUES/feat--clean-turn-context-isolation-in-along-team.md)
-<!-- 40 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [cowork-plugin-skill-packaging](ISSUES/feat--cowork-plugin-skill-packaging.md)
+<!-- 39 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(feat)` [repo-test-along-home](ISSUES/done/feat--repo-test-along-home.md)
 - [x] `(feat)` [history-typed-entries](ISSUES/done/feat--history-typed-entries.md)
 - [x] `(debt)` [unified-repo-config-yaml](ISSUES/done/debt--unified-repo-config-yaml.md)
 - [x] `(debt)` [test-temp-dir-leak](ISSUES/done/debt--test-temp-dir-leak.md)
 - [x] `(debt)` [external-runtime-inspection-gaps](ISSUES/done/debt--external-runtime-inspection-gaps.md)
-- [x] `(debt)` [compose-style-env-references](ISSUES/done/debt--compose-style-env-references.md)
-<!-- 425 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 426 older completed issue(s) archived in .along/ISSUES/done/ -->

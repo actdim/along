@@ -47,7 +47,9 @@ bootstrap.ensure_deps()
 from alongkit.session import SESSION_ENV_VARS, session_key  # noqa: E402
 from alongkit.telemetry.redactor import Redactor  # noqa: E402
 from alongkit import envcfg as along_envcfg  # noqa: E402
+from alongkit import hostconfig as along_hostconfig  # noqa: E402
 from alongkit import inference as along_inference  # noqa: E402
+from alongkit import testenv as along_testenv  # noqa: E402
 
 PROTOCOL_VERSION = 1
 CLIENT_INFO = {"name": "along-acp-probe", "version": "0.1.0"}
@@ -602,13 +604,15 @@ def _codex_acp_config_toml(ep: along_inference.Endpoint, launch: along_inference
 def _prepare_probe_inference(
     runtime: str,
     inference_spec: str | bool | None,
+    *,
+    along_home: str | None = None,
 ) -> tuple[along_inference.Endpoint, along_inference.Launch] | None:
     if inference_spec is None or inference_spec is False:
         return None
     ep_name = None if inference_spec is True or inference_spec == "__default__" else str(inference_spec)
-    ep = along_inference.resolve(ep_name)
-    ep = along_inference.ensure(ep)
-    launch = along_inference.runtime_launch(runtime, ep)
+    ep = along_inference.resolve(ep_name, global_dir=along_home)
+    ep = along_inference.ensure(ep, global_dir=along_home)
+    launch = along_inference.runtime_launch(runtime, ep, global_dir=along_home)
     return ep, launch
 
 
@@ -616,11 +620,28 @@ def run_probe(runtime: str, repo: Path, scenario: str, *, permission: str = "all
               out_dir: Path = DEFAULT_OUT, slug: str = DEFAULT_SLUG, timeout: float = 300.0,
               mode: str | None = None, model: str | None = None,
               cmd: list[str] | None = None,
-              inference: str | bool | None = None) -> dict[str, Any]:
+              inference: str | bool | None = None,
+              along_home: str | Path | None = None) -> dict[str, Any]:
     spec = RUNTIMES.get(runtime, {"cmd": cmd or [], "hook_runtime": runtime})
     command = list(cmd or spec["cmd"])
     repo = repo.resolve()
-    inf_pair = _prepare_probe_inference(runtime, inference)
+    probe_along_home: Path | None = None
+    if along_home is not None:
+        probe_along_home = Path(tempfile.mkdtemp(prefix="along-acp-home-"))
+        try:
+            along_testenv.seed_home(str(probe_along_home), str(along_home))
+            along_hostconfig.clear_cache()
+            inf_pair = _prepare_probe_inference(
+                runtime,
+                inference,
+                along_home=str(probe_along_home),
+            )
+        except BaseException:
+            along_hostconfig.clear_cache()
+            along_testenv.rmtree_robust(str(probe_along_home))
+            raise
+    else:
+        inf_pair = _prepare_probe_inference(runtime, inference)
     probe_env: dict[str, str] | None = None
     codex_home_dir: Path | None = None
     redact_literals: dict[str, str] = {str(repo): "<probe-repo>"}
@@ -638,6 +659,11 @@ def run_probe(runtime: str, repo: Path, scenario: str, *, permission: str = "all
             command.extend(launch.args)
         for secret_val in launch.secret_values():
             redact_literals[secret_val] = "<redacted>"
+    if probe_along_home is not None:
+        if probe_env is None:
+            probe_env = _child_env({"ALONG_HOME": str(probe_along_home)})
+        else:
+            probe_env["ALONG_HOME"] = str(probe_along_home)
     redactor = ProbeRedactor(redact_literals)
     stem = scenario if scenario in SPECIAL_SCENARIOS else f"{scenario}-{permission}"
     log_path = out_dir / runtime / f"{stem}.ndjson"
@@ -722,6 +748,9 @@ def run_probe(runtime: str, repo: Path, scenario: str, *, permission: str = "all
             c.close()
         if codex_home_dir is not None:
             shutil.rmtree(codex_home_dir, ignore_errors=True)
+        if probe_along_home is not None:
+            along_hostconfig.clear_cache()
+            along_testenv.rmtree_robust(str(probe_along_home))
         notes = [n for c in clients for n in c.notifications]
         updates = summarize_updates(notes)
         summary.update({
@@ -840,6 +869,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     p_run.add_argument("--scenario", required=True, choices=[*SCENARIOS, *SPECIAL_SCENARIOS])
     p_run.add_argument("--permission", choices=["allow", "reject"], default="allow")
     p_run.add_argument("--mode", default=None, help="ACP mode id for session/set_mode")
+    p_run.add_argument("--along-home", type=Path, default=None,
+                       help="host config directory holding config.yaml and optional .env (copied into temp ALONG_HOME)")
     p_run.add_argument("--model", default=None, help="model id set via session/set_config_option")
     p_run.add_argument("--slug", default=DEFAULT_SLUG)
     p_run.add_argument("--out", type=Path, default=DEFAULT_OUT)
@@ -884,7 +915,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         summary = run_probe(args.runtime, args.repo, args.scenario, permission=args.permission,
                             out_dir=args.out, slug=args.slug, timeout=args.timeout, mode=args.mode,
-                            model=args.model, cmd=cmd, inference=args.inference)
+                            model=args.model, cmd=cmd, inference=args.inference,
+                            along_home=args.along_home)
     except along_inference.InferenceUnavailable as exc:
         print(f"[Error] {exc}", file=sys.stderr)
         return 1

@@ -74,19 +74,46 @@ fi
 
 HOST_RE='^[A-Za-z0-9.-]+$'
 CIDR_RE='^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(/[0-9]+)?$'
+HOSTPORT_RE='^[A-Za-z0-9.-]+:[0-9]{1,5}$'
+CIDRPORT_RE='^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(/[0-9]+)?:[0-9]{1,5}$'
 
 for h in "${HOSTS[@]}"; do
-    if [[ ! "$h" =~ $HOST_RE ]] && [[ ! "$h" =~ $CIDR_RE ]]; then
+    if [[ "$h" =~ $HOSTPORT_RE ]] || [[ "$h" =~ $CIDRPORT_RE ]]; then
+        port_raw="${h##*:}"
+        port_num=$((10#$port_raw))
+        if [ "$port_num" -lt 1 ] || [ "$port_num" -gt 65535 ]; then
+            echo "[Error] firewall: invalid allowlist port in '$h'" >&2
+            lockdown
+            exit 1
+        fi
+    elif [[ ! "$h" =~ $HOST_RE ]] && [[ ! "$h" =~ $CIDR_RE ]]; then
         echo "[Error] firewall: invalid allowlist host '$h'" >&2
+        lockdown
         exit 1
     fi
 done
 
 ALLOW_IPS=()
 GITHUB_IPS=()
+PORT_ALLOWS=()
 
 for h in "${HOSTS[@]}"; do
-    if [[ "$h" =~ $CIDR_RE ]]; then
+    if [[ "$h" =~ $CIDRPORT_RE ]]; then
+        target="${h%:*}"
+        port_num=$((10#${h##*:}))
+        PORT_ALLOWS+=("${target},tcp:${port_num}")
+    elif [[ "$h" =~ $HOSTPORT_RE ]]; then
+        target="${h%:*}"
+        port_num=$((10#${h##*:}))
+        resolved=$(getent ahostsv4 "$target" 2>/dev/null | awk '{print $1}' | sort -u || true)
+        if [ -z "$resolved" ]; then
+            echo "[Warning] firewall: could not resolve host: $target" >&2
+        else
+            for ip in $resolved; do
+                PORT_ALLOWS+=("${ip},tcp:${port_num}")
+            done
+        fi
+    elif [[ "$h" =~ $CIDR_RE ]]; then
         ALLOW_IPS+=("$h")
     else
         resolved=$(getent ahostsv4 "$h" 2>/dev/null | awk '{print $1}' | sort -u || true)
@@ -111,18 +138,25 @@ fi
 if [ "$REFRESH_MODE" = "true" ]; then
     ipset create along-allow-tmp hash:net -exist
     ipset create along-allow-ssh-tmp hash:net -exist
+    ipset create along-allow-port-tmp hash:net,port -exist
     ipset flush along-allow-tmp
     ipset flush along-allow-ssh-tmp
+    ipset flush along-allow-port-tmp
     for ip in "${ALLOW_IPS[@]}"; do
         ipset add along-allow-tmp "$ip" -exist
     done
     for ip in "${GITHUB_IPS[@]}"; do
         ipset add along-allow-ssh-tmp "$ip" -exist
     done
+    for entry in ${PORT_ALLOWS[@]+"${PORT_ALLOWS[@]}"}; do
+        ipset add along-allow-port-tmp "$entry" -exist
+    done
     ipset swap along-allow-tmp along-allow
     ipset swap along-allow-ssh-tmp along-allow-ssh
+    ipset swap along-allow-port-tmp along-allow-port
     ipset destroy along-allow-tmp
     ipset destroy along-allow-ssh-tmp
+    ipset destroy along-allow-port-tmp
     echo "-> Egress firewall rules refreshed."
     exit 0
 fi
@@ -130,13 +164,18 @@ fi
 # Initial ipset creation
 ipset create along-allow hash:net -exist
 ipset create along-allow-ssh hash:net -exist
+ipset create along-allow-port hash:net,port -exist
 ipset flush along-allow
 ipset flush along-allow-ssh
+ipset flush along-allow-port
 for ip in "${ALLOW_IPS[@]}"; do
     ipset add along-allow "$ip" -exist
 done
 for ip in "${GITHUB_IPS[@]}"; do
     ipset add along-allow-ssh "$ip" -exist
+done
+for entry in ${PORT_ALLOWS[@]+"${PORT_ALLOWS[@]}"}; do
+    ipset add along-allow-port "$entry" -exist
 done
 
 # Note: Never touch the nat table so Docker's embedded DNS (127.0.0.11) DNAT rules
@@ -178,6 +217,9 @@ done
 
 # Outbound HTTP/HTTPS to allowlisted hosts
 iptables -A OUTPUT -p tcp -m set --match-set along-allow dst -m multiport --dports 80,443 -j ACCEPT
+
+# Outbound TCP to explicitly allowlisted host:port and CIDR:port entries
+iptables -A OUTPUT -p tcp -m set --match-set along-allow-port dst,dst -j ACCEPT
 
 # Outbound SSH for GitHub
 iptables -A OUTPUT -p tcp -m set --match-set along-allow-ssh dst --dport 22 -j ACCEPT

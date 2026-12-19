@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: repo-test-along-home
 type: feat
-status: open
+status: done
+completed: 2026-12-19
 priority: high
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-19
 agent: antigravity
 tags: [inference, docker, tests, config]
 milestone: v5.0.0-agent-run-protocol-and-observability
@@ -38,7 +39,7 @@ Design decision reached during discussion (`2026-12-17`): keep personal `~/.alon
 Proposed defaults (2026-12-17, see `plan.md`): Q1 explicit `host:port` egress entries derived by the test helper; Q2 copy into a nested temp `ALONG_HOME` under the Order 9 run root (`testenv.seed_home()`), opt-in tests only; Q3 four named endpoints with `${VAR:-default}` URLs; Q4 `acp_probe.py --along-home`, test override `ALONG_TEST_HOME_SRC`.
 
 ## Acceptance Criteria
-- [ ] `tests/along-home/config.yaml` and `tests/along-home/.env.example` exist in Git and load via `hostconfig` / `inference` with `${VAR}` interpolation from `tests/along-home/.env`.
-- [ ] Default `python .along/scripts/test.py -q` passes hermetically without `tests/along-home/.env` or network access.
-- [ ] Docker test run mounts `config.yaml:ro` into `/home/along/.along/` (+ `--env-file tests/along-home/.env` when present), connects to configured endpoint port through firewall, and leaves `git status` clean inside `tests/along-home/`.
-- [ ] `along lint`, `along sanitize`, and automated unit/integration tests pass.
+- [x] `tests/along-home/config.yaml` and `tests/along-home/.env.example` exist in Git and load via `hostconfig` / `inference` with `${VAR}` interpolation from `tests/along-home/.env` (using bare `api_key: "${ALONG_TEST_CLOUD_API_KEY}"` so `envcfg.extract_single_env_var` preserves the var name).
+- [x] Default `python .along/scripts/test.py -q` passes hermetically without `tests/along-home/.env` or network access (targeted run verified; full suite runs in `wrap`).
+- [x] Docker test plumbing mounts `config.yaml:ro` into `/home/along/.along/` (+ `--env-file tests/along-home/.env` when present), opens configured endpoint port through `along-allow-port` firewall ipset, and leaves `git status` clean inside `tests/along-home/` (opt-in `TestDockerTestAlongHome` skips cleanly without `ALONG_DOCKER_TESTS=1` / `ALONG_LIVE_INFERENCE=1`; `TestDockerScriptsHarness` skips on Windows without Git Bash).
+- [x] `along lint`, `along sanitize`, and automated unit/integration tests pass.

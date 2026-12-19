@@ -352,7 +352,7 @@ class TestAcpProbeAndSkipHelper(unittest.TestCase):
 
         tmp_home = tempfile.mkdtemp(prefix="along-skip-test-")
         try:
-            with mock.patch.dict(os.environ, {"ALONG_LIVE_INFERENCE": "1", "ALONG_HOME": tmp_home}, clear=False):
+            with mock.patch.dict(os.environ, {"ALONG_LIVE_INFERENCE": "1", "ALONG_TEST_HOME_SRC": tmp_home}, clear=False):
                 hostconfig.clear_cache()
                 with self.assertRaises(unittest.SkipTest) as ctx2:
                     local_inference.require_local_inference("claude")

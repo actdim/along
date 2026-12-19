@@ -4,7 +4,7 @@ slug: local-inference
 title: Host Local Inference Endpoints
 type: architecture
 created: 2026-12-15
-updated: 2026-12-15
+updated: 2026-12-19
 tags: [inference, local-llm, host-config, runners, orchestration, acp, testing]
 sources:
   - path: scripts/alongkit/inference.py
@@ -12,6 +12,9 @@ sources:
   - path: scripts/alongkit/commands/inference.py
   - path: config/along-host-config.schema.json
   - path: config/along-host-config.example.yaml
+  - path: tests/along-home/config.yaml
+  - path: tests/along-home/.env.example
+  - path: tests/support/along_home.py
   - path: tests/conformance/acp_probe.py
   - path: tests/support/local_inference.py
 ---
@@ -108,7 +111,25 @@ Secret safety:
 
 ---
 
-## 6. Model & Host Chat Template Guidance
+## 6. Test Configuration (`tests/along-home/`)
+
+Opt-in live inference tests, Docker integration tests, and test-driven ACP probes use a dedicated repo-tracked host config at `tests/along-home/` instead of reading or copying the operator's personal `~/.along/config.yaml`:
+
+- **Separation from personal host config**: Developer settings, local `ensure` commands, and personal secrets stay strictly in `~/.along/`. `tests/along-home/config.yaml` is committed in final Compose `${VAR:-default}` syntax with integer literal `context: 131072` and bare `api_key: "${ALONG_TEST_CLOUD_API_KEY}"`, so host migration is a no-op and read-only container mounts never fail on write.
+- **Named endpoints**: Four explicit endpoints avoid magical `localhost` rewriting:
+  - `host-local` (`${ALONG_TEST_HOST_URL:-http://127.0.0.1:8080}`): host-side tests against a local server on the host.
+  - `docker-local` (`${ALONG_TEST_DOCKER_URL:-http://host.docker.internal:8080}`): container tests reaching the host server via `--add-host=host.docker.internal:host-gateway`.
+  - `container-local` (`${ALONG_TEST_CONTAINER_URL:-http://127.0.0.1:8080}`): server running inside the container.
+  - `cloud-test` (`${ALONG_TEST_CLOUD_URL:-https://api.deepseek.com}`, `api_key: "${ALONG_TEST_CLOUD_API_KEY}"`): cloud test endpoint validated offline here.
+- **Overrides and `.env.example`**: `tests/along-home/.env.example` lists every variable referenced by `config.yaml` (`ALONG_TEST_ENDPOINT`, `ALONG_TEST_HOST_URL`, `ALONG_TEST_DOCKER_URL`, `ALONG_TEST_CONTAINER_URL`, `ALONG_TEST_CLOUD_URL`, `ALONG_TEST_CLOUD_API_KEY`, `ALONG_TEST_MODEL`). Copy it to git-ignored `tests/along-home/.env` for local overrides or secrets. Set `ALONG_TEST_HOME_SRC=<dir>` to point test helpers at an alternate source directory (since the test runner owns `ALONG_HOME` per run).
+- **No runtime side effects**: `tests/support/along_home.py` never points `ALONG_HOME` directly at `tests/along-home/`.
+  - On host runs, `use_test_along_home()` seeds a temporary copy under `<ALONG_TEST_RUN_ROOT>/live-home-XXXX` via `alongkit.testenv.seed_home()` and restores `ALONG_HOME` on exit. `require_local_inference()` enters it only after `ALONG_LIVE_INFERENCE=1` passes.
+  - On Docker runs, `docker_run_args(endpoint)` passes `--add-host=host.docker.internal:host-gateway`, bind-mounts only `config.yaml` as `/home/along/.along/config.yaml:ro`, supplies optional `.env` exclusively via `--env-file` (never `-v`), and sets `ALONG_TEST_ENDPOINT=docker-local` and `ALONG_EXTRA_EGRESS=<host>:<port>`.
+- **ACP probe override**: `python tests/conformance/acp_probe.py run ... --along-home <dir>` copies `config.yaml` and optional `.env` into a temporary `ALONG_HOME` for the probe and cleans it up in `finally`. Manual invocations without `--along-home` continue to use the process `ALONG_HOME` / `~/.along/config.yaml`.
+
+---
+
+## 7. Model & Host Chat Template Guidance
 
 - **Agent loops**: Prefer dense ~9B GPU-resident weights with 128K context (`q8_0` KV cache), thinking/reasoning disabled (`--reasoning off`), and low sampling temperature (e.g. `0.2`) for reliable tool schemas and low latency.
 - **Plumbing smoke tests**: Lightweight CPU models (e.g. Qwen3.5-4B or Gemma-4-E2B at 32K context) verify wiring without tying up VRAM, though smaller weights are less reliable in multi-turn tool loops.

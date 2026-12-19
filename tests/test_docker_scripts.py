@@ -164,6 +164,21 @@ class TestDockerScriptsStructural(unittest.TestCase):
             df_content = f.read()
         self.assertIn("credential.https://github.com.helper /usr/local/bin/git-credential-along", df_content)
 
+    def test_init_firewall_port_ipset_structural(self):
+        """init-firewall.sh defines along-allow-port (hash:net,port) alongside 80,443 rule."""
+        path = os.path.join(REPO_ROOT, "docker", "init-firewall.sh")
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        self.assertIn("along-allow-port", content)
+        self.assertIn("hash:net,port", content)
+        self.assertIn("--match-set along-allow-port dst,dst", content)
+        self.assertIn("--dports 80,443", content)
+        port_rule_idx = content.find("--match-set along-allow-port dst,dst")
+        reject_idx = content.find("iptables -A OUTPUT -j REJECT")
+        self.assertNotEqual(reject_idx, -1)
+        self.assertLess(port_rule_idx, reject_idx)
+
 
 @unittest.skipUnless(_real_bash(), "A functional bash shell is required for harness tests")
 class TestDockerScriptsHarness(unittest.TestCase):
@@ -383,6 +398,79 @@ exit 1
         res_evil = self._run_in_bash(cred_script, "get", env=env_gh, input=input_evil)
         self.assertEqual(res_evil.returncode, 0)
         self.assertEqual(res_evil.stdout.strip(), "")
+
+    def _prepare_fw_harness(self):
+        fw_script = os.path.join(REPO_ROOT, "docker", "init-firewall.sh")
+        fw_copy = os.path.join(self.tmp_dir, "init-firewall.sh")
+        shutil.copy2(fw_script, fw_copy)
+        os.chmod(fw_copy, 0o755)
+        log_file = os.path.join(self.tmp_dir, "calls.log")
+        posix_log = _to_posix(log_file)
+        logger_body = f'echo "$0 $@" >> "{posix_log}"\n'
+        self._make_mock_script("iptables", f"{logger_body}exit 0\n")
+        self._make_mock_script("ip6tables", f"{logger_body}exit 0\n")
+        self._make_mock_script("ipset", f"{logger_body}exit 0\n")
+        self._make_mock_script("getent", """
+if [ "$1" = "ahostsv4" ]; then
+    if [ "$2" = "host.docker.internal" ]; then
+        echo "172.17.0.1 RAW"
+    else
+        echo "93.184.216.34 RAW"
+    fi
+    exit 0
+fi
+exit 1
+""")
+        self._make_mock_script("curl", "exit 1\n")
+        resolv_path = os.path.join(self.tmp_dir, "resolv.conf")
+        with open(resolv_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write("nameserver 192.0.2.53\n")
+        return fw_copy, log_file, resolv_path
+
+    def test_init_firewall_host_port_entry(self):
+        """host.docker.internal:8080 populates along-allow-port and adds rule before REJECT."""
+        fw_copy, log_file, resolv_path = self._prepare_fw_harness()
+        allow_file = os.path.join(self.tmp_dir, "allow-port.txt")
+        with open(allow_file, "w", encoding="utf-8", newline="\n") as f:
+            f.write("host.docker.internal:8080\n")
+        env_ok = dict(self.env)
+        env_ok["ALONG_RESOLV_CONF"] = _to_posix(resolv_path)
+        res = self._run_in_bash(fw_copy, "--allow-file", allow_file, env=env_ok)
+        self.assertEqual(res.returncode, 0, f"firewall failed: {res.stderr}")
+        with open(log_file, "r", encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        self.assertTrue(
+            any("add along-allow-port 172.17.0.1,tcp:8080" in ln for ln in lines),
+            f"Missing port ipset entry in log: {lines}",
+        )
+        port_idx = next(
+            (i for i, ln in enumerate(lines) if "--match-set along-allow-port dst,dst" in ln),
+            -1,
+        )
+        reject_idx = next(
+            (i for i, ln in enumerate(lines) if "-A OUTPUT -j REJECT" in ln),
+            -1,
+        )
+        self.assertGreaterEqual(port_idx, 0)
+        self.assertGreater(reject_idx, port_idx)
+
+    def test_init_firewall_bad_port_locks_down(self):
+        """Invalid port entries trigger fail-closed lockdown and non-zero exit."""
+        fw_copy, log_file, resolv_path = self._prepare_fw_harness()
+        env_run = dict(self.env)
+        env_run["ALONG_RESOLV_CONF"] = _to_posix(resolv_path)
+        for bad_entry in ("host:99999", "host:abc"):
+            with self.subTest(bad_entry=bad_entry):
+                if os.path.exists(log_file):
+                    os.remove(log_file)
+                allow_file = os.path.join(self.tmp_dir, "bad-port.txt")
+                with open(allow_file, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(bad_entry + "\n")
+                res = self._run_in_bash(fw_copy, "--allow-file", allow_file, env=env_run)
+                self.assertNotEqual(res.returncode, 0)
+                with open(log_file, "r", encoding="utf-8") as f:
+                    log_text = f.read()
+                self.assertIn("-P OUTPUT DROP", log_text)
 
 
 if __name__ == "__main__":

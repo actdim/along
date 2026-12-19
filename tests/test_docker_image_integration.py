@@ -6,6 +6,7 @@ tests/test_docker_image_integration.py - Real Docker integration tests for auton
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -22,6 +23,14 @@ if not os.environ.get("ALONG_TEST_RUNNER"):
     )
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
+TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+for _p in (SCRIPTS_DIR, TESTS_DIR):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from alongkit import inference
+from support import along_home
 
 
 def _run_with_retry(
@@ -209,6 +218,119 @@ class TestDockerImageIntegration(unittest.TestCase):
 
         res_bypass = subprocess.run(["docker", "run", "--rm", "-e", "ALONG_FIREWALL=off", self.image_tag, "true"], capture_output=True, text=True)
         self.assertEqual(res_bypass.returncode, 0)
+
+
+@unittest.skipUnless(
+    os.environ.get("ALONG_DOCKER_TESTS") == "1"
+    and os.environ.get("ALONG_LIVE_INFERENCE") == "1"
+    and shutil.which("docker"),
+    "Opt-in integration test suite requiring ALONG_DOCKER_TESTS=1, ALONG_LIVE_INFERENCE=1, and docker on PATH",
+)
+class TestDockerTestAlongHome(unittest.TestCase):
+    """Opt-in Docker run mounting tests/along-home/config.yaml:ro with host:port firewall egress."""
+
+    image_tag = TestDockerImageIntegration.image_tag
+    container_id: str = ""
+    network_name: str = ""
+    endpoint: inference.Endpoint
+
+    @classmethod
+    def setUpClass(cls):
+        inspect = subprocess.run(
+            ["docker", "image", "inspect", cls.image_tag],
+            capture_output=True,
+            text=True,
+        )
+        if inspect.returncode != 0:
+            build_cmd = ["docker", "build", "-f", "docker/Dockerfile", "-t", cls.image_tag, "."]
+            res = subprocess.run(build_cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=1800)
+            if res.returncode != 0:
+                tail = "\n".join(res.stderr.splitlines()[-20:])
+                raise RuntimeError(f"docker build failed with exit code {res.returncode}:\n{tail}")
+
+        with along_home.use_test_along_home():
+            cls.endpoint = inference.resolve("docker-local")
+
+        cls.network_name = f"along-home-{uuid.uuid4().hex[:8]}"
+        subprocess.run(["docker", "network", "create", cls.network_name], check=True, capture_output=True)
+
+        run_cmd = [
+            "docker", "run", "-d",
+            "--cap-add", "NET_ADMIN",
+            "--network", cls.network_name,
+            *along_home.docker_run_args(cls.endpoint),
+            cls.image_tag,
+            "sleep", "infinity",
+        ]
+        res_run = subprocess.run(run_cmd, capture_output=True, text=True, check=True)
+        cls.container_id = res_run.stdout.strip()
+
+        ready = False
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            logs = subprocess.run(["docker", "logs", cls.container_id], capture_output=True, text=True).stdout
+            if "Egress firewall successfully configured" in logs or "All unauthorized outbound traffic dropped" in logs:
+                ready = True
+                break
+            time.sleep(1)
+
+        if not ready:
+            logs = subprocess.run(["docker", "logs", cls.container_id], capture_output=True, text=True).stdout
+            cls.tearDownClass()
+            raise TimeoutError(f"Container firewall did not become ready within 30s. Logs:\n{logs}")
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.container_id:
+            subprocess.run(["docker", "rm", "-f", cls.container_id], capture_output=True)
+            cls.container_id = ""
+        if cls.network_name:
+            subprocess.run(["docker", "network", "rm", cls.network_name], capture_output=True)
+            cls.network_name = ""
+
+    def test_endpoint_is_docker_local(self):
+        """Mounted read-only test config selects docker-local inside the container."""
+        res = subprocess.run(
+            ["docker", "exec", self.container_id, "along", "inference", "show", "--json"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 0, f"along inference show failed: {res.stderr}")
+        payload = json.loads(res.stdout)
+        self.assertEqual(payload.get("default"), "docker-local")
+
+    def test_endpoint_health_through_firewall(self):
+        """Configured host:port endpoint is reachable through along-allow-port."""
+        health_url = f"{self.endpoint.base_url.rstrip('/')}{self.endpoint.health_path}"
+        res = subprocess.run(
+            ["docker", "exec", self.container_id, "curl", "-sf", "--max-time", "10", health_url],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 0, f"Health check failed for {health_url}: {res.stderr}")
+
+    def test_unlisted_host_still_blocked(self):
+        """Hosts outside the allowlist remain blocked while host:port is allowed."""
+        res = subprocess.run(
+            [
+                "docker", "exec", self.container_id,
+                "curl", "-sS", "-o", "/dev/null", "--max-time", "5", "https://example.com",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(res.returncode, 0, "example.com must remain blocked by firewall")
+
+    def test_test_home_clean_after_teardown(self):
+        """Tracked tests/along-home/ remains free of runtime artifacts."""
+        res = subprocess.run(
+            ["git", "status", "--porcelain", "tests/along-home"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(res.stdout.strip(), "", f"Dirty tests/along-home: {res.stdout}")
 
 
 if __name__ == "__main__":

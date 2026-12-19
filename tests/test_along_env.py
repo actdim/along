@@ -155,6 +155,37 @@ class TestEnvConfigAndCompose(unittest.TestCase):
         data_gvisor = yaml_parser.load(yaml_gvisor)
         self.assertEqual(data_gvisor["services"]["runner"]["runtime"], "runsc")
 
+    def test_generate_compose_yaml_extra_hosts(self):
+        """extra_hosts round-trips in env.yaml, emits in compose.yaml, and rejects bad entries."""
+        config = {
+            "name": "eh-env",
+            "repo": "https://github.com/actdim/along.git",
+            "branch": "main",
+            "runtimes": ["claude-code"],
+            "egress_allowlist": ["host.docker.internal:8080"],
+            "extra_hosts": ["host.docker.internal:host-gateway"],
+        }
+        compose_str = environment.generate_compose_yaml(config)
+        ruamel = environment.bootstrap.require("ruamel.yaml")
+        yaml_parser = ruamel.YAML(typ="safe")
+        parsed = yaml_parser.load(compose_str)
+        self.assertEqual(
+            parsed["services"]["runner"]["extra_hosts"],
+            ["host.docker.internal:host-gateway"],
+        )
+
+        env_dir = os.path.join(self.tmp_dir, "eh-env")
+        environment.save_env_config(env_dir, config)
+        loaded = environment.load_env_config(env_dir)
+        self.assertEqual(loaded["extra_hosts"], ["host.docker.internal:host-gateway"])
+
+        bad_dir = os.path.join(self.tmp_dir, "bad-eh")
+        os.makedirs(bad_dir, exist_ok=True)
+        with open(os.path.join(bad_dir, "env.yaml"), "w", encoding="utf-8") as f:
+            f.write('name: bad-eh\nextra_hosts:\n  - "bad name:x"\n')
+        with self.assertRaises(environment.EnvConfigError):
+            environment.load_env_config(bad_dir)
+
 
 class TestEnvYamlSafety(unittest.TestCase):
     """Test safety against YAML key injection, invalid names, and malformed configuration."""
@@ -227,11 +258,19 @@ class TestEnvYamlSafety(unittest.TestCase):
             environment.load_env_config(env_dir)
 
     def test_egress_host_validation(self):
-        """Egress host with injection attempt is rejected."""
-        with self.assertRaises(ValueError):
-            environment.validate_egress_host("evil.com\n  privileged: true")
-        with self.assertRaises(ValueError):
-            environment.validate_egress_host("bad;host")
+        """Egress host accepts host, CIDR, host:port, CIDR:port and rejects bad values."""
+        self.assertEqual(
+            environment.validate_egress_host("host.docker.internal:8080"),
+            "host.docker.internal:8080",
+        )
+        self.assertEqual(
+            environment.validate_egress_host("10.0.0.0/8:5432"),
+            "10.0.0.0/8:5432",
+        )
+        for bad in ("evil.com\n  privileged: true", "bad;host", "h:0", "h:65536", "h:abc"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    environment.validate_egress_host(bad)
 
 
 class TestEnvDockerFailureHandling(unittest.TestCase):

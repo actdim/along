@@ -14,6 +14,7 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 from alongkit import hostconfig, inference
+from . import along_home
 
 
 def require_local_inference(
@@ -28,28 +29,29 @@ def require_local_inference(
     if os.environ.get("ALONG_LIVE_INFERENCE", "").strip() != "1":
         raise unittest.SkipTest("Live local inference tests disabled (set ALONG_LIVE_INFERENCE=1 to run).")
 
-    try:
-        ep = inference.resolve(endpoint_name)
-    except (hostconfig.HostConfigError, inference.InferenceNotConfigured) as exc:
-        raise unittest.SkipTest(f"Local inference not configured: {exc}") from exc
-
-    if runtime:
-        rt_canon = inference.canonical_runtime_name(runtime)
-        if rt_canon not in inference.RUNTIME_API_MAP:
-            raise unittest.SkipTest(f"Runtime '{runtime}' has no custom endpoint support.")
-
-    try:
-        ep = inference.ensure(ep)
-    except inference.InferenceUnavailable as exc:
-        raise unittest.SkipTest(f"Local inference endpoint unavailable: {exc}") from exc
-
-    if runtime:
+    with along_home.use_test_along_home():
         try:
-            inference.runtime_launch(runtime, ep)
-        except inference.InferenceUnsupported as exc:
-            raise unittest.SkipTest(f"Local inference unsupported for '{runtime}': {exc}") from exc
+            ep = inference.resolve(endpoint_name)
+        except (hostconfig.HostConfigError, inference.InferenceNotConfigured) as exc:
+            raise unittest.SkipTest(f"Local inference not configured: {exc}") from exc
 
-    return ep
+        if runtime:
+            rt_canon = inference.canonical_runtime_name(runtime)
+            if rt_canon not in inference.RUNTIME_API_MAP:
+                raise unittest.SkipTest(f"Runtime '{runtime}' has no custom endpoint support.")
+
+        try:
+            ep = inference.ensure(ep)
+        except inference.InferenceUnavailable as exc:
+            raise unittest.SkipTest(f"Local inference endpoint unavailable: {exc}") from exc
+
+        if runtime:
+            try:
+                inference.runtime_launch(runtime, ep)
+            except inference.InferenceUnsupported as exc:
+                raise unittest.SkipTest(f"Local inference unsupported for '{runtime}': {exc}") from exc
+
+        return ep
 
 
 __all__ = ["require_local_inference"]

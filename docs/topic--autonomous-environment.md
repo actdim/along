@@ -6,7 +6,7 @@ type: topic
 category: architecture
 status: active
 created: 2026-10-23
-updated: 2026-12-08
+updated: 2026-12-19
 tags: [architecture, docker, isolation, autonomous, environment, security, vps]
 ---
 
@@ -171,7 +171,11 @@ Container network egress is strictly regulated at container startup by `docker/i
   - `registry.npmjs.org` (Node.js package installation)
   - `api.telegram.org` (Telegram alerts and long-polling supervisor gateway)
 
-Custom host additions can be specified in `env.yaml` under `egress_allowlist` and are injected into the firewall via root-owned file `/run/along/egress.list`.
+Custom host additions can be specified in `env.yaml` under `egress_allowlist` (or via `ALONG_EXTRA_EGRESS` comma-separated values) and are injected into the firewall via root-owned file `/run/along/egress.list`:
+
+- **Bare host or CIDR** (`api.example.com`, `10.0.0.0/8`): added to the `along-allow` (`hash:net`) ipset, permitting outbound TCP ports `80,443` only.
+- **Explicit `host:port` or `CIDR:port`** (`host.docker.internal:8080`, `10.0.0.0/8:5432`): port must be an integer in `1..65535` (invalid entries fail closed via `lockdown`). Resolved entries are added as `<ip>,tcp:<port>` (or `<cidr>,tcp:<port>`) to a separate `along-allow-port` (`hash:net,port`) ipset matched with `--match-set along-allow-port dst,dst` before the final `REJECT` rule, refreshed atomically via tmp + `ipset swap` alongside `along-allow`. This opens a single destination IP/port without disabling the firewall globally with `ALONG_FIREWALL=off`.
+- **`extra_hosts` and `host.docker.internal` on Linux**: `env.yaml` accepts an optional `extra_hosts` list of validated `name:host-gateway` or `name:IPv4` entries (emitted only when non-empty to keep default `env.yaml` files under 20 lines) and forwards them to `compose.yaml`. Passing `host.docker.internal:host-gateway` (or `docker run --add-host=host.docker.internal:host-gateway`) registers the host gateway in `/etc/hosts`, which `getent ahostsv4` in `docker/init-firewall.sh` resolves directly when populating `along-allow-port`.
 
 ---
 
