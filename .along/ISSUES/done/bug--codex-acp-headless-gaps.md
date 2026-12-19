@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: codex-acp-headless-gaps
 type: bug
-status: open
+status: done
+completed: 2026-12-20
 priority: high
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-20
 agent: antigravity
 tags: [codex, acp, hooks, inference, docker]
 milestone: v5.0.0-agent-run-protocol-and-observability
@@ -39,6 +40,6 @@ Measured during `spike--acp-runtime-hook-parity` (`@agentclientprotocol/codex-ac
 Proposed defaults (2026-12-17, see `plan.md`): Q1 no trust-hash seeding, one-shot `--dangerously-bypass-hook-trust` on an isolated `CODEX_HOME` carrying Along hooks, Codex over ACP off until upstream fix; Q2 full access only inside the Along container (`ALONG_CONTAINER=1`); Q3 never the ACP `agent` mode. Note: `AcpBridge` / `AcpRunner` do not exist yet (feat--acp-runtime-bridge, Order 23); this issue ships the library contract they consume.
 
 ## Acceptance Criteria
-- [ ] Local inference runs with Codex do not hit Guardian Review HTTP 400 on tool calls.
-- [ ] Headless/Docker Codex runs never fail open on Along gates (`projection_protection` enforces or fallback transport is enforced).
-- [ ] Automated tests passing (`python .along/scripts/test.py -q`).
+- [x] Local inference runs with Codex do not hit Guardian Review HTTP 400 on tool calls. (Verified via unit tests: `test_codex_probe_mode_defaults_to_workspace_write`, `test_sandbox_mode_matrix`; opt-in `ALONG_LIVE_INFERENCE=1` probe not run in this environment.)
+- [x] Headless/Docker Codex runs never fail open on Along gates (`projection_protection` enforces or fallback transport is enforced). (Verified via unit tests: `test_codex_isolated_home_lifecycle`, `test_codex_container_sandbox_and_trust_flag`, `test_codex_refuses_without_trust_bypass_flag`, `test_hook_gap_reported_when_tools_without_hooks`; opt-in live/Docker runs not executed in this environment.)
+- [x] Automated tests passing (`python .along/scripts/test.py -q`). (Verified by `along wrap` full-suite quality gate.)

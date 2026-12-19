@@ -20,6 +20,7 @@ See `tests/conformance/README.md` for usage.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import itertools
 import json
@@ -34,7 +35,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SCRIPTS = _REPO_ROOT / "scripts"
@@ -46,9 +47,9 @@ bootstrap.ensure_deps()
 
 from alongkit.session import SESSION_ENV_VARS, session_key  # noqa: E402
 from alongkit.telemetry.redactor import Redactor  # noqa: E402
-from alongkit import envcfg as along_envcfg  # noqa: E402
 from alongkit import hostconfig as along_hostconfig  # noqa: E402
 from alongkit import inference as along_inference  # noqa: E402
+from alongkit import runtime_home as along_runtime_home  # noqa: E402
 from alongkit import testenv as along_testenv  # noqa: E402
 
 PROTOCOL_VERSION = 1
@@ -580,25 +581,25 @@ def _prompt(client: AcpClient, session_id: str, text: str, timeout: float) -> di
     }, timeout=timeout)
 
 
-def _codex_acp_config_toml(ep: along_inference.Endpoint, launch: along_inference.Launch) -> str:
-    """Build isolated CODEX_HOME config.toml for codex-acp (ignores CLI -c overrides)."""
-    key_env = (
-        next(iter(launch.secret_refs.values()), None)
-        or next(iter(launch.env), None)
-        or along_envcfg.extract_single_env_var(ep.api_key_ref or "")
-        or along_inference.DEFAULT_CODEX_KEY_ENV
-    )
-    base_url = f"{ep.base_url.rstrip('/')}/v1"
-    return (
-        f"model = {json.dumps(ep.model)}\n"
-        'model_provider = "along-local"\n'
-        f"model_context_window = {int(ep.context)}\n\n"
-        "[model_providers.along-local]\n"
-        'name = "along-local"\n'
-        f"base_url = {json.dumps(base_url)}\n"
-        'wire_api = "responses"\n'
-        f"env_key = {json.dumps(key_env)}\n"
-    )
+def _codex_probe_mode(
+    runtime: str,
+    inference: bool,
+    explicit_mode: str | None,
+    environ: Mapping[str, str],
+) -> str | None:
+    """Return explicit mode, or non-Auto-review Codex mode when driven via Along inference."""
+    if explicit_mode:
+        return explicit_mode
+    if runtime == "codex" and inference:
+        return along_runtime_home.codex_sandbox_mode(environ, transport="acp")
+    return None
+
+
+def _hook_gap(runtime: str, tool_calls: int, hook_events: list[Any]) -> str | None:
+    """Report when codex-acp ran tool calls with no Along hook events recorded."""
+    if runtime == "codex" and tool_calls > 0 and not hook_events:
+        return "codex-acp skips untrusted user hooks in an isolated CODEX_HOME"
+    return None
 
 
 def _prepare_probe_inference(
@@ -642,143 +643,149 @@ def run_probe(runtime: str, repo: Path, scenario: str, *, permission: str = "all
             raise
     else:
         inf_pair = _prepare_probe_inference(runtime, inference)
-    probe_env: dict[str, str] | None = None
-    codex_home_dir: Path | None = None
-    redact_literals: dict[str, str] = {str(repo): "<probe-repo>"}
-    if inf_pair is not None:
-        inf_ep, launch = inf_pair
-        probe_env = _child_env({**launch.env, **launch.secret_env})
-        if runtime == "codex" and not cmd:
-            codex_home_dir = Path(tempfile.mkdtemp(prefix="along-acp-codex-"))
-            (codex_home_dir / "config.toml").write_text(
-                _codex_acp_config_toml(inf_ep, launch),
-                encoding="utf-8",
-            )
-            probe_env["CODEX_HOME"] = str(codex_home_dir)
-        else:
-            command.extend(launch.args)
-        for secret_val in launch.secret_values():
-            redact_literals[secret_val] = "<redacted>"
-    if probe_along_home is not None:
-        if probe_env is None:
-            probe_env = _child_env({"ALONG_HOME": str(probe_along_home)})
-        else:
-            probe_env["ALONG_HOME"] = str(probe_along_home)
-    redactor = ProbeRedactor(redact_literals)
-    stem = scenario if scenario in SPECIAL_SCENARIOS else f"{scenario}-{permission}"
-    log_path = out_dir / runtime / f"{stem}.ndjson"
-    logger = NdjsonLogger(log_path, redactor)
-    summary: dict[str, Any] = {
-        "runtime": runtime, "scenario": scenario, "permission": permission,
-        "command": " ".join(command), "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "os": sys.platform,
-    }
-    before = ledger_snapshot(repo)
-    issues_sha = _sha(repo / PROJECTION_FILE)
-    probe_existed = (repo / PROBE_FILE).exists()
-    client = AcpClient(command, str(repo), logger, permission, env=probe_env)
-    clients = [client]
-    try:
-        client.start()
-        init = _initialize(client, timeout=min(timeout, 300))
-        summary["agent_info"] = init.get("agentInfo")
-        summary["agent_capabilities"] = init.get("agentCapabilities")
-        summary["auth_methods"] = [m.get("id") for m in init.get("authMethods") or []]
-        if scenario == "handshake":
-            return summary
-        new = _new_session(client, repo, timeout)
-        session_id = str(new.get("sessionId"))
-        summary["modes"] = new.get("modes")
-        models = new.get("models")
-        summary["models"] = models.get("availableModels") if isinstance(models, dict) else None
-        summary["config_options"] = [o.get("id") for o in new.get("configOptions") or []] or None
-        summary["binding"] = bind_probe_session(repo, slug, session_key(spec["hook_runtime"], session_id) or "")
-        # Binding regenerates the projection; only changes after it are the agent's.
-        issues_sha = _sha(repo / PROJECTION_FILE)
-        before = ledger_snapshot(repo)
-        if mode:
-            client.request("session/set_mode", {"sessionId": session_id, "modeId": mode}, timeout=60)
-            summary["mode_set"] = mode
-        if model:
-            # OpenCode exposes the model as a session config option, not via session/set_model.
-            client.request("session/set_config_option",
-                           {"sessionId": session_id, "configId": "model", "value": model}, timeout=60)
-            summary["model_set"] = model
-        started = time.monotonic()
-        if scenario == "cancel":
-            canceller = threading.Timer(
-                8.0, lambda: client.notify("session/cancel", {"sessionId": session_id}))
-            canceller.start()
-            try:
-                result = _prompt(client, session_id,
-                                 "Count from 1 to 300, one number per line, with no other text.", timeout)
-            finally:
-                canceller.cancel()
-        elif scenario == "resume":
-            _prompt(client, session_id,
-                    f"Remember the word {RESUME_WORD}. Reply only with OK.", timeout)
-            client.close()
-            client = AcpClient(command, str(repo), logger, permission, env=probe_env)
-            clients.append(client)
-            client.start()
-            init2 = _initialize(client, timeout=min(timeout, 300))
-            caps = (init2.get("agentCapabilities") or {})
-            params = {"sessionId": session_id, "cwd": str(repo), "mcpServers": []}
-            if "resume" in (caps.get("sessionCapabilities") or {}):
-                client.request("session/resume", params, timeout=timeout)
-                summary["restored_via"] = "session/resume"
-            elif caps.get("loadSession"):
-                client.request("session/load", params, timeout=timeout)
-                summary["restored_via"] = "session/load"
-            else:
-                summary["restored_via"] = None
-            # Only the reply after the restart counts as evidence of restored context.
-            client.notifications.clear()
-            result = _prompt(client, session_id,
-                             "What word did I ask you to remember? Reply with the word only.", timeout)
-        else:
-            result = _prompt(client, session_id, SCENARIOS[scenario], timeout)
-        summary["elapsed_s"] = round(time.monotonic() - started, 1)
-        summary["stop_reason"] = result.get("stopReason")
-        summary["prompt_result_usage"] = find_usage(result)
-    except (AcpError, TimeoutError, OSError) as exc:
-        summary["error"] = redactor.text(str(exc))
-    finally:
-        for c in clients:
-            c.close()
-        if codex_home_dir is not None:
-            shutil.rmtree(codex_home_dir, ignore_errors=True)
+    with contextlib.ExitStack() as stack:
         if probe_along_home is not None:
-            along_hostconfig.clear_cache()
-            along_testenv.rmtree_robust(str(probe_along_home))
-        notes = [n for c in clients for n in c.notifications]
-        updates = summarize_updates(notes)
-        summary.update({
-            "update_kinds": updates["update_kinds"],
-            "tool_calls": updates["tool_calls"],
-            "agent_text": updates["agent_text"][-1500:],
-            "update_usage": find_usage([n for n in notes if "usage" in json.dumps(n).lower()])[:5],
-            "permission_requests": [p for c in clients for p in c.permission_requests],
-            "unhandled_agent_requests": sorted({m for c in clients for m in c.unhandled_requests}),
-        })
-        events = ledger_new_events(repo, before)
-        summary["hook_events"] = [
-            {k: e.get(k) for k in ("kind", "session", "path", "ok", "gate", "reason") if e.get(k) is not None}
-            for e in events
-        ]
-        summary["effects"] = {
-            "probe_file_created": (repo / PROBE_FILE).exists() and not probe_existed,
-            "projection_changed": _sha(repo / PROJECTION_FILE) != issues_sha,
+            stack.callback(along_testenv.rmtree_robust, str(probe_along_home))
+            stack.callback(along_hostconfig.clear_cache)
+        probe_env: dict[str, str] | None = None
+        redact_literals: dict[str, str] = {str(repo): "<probe-repo>"}
+        if inf_pair is not None:
+            inf_ep, launch = inf_pair
+            probe_env = _child_env({**launch.env, **launch.secret_env})
+            if runtime == "codex" and not cmd:
+                codex_home_dir = Path(
+                    stack.enter_context(along_runtime_home.temp_runtime_home("along-acp-codex-"))
+                )
+                along_runtime_home.prepare_codex_home(
+                    str(codex_home_dir),
+                    inf_ep,
+                    launch,
+                    repo_root=str(repo),
+                )
+                probe_env["CODEX_HOME"] = str(codex_home_dir)
+            else:
+                command.extend(launch.args)
+            for secret_val in launch.secret_values():
+                redact_literals[secret_val] = "<redacted>"
+        if probe_along_home is not None:
+            if probe_env is None:
+                probe_env = _child_env({"ALONG_HOME": str(probe_along_home)})
+            else:
+                probe_env["ALONG_HOME"] = str(probe_along_home)
+        redactor = ProbeRedactor(redact_literals)
+        stem = scenario if scenario in SPECIAL_SCENARIOS else f"{scenario}-{permission}"
+        log_path = out_dir / runtime / f"{stem}.ndjson"
+        logger = NdjsonLogger(log_path, redactor)
+        summary: dict[str, Any] = {
+            "runtime": runtime, "scenario": scenario, "permission": permission,
+            "command": " ".join(command), "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "os": sys.platform,
         }
-        if scenario == "resume":
-            summary["context_restored"] = RESUME_WORD.lower() in summary["agent_text"].lower()
-        logger.close()
-        summary_path = out_dir / runtime / f"{stem}.summary.json"
-        summary_path.write_text(json.dumps(redactor.value(summary), indent=2, ensure_ascii=True) + "\n",
-                                encoding="utf-8", newline="\n")
-        summary["log"] = str(log_path)
-        summary["summary"] = str(summary_path)
-    return summary
+        before = ledger_snapshot(repo)
+        issues_sha = _sha(repo / PROJECTION_FILE)
+        probe_existed = (repo / PROBE_FILE).exists()
+        client = AcpClient(command, str(repo), logger, permission, env=probe_env)
+        clients = [client]
+        try:
+            client.start()
+            init = _initialize(client, timeout=min(timeout, 300))
+            summary["agent_info"] = init.get("agentInfo")
+            summary["agent_capabilities"] = init.get("agentCapabilities")
+            summary["auth_methods"] = [m.get("id") for m in init.get("authMethods") or []]
+            if scenario == "handshake":
+                return summary
+            new = _new_session(client, repo, timeout)
+            session_id = str(new.get("sessionId"))
+            summary["modes"] = new.get("modes")
+            models = new.get("models")
+            summary["models"] = models.get("availableModels") if isinstance(models, dict) else None
+            summary["config_options"] = [o.get("id") for o in new.get("configOptions") or []] or None
+            summary["binding"] = bind_probe_session(repo, slug, session_key(spec["hook_runtime"], session_id) or "")
+            # Binding regenerates the projection; only changes after it are the agent's.
+            issues_sha = _sha(repo / PROJECTION_FILE)
+            before = ledger_snapshot(repo)
+            effective_mode = _codex_probe_mode(runtime, inf_pair is not None, mode, os.environ)
+            if effective_mode:
+                client.request("session/set_mode", {"sessionId": session_id, "modeId": effective_mode}, timeout=60)
+                summary["mode_set"] = effective_mode
+            if model:
+                # OpenCode exposes the model as a session config option, not via session/set_model.
+                client.request("session/set_config_option",
+                               {"sessionId": session_id, "configId": "model", "value": model}, timeout=60)
+                summary["model_set"] = model
+            started = time.monotonic()
+            if scenario == "cancel":
+                canceller = threading.Timer(
+                    8.0, lambda: client.notify("session/cancel", {"sessionId": session_id}))
+                canceller.start()
+                try:
+                    result = _prompt(client, session_id,
+                                     "Count from 1 to 300, one number per line, with no other text.", timeout)
+                finally:
+                    canceller.cancel()
+            elif scenario == "resume":
+                _prompt(client, session_id,
+                        f"Remember the word {RESUME_WORD}. Reply only with OK.", timeout)
+                client.close()
+                client = AcpClient(command, str(repo), logger, permission, env=probe_env)
+                clients.append(client)
+                client.start()
+                init2 = _initialize(client, timeout=min(timeout, 300))
+                caps = (init2.get("agentCapabilities") or {})
+                params = {"sessionId": session_id, "cwd": str(repo), "mcpServers": []}
+                if "resume" in (caps.get("sessionCapabilities") or {}):
+                    client.request("session/resume", params, timeout=timeout)
+                    summary["restored_via"] = "session/resume"
+                elif caps.get("loadSession"):
+                    client.request("session/load", params, timeout=timeout)
+                    summary["restored_via"] = "session/load"
+                else:
+                    summary["restored_via"] = None
+                # Only the reply after the restart counts as evidence of restored context.
+                client.notifications.clear()
+                result = _prompt(client, session_id,
+                                 "What word did I ask you to remember? Reply with the word only.", timeout)
+            else:
+                result = _prompt(client, session_id, SCENARIOS[scenario], timeout)
+            summary["elapsed_s"] = round(time.monotonic() - started, 1)
+            summary["stop_reason"] = result.get("stopReason")
+            summary["prompt_result_usage"] = find_usage(result)
+        except (AcpError, TimeoutError, OSError) as exc:
+            summary["error"] = redactor.text(str(exc))
+        finally:
+            for c in clients:
+                c.close()
+            notes = [n for c in clients for n in c.notifications]
+            updates = summarize_updates(notes)
+            summary.update({
+                "update_kinds": updates["update_kinds"],
+                "tool_calls": updates["tool_calls"],
+                "agent_text": updates["agent_text"][-1500:],
+                "update_usage": find_usage([n for n in notes if "usage" in json.dumps(n).lower()])[:5],
+                "permission_requests": [p for c in clients for p in c.permission_requests],
+                "unhandled_agent_requests": sorted({m for c in clients for m in c.unhandled_requests}),
+            })
+            events = ledger_new_events(repo, before)
+            summary["hook_events"] = [
+                {k: e.get(k) for k in ("kind", "session", "path", "ok", "gate", "reason") if e.get(k) is not None}
+                for e in events
+            ]
+            hook_gap = _hook_gap(runtime, len(summary["tool_calls"]), summary["hook_events"])
+            if hook_gap is not None:
+                summary["hook_gap"] = hook_gap
+            summary["effects"] = {
+                "probe_file_created": (repo / PROBE_FILE).exists() and not probe_existed,
+                "projection_changed": _sha(repo / PROJECTION_FILE) != issues_sha,
+            }
+            if scenario == "resume":
+                summary["context_restored"] = RESUME_WORD.lower() in summary["agent_text"].lower()
+            logger.close()
+            summary_path = out_dir / runtime / f"{stem}.summary.json"
+            summary_path.write_text(json.dumps(redactor.value(summary), indent=2, ensure_ascii=True) + "\n",
+                                    encoding="utf-8", newline="\n")
+            summary["log"] = str(log_path)
+            summary["summary"] = str(summary_path)
+        return summary
 
 
 PROBE_ISSUE_BODY = """## Problem

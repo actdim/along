@@ -4,10 +4,12 @@ slug: local-inference
 title: Host Local Inference Endpoints
 type: architecture
 created: 2026-12-15
-updated: 2026-12-19
+updated: 2026-12-20
 tags: [inference, local-llm, host-config, runners, orchestration, acp, testing]
 sources:
   - path: scripts/alongkit/inference.py
+  - path: scripts/alongkit/runtime_home.py
+  - path: scripts/alongkit/runner/codex.py
   - path: scripts/alongkit/hostconfig.py
   - path: scripts/alongkit/commands/inference.py
   - path: config/along-host-config.schema.json
@@ -106,8 +108,18 @@ Secret safety:
   See [Along CLI Command Reference](./topic--cli-reference.md).
 - **Direct runner execution**: `along run <runtime> --inference [<name>]` (`--inference` is mutually exclusive with `--base-url`).
 - **Pipelines**: Set `inference: true` or `inference: <name>` on agent stages (`ClaudeCodeRunner`, `CodexRunner`, `OpenCodeRunner`). `PipelineOrchestrator` ensures each referenced endpoint once per pipeline run and validates stage option compatibility up front. See [Multi-Runtime Orchestration](./topic--multi-runtime-orchestration.md).
-- **ACP conformance probe**: `python tests/conformance/acp_probe.py run --runtime claude --repo <path> --scenario create --inference local` (`--inference` is mutually exclusive with `--cmd`; for `codex`, `acp_probe` writes an isolated temporary `CODEX_HOME/config.toml` because `@agentclientprotocol/codex-acp` ignores `-c` CLI flags).
+- **ACP conformance probe**: `python tests/conformance/acp_probe.py run --runtime claude --repo <path> --scenario create --inference local` (`--inference` is mutually exclusive with `--cmd`; for `codex`, `acp_probe` provisions an isolated temporary `CODEX_HOME` with `config.toml` and `hooks.json` via `alongkit.runtime_home` because `@agentclientprotocol/codex-acp` ignores `-c` CLI flags, sets the mode via `codex_sandbox_mode(..., transport="acp")` instead of Auto review `agent`, and records `hook_gap` when tool calls execute without hook events).
 - **Opt-in live tests**: Use `require_local_inference(runtime=...)` from `tests/support/local_inference.py`. Default `python .along/scripts/test.py` runs remain hermetic and skip live tests unless `ALONG_LIVE_INFERENCE=1` is set.
+
+### 5.1 Codex Headless Isolation, Hook Trust & Container Sandbox
+
+When Along drives Codex through an inference endpoint (applies only to Codex processes launched by Along: `along run`, orchestrator, and `acp_probe`, never to a user's interactive `codex`):
+
+- **Isolated `CODEX_HOME` (`scripts/alongkit/runtime_home.py`)**: `temp_runtime_home()` and `prepare_codex_home()` create a temporary directory containing `config.toml` (referencing `env_key` by variable name, never a secret literal) and `hooks.json` (installed via `install_codex_hooks(..., is_global=True, target_home=home)`), and delete it unconditionally on exit. `CodexRunner.execute_run()` passes this path through `BaseRunner._runtime_home_env` (applied in `build_env()` after `env_overrides` and before `Launch.env` / `secret_env`, cleared in `finally:`) so host `CODEX_HOME` and `~/.codex/auth.json` are hidden from the child without mutating `env_overrides`. Dry runs create no directory and display `CODEX_HOME=<temp, created at run>`.
+- **One-shot hook trust fallback**: Along does not seed undocumented `hooks.state.<key>.trusted_hash` entries. One-shot `codex exec` runs with `--dangerously-bypass-hook-trust`; `CodexRunner` probes `[binary, "exec", "--help"]` once (cached by `(binary, cli_version)`) and raises `RuntimeError` if the flag is absent instead of running without Along hooks.
+- **No Auto review (`agent`) mode**: ACP `agent` mode triggers Codex Guardian Review, which sends `response_format` alongside `tools` and fails with HTTP 400 on `llama.cpp`. `acp_probe` (and future ACP orchestration) always selects the mode from `runtime_home.codex_sandbox_mode(environ, transport="acp")`.
+- **Container sandbox mode (`ALONG_CONTAINER=1`)**: Unprivileged Docker containers with `security_opt: no-new-privileges:true` cannot create `bwrap` user namespaces required by `workspace-write`. Only when `ALONG_CONTAINER == "1"` does `codex_sandbox_mode()` return `danger-full-access` (one-shot `--sandbox`) or `agent-full-access` (ACP mode), relying on the container boundary and `init-firewall.sh`. Outside containers both transports stay on `workspace-write`. Setting `ALONG_CONTAINER=1` manually on a host widens the Codex sandbox and should only be done inside an isolated container.
+- **ACP transport status**: `runtime_home.CODEX_ACP_HOOKS_TRUSTED` is `False` because upstream `@agentclientprotocol/codex-acp` filters hooks on `source == "sessionFlags"` and skips user hooks in an isolated `CODEX_HOME`. Codex remains on the one-shot transport until upstream lists user hooks.
 
 ---
 

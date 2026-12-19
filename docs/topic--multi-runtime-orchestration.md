@@ -4,7 +4,7 @@ slug: multi-runtime-orchestration
 title: Multi-Runtime Orchestration, Named Profiles & OpenObserve Observability
 type: architecture
 created: 2026-11-14
-updated: 2026-12-10
+updated: 2026-12-20
 tags: [orchestration, profiles, pipeline, opencode, antigravity, claude, codex, deepseek, pi, envcfg, caching, openobserve, telemetry, worktree]
 sources:
   - path: scripts/alongkit/orchestrator.py
@@ -16,6 +16,7 @@ sources:
   - path: scripts/alongkit/runner/base.py
   - path: scripts/alongkit/runner/claude.py
   - path: scripts/alongkit/runner/codex.py
+  - path: scripts/alongkit/runtime_home.py
   - path: scripts/alongkit/runner/deepseek.py
   - path: scripts/alongkit/runner/opencode.py
   - path: scripts/alongkit/runner/pi.py
@@ -203,6 +204,7 @@ along orchestrate pipeline webdev-verify --from-stage verify_browser --set out=s
 - **Cancel**: `BaseRunner` kills the agent tree on `SystemExit` / `KeyboardInterrupt` / any error while waiting. Under the daemon it writes `<daemon runs dir>/<run_id>.agent.json` (pid plus identity token); `RunnerDaemon.stop_run` kills the worker tree and, when the token still matches, the agent tree (POSIX agents live in their own session). Kills run outside `_queue_lock`; afterwards the daemon appends the missing `run_finished` (`cancelled`) event and releases the run's claim, so a hard kill (Windows `taskkill /F`) leaves no stale state and the slug can be re-enqueued at once. Orphan reconciliation after a daemon restart uses the same sidecar.
 - **Resume**: `PipelineOrchestrator` writes its checkpoint after every finished stage and on failure (`status`: `running` / `failed` / `completed` / `needs-input`) including `attempt_counts`, `retry_counts` and `pending_feedback`, and restores all three on `--resume`, so the retry budget survives. Resume loads only the run's own checkpoint (`--checkpoint-file`, or `<run_id>.checkpoint.json` with `--run-id`); the old "newest checkpoint of the issue" fallback is gone. `RunnerDaemon.resume_run` refuses a `failed` / `interrupted` pipeline run whose checkpoint file is missing (`RunConflictError` naming the file).
 - **Stage options**: runners declare `SUPPORTED_STAGE_OPTIONS` (`ClaudeCodeRunner`: `inference`; `CodexRunner`: `inference`; `OpenCodeRunner`: `base_url`, `inference`). A pipeline stage using an option its runtime does not support (or both `base_url` and `inference`) fails at the start of the run with `run_finished` (`failed`); `inference` endpoints are ensured once per pipeline run per endpoint name; a runner construction error inside `run()` becomes a failed stage the same way. Issue-run `effort` overrides are passed to the worker. See [Host Local Inference Endpoints](./topic--local-inference.md).
+- **Codex transport and isolated runtime home contract**: `BaseRunner._runtime_home_env` carries ephemeral per-run home variables (applied after `env_overrides` and before `Launch.env` / `secret_env`, cleared in `finally:`), keeping `env_overrides` separate for routing rules. When `inference` is set, `CodexRunner` provisions an isolated `CODEX_HOME` with `config.toml` and `hooks.json` via `alongkit.runtime_home` and passes `--dangerously-bypass-hook-trust` after probing `codex exec --help` (failing closed if absent); runs without `inference` remain unchanged. Because `runtime_home.CODEX_ACP_HOOKS_TRUSTED` is `False`, Codex stays on the one-shot transport until upstream `codex-acp` trusts user hooks; `runtime_home.codex_sandbox_mode(environ, transport=...)` selects `workspace-write` on hosts and `danger-full-access` / `agent-full-access` only when `ALONG_CONTAINER=1` (never ACP `agent`).
 - **State locking and daemon housekeeping**: `textio.file_lock` (O_EXCL lock file, stale recovery) guards every `state.json` / `blackboard.json` read-modify-write (`session.state_lock`); a lock timeout raises instead of dropping the update. The daemon honours `stop_grace_seconds` at shutdown, counts stopping workers toward `concurrency`, and folds run events incrementally from a cached byte offset.
 - **SSE**: `GET /api/runs/{id}/events` ends a stream after `max_idle_seconds` without a new event (not total age), tags every `stage_event` with `id: <index>` and replays only later events for `Last-Event-ID`; the repo watcher heartbeats every 15 s. The dashboard keeps the `EventSource` on transient errors (the browser resends `Last-Event-ID`) and reconnects with backoff when it is closed, dropping replayed ids.
 

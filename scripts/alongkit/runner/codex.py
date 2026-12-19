@@ -11,9 +11,26 @@ if __name__ == "__main__":
     )
 
 import json
+import os
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from .. import inference, proc, runtime_home
 from .base import BaseRunner, merge_args
+
+_HOOK_TRUST_BYPASS_CACHE: Dict[Tuple[str, str], bool] = {}
+
+
+def _supports_hook_trust_bypass(binary: str, cli_version: Optional[str] = None) -> bool:
+    """Return True when `<binary> exec --help` advertises `--dangerously-bypass-hook-trust`."""
+    ver = CodexRunner.cli_version if cli_version is None else cli_version
+    key = (binary, ver)
+    if key in _HOOK_TRUST_BYPASS_CACHE:
+        return _HOOK_TRUST_BYPASS_CACHE[key]
+    result = proc.run_capture([binary, "exec", "--help"], timeout=10)
+    combined = f"{result.stdout or ''}\n{result.stderr or ''}"
+    supported = "--dangerously-bypass-hook-trust" in combined
+    _HOOK_TRUST_BYPASS_CACHE[key] = supported
+    return supported
 
 
 class CodexRunner(BaseRunner):
@@ -44,10 +61,11 @@ class CodexRunner(BaseRunner):
     def role_args(cls, role: str) -> List[str]:
         """Return runtime-specific default arguments for OpenAI Codex.
 
-        The Codex sandbox blocks network by default; workspace-write allows local
-        workspace filesystem writes required by all multi-agent roles.
+        Outside containers, workspace-write allows local workspace filesystem writes.
+        Inside the Along container (ALONG_CONTAINER=1), bwrap user namespaces are
+        unavailable so danger-full-access relies on the container and firewall boundary.
         """
-        return ["--sandbox", "workspace-write"]
+        return ["--sandbox", runtime_home.codex_sandbox_mode(os.environ, transport="oneshot")]
 
     def build_command(self, prompt: Optional[str] = None) -> List[str]:
         """Construct command line arguments for Codex headless execution."""
@@ -56,12 +74,16 @@ class CodexRunner(BaseRunner):
         cmd = [
             binary,
             "exec",
+        ]
+        if self.inference is not None:
+            cmd.append("--dangerously-bypass-hook-trust")
+        cmd.extend([
             "--json",
             "--color",
             "never",
             "-C",
             self.repo_root,
-        ]
+        ])
         if self.model:
             cmd.extend(["-m", self.model])
         role = self.role or "implementer"
@@ -72,6 +94,81 @@ class CodexRunner(BaseRunner):
         cmd.extend(self._inference_args())
         cmd.append("-")
         return cmd
+
+    def execute_run(
+        self,
+        brief: str,
+        role: str = "implementer",
+        model: Optional[str] = None,
+        timeout: Optional[int] = None,
+        step: Optional[int] = None,
+        run_id: Optional[str] = None,
+        handoff_note: Optional[str] = None,
+        dry_run: Optional[bool] = None,
+        effort: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Run Codex headless exec, isolating CODEX_HOME with Along hooks when inference is set."""
+        if self.inference is None:
+            return super().execute_run(
+                brief,
+                role=role,
+                model=model,
+                timeout=timeout,
+                step=step,
+                run_id=run_id,
+                handoff_note=handoff_note,
+                dry_run=dry_run,
+                effort=effort,
+            )
+
+        is_dry_run = self.dry_run if dry_run is None else bool(dry_run)
+        if is_dry_run:
+            self._runtime_home_env = {"CODEX_HOME": "<temp, created at run>"}
+            try:
+                return super().execute_run(
+                    brief,
+                    role=role,
+                    model=model,
+                    timeout=timeout,
+                    step=step,
+                    run_id=run_id,
+                    handoff_note=handoff_note,
+                    dry_run=dry_run,
+                    effort=effort,
+                )
+            finally:
+                self._runtime_home_env.clear()
+
+        binary = self.resolve_binary()
+        if not _supports_hook_trust_bypass(binary, self.cli_version):
+            raise RuntimeError(
+                f"codex {self.cli_version} lacks --dangerously-bypass-hook-trust; "
+                "refusing to run without Along hooks"
+            )
+
+        endpoint = inference.resolve(self.inference.endpoint_name)
+        with runtime_home.temp_runtime_home("along-codex-") as home:
+            runtime_home.prepare_codex_home(
+                home,
+                endpoint,
+                self.inference,
+                repo_root=self.repo_root,
+            )
+            self._runtime_home_env = {"CODEX_HOME": home}
+            try:
+                return super().execute_run(
+                    brief,
+                    role=role,
+                    model=model,
+                    timeout=timeout,
+                    step=step,
+                    run_id=run_id,
+                    handoff_note=handoff_note,
+                    dry_run=dry_run,
+                    effort=effort,
+                )
+            finally:
+                self._runtime_home_env.clear()
 
     def parse_output(self, stdout: str, stderr: str, exit_code: int) -> Dict[str, Any]:
         """Parse streaming JSONL event records emitted by Codex CLI."""

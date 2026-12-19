@@ -199,6 +199,25 @@ class TestAcpProbeClient(unittest.TestCase):
         self.assertEqual(acp_probe.choose_permission_option(options, "reject"), "c")
         self.assertIsNone(acp_probe.choose_permission_option([], "allow"))
 
+    def test_codex_probe_mode_defaults_to_workspace_write(self):
+        self.assertEqual(acp_probe._codex_probe_mode("codex", True, None, {}), "workspace-write")
+        self.assertEqual(
+            acp_probe._codex_probe_mode("codex", True, None, {"ALONG_CONTAINER": "1"}),
+            "agent-full-access",
+        )
+        self.assertEqual(acp_probe._codex_probe_mode("codex", True, "x", {}), "x")
+        self.assertIsNone(acp_probe._codex_probe_mode("codex", False, None, {}))
+        self.assertIsNone(acp_probe._codex_probe_mode("claude", True, None, {}))
+
+    def test_hook_gap_reported_when_tools_without_hooks(self):
+        self.assertEqual(
+            acp_probe._hook_gap("codex", 2, []),
+            "codex-acp skips untrusted user hooks in an isolated CODEX_HOME",
+        )
+        self.assertIsNone(acp_probe._hook_gap("codex", 2, [{}]))
+        self.assertIsNone(acp_probe._hook_gap("codex", 0, []))
+        self.assertIsNone(acp_probe._hook_gap("claude", 2, []))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -94,6 +94,184 @@ class TestCommandLineAndFlagMapping(unittest.TestCase):
         ]
         self.assertEqual(cmd, expected)
 
+    def _codex_test_endpoint_and_launch(self):
+        from alongkit import inference
+        ep = inference.Endpoint(
+            name="local",
+            base_url="http://127.0.0.1:8080",
+            model="local-model",
+            context=8192,
+            apis=("openai-responses",),
+        )
+        launch = inference.Launch(
+            env={},
+            secret_env={"LOCAL_KEY": "sk-codex-test-secret"},
+            secret_refs={"LOCAL_KEY": "LOCAL_KEY"},
+            args=(
+                "-c", "model_provider=along-local",
+                "-c", "model_providers.along-local.wire_api=responses",
+            ),
+            model="local-model",
+            runtime="codex",
+            endpoint_name="local",
+        )
+        return ep, launch
+
+    def test_codex_container_sandbox_and_trust_flag(self) -> None:
+        _ep, launch = self._codex_test_endpoint_and_launch()
+        runner = CodexRunner(
+            repo_root=self.repo,
+            binary_path="custom-codex",
+            allow_adhoc=True,
+            inference=launch,
+        )
+        with mock.patch.dict(os.environ, {"ALONG_CONTAINER": "1"}, clear=False):
+            cmd_container = runner.build_command("Run inside container")
+        self.assertIn("--dangerously-bypass-hook-trust", cmd_container)
+        self.assertEqual(cmd_container[cmd_container.index("exec") + 1], "--dangerously-bypass-hook-trust")
+        self.assertEqual(cmd_container[cmd_container.index("--sandbox") + 1], "danger-full-access")
+
+        host_env = dict(os.environ)
+        host_env.pop("ALONG_CONTAINER", None)
+        with mock.patch.dict(os.environ, host_env, clear=True):
+            cmd_host = runner.build_command("Run on host")
+        self.assertIn("--dangerously-bypass-hook-trust", cmd_host)
+        self.assertEqual(cmd_host[cmd_host.index("--sandbox") + 1], "workspace-write")
+
+    def test_codex_isolated_home_lifecycle(self) -> None:
+        from alongkit import textio
+        from alongkit.runner import codex as codex_mod
+
+        along_home = hermetic.along_home(self)
+        textio.write_text(
+            os.path.join(along_home, "bin", "along_hook.py"),
+            "#!/usr/bin/env python3\n",
+            newline="\n",
+        )
+        host_codex_home = hermetic.temp_dir(self, "host-codex-home")
+        ep, launch = self._codex_test_endpoint_and_launch()
+        runner = CodexRunner(
+            repo_root=self.repo,
+            binary_path="custom-codex",
+            allow_adhoc=True,
+            inference=launch,
+        )
+        observed = {"homes": []}
+
+        def _fake_popen(cmd, **kwargs):
+            env = kwargs["env"]
+            home = env.get("CODEX_HOME")
+            observed["cmd"] = list(cmd)
+            observed["home"] = home
+            observed["homes"].append(home)
+            observed["exists_during_run"] = bool(home and os.path.isdir(home))
+            observed["has_config"] = bool(home and os.path.isfile(os.path.join(home, "config.toml")))
+            observed["has_hooks"] = bool(home and os.path.isfile(os.path.join(home, "hooks.json")))
+            observed["override_had_codex_home"] = "CODEX_HOME" in runner.env_overrides
+            fake_proc = mock.MagicMock()
+            fake_proc.pid = 4242
+            fake_proc.returncode = 0
+            fake_proc.communicate.return_value = ("", "")
+            return fake_proc
+
+        help_res = proc.Result(["custom-codex", "exec", "--help"], 0, "--dangerously-bypass-hook-trust", "")
+        run_env = dict(os.environ)
+        run_env.pop("ALONG_ENGINE_DIR", None)
+        run_env["ALONG_HOME"] = along_home
+        run_env["CODEX_HOME"] = host_codex_home
+        with mock.patch.dict(os.environ, run_env, clear=True):
+            with mock.patch.dict(codex_mod._HOOK_TRUST_BYPASS_CACHE, {}, clear=True):
+                with mock.patch("alongkit.runner.codex.proc.run_capture", return_value=help_res) as mock_help:
+                    with mock.patch("alongkit.runner.codex.inference.resolve", return_value=ep):
+                        with mock.patch("alongkit.runner.base.subprocess.Popen", side_effect=_fake_popen):
+                            record = runner.execute_run("check isolated home")
+                            record_cached = runner.execute_run("check cache hit")
+
+        self.assertEqual(record["outcome"], "done")
+        self.assertEqual(record_cached["outcome"], "done")
+        help_calls = [
+            call for call in mock_help.call_args_list
+            if call.args and call.args[0] == ["custom-codex", "exec", "--help"]
+        ]
+        self.assertEqual(len(help_calls), 1)
+        self.assertEqual(len(observed["homes"]), 2)
+        self.assertTrue(observed["exists_during_run"])
+        self.assertTrue(observed["has_config"])
+        self.assertTrue(observed["has_hooks"])
+        self.assertNotEqual(observed["home"], host_codex_home)
+        for temp_home in observed["homes"]:
+            self.assertFalse(os.path.exists(temp_home))
+        self.assertFalse(observed["override_had_codex_home"])
+        self.assertNotIn("CODEX_HOME", runner.env_overrides)
+        self.assertEqual(runner._runtime_home_env, {})
+
+    def test_codex_refuses_without_trust_bypass_flag(self) -> None:
+        from alongkit.runner import codex as codex_mod
+
+        _ep, launch = self._codex_test_endpoint_and_launch()
+        runner = CodexRunner(
+            repo_root=self.repo,
+            binary_path="custom-codex-old",
+            allow_adhoc=True,
+            inference=launch,
+        )
+        help_res = proc.Result(["custom-codex-old", "exec", "--help"], 0, "usage: codex exec", "")
+        with mock.patch.dict(codex_mod._HOOK_TRUST_BYPASS_CACHE, {}, clear=True):
+            with mock.patch("alongkit.runner.codex.proc.run_capture", return_value=help_res):
+                with mock.patch("alongkit.runner.base.subprocess.Popen") as mock_popen:
+                    with self.assertRaises(RuntimeError) as ctx:
+                        runner.execute_run("should refuse")
+        self.assertIn("refusing to run without Along hooks", str(ctx.exception))
+        mock_popen.assert_not_called()
+        self.assertEqual(runner._runtime_home_env, {})
+
+    def test_codex_dry_run_creates_no_home(self) -> None:
+        _ep, launch = self._codex_test_endpoint_and_launch()
+        runner = CodexRunner(
+            repo_root=self.repo,
+            binary_path="custom-codex",
+            allow_adhoc=True,
+            dry_run=True,
+            inference=launch,
+        )
+        tmp_root = tempfile.gettempdir()
+        before_dirs = {name for name in os.listdir(tmp_root) if name.startswith("along-codex-")}
+        with mock.patch("alongkit.runner.codex.proc.run_capture") as mock_help:
+            record = runner.execute_run("preview only")
+        after_dirs = {name for name in os.listdir(tmp_root) if name.startswith("along-codex-")}
+        mock_help.assert_not_called()
+        self.assertEqual(record["env"]["CODEX_HOME"], "<temp, created at run>")
+        self.assertNotIn("CODEX_HOME", record["env_overrides"])
+        self.assertNotIn("CODEX_HOME", runner.env_overrides)
+        self.assertEqual(runner._runtime_home_env, {})
+        self.assertEqual(after_dirs - before_dirs, set())
+
+    def test_codex_without_inference_unchanged(self) -> None:
+        host_codex_home = hermetic.temp_dir(self, "host-codex-direct")
+        runner = CodexRunner(
+            repo_root=self.repo,
+            binary_path="custom-codex",
+            allow_adhoc=True,
+        )
+        observed = {}
+
+        def _fake_popen(cmd, **kwargs):
+            observed["cmd"] = list(cmd)
+            observed["codex_home"] = kwargs["env"].get("CODEX_HOME")
+            fake_proc = mock.MagicMock()
+            fake_proc.pid = 4343
+            fake_proc.returncode = 0
+            fake_proc.communicate.return_value = ("", "")
+            return fake_proc
+
+        with mock.patch.dict(os.environ, {"CODEX_HOME": host_codex_home}, clear=False):
+            with mock.patch("alongkit.runner.base.subprocess.Popen", side_effect=_fake_popen):
+                record = runner.execute_run("run without inference")
+        self.assertEqual(record["outcome"], "done")
+        self.assertNotIn("--dangerously-bypass-hook-trust", observed["cmd"])
+        self.assertEqual(observed["codex_home"], host_codex_home)
+        self.assertEqual(runner._runtime_home_env, {})
+
     def test_opencode_command_line_and_flags(self) -> None:
         runner = OpenCodeRunner(
             repo_root=self.repo,

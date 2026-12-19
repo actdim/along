@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""alongkit.runtime_home - Isolated runtime home directories for headless agent runs."""
+
+from __future__ import annotations
+
+if __name__ == "__main__":
+    import os
+    raise SystemExit(
+        f"{os.path.basename(__file__)} is a library module, not a command.\n"
+        "Run: along --help   (or: python scripts/along_exec.py --help)"
+    )
+
+import contextlib
+import json
+import os
+import shutil
+import tempfile
+from typing import Final, Iterator, Mapping
+
+from . import inference, textio
+from .hooks import config as hooks_config
+
+#: Contract read by ACP orchestration: upstream codex-acp filters hooks on
+#: source == "sessionFlags" and skips user hooks in an isolated CODEX_HOME.
+CODEX_ACP_HOOKS_TRUSTED: Final[bool] = False
+
+
+@contextlib.contextmanager
+def temp_runtime_home(prefix: str) -> Iterator[str]:
+    """Create a temporary runtime home directory and remove it unconditionally on exit."""
+    path = tempfile.mkdtemp(prefix=prefix)
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def codex_config_toml(endpoint: inference.Endpoint, launch: inference.Launch) -> str:
+    """Build isolated CODEX_HOME config.toml referencing an env var name, never a secret value."""
+    key_env = (
+        next(iter(launch.secret_refs.values()), None)
+        or next(iter(launch.env), None)
+        or inference.DEFAULT_CODEX_KEY_ENV
+    )
+    base_url = f"{endpoint.base_url.rstrip('/')}/v1"
+    return (
+        f"model = {json.dumps(endpoint.model)}\n"
+        'model_provider = "along-local"\n'
+        f"model_context_window = {int(endpoint.context)}\n\n"
+        "[model_providers.along-local]\n"
+        'name = "along-local"\n'
+        f"base_url = {json.dumps(base_url)}\n"
+        'wire_api = "responses"\n'
+        f"env_key = {json.dumps(key_env)}\n"
+    )
+
+
+def prepare_codex_home(
+    home: str,
+    endpoint: inference.Endpoint,
+    launch: inference.Launch,
+    *,
+    repo_root: str,
+) -> None:
+    """Write config.toml and install Along hooks into an isolated CODEX_HOME (fail closed)."""
+    config_path = os.path.join(home, "config.toml")
+    textio.write_text(config_path, codex_config_toml(endpoint, launch), newline="\n")
+    status, msg = hooks_config.install_codex_hooks(
+        repo_root=repo_root,
+        is_global=True,
+        target_home=home,
+    )
+    if status == "failed":
+        raise RuntimeError(f"cannot install Along hooks into isolated CODEX_HOME: {msg}")
+
+
+def codex_sandbox_mode(environ: Mapping[str, str], *, transport: str = "oneshot") -> str:
+    """Select Codex sandbox/ACP mode without ever returning Auto review (`agent`)."""
+    if transport not in ("oneshot", "acp"):
+        raise ValueError(f"unsupported Codex transport: {transport!r} (expected 'oneshot' or 'acp')")
+    if environ.get("ALONG_CONTAINER") == "1":
+        return "danger-full-access" if transport == "oneshot" else "agent-full-access"
+    return "workspace-write"
+
+
+__all__ = [
+    "CODEX_ACP_HOOKS_TRUSTED",
+    "codex_config_toml",
+    "codex_sandbox_mode",
+    "prepare_codex_home",
+    "temp_runtime_home",
+]

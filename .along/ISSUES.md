@@ -13,7 +13,6 @@
 - [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
 - [ ] `(task)` [gate-event-remeasure](ISSUES/task--gate-event-remeasure.md)
 - [ ] `(feat)` [telegram-gateway-extended](ISSUES/feat--telegram-gateway-extended.md)
-- [ ] `(bug)` [codex-acp-headless-gaps](ISSUES/bug--codex-acp-headless-gaps.md) - plan approved
 - [ ] `(feat)` [harness-config-only-routing](ISSUES/feat--harness-config-only-routing.md) - plan approved
 - [ ] `(feat)` [interactive-harness-inference-launch](ISSUES/feat--interactive-harness-inference-launch.md) - plan approved
 - [ ] `(feat)` [multi-subproject-scope](ISSUES/feat--multi-subproject-scope.md) - plan approved
@@ -34,12 +33,13 @@
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
 - [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
-<!-- 42 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(docs)` [tiered-model-workflow-guide](ISSUES/docs--tiered-model-workflow-guide.md)
+<!-- 41 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [docker-config-and-env-file](ISSUES/done/debt--docker-config-and-env-file.md)
 - [x] `(bug)` [linux-container-acp-hook-gaps](ISSUES/done/bug--linux-container-acp-hook-gaps.md)
+- [x] `(bug)` [codex-acp-headless-gaps](ISSUES/done/bug--codex-acp-headless-gaps.md)
 - [x] `(feat)` [repo-test-along-home](ISSUES/done/feat--repo-test-along-home.md)
 - [x] `(feat)` [history-typed-entries](ISSUES/done/feat--history-typed-entries.md)
-- [x] `(debt)` [unified-repo-config-yaml](ISSUES/done/debt--unified-repo-config-yaml.md)
-<!-- 428 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 429 older completed issue(s) archived in .along/ISSUES/done/ -->

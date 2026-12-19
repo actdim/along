@@ -167,6 +167,7 @@ class BaseRunner:
         self.dry_run = bool(dry_run)
         self.extra_args = list(extra_args) if extra_args is not None else []
         self.env_overrides = dict(env_overrides) if env_overrides is not None else {}
+        self._runtime_home_env: Dict[str, str] = {}
         self.role = role
         self.env_passthrough = list(env_passthrough) if env_passthrough is not None else []
         self.allow_adhoc = bool(allow_adhoc)
@@ -320,6 +321,8 @@ class BaseRunner:
         env["ALONG_OBSERVABILITY_SOURCES"] = f"{self.runtime}_runner,stdout_stream"
         if self.env_overrides:
             env.update(self.env_overrides)
+        if self._runtime_home_env:
+            env.update(self._runtime_home_env)
         if self.inference is not None:
             inf_env = getattr(self.inference, "env", None)
             if isinstance(inf_env, dict):
