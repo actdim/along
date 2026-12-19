@@ -348,15 +348,21 @@ Manages runtime Git worktree workspace isolation for parallel or multi-agent exe
 - **Subcommands**:
   - `along worktree create <slug> [--branch <name>] [--base-ref <ref>]`: Provisions an isolated worktree at `.along/worktrees/<slug>`, links heavy dependencies (`node_modules`, `.venv`) via NTFS directory junctions on Windows (`mklink /J`) or symlinks on POSIX, copies untracked `.env*` files, and shares the session blackboard.
   - `along worktree remove <slug> [--force] [--keep-branch]`: Safely unlinks dependency junctions (`os.rmdir`) without touching parent files, resets CWD, and prunes the worktree with an exponential backoff loop for Windows file handle lock resilience.
-  - `along worktree merge <slug> [--squash]`: Merges changes from the worktree branch into the primary working branch.
+  - `along worktree merge <slug> [--squash|--ff]`: Merges changes from the worktree branch into the primary working branch. Default is squash-staging (`--squash` is kept as a no-op alias), leaving changes staged without committing so they go through `/along-commit` before `along wrap`. Pass `--ff` for a fast-forward merge; `--ff` and `--squash` are mutually exclusive.
   - `along worktree list [--json]`: Lists active worktrees, branches, and linked dependencies.
   - `along worktree status [--json]`: Displays environment readiness and filesystem capability matrix.
   - `along worktree gc`: Prunes orphaned worktrees and purges deferred trash directories (`.along/worktrees/.trash_*`).
+- **Merge-to-wrap sequence (run from the primary repository)**:
+  1. `along worktree merge <slug>` (squash-stages `along/<slug>` without committing)
+  2. `/along-commit` (refs `#<slug>`) to commit the staged squash changes
+  3. `along wrap <slug>` (invoking `along wrap` inside `.along/worktrees/<slug>` fails fast with exit 2 and redirects to the primary repository; `--dry-run` redirects too and `--force-reason` does not bypass it)
 - **Usage**:
   ```bash
   along worktree create worker-auth --branch feature/auth
   along worktree list
-  along worktree merge worker-auth --squash
+  along worktree merge worker-auth
+  along commit -i worker-auth -m "feat: add worker auth (refs #worker-auth)"
+  along wrap worker-auth --no-decisions -m "Completed worker auth"
   along worktree remove worker-auth --force
   along worktree gc
   ```
@@ -448,6 +454,7 @@ Transactional end-of-stage wrap engine.
   - `-a, --agent "<name>"`: Explicit agent name.
   - `-d, --decisions "ADR-a,ADR-b"` or `--no-decisions` (one is required): The answer to "were architectural decisions made?". The session log for today is written or extended with `issues_completed: [<type>--<slug>]`, the decisions, the attributed paths as the front-matter list `files:`, and the blackboard record (step table, research, execution trace, notes, reviews; the plan is not copied). A second record of the same issue on the same day is appended as `## Blackboard Record (<n>, <ts>)`. The blackboard is purged only after the wrap transaction committed.
   - `--force-reason "<text>"`: Wrap past open steps, uncompleted checklist items, or a scaffold plan (refused otherwise, exit 2); it also passes the entity-reference-integrity gate. The reason is recorded in the trace and the session log; when a check is actually forced it is a recorded bypass.
+- **Worktree guard**: `along wrap` must run in the primary repository, never inside an Along worktree (`.along/worktrees/<slug>`). Invoking it inside a worktree (including with `--dry-run`) exits `2` with a redirect listing the primary repository path and the `along worktree merge <slug> -> /along-commit -> along wrap <slug>` sequence; `--force-reason` does not bypass it. When squash-merged changes are staged but not yet committed on the primary branch, wrap reports that they must be committed before wrapping.
 - **Uncommitted work warning**: when `--no-commit` is used and files attributed to the issue remain uncommitted after wrap, warns with the list of paths and emits the exact `along commit -i <slug> --paths ...` command.
 - **Completion token**: the purge removes the session's binding; when this session had an approved plan for the slug, it keeps a completion token so a manual `along commit -i <slug>` passes the plan gate without a new approval (see `along commit`).
 - **Usage**:

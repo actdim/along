@@ -44,6 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_merge = sub.add_parser("merge", help="Merge worktree branch back")
     p_merge.add_argument("slug", help="Worktree slug")
     p_merge.add_argument("--squash", "-s", action="store_true", help="Squash merge")
+    p_merge.add_argument("--ff", action="store_true", help="Fast-forward merge")
 
     p_list = sub.add_parser("list", help="List active worktrees")
     p_list.add_argument("--json", action="store_true", help="Format as JSON")
@@ -65,7 +66,7 @@ def handle_worktree_command(repo_root: str, args: List[str]):
         print("Subcommands:")
         print("  create <slug> [--branch <name>] [--base-ref <ref>] [--force-cross-os]")
         print("  remove <slug> [--force] [--keep-branch]")
-        print("  merge  <slug> [--squash]")
+        print("  merge  <slug> [--squash|--ff]")
         print("  list   [--json]")
         print("  status [--json]")
         print("  is_supported [--force-cross-os]")
@@ -132,21 +133,26 @@ def handle_worktree_command(repo_root: str, args: List[str]):
 
     elif subcmd == "merge":
         if not sub_args:
-            raise CommandError("Usage: along worktree merge <slug> [--squash]")
-        require_entity_name(sub_args[0], "along worktree merge <slug> [--squash]")
+            raise CommandError("Usage: along worktree merge <slug> [--squash|--ff]")
+        require_entity_name(sub_args[0], "along worktree merge <slug> [--squash|--ff]")
 
         parser = argparse.ArgumentParser(prog="along worktree merge", allow_abbrev=False)
         parser.add_argument("slug")
         parser.add_argument("--squash", "-s", action="store_true")
+        parser.add_argument("--ff", action="store_true")
         parsed, extra = parser.parse_known_args(sub_args)
         check_unknown_args(extra, "along worktree merge")
 
-        strategy = "squash" if parsed.squash or len(sub_args) == 1 else "ff"
+        if parsed.ff and parsed.squash:
+            raise CommandError("along worktree merge: --ff and --squash are mutually exclusive")
+        strategy = "ff" if parsed.ff else "squash"
         res = worktree.merge_worktree(repo_root, parsed.slug, strategy=strategy)
         if res.ok:
             print(f"-> Successfully merged worktree branch 'along/{parsed.slug}' into current branch.")
             if res.stdout.strip():
                 print(res.stdout.strip())
+            if strategy == "squash":
+                print(f"-> Changes of 'along/{parsed.slug}' are staged, not committed. Next: /along-commit (refs #{parsed.slug}), then 'along wrap {parsed.slug}'.")
             return 0
         else:
             raise CommandError(f"Worktree merge failed: {res.stderr or res.stdout}")

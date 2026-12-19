@@ -208,6 +208,28 @@ def _package_test_script(repo_root: str, command: str) -> Optional[str]:
 NO_TESTS_EXIT_CODE = 5
 
 
+def affected_files(repo_root: str, ctx_root: str, slug: Optional[str]) -> List[str]:
+    """Return sorted, de-duplicated POSIX paths relative to `repo_root` for affected tests.
+
+    Session attribution entries are keyed relative to `ctx_root`; paths outside
+    `repo_root` (for example primary-only files when running inside a worktree) are
+    dropped. Working-tree changes come from `repo_root` itself.
+    """
+    paths = set()
+    if slug:
+        attributed = session.attributed_files(ctx_root, slug) or {}
+        for p in attributed.keys():
+            abs_p = p if os.path.isabs(p) else os.path.join(ctx_root, p)
+            if repo.is_within(abs_p, repo_root):
+                paths.add(repo.normalize_posix(repo.canonical_relpath(abs_p, repo_root)))
+    wt_changes = repo.working_tree_changes(repo_root) or []
+    for p in wt_changes:
+        abs_p = p if os.path.isabs(p) else os.path.join(repo_root, p)
+        if repo.is_within(abs_p, repo_root):
+            paths.add(repo.normalize_posix(repo.canonical_relpath(abs_p, repo_root)))
+    return sorted(paths)
+
+
 def run_lifecycle_command(
     action: str,
     cmd: Sequence[str],
@@ -262,9 +284,7 @@ def run_lifecycle_command(
 
         attributed_files = []
         if effective_mode == "affected":
-            attributed = session.attributed_files(ctx_root, bound_slug) if bound_slug else {}
-            wt_changes = repo.working_tree_changes(ctx_root) or []
-            attributed_files = sorted(set(attributed.keys()) | set(wt_changes))
+            attributed_files = affected_files(repo_root, ctx_root, bound_slug)
             if not attributed_files:
                 effective_mode = "full"
                 print("-> affected mode has no attributed files; falling back to full suite.")
@@ -278,8 +298,7 @@ def run_lifecycle_command(
             fd, tmp_files_path = tempfile.mkstemp(prefix="along-attributed-", suffix=".txt")
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as h:
                 for p in attributed_files:
-                    abs_p = p if os.path.isabs(p) else os.path.join(ctx_root, p)
-                    h.write(repo.normalize_posix(repo.canonical_relpath(abs_p, ctx_root)) + "\n")
+                    h.write(p + "\n")
             extra_env["ALONG_ATTRIBUTED_FILES"] = tmp_files_path
 
         hook_env = proc.child_env(extra=extra_env)
@@ -1736,6 +1755,18 @@ def execute_wrap(
 
     All disk mutations are protected by FileTransaction for byte-exact rollback on failure.
     """
+    primary = worktree.primary_of(repo_root)
+    if primary is not None:
+        wt_top = worktree._find_git_top(repo_root)
+        wt_slug = os.path.basename(wt_top) if wt_top else entities.parse_key(slug)[1]
+        print(
+            f"[Error] Wrap must run in the primary repository, not inside the worktree of '{wt_slug}'.\n"
+            f"  Primary repository: {primary}\n"
+            f"  From there: along worktree merge {wt_slug}  ->  /along-commit (refs #{wt_slug})  ->  along wrap {wt_slug}",
+            file=sys.stderr,
+        )
+        return 2
+
     clean_type, clean_slug = entities.parse_key(slug)
     issue = entities.find_issue_by_slug(repo_root, slug)
     if not issue:
@@ -1809,7 +1840,7 @@ def execute_wrap(
         _check_failed()
         print("[Error] Wrap aborted: the issue's worktree holds work not in this branch:\n"
               + "\n".join(f"  - {b}" for b in wt_blockers)
-              + "\n  Merge it ('along worktree merge <slug>'), commit, or pass --force-reason \"...\".",
+              + "\n  Or pass --force-reason \"...\".",
               file=sys.stderr)
         return 2
     if wt_blockers and not _force_allowed():
@@ -1940,9 +1971,7 @@ def execute_wrap(
     # 1. Pre-Flight Test Gate
     if not no_verify and not dry_run:
         skip_tests = False
-        attributed = session.attributed_files(repo_root, clean_slug)
-        wt_changes = repo.working_tree_changes(repo_root) or []
-        combined_changes = set(attributed.keys()) | set(wt_changes)
+        combined_changes = set(affected_files(repo_root, repo_root, clean_slug))
         if combined_changes and verify.docs_only_change(repo_root, list(combined_changes)):
             skip_tests = True
 

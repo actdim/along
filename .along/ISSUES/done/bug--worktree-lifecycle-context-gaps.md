@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: worktree-lifecycle-context-gaps
 type: bug
-status: open
+status: done
+completed: 2026-12-19
 priority: medium
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-19
 agent: antigravity
 tags: [worktree, tests, wrap, lifecycle]
 blocked_by: [bug--nested-subproject-test-run]
@@ -37,7 +38,7 @@ Observed 2026-12-16 while executing `debt--test-runner-affected-mode` in an isol
 - **Q2 (`along worktree merge` default strategy)**: Keep squash-staging (requiring explicit `along commit`) vs committing/fast-forwarding or letting `along wrap` complete post-squash cleanly?
 
 ## Acceptance Criteria
-- [ ] `along test --affected` inside a worktree writes worktree-relative `ALONG_ATTRIBUTED_FILES` paths from the worktree's working tree and session attribution.
-- [ ] `along wrap` invoked inside a worktree handles or clearly redirects to the primary repository without a false missing-plan error.
-- [ ] Hermetic tests cover worktree `ALONG_ATTRIBUTED_FILES` path resolution and `along wrap` worktree context handling.
-- [ ] Passes `along sanitize --check` and full test suite.
+- [x] `along test --affected` inside a worktree writes worktree-relative `ALONG_ATTRIBUTED_FILES` paths from the worktree's working tree and session attribution.
+- [x] `along wrap` invoked inside a worktree handles or clearly redirects to the primary repository without a false missing-plan error.
+- [x] Hermetic tests cover worktree `ALONG_ATTRIBUTED_FILES` path resolution and `along wrap` worktree context handling.
+- [x] Passes `along sanitize --check` and full test suite.

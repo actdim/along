@@ -29,7 +29,7 @@ if SCRIPTS_DIR not in sys.path:
 from alongkit import bootstrap
 bootstrap.ensure_deps()
 
-from alongkit import lifecycle, session, testruns, textio
+from alongkit import lifecycle, proc, repo, session, testruns, textio, worktree
 import hermetic
 from alongkit.hooks import HookEvent, HookEventType
 from alongkit.hooks import predicates
@@ -454,6 +454,77 @@ class TestTreeHashReuse(unittest.TestCase):
         testruns.record_run(self.tmp, True, tree, "test", mode="full")
         self.assertIsNone(self._stop())
 
+
+
+class TestWorktreeAffectedFiles(unittest.TestCase):
+    """[bug--worktree-lifecycle-context-gaps] REQ-1: worktree-relative affected files."""
+
+    def setUp(self):
+        self.env = mock.patch.dict(os.environ, CLEAN_ENV, clear=True)
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.primary = hermetic.make_repo_fixture(prefix="along-wt-aff-", test=self)
+        self.slug = "wt-affected"
+        textio.write_text(os.path.join(self.primary, ".gitignore"), ".along-worktree.json\n.along/worktrees/\n")
+        proc.git(["init", "-q"], cwd=self.primary)
+        proc.git(["config", "user.name", "Test"], cwd=self.primary)
+        proc.git(["config", "user.email", "test@example.com"], cwd=self.primary)
+        proc.git(["config", "commit.gpgSign", "false"], cwd=self.primary)
+        proc.git(["add", "."], cwd=self.primary)
+        proc.git(["commit", "-m", "init", "-q"], cwd=self.primary)
+        self.wt = worktree.create_worktree(self.primary, self.slug).path
+        self.addCleanup(self._cleanup_worktree)
+
+    def _cleanup_worktree(self):
+        try:
+            os.chdir(REPO_ROOT)
+        except OSError:
+            pass
+        worktree.unlink_environment(self.wt)
+
+    def _prepare_edits(self):
+        textio.write_text(os.path.join(self.primary, "README.md"), "# dirty primary\n")
+        textio.write_text(os.path.join(self.wt, "src", "a.py"), "a = 1\n")
+        textio.write_text(os.path.join(self.wt, "src", "b.py"), "b = 2\n")
+
+    def test_affected_files_uses_worktree_tree_and_relative_paths(self):
+        self._prepare_edits()
+        attr = {f".along/worktrees/{self.slug}/src/a.py": {}, "README.md": {}}
+        with mock.patch.object(session, "attributed_files", return_value=attr):
+            result = lifecycle.affected_files(self.wt, self.primary, self.slug)
+        self.assertEqual(result, ["src/a.py", "src/b.py"])
+
+    def test_affected_files_primary_session_unchanged(self):
+        self._prepare_edits()
+        attr = {f".along/worktrees/{self.slug}/src/a.py": {}}
+        with mock.patch.object(session, "attributed_files", return_value=attr):
+            result = lifecycle.affected_files(self.primary, self.primary, self.slug)
+        expected = sorted(set(attr.keys()) | set(repo.working_tree_changes(self.primary) or []))
+        self.assertEqual(result, expected)
+
+    def test_run_lifecycle_command_writes_worktree_relative_list(self):
+        self._prepare_edits()
+        helper_dir = hermetic.temp_dir(self, "wt-hook")
+        captured = os.path.join(helper_dir, "captured.txt")
+        hook = os.path.join(helper_dir, "hook.py")
+        textio.write_text(
+            hook,
+            "import os, shutil\n"
+            f"shutil.copyfile(os.environ['ALONG_ATTRIBUTED_FILES'], {captured!r})\n"
+            "print('Ran 1 test in 0.001s')\n"
+            "print('OK')\n",
+        )
+        attr = {f".along/worktrees/{self.slug}/src/a.py": {}, "README.md": {}}
+        with mock.patch.object(session, "current_session_key", return_value="test-key"), \
+                mock.patch.object(session, "resolve_bound", return_value=(self.primary, self.slug)), \
+                mock.patch.object(session, "attributed_files", return_value=attr), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = lifecycle.run_lifecycle_command(
+                "test", [sys.executable, hook], self.wt, "passthrough", test_mode="affected"
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(textio.read_text(captured).splitlines(), ["src/a.py", "src/b.py"])
 
 
 if __name__ == "__main__":

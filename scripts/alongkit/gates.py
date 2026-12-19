@@ -174,9 +174,29 @@ def run_test_gate(repo_root: str, label: str = "Quality Gate",
         if mode == "affected" and files:
             fd, tmp_files_path = tempfile.mkstemp(prefix="along-attributed-", suffix=".txt")
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as h:
+                rel_prefix = (
+                    repo.normalize_posix(repo.canonical_relpath(repo_root, runner.root)).rstrip("/")
+                    if runner.root != repo_root and repo.is_within(repo_root, runner.root)
+                    else ""
+                )
                 for p in files:
-                    abs_p = p if os.path.isabs(p) else os.path.join(repo_root, p)
-                    h.write(repo.normalize_posix(repo.canonical_relpath(abs_p, repo_root)) + "\n")
+                    if os.path.isabs(p):
+                        abs_p = p
+                    else:
+                        cand_repo = os.path.join(repo_root, p)
+                        cand_runner = os.path.join(runner.root, p)
+                        norm_p = repo.normalize_posix(p).lstrip("./")
+                        if (
+                            rel_prefix not in ("", ".")
+                            and not os.path.exists(cand_repo)
+                            and (norm_p.startswith(rel_prefix + "/") or os.path.exists(cand_runner))
+                        ):
+                            abs_p = cand_runner
+                        else:
+                            abs_p = cand_repo
+                    if not repo.is_within(abs_p, runner.root):
+                        continue
+                    h.write(repo.normalize_posix(repo.canonical_relpath(abs_p, runner.root)) + "\n")
             extra_env["ALONG_ATTRIBUTED_FILES"] = tmp_files_path
 
         hook_env = proc.child_env(extra=extra_env)

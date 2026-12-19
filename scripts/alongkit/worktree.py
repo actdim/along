@@ -88,8 +88,13 @@ def close_blockers(repo_root: str, slug: str) -> List[str]:
                                        cwd=repo_root).lines() if l.strip()]
         if changed and not proc.git(["diff", "--quiet", "HEAD", branch, "--", *changed],
                                     cwd=repo_root).ok:
-            out.append(f"branch '{branch}' has changes not in HEAD "
-                       f"(run 'along worktree merge {slug}' and commit)")
+            if proc.git(["diff", "--cached", "--quiet", branch, "--", *changed],
+                        cwd=repo_root).ok:
+                out.append(f"squash-merged changes of '{branch}' are staged but not committed: "
+                           "commit them (/along-commit), then wrap")
+            else:
+                out.append(f"branch '{branch}' has changes not in HEAD "
+                           f"(run 'along worktree merge {slug}' and commit)")
     return out
 
 
@@ -166,6 +171,39 @@ def inspect_git_dir(path: str) -> Dict[str, Any]:
         "gitdir": gitdir,
         "primary_repo": None,
     }
+
+
+def _find_git_top(path: str) -> Optional[str]:
+    """Walk up from `path` to the first directory containing a `.git` entry (dir or file)."""
+    cur = repo.canonical_path(path)
+    if not cur:
+        return None
+    if os.path.isfile(cur):
+        cur = os.path.dirname(cur)
+    while True:
+        if os.path.exists(os.path.join(cur, ".git")):
+            return cur
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return None
+        cur = parent
+
+
+def primary_of(path: str) -> Optional[str]:
+    """Return the primary repository path when `path` is inside an Along worktree, else None."""
+    top = _find_git_top(path)
+    if not top:
+        return None
+    info = inspect_git_dir(top)
+    if info.get("kind") != "worktree":
+        return None
+    primary = info.get("primary_repo")
+    if not primary:
+        return None
+    wt_root = os.path.join(repo.state_dir(primary), "worktrees")
+    if not repo.is_within(top, wt_root) or os.path.normcase(repo.canonical_path(top)) == os.path.normcase(repo.canonical_path(wt_root)):
+        return None
+    return repo.canonical_path(primary)
 
 
 def is_worktree(path: str) -> bool:

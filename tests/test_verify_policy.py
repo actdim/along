@@ -186,6 +186,37 @@ class TestPolicyRequired(_Fixture):
         self.assertEqual(outcome, gates.TESTS_SKIPPED)
         self.assertIn("is a member of the workspace at", out.getvalue())
 
+    def test_gate_attributed_paths_relative_to_runner_root(self):
+        from alongkit import session
+        ws = make_repo_fixture(prefix="along-ws-runner-", with_docs=False, test=self)
+        member = os.path.join(ws, "packages", "a")
+        os.makedirs(os.path.join(member, ".along", "ISSUES"), exist_ok=True)
+        textio.write_text(
+            os.path.join(member, ".along", "ISSUES", "debt--member-task.md"),
+            DEBT.replace("add-tests", "member-task"),
+        )
+        textio.write_text(os.path.join(member, "x.py"), "x = 1\n")
+        session.record_plan_approval_event(
+            member, "debt--member-task", "approve",
+            verify={"tests": "affected", "reason": "workspace member affected"},
+        )
+        captured = os.path.join(ws, "captured.txt")
+        fake_hook = os.path.join(ws, "fake_hook.py")
+        textio.write_text(
+            fake_hook,
+            "import os, shutil\n"
+            f"shutil.copyfile(os.environ['ALONG_ATTRIBUTED_FILES'], {captured!r})\n"
+            "print('Ran 1 test in 0.001s')\n"
+            "print('OK')\n",
+        )
+        runner = lifecycle.TestRunner(ws, [[sys.executable, fake_hook]], "enclosing-hook")
+        with mock.patch.object(lifecycle, "resolve_test_runner", return_value=runner), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            outcome = gates.run_test_gate(member, "T", slug="debt--member-task", files=["packages/a/x.py"])
+        self.assertEqual(outcome, gates.TESTS_PASSED)
+        self.assertEqual(textio.read_text(captured).splitlines(), ["packages/a/x.py"])
+
 
 class TestDocsOnlyChange(unittest.TestCase):
     def test_classification(self):

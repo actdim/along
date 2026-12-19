@@ -200,14 +200,14 @@ along sanitize --check
 Expected: tests exit 0 with non-zero counts; lint clean; `along sanitize --check` reports no findings (ticket AC).
 
 ## Definition of done
-- [ ] AC "`along test --affected` inside a worktree writes worktree-relative `ALONG_ATTRIBUTED_FILES` paths from the
+- [x] AC "`along test --affected` inside a worktree writes worktree-relative `ALONG_ATTRIBUTED_FILES` paths from the
       worktree's working tree and session attribution": `affected_files` + Step 1 tests green.
-- [ ] AC "`along wrap` invoked inside a worktree ... redirects to the primary repository without a false missing-plan
+- [x] AC "`along wrap` invoked inside a worktree ... redirects to the primary repository without a false missing-plan
       error": `test_wrap_inside_worktree_redirects` green.
-- [ ] AC "Hermetic tests cover worktree `ALONG_ATTRIBUTED_FILES` path resolution and `along wrap` worktree context
+- [x] AC "Hermetic tests cover worktree `ALONG_ATTRIBUTED_FILES` path resolution and `along wrap` worktree context
       handling": `TestWorktreeAffectedFiles`, `TestWrapInsideWorktree` in temp git fixtures only.
-- [ ] AC "Passes `along sanitize --check` and full test suite": commands above; full suite once by operator/CI.
-- [ ] REQ-3: `--ff` flag, next-step line after squash, staged-squash blocker text; docs updated (Step 4).
+- [x] AC "Passes `along sanitize --check` and full test suite": commands above; full suite once by operator/CI.
+- [x] REQ-3: `--ff` flag, next-step line after squash, staged-squash blocker text; docs updated (Step 4).
 
 ## Decisions taken
 - Ticket Q1: `along wrap` inside a worktree fails fast with the redirect (D2), no auto-resolve; applies to `--dry-run`;

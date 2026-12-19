@@ -684,6 +684,131 @@ class TestWorktreeLifecycleHardening(unittest.TestCase):
         self.assertEqual(warnings, 1)
         self.assertIn("dangling worktree(s): zombie-wt", out.getvalue())
 
+    def test_merge_prints_next_step(self):
+        from alongkit.commands import worktree as wt_cmd
+        slug = self._setup_issue("merge-msg-wt")
+        info = worktree.create_worktree(self.root, slug)
+        textio.write_text(os.path.join(info.path, "added.txt"), "hello\n")
+        proc.git(["add", "added.txt"], cwd=info.path)
+        proc.git(["commit", "-m", "add file"], cwd=info.path)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = wt_cmd.handle_worktree_command(self.root, ["merge", slug])
+        self.assertEqual(rc, 0)
+        self.assertIn("are staged, not committed. Next: /along-commit", out.getvalue())
+
+    def test_merge_ff_fast_forwards(self):
+        from alongkit.commands import worktree as wt_cmd
+        slug = self._setup_issue("merge-ff-wt")
+        info = worktree.create_worktree(self.root, slug)
+        textio.write_text(os.path.join(info.path, "ff.txt"), "fast-forward\n")
+        proc.git(["add", "ff.txt"], cwd=info.path)
+        proc.git(["commit", "-m", "ff commit"], cwd=info.path)
+        tip = proc.git(["rev-parse", f"along/{slug}"], cwd=self.root).stdout.strip()
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = wt_cmd.handle_worktree_command(self.root, ["merge", slug, "--ff"])
+        self.assertEqual(rc, 0)
+        head = proc.git(["rev-parse", "HEAD"], cwd=self.root).stdout.strip()
+        self.assertEqual(head, tip)
+        self.assertTrue(proc.git(["diff", "--cached", "--quiet"], cwd=self.root).ok)
+        self.assertNotIn("are staged, not committed", out.getvalue())
+
+    def test_merge_ff_and_squash_mutually_exclusive(self):
+        from alongkit.commands import worktree as wt_cmd
+        from alongkit.exceptions import CommandError
+        with self.assertRaises(CommandError) as ctx:
+            wt_cmd.handle_worktree_command(self.root, ["merge", "some-wt", "--ff", "--squash"])
+        self.assertIn("mutually exclusive", str(ctx.exception))
+
+    def test_close_blockers_staged_squash_message(self):
+        slug = self._setup_issue("staged-wt")
+        info = worktree.create_worktree(self.root, slug)
+        textio.write_text(os.path.join(info.path, "staged.txt"), "staged content\n")
+        proc.git(["add", "staged.txt"], cwd=info.path)
+        proc.git(["commit", "-m", "staged commit"], cwd=info.path)
+        self.assertTrue(worktree.merge_worktree(self.root, slug, strategy="squash").ok)
+        blockers = worktree.close_blockers(self.root, slug)
+        self.assertEqual(len(blockers), 1)
+        self.assertIn("are staged but not committed", blockers[0])
+        self.assertFalse(any("run 'along worktree merge" in b for b in blockers))
+
+    def test_close_blockers_staged_squash_with_deletion(self):
+        textio.write_text(os.path.join(self.root, "remove_me.txt"), "bye\n")
+        proc.git(["add", "remove_me.txt"], cwd=self.root)
+        proc.git(["commit", "-m", "add removable file"], cwd=self.root)
+        slug = self._setup_issue("staged-del-wt")
+        info = worktree.create_worktree(self.root, slug)
+        proc.git(["rm", "remove_me.txt"], cwd=info.path)
+        proc.git(["commit", "-m", "delete file"], cwd=info.path)
+        self.assertTrue(worktree.merge_worktree(self.root, slug, strategy="squash").ok)
+        blockers = worktree.close_blockers(self.root, slug)
+        self.assertEqual(len(blockers), 1)
+        self.assertIn("are staged but not committed", blockers[0])
+        self.assertFalse(any("run 'along worktree merge" in b for b in blockers))
+
+
+class TestWrapInsideWorktree(unittest.TestCase):
+    """[bug--worktree-lifecycle-context-gaps] REQ-2: wrap redirect inside an Along worktree."""
+
+    def setUp(self):
+        self.root = hermetic.make_repo_fixture(prefix="along-test-wt-wrap-", test=self)
+        proc.git(["init"], cwd=self.root)
+        proc.git(["config", "user.name", "Test Committer"], cwd=self.root)
+        proc.git(["config", "user.email", "test@example.com"], cwd=self.root)
+        proc.git(["config", "commit.gpgSign", "false"], cwd=self.root)
+        proc.git(["add", "."], cwd=self.root)
+        proc.git(["commit", "-m", "init"], cwd=self.root)
+
+    def tearDown(self):
+        try:
+            os.chdir(REPO_ROOT)
+        except OSError:
+            pass
+        wt_dir = os.path.join(self.root, ".along", "worktrees")
+        if os.path.isdir(wt_dir):
+            for item in os.listdir(wt_dir):
+                worktree.unlink_environment(os.path.join(wt_dir, item))
+
+    def test_wrap_inside_worktree_redirects(self):
+        from alongkit import lifecycle
+        slug = "redirect-wt"
+        info = worktree.create_worktree(self.root, slug)
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = lifecycle.execute_wrap(info.path, slug, dry_run=True)
+        self.assertEqual(code, 2)
+        stderr = err.getvalue()
+        self.assertIn("Wrap must run in the primary repository", stderr)
+        self.assertIn(repo.canonical_path(self.root), stderr)
+        self.assertIn(f"along worktree merge {slug}", stderr)
+        self.assertNotIn("no plan recorded", stderr)
+
+    def test_primary_of_none_for_primary_plain_and_submodule(self):
+        self.assertIsNone(worktree.primary_of(self.root))
+
+        plain = hermetic.make_repo_fixture(prefix="along-test-plain-git-", test=self)
+        proc.git(["init"], cwd=plain)
+        self.assertIsNone(worktree.primary_of(plain))
+
+        sub_dir = os.path.join(self.root, "packages", "app-submodule")
+        os.makedirs(sub_dir, exist_ok=True)
+        sub_git_dir = os.path.join(self.root, ".git", "modules", "packages", "app-submodule")
+        os.makedirs(sub_git_dir, exist_ok=True)
+        textio.write_text(os.path.join(sub_git_dir, "config"), "[core]\n\trepositoryformatversion = 0\n")
+        rel_gitdir = os.path.relpath(sub_git_dir, sub_dir)
+        textio.write_text(os.path.join(sub_dir, ".git"), f"gitdir: {rel_gitdir}\n")
+        self.assertIsNone(worktree.primary_of(sub_dir))
+
+    def test_primary_of_returns_primary_for_along_worktree(self):
+        info = worktree.create_worktree(self.root, "nested-src-wt")
+        nested = os.path.join(info.path, "src")
+        os.makedirs(nested, exist_ok=True)
+        self.assertEqual(
+            os.path.normcase(repo.canonical_path(worktree.primary_of(nested))),
+            os.path.normcase(repo.canonical_path(self.root)),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

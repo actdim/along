@@ -563,9 +563,13 @@ For complex or autonomous tasks requiring complete isolation from uncommitted de
 - **CLI Commands**:
   - `along worktree create <slug> [--branch <name>]`: Provisions `.along/worktrees/<slug>` and links dependencies.
   - `along worktree remove <slug> [--force]`: Safely unlinks junctions (`os.rmdir`) and prunes worktree with Windows lock retry backoff.
-  - `along worktree merge <slug> [--squash]`: Merges worktree branch into current working branch.
+  - `along worktree merge <slug> [--squash|--ff]`: Merges worktree branch into current working branch (default: squash-staging without committing; `--ff` fast-forwards; `--ff` and `--squash` are mutually exclusive).
   - `along worktree status [--json]`: Lists active worktrees and environment readiness states.
   - `along worktree gc`: Prunes orphaned worktrees and purges deferred trash directories.
+- **Closing a worktree issue (run from the primary repository)**:
+  1. Run `along worktree merge <slug>` in the primary repository to squash-stage the changes (or pass `--ff` to fast-forward).
+  2. For a squash merge, commit the staged changes with `/along-commit` (refs `#<slug>`). If you run `along wrap` before committing, wrap stops with a message saying the squash-merged changes are staged but not committed.
+  3. Run `along wrap <slug>` from the primary repository. Running `along wrap` (even with `--dry-run`) inside `.along/worktrees/<slug>` exits `2` and prints the redirect back to the primary repository; `--force-reason` does not bypass it.
 
 For complete options, flags, and teardown mechanics, see [Along CLI Command Reference: along worktree](./topic--cli-reference.md#along-worktree).
 
