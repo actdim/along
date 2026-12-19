@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: history-typed-entries
 type: feat
-status: open
+status: done
+completed: 2026-12-19
 priority: medium
 created: 2026-12-17
-updated: 2026-12-18
+updated: 2026-12-19
 agent: claude-code
 tags: [history, changelog, journal, protocol]
 blocked_by: [bug--worktree-lifecycle-context-gaps]
@@ -32,11 +33,11 @@ Key changes to the protocol are hard to find or filter.
 - REQ-6: The format change MUST be recorded as an ADR before source edits.
 
 ## Acceptance Criteria
-- [ ] ADR for typed HISTORY entries and the managed CHANGELOG block is recorded
-- [ ] `docs/topic--domain-model.md` section 5 describes the new line format
-- [ ] Writer rejects a missing `type` and an unknown `issue` key (REQ-2)
-- [ ] Legacy lines parse as `unknown` and are untouched by append (REQ-3)
-- [ ] CHANGELOG managed block renders from typed lines; text outside it unchanged (REQ-4)
-- [ ] Gap report lists unrecorded commits and writes nothing (REQ-5)
-- [ ] Hermetic tests cover parse, validation, render and gap detection; no test writes to the real `.along/`
-- [ ] `python .along/scripts/test.py` passes
+- [x] ADR for typed HISTORY entries and the managed CHANGELOG block is recorded
+- [x] `docs/topic--domain-model.md` section 5 describes the new line format
+- [x] Writer rejects a missing `type` and an unknown `issue` key (REQ-2)
+- [x] Legacy lines parse as `unknown` and are untouched by append (REQ-3)
+- [x] CHANGELOG managed block renders from typed lines; text outside it unchanged (REQ-4)
+- [x] Gap report lists unrecorded commits and writes nothing (REQ-5)
+- [x] Hermetic tests cover parse, validation, render and gap detection; no test writes to the real `.along/`
+- [x] `python .along/scripts/test.py` passes

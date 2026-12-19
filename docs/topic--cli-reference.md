@@ -6,7 +6,7 @@ title: Along CLI Command Reference
 type: reference
 curated: true
 created: 2026-09-14
-updated: 2026-12-18
+updated: 2026-12-19
 tags: [cli, commands, router, lifecycle, tools, reference, cursor]
 ---
 
@@ -292,6 +292,24 @@ Manages session logs in `.along/SESSIONS/` and records engineering provenance.
   along session gc --dry-run
   ```
 
+### `along history`
+Appends typed entries to `.along/HISTORY.md` and regenerates the managed `ALONG-HISTORY` journal block in `CHANGELOG.md`.
+- **Subcommands**:
+  - `along history append <slug> [summary...] [--type <type>] [--agent <name>]`: Append or update a typed entry in `.along/HISTORY.md`. Rejects a missing/unknown `--type` or an unknown issue with exit code `2`. Legacy untyped lines are never rewritten; appending to a slug with only a legacy line appends a new typed line.
+  - `along history changelog [--check]`: Regenerate the `ALONG-HISTORY` block in `CHANGELOG.md` from typed `HISTORY.md` lines grouped by milestone and type, preserving text outside the markers byte for byte. `--check` exits `1` if stale and writes nothing.
+- **Line format**:
+  ```text
+  <YYYY-MM-DD> - <slug> - <type> - <issue-key> - <runtime> - <summary> - <link>
+  ```
+  - `type`: `feat | fix | debt | docs | protocol | gate | migration | release | task` (default from issue type: `feat->feat`, `bug->fix`, `debt->debt`, `docs->docs`, `task->task`, `spike->task`).
+  - `issue-key`: canonical key (`<issue-type>--<slug>`) of an existing issue.
+- **Usage**:
+  ```bash
+  along history append token-refresh "Implemented OAuth refresh" --type feat
+  along history changelog --check
+  along history changelog
+  ```
+
 ### `along plan`
 Draft, inspect, and approve plans for this agent session ([gate: require-plan-approval]); resolves issues across root and nested subprojects.
 - **Subcommands**:
@@ -452,6 +470,7 @@ Transactional end-of-stage wrap engine.
   - `--dry-run`: Simulate wrap-up operations without writing or moving files.
   - `-n, --no-verify --reason "<text>"`: Skip pre-flight automated tests (`--force-reason` also serves as the reason). A recorded bypass, see [Runtime Lifecycle Hooks & Mechanical Gates](./topic--runtime-hooks-and-gates.md).
   - `-a, --agent "<name>"`: Explicit agent name.
+  - `--history-type <type>`: Explicit `.along/HISTORY.md` entry type (`feat | fix | debt | docs | protocol | gate | migration | release | task`). Defaults from the issue type (`feat->feat`, `bug->fix`, `debt->debt`, `docs->docs`, `task->task`, `spike->task`).
   - `-d, --decisions "ADR-a,ADR-b"` or `--no-decisions` (one is required): The answer to "were architectural decisions made?". The session log for today is written or extended with `issues_completed: [<type>--<slug>]`, the decisions, the attributed paths as the front-matter list `files:`, and the blackboard record (step table, research, execution trace, notes, reviews; the plan is not copied). A second record of the same issue on the same day is appended as `## Blackboard Record (<n>, <ts>)`. The blackboard is purged only after the wrap transaction committed.
   - `--force-reason "<text>"`: Wrap past open steps, uncompleted checklist items, or a scaffold plan (refused otherwise, exit 2); it also passes the entity-reference-integrity gate. The reason is recorded in the trace and the session log; when a check is actually forced it is a recorded bypass.
 - **Worktree guard**: `along wrap` must run in the primary repository, never inside an Along worktree (`.along/worktrees/<slug>`). Invoking it inside a worktree (including with `--dry-run`) exits `2` with a redirect listing the primary repository path and the `along worktree merge <slug> -> /along-commit -> along wrap <slug>` sequence; `--force-reason` does not bypass it. When squash-merged changes are staged but not yet committed on the primary branch, wrap reports that they must be committed before wrapping.
@@ -516,9 +535,12 @@ Hierarchical dependency discovery and AI instruction scanner.
 ### `along history-sync`
 Git commit history reconciliation engine.
 - Reconstructs `.along/` milestones, issues, and session logs from existing Git commit history, tags, and PR references.
+- **Options**:
+  - `--gaps`: Report commits that name no issue, or name a closed/unknown issue, and have no `HISTORY.md` line (report only; writes nothing; rejected with `--synthesize`).
 - **Usage**:
   ```bash
   along history-sync
+  along history-sync --gaps
   ```
 
 ### `along commit`

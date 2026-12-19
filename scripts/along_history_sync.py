@@ -9,6 +9,7 @@ Usage:
     python skills/along-history-sync/along_history_sync.py [REPO_ROOT] [OPTIONS]
     Options:
       --check           Inspect and report unmapped commits without creating files (default).
+      --gaps            Report commits that name no issue, or name a closed issue, and have no HISTORY line.
       --synthesize      Synthesize missing session logs and done issues in .along/.
       --limit <N>       Limit number of commits to scan (default: 100).
       --json            Output report in structured JSON format.
@@ -30,7 +31,7 @@ from alongkit import bootstrap
 bootstrap.ensure_deps()
 
 
-from alongkit import proc, repo
+from alongkit import history, proc, repo
 
 
 def run_git_cmd(args: List[str], cwd: Optional[str] = None) -> str:
@@ -206,7 +207,17 @@ decisions: []
 
         # 3. History entry
         rel_sess = f"./SESSIONS/{c_year}/{c_date}--{slug}.md"
-        history_lines.append(f"{c_date} - {slug} - git-reconstructed - {subject} - [{rel_sess}]({rel_sess})")
+        history_lines.append(
+            history.render_line(
+                c_date,
+                slug,
+                history.HISTORY_TYPE_BY_ISSUE_TYPE[c_type],
+                f"{c_type}--{slug}",
+                "git-reconstructed",
+                subject,
+                f"[{rel_sess}]({rel_sess})",
+            )
+        )
 
     # Update HISTORY.md if lines created
     if history_lines and os.path.exists(history_file):
@@ -224,7 +235,12 @@ decisions: []
     return issues_created, sessions_created
 
 
-def run_history_sync(repo_root: str, synthesize: bool = False, limit: int = 100) -> Dict[str, Any]:
+def run_history_sync(
+    repo_root: str,
+    synthesize: bool = False,
+    limit: int = 100,
+    gaps: bool = False,
+) -> Dict[str, Any]:
     repo_root = os.path.abspath(repo_root)
     along_dir = os.path.join(repo_root, ".along")
 
@@ -244,7 +260,7 @@ def run_history_sync(repo_root: str, synthesize: bool = False, limit: int = 100)
     if synthesize and unmapped:
         issues_created, sessions_created = synthesize_history_entities(repo_root, unmapped)
 
-    return {
+    results: Dict[str, Any] = {
         "repo_root": repo_root,
         "total_tags": len(tags),
         "tags": tags[:10],
@@ -255,6 +271,9 @@ def run_history_sync(repo_root: str, synthesize: bool = False, limit: int = 100)
         "synthesized_issues": issues_created,
         "synthesized_sessions": sessions_created,
     }
+    if gaps:
+        results["gaps"] = history.find_history_gaps(repo_root, commits)
+    return results
 
 
 def main():
@@ -262,12 +281,17 @@ def main():
     parser.add_argument("repo_root", nargs="?", default=".", help="Target repository root directory")
     parser.add_argument("--check", action="store_true", help="Inspect and report unmapped commits without modifying files")
     parser.add_argument("--synthesize", "--apply", action="store_true", help="Synthesize missing done issues and session logs in .along/")
+    parser.add_argument("--gaps", action="store_true", help="Report commits that name no issue, or name a closed issue, and have no HISTORY line; writes nothing")
     parser.add_argument("--limit", type=int, default=100, help="Maximum number of commits to scan (default: 100)")
     parser.add_argument("--json", action="store_true", help="Output report in JSON format")
     parser.add_argument("--quiet", "-q", action="store_true", help="Minimal console output")
 
     args = parser.parse_args()
     repo_root = repo.find_repo_root(args.repo_root)
+    if args.gaps and args.synthesize:
+        print("[Error] --gaps is a report; run it without --synthesize.", file=sys.stderr)
+        sys.exit(2)
+
     # Synthesizing writes Along state: only into an installation, never a fresh .along/
     # [bug--along-install-marker-ambiguous].
     if args.synthesize and not args.check and not repo.is_installed(repo_root):
@@ -276,7 +300,7 @@ def main():
         sys.exit(2)
 
     do_synthesize = args.synthesize and not args.check
-    results = run_history_sync(repo_root, synthesize=do_synthesize, limit=args.limit)
+    results = run_history_sync(repo_root, synthesize=do_synthesize, limit=args.limit, gaps=args.gaps)
 
     if args.json:
         print(json.dumps(results, indent=2, ensure_ascii=False))
@@ -305,6 +329,22 @@ def main():
                 print("\n[Tip] Run `python skills/along-history-sync/along_history_sync.py --synthesize` to retroactively create .along/ entities.")
         else:
             print("\n[OK] All scanned commits are mapped to .along/ project history.")
+
+        if "gaps" in results:
+            no_issue = results["gaps"]["no_issue"]
+            issue_missing = results["gaps"]["issue_not_in_history"]
+            print(
+                f"\n-> History gaps: {len(no_issue)} commit(s) name no issue, "
+                f"{len(issue_missing)} name an issue without a HISTORY line."
+            )
+            for item in no_issue[:10]:
+                print(f"   - [{item['short_hash']}] {item['date']}: {item['subject']}")
+            if len(no_issue) > 10:
+                print(f"   ... and {len(no_issue) - 10} more.")
+            for item in issue_missing[:10]:
+                print(f"   - [{item['short_hash']}] {item['date']}: {item['subject']} (issue: {item['issue']})")
+            if len(issue_missing) > 10:
+                print(f"   ... and {len(issue_missing) - 10} more.")
 
 
 if __name__ == "__main__":

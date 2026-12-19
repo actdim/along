@@ -51,7 +51,7 @@ from alongkit import bootstrap
 bootstrap.ensure_deps()
 
 
-from alongkit import (bypass, entities, frontmatter, gates, gitgates, proc, provenance, repo,
+from alongkit import (bypass, entities, frontmatter, gates, gitgates, history, proc, provenance, repo,
                       sanitizer, semver, testruns, textio, transaction, version)
 
 #: Label every gate and abort message carries, so the source of a failure is unambiguous.
@@ -998,6 +998,12 @@ def main():
             print("-> Reconciling .along/ milestones...")
             update_along_milestones(repo_root, new_version, tx, carry_over=carry_over)
             update_changelog(repo_root, new_version, tx)
+            if os.path.isfile(os.path.join(repo.state_dir(repo_root), "HISTORY.md")) and \
+                    os.path.isfile(os.path.join(repo_root, "CHANGELOG.md")):
+                try:
+                    history.write_changelog(repo_root, tx=tx)
+                except history.HistoryEntryError as exc:
+                    raise ReleaseAborted(exc.message) from exc
 
         written = [repo.normalize_posix(p) for p in tx.changed()]
         complete = True

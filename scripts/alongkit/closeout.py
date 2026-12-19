@@ -24,7 +24,7 @@ import re
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import entities, frontmatter, markdown, proc, repo, sanitizer, session, textio
+from . import entities, frontmatter, history, markdown, proc, repo, sanitizer, session, textio
 
 #: Merge-like operations during which nothing may be closed.
 _OPERATION_MARKERS: Tuple[Tuple[str, str], ...] = (
@@ -876,8 +876,8 @@ def protocol_reference_safe(repo_root: str, top: str, changes: Dict[str, str],
 
 
 def _history_slug(line: str) -> str:
-    parts = line.strip().split(" - ")
-    return parts[1].strip() if len(parts) >= 5 else ""
+    entry = history.parse_line(line)
+    return entry.slug if entry else ""
 
 
 def stage_own_history(top: str, rel: str, own_slugs: Sequence[str],
@@ -904,7 +904,13 @@ def stage_own_history(top: str, rel: str, own_slugs: Sequence[str],
     merged = list(head_lines)
     for line in own:
         slug = _history_slug(line)
-        idx = next((i for i, l in enumerate(merged) if _history_slug(l) == slug), -1)
+        idx = next(
+            (
+                i for i, l in enumerate(merged)
+                if (entry := history.parse_line(l)) and entry.typed and entry.slug == slug
+            ),
+            -1,
+        )
         if idx >= 0:
             merged[idx] = line
         else:

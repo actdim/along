@@ -16,7 +16,7 @@ Universal project version bumper and release pipeline engine for repositories ad
 1. **Gates, on the untouched tree**: the repository's tests, the typography check, and the Markdown link integrity check (`along_kb_sync.py --check --strict`). All three run on every invocation, not only with `--commit`. A failing gate aborts before anything is written.
 2. **Version**: `.along/scripts/bump_version.py` if the project has one, otherwise the detected manifest (`package.json`, `pyproject.toml`, `Cargo.toml`, `VERSION`, or the Along protocol files).
 3. **Milestone**: the milestone in `.along/MILESTONES/` whose front-matter `slug` names the released version is set to `status: completed`, `progress_pct: 100`. Front-matter only; the body is never rewritten.
-4. **CHANGELOG.md**: a `## v<version>` section listing the commit subjects since the previous tag.
+4. **CHANGELOG.md**: a `## v<version>` section listing the commit subjects since the previous tag. When both `.along/HISTORY.md` and `CHANGELOG.md` exist, the managed `ALONG-HISTORY` journal block in `CHANGELOG.md` is regenerated from typed `HISTORY.md` lines inside the same transaction.
 5. **Commit and tag** (with `-c`): stages only the paths the release wrote, commits `release: v<version>`, and creates the annotated tag `v<version>`. With `-p` it pushes the commit and the tag.
 
 Every step from 2 onward is transactional: if a later step fails, each file is restored byte for byte and the abort message names what was put back. A release never touches machine-global state; installing skills globally is `/along-update` or the installer.

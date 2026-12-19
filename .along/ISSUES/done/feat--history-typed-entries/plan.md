@@ -375,14 +375,14 @@ Run in order from the repo root:
 
 ## Definition of done
 
-- [ ] ADR `typed-history-entries` recorded and `along decision sync` run before any source edit (REQ-6)
-- [ ] `docs/topic--domain-model.md` section 5 shows the typed format, enum, default mapping and legacy rule
-- [ ] `append_history_entry`, `along wrap --history-type`, `along history append --type` reject a missing/unknown type and an unknown issue with exit 2 (REQ-2)
-- [ ] Legacy lines parse as `unknown` and are never rewritten by append or by closeout staging (REQ-3)
-- [ ] `along history changelog` renders the block; text outside it is byte-identical; release regenerates it (REQ-4)
-- [ ] `along history-sync --gaps` lists unrecorded commits and writes nothing (REQ-5)
-- [ ] All tests in Step 7 pass; no test writes to this repo's `.along/` or `CHANGELOG.md`
-- [ ] Affected suites (Verification step 2), `along lint`, `along sanitize` pass
+- [x] ADR `typed-history-entries` recorded and `along decision sync` run before any source edit (REQ-6)
+- [x] `docs/topic--domain-model.md` section 5 shows the typed format, enum, default mapping and legacy rule
+- [x] `append_history_entry`, `along wrap --history-type`, `along history append --type` reject a missing/unknown type and an unknown issue with exit 2 (REQ-2)
+- [x] Legacy lines parse as `unknown` and are never rewritten by append or by closeout staging (REQ-3)
+- [x] `along history changelog` renders the block; text outside it is byte-identical; release regenerates it (REQ-4)
+- [x] `along history-sync --gaps` lists unrecorded commits and writes nothing (REQ-5)
+- [x] All tests in Step 7 pass; no test writes to this repo's `.along/` or `CHANGELOG.md`
+- [x] Affected suites (Verification step 2), `along lint`, `along sanitize` pass
 
 ## Decisions taken
 

@@ -156,7 +156,7 @@ class TestLifecycleWrap(unittest.TestCase):
 
         hist = textio.read_text(history_file)
         expected_line = (
-            f"{today} - fixture-sample-task - test-agent - Completed fixture work cleanly - "
+            f"{today} - fixture-sample-task - task - task--fixture-sample-task - test-agent - Completed fixture work cleanly - "
             f"[Session Log](./SESSIONS/{year}/{today}--fixture-sample-task.md)"
         )
         self.assertIn(expected_line, hist)

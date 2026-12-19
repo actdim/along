@@ -12,13 +12,14 @@ if __name__ == "__main__":
         "Run: python .along/scripts/test.py"
     )
 
+import argparse
 import os
 import re
 import sys
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from .. import entities, frontmatter, lifecycle, repo, session, textio
+from .. import entities, frontmatter, history, lifecycle, repo, session, textio
 from ..exceptions import CommandError, ValidationError
 from .common import flag_value, require_entity_name
 
@@ -913,17 +914,36 @@ def handle_status_command(repo_root: str, args: List[str]):
 
 def handle_history_command(repo_root: str, args: List[str]):
     if not args or args[0] in ("-h", "--help", "help"):
-        print("Usage: along history [append] <slug> [summary]")
-        print("  append <slug> [summary]   Append or update a formatted entry in .along/HISTORY.md")
+        print("Usage: along history <append|changelog> [options]")
+        print("  append <slug> [summary...] [--type <type>] [--agent <name>]  Append or update a typed entry in .along/HISTORY.md")
+        print("  changelog [--check]  Regenerate the ALONG-HISTORY block in CHANGELOG.md from typed HISTORY lines (--check: exit 1 if stale, write nothing)")
         return 0
 
     subcmd = args[0].lower()
     if subcmd == "append":
-        if len(args) < 2:
-            raise CommandError("Usage: along history append <slug> [summary]", exit_code=1)
-        slug = require_entity_name(args[1].lower(), "along history append <slug> [summary]")
-        summary = " ".join(args[2:]).strip() if len(args) > 2 else None
-        res = lifecycle.append_history_entry(repo_root, slug, summary=summary)
+        parser = argparse.ArgumentParser(prog="along history append", allow_abbrev=False)
+        parser.add_argument("slug")
+        parser.add_argument("summary", nargs="*")
+        parser.add_argument("--type", dest="type", default=None, choices=history.HISTORY_TYPES)
+        parser.add_argument("--agent", default=None)
+        parsed = parser.parse_intermixed_args(args[1:])
+        slug = require_entity_name(
+            parsed.slug.lower(),
+            "along history append <slug> [summary...] [--type <type>] [--agent <name>]",
+        )
+        summary = " ".join(parsed.summary).strip() or None
+        res = lifecycle.append_history_entry(
+            repo_root,
+            slug,
+            summary=summary,
+            agent=parsed.agent,
+            entry_type=parsed.type,
+        )
         return res if isinstance(res, int) else 0
+    elif subcmd == "changelog":
+        parser = argparse.ArgumentParser(prog="along history changelog", allow_abbrev=False)
+        parser.add_argument("--check", action="store_true")
+        parsed = parser.parse_args(args[1:])
+        return history.write_changelog(repo_root, check=parsed.check)
     else:
         raise CommandError(f"Unknown history subcommand '{subcmd}'. Run 'along history --help'.", exit_code=1)

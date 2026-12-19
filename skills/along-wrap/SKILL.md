@@ -35,6 +35,7 @@ along wrap <slug> -s superseded --no-decisions
 - `-n`, `--no-verify`: Skip pre-flight automated tests. Requires `--reason "..."` (or `--force-reason`); where user messages are recorded, the test gate must have failed in this session and the user must have replied after the failure. The bypass is logged.
 - `--no-commit`: Skip automatic git commit of attributed files and wrap metadata (by default, `along wrap` automatically commits). Use when keeping local experiment files without auto-committing them or preparing custom commits.
 - `-a`, `--agent "<name>"`: Explicit agent name (defaults to detected agent).
+- `--history-type <type>`: Explicit `.along/HISTORY.md` entry type (`feat|fix|debt|docs|protocol|gate|migration|release|task`). Defaults from issue type (`feat->feat`, `bug->fix`, `debt->debt`, `docs->docs`, `task->task`, `spike->task`).
 
 All checks (team steps, plan, tests, zero-byte audit, entity graph) run before the first write: a failed wrap leaves the tree unchanged. KB sync runs after the transaction commits and only warns on failure.
 
@@ -73,7 +74,7 @@ All checks (team steps, plan, tests, zero-byte audit, entity graph) run before t
      - Runs `along kb sync` to compile Knowledge Base links and index.
      - Refuses while a role-based blackboard has open steps or passed steps without `reviews/step-N.md`.
      - Writes the session log with the blackboard record, then purges `.along/.session/<slug>/` and the agent-session bindings to it.
-     - Appends formatted line to `.along/HISTORY.md` linking to the session log (always written; falls back to issue title if `--summary` is omitted; idempotent per slug).
+     - Appends a typed line (`date - slug - type - issue - runtime - summary - link`) to `.along/HISTORY.md` linking to the session log (always written; falls back to issue title if `--summary` is omitted; idempotent per slug; legacy untyped lines are never rewritten).
      - Protects all mutations with `alongkit.transaction.FileTransaction` (clean rollback on failure).
 
       - Automatically commits attributed files and wrap metadata to git using Conventional Commits, leaving the working tree clean (unless `--no-commit` is passed).

@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from alongkit import bootstrap
 bootstrap.ensure_deps()
 
-from alongkit import lifecycle, repo
+from alongkit import history, lifecycle, repo
 
 
 def main(argv=None) -> int:
@@ -67,6 +67,12 @@ def main(argv=None) -> int:
         "-a",
         default=None,
         help="Explicit agent name (defaults to runtime detected agent)",
+    )
+    parser.add_argument(
+        "--history-type",
+        default=None,
+        choices=history.HISTORY_TYPES,
+        help="HISTORY line type (default: from the issue type)",
     )
     # Were architectural decisions made? Wrap requires an explicit answer
     # [feat--wrap-session-log-from-blackboard].
@@ -133,6 +139,7 @@ def main(argv=None) -> int:
         keep_open=args.keep_open,
         phase=args.phase,
         allow_new_root=args.allow_new_root,
+        history_type=args.history_type,
     )
     if code == 0:
         # Not verifiable mechanically, so the engine only reminds (skills/along-wrap Phase A).

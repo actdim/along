@@ -4,7 +4,7 @@ slug: domain-model
 title: Domain Model & Entity Ecosystem
 type: domain-model
 created: 2026-08-30
-updated: 2026-09-22
+updated: 2026-12-19
 tags: [domain-model, entities, schemas, dag, metadata, issues, milestones, spikes, sessions]
 sources:
   - path: AGENTS.md
@@ -243,12 +243,20 @@ files:
 ---
 
 ### 5. Project History Chronicle (`.along/HISTORY.md`)
-Single-line append-only chronological log, one line per slug, written by `along wrap` (and `along history append` / `along session create`, which go through the same writer). It is the one-line record of a completion; the issue body stays in `ISSUES/done/` and the details in the session log:
+Single-line append-only chronological log, written by `along wrap` (and `along history append` / `along session create` / `along history-sync --synthesize`, which share the same typed format). It is the one-line record of a completion; the issue body stays in `ISSUES/done/` and the details in the session log.
+
+New lines use the typed 7-field format (slug remains in field 2 so slug matching and union merges continue to work):
 ```markdown
 # History
 
-2026-09-01 - skills-architecture-overhaul - antigravity - Rebuild Knowledge Base and 18-skill reference - [Session Log](./SESSIONS/2026/2026-09-01--skills-architecture-overhaul.md)
+2026-12-20 - history-typed-entries - feat - feat--history-typed-entries - claude-code - Typed HISTORY lines and CHANGELOG journal - [Session Log](./SESSIONS/2026/2026-12-20--history-typed-entries.md)
 ```
+- **Format**: `<YYYY-MM-DD> - <slug> - <type> - <issue-key> - <runtime> - <summary> - <link>`
+- **Type enum**: `feat | fix | debt | docs | protocol | gate | migration | release | task`.
+- **Issue key**: canonical key (`<issue-type>--<slug>`) of an existing issue. Writers reject a missing or unknown `type` and an unknown issue key.
+- **Default type from issue type**: `feat -> feat`, `bug -> fix`, `debt -> debt`, `docs -> docs`, `task -> task`, `spike -> task`. The values `protocol`, `gate`, `migration`, and `release` are only set explicitly via `--type` or `--history-type`.
+- **Legacy rule**: existing untyped lines (a date plus at least 5 ` - ` parts) are never rewritten by writers or closeout staging; parsers accept both formats and mark legacy lines `type: unknown` with `issue: None`.
+- **CHANGELOG journal block**: `along history changelog` (and releases via `along-version-bump`) maintains one generated block between `ALONG-HISTORY` HTML comment markers in `CHANGELOG.md`, built from typed lines grouped by milestone and type while counting legacy lines without rewriting text outside the block.
 
 ---
 

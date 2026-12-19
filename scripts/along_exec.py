@@ -149,7 +149,8 @@ Entity Management Commands:
   session wrap   <slug> (--decisions "ADR-a,ADR-b" | --no-decisions) [--status done|superseded] [--summary "Summary"] [--force-reason "..."] [--dry-run] [-n]
   session bindings  List agent-session bindings
   session gc     [--dry-run]  Remove stale or orphaned bindings
-  history append <slug> [summary]  Append or update a formatted entry in .along/HISTORY.md
+  history append <slug> [summary] [--type <type>]  Append or update a typed entry in .along/HISTORY.md
+  history changelog [--check]  Regenerate the journal block in CHANGELOG.md
   decision create <slug> --title "Title" --context "Why" --decision "What" --consequences "Tradeoffs"
   decision sync   Recompile .along/CONSTRAINTS.md projection from active ADRs
   scratch init   <slug> [--title "Title"] [--steps N] [--restart] [--mode direct]

@@ -19,7 +19,7 @@ import os
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
-from alongkit import entities, frontmatter, lifecycle, proc, repo, session, textio
+from alongkit import entities, frontmatter, history, lifecycle, proc, repo, session, textio
 from alongkit.exceptions import CommandError, ValidationError
 from alongkit.version import CURRENT_PROTOCOL_VERSION
 from .common import check_unknown_args, require_entity_name
@@ -296,8 +296,28 @@ def handle_session_command(repo_root: str, args: List[str]):
         # HISTORY.md: one line per slug, through the same writer as wrap
         # [debt--entity-model-slimming].
         if os.path.exists(os.path.join(repo_root, ".along", "HISTORY.md")):
-            lifecycle.append_history_entry(repo_root, slug, summary=summary, agent=agent, today=today,
-                                           session_log_path=target_file)
+            matched_issue = entities.find_issue_by_slug(repo_root, slug)
+            if not matched_issue:
+                for ref in issues:
+                    matched_issue = entities.find_issue_by_slug(repo_root, ref)
+                    if matched_issue:
+                        break
+            if matched_issue:
+                matched_key = entities.canonical_key(matched_issue["type"], matched_issue["slug"])
+                lifecycle.append_history_entry(
+                    repo_root,
+                    slug,
+                    summary=summary,
+                    agent=agent,
+                    today=today,
+                    session_log_path=target_file,
+                    issue_key=matched_key,
+                )
+            else:
+                print(
+                    f"[Notice] HISTORY line skipped: session '{slug}' names no existing issue "
+                    "(pass --issues <key>)."
+                )
         return 0
 
     elif subcmd == "wrap":
@@ -319,6 +339,12 @@ def handle_session_command(repo_root: str, args: List[str]):
         parser.add_argument("--no-commit", action="store_true", help="Skip automatic git commit on wrap")
         parser.add_argument("--keep-open", action="store_true", help="Keep issue in-progress after session wrap")
         parser.add_argument("--phase", default=None, help="Tick the specified phase checkbox in the issue body")
+        parser.add_argument(
+            "--history-type",
+            default=None,
+            choices=history.HISTORY_TYPES,
+            help="HISTORY line type (default: from the issue type)",
+        )
         parsed, extra = parser.parse_known_args(sub_args)
         check_unknown_args(extra, "along session wrap")
 
@@ -342,6 +368,7 @@ def handle_session_command(repo_root: str, args: List[str]):
             no_commit=parsed.no_commit,
             keep_open=parsed.keep_open,
             phase=parsed.phase,
+            history_type=parsed.history_type,
         )
         return code
 

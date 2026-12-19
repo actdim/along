@@ -14,12 +14,13 @@ Analyzes Git commits, tags, and PRs to synthesize missing `.along/` entities (`I
 ## Usage
 
 ```bash
-along history-sync [repo_root] [--check] [--synthesize] [--limit <N>]
+along history-sync [repo_root] [--check] [--gaps] [--synthesize] [--limit <N>]
 ```
 *(Or fallback: `python ~/.along/bin/along_exec.py history-sync` or `/along-history-sync`)*
 
 ### CLI Flags
 - `--check`: Inspect and report unmapped commits without modifying `.along/` files (default).
+- `--gaps`: Report commits that name no issue, or name a closed/unknown issue, and have no `HISTORY.md` line (report only; writes nothing; cannot be combined with `--synthesize`).
 - `--synthesize` / `--apply`: Retroactively generate missing done issues (`.along/ISSUES/done/`), session logs (`.along/SESSIONS/`), and update `HISTORY.md`.
 - `--limit <N>`: Maximum number of commits to scan (default: 100).
 - `--json`: Output report in structured JSON format.

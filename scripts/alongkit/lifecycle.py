@@ -31,7 +31,7 @@ import sys
 import tempfile
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
-from . import closeout, entities, frontmatter, gates, markdown, proc, repo, session, testruns, textio, transaction, typography, verify, worktree
+from . import closeout, entities, frontmatter, gates, history, markdown, proc, repo, session, testruns, textio, transaction, typography, verify, worktree
 
 LIFECYCLE_ACTIONS: tuple = ("build", "test", "dev", "debug")
 
@@ -1479,11 +1479,13 @@ def append_history_entry(
     session_log_path: Optional[str] = None,
     dest_file: Optional[str] = None,
     is_wrap: bool = False,
+    entry_type: Optional[str] = None,
+    issue_key: Optional[str] = None,
 ) -> int:
-    """Append or update a history entry in .along/HISTORY.md.
+    """Append or update a typed history entry in .along/HISTORY.md.
 
-    Guarantees idempotency per slug: if an entry for clean_slug already exists,
-    wrap preserves it while explicit CLI calls update it.
+    Guarantees idempotency per slug: legacy lines are never rewritten, while
+    typed lines are preserved on summary-less wrap and updated on explicit calls.
     """
     clean_type, clean_slug = entities.parse_key(slug)
     today = today or entities.today_iso()
@@ -1494,8 +1496,17 @@ def append_history_entry(
         print(f"[Error] HISTORY.md not found at {history_file}", file=sys.stderr)
         return 1
 
-    issue = issue or entities.find_issue_by_slug(repo_root, slug)
-    if not issue_content and issue and os.path.isfile(issue.get("file_path", "")):
+    lookup = issue_key or slug
+    issue = issue or entities.find_issue_by_slug(repo_root, lookup)
+    if not issue:
+        print(
+            f"[Error] A HISTORY entry needs an existing issue: '{lookup}' was not found "
+            f"(run 'along issue find {lookup}').",
+            file=sys.stderr,
+        )
+        return 2
+
+    if not issue_content and os.path.isfile(issue.get("file_path", "")):
         try:
             issue_content = textio.read_text(issue["file_path"])
         except OSError:
@@ -1512,34 +1523,56 @@ def append_history_entry(
     elif dest_file and os.path.isfile(dest_file):
         rel_done = repo.safe_relpath(dest_file, sdir).replace("\\", "/")
         link = f"[{issue.get('type', 'issue')}](./{rel_done})"
-    elif issue and os.path.isfile(issue.get("file_path", "")):
+    elif os.path.isfile(issue.get("file_path", "")):
         rel_path = repo.safe_relpath(issue["file_path"], sdir).replace("\\", "/")
         link = f"[{issue.get('type', 'issue')}](./{rel_path})"
     else:
         link = f"[Session Log](./SESSIONS/{year}/{today}--{clean_slug}.md)"
 
-    history_line = f"{today} - {clean_slug} - {effective_agent} - {effective_summary} - {link}\n"
+    key = entities.canonical_key(issue["type"], issue["slug"])
+    try:
+        htype = history.resolve_entry_type(issue.get("type"), entry_type)
+        rendered = history.render_line(today, clean_slug, htype, key, effective_agent, effective_summary, link)
+    except history.HistoryEntryError as exc:
+        print(f"[Error] {exc.message}", file=sys.stderr)
+        return 2
+    history_line = rendered + "\n"
 
     hist_raw = textio.read_text(history_file)
     lines = hist_raw.splitlines()
-    found_idx = -1
+    typed_idx = -1
+    legacy_hit = False
     for idx, l in enumerate(lines):
-        parts = l.strip().split(" - ")
-        if len(parts) >= 5 and parts[1].strip() == clean_slug:
-            found_idx = idx
-            break
+        parsed_entry = history.parse_line(l)
+        if parsed_entry and parsed_entry.slug == clean_slug:
+            if parsed_entry.typed:
+                if typed_idx == -1:
+                    typed_idx = idx
+            else:
+                legacy_hit = True
 
     if tx:
         tx.protect(history_file)
 
-    if found_idx != -1:
+    if typed_idx != -1:
         if is_wrap and not summary:
             print(f"-> Entry for '{clean_slug}' already exists in HISTORY.md; skipping duplicate append.")
             return 0
-        lines[found_idx] = history_line.rstrip("\n")
+        lines[typed_idx] = rendered
         new_content = "\n".join(lines).rstrip("\n") + "\n"
         textio.write_text(history_file, new_content, newline="\n")
         print(f"-> Updated history entry for '{clean_slug}' in {repo.safe_relpath(history_file, repo_root)}")
+        return 0
+
+    if legacy_hit:
+        if is_wrap and not summary:
+            print(f"-> Entry for '{clean_slug}' already exists in HISTORY.md; skipping duplicate append.")
+            return 0
+        if not hist_raw.endswith("\n"):
+            hist_raw += "\n"
+        hist_raw += history_line
+        textio.write_text(history_file, hist_raw, newline="\n")
+        print(f"-> Appended a typed history entry for '{clean_slug}'; the legacy line stays as written.")
         return 0
 
     if not hist_raw.endswith("\n"):
@@ -1728,6 +1761,7 @@ def execute_wrap(
     keep_open: bool = False,
     phase: Optional[str] = None,
     allow_new_root: bool = False,
+    history_type: Optional[str] = None,
 ) -> int:
     """Execute automated session and issue wrap-up.
 
@@ -1783,6 +1817,12 @@ def execute_wrap(
             file=sys.stderr,
         )
         return 1
+
+    try:
+        resolved_history_type = history.resolve_entry_type(issue.get("type"), history_type)
+    except history.HistoryEntryError as exc:
+        print(f"[Error] {exc.message}", file=sys.stderr)
+        return 2
 
     src_file = issue["file_path"]
     is_already_done = issue.get("done", False) or "done" in os.path.normpath(src_file).split(os.sep)
@@ -2066,9 +2106,9 @@ def execute_wrap(
             issue_raw = ""
         hist_sum, is_fb = resolve_history_summary(summary, issue, issue_raw, clean_slug, log_path=None)
         if summary:
-            print(f"   - Append entry to .along/HISTORY.md: {hist_sum}")
+            print(f"   - Append {resolved_history_type} entry to .along/HISTORY.md: {hist_sum}")
         else:
-            print(f"   - Append entry to .along/HISTORY.md (auto-generated from issue title): {hist_sum}")
+            print(f"   - Append {resolved_history_type} entry to .along/HISTORY.md (auto-generated from issue title): {hist_sum}")
         return 0
 
     # 4. Transactional execution
@@ -2175,6 +2215,7 @@ def execute_wrap(
                 session_log_path=log_path,
                 dest_file=dest_file,
                 is_wrap=True,
+                entry_type=resolved_history_type,
             )
 
         tx.commit()

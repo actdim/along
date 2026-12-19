@@ -5,7 +5,6 @@
 
 ## Backlog
 - [ ] `(debt)` [docker-config-and-env-file](ISSUES/debt--docker-config-and-env-file.md) - plan approved
-- [ ] `(feat)` [history-typed-entries](ISSUES/feat--history-typed-entries.md) - plan approved
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 - [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
 - [ ] `(task)` [gate-event-remeasure](ISSUES/task--gate-event-remeasure.md)
@@ -34,12 +33,13 @@
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
 - [ ] `(feat)` [doctor-detect-protocol-leak](ISSUES/feat--doctor-detect-protocol-leak.md)
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
-<!-- 44 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
+<!-- 43 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(feat)` [history-typed-entries](ISSUES/done/feat--history-typed-entries.md)
 - [x] `(debt)` [unified-repo-config-yaml](ISSUES/done/debt--unified-repo-config-yaml.md)
 - [x] `(debt)` [test-temp-dir-leak](ISSUES/done/debt--test-temp-dir-leak.md)
 - [x] `(debt)` [compose-style-env-references](ISSUES/done/debt--compose-style-env-references.md)
 - [x] `(bug)` [worktree-lifecycle-context-gaps](ISSUES/done/bug--worktree-lifecycle-context-gaps.md)
-- [x] `(bug)` [test-runs-pollute-global-diagnostics](ISSUES/done/bug--test-runs-pollute-global-diagnostics.md)
-<!-- 421 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 422 older completed issue(s) archived in .along/ISSUES/done/ -->
