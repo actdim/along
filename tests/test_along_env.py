@@ -138,6 +138,9 @@ class TestEnvConfigAndCompose(unittest.TestCase):
         self.assertEqual(runner.get("security_opt"), ["no-new-privileges:true"])
         self.assertEqual(runner.get("sysctls"), {"net.ipv6.conf.all.disable_ipv6": 1})
         self.assertEqual(runner["cap_add"], ["NET_ADMIN"])
+        self.assertEqual(runner["command"], ["sleep", "infinity"])
+        self.assertNotIn("tty", runner)
+        self.assertNotIn("stdin_open", runner)
         self.assertEqual(runner["env_file"], ["secrets.env"])
         self.assertIn("repo:/workspace", runner["volumes"])
         self.assertIn("claude_auth:/home/along/.claude", runner["volumes"])
@@ -629,9 +632,25 @@ class TestDockerAssetsIntegrity(unittest.TestCase):
         self.assertLess(userdel_idx, groupadd_idx, "userdel must precede groupadd -g 1000 along")
 
         self.assertIn("@anthropic-ai/claude-code", content)
-        self.assertIn("opencode-ai", content)
-        self.assertIn("actdim-along", content)
+        self.assertIn("@opencode/cli", content)
+        self.assertNotIn("opencode-ai", content)
+        self.assertIn("python-is-python3", content)
+        self.assertIn("node_${NODE_VERSION}", content)
+        self.assertNotIn("node_20.x", content)
+        self.assertIn("ALONG_CONTAINER=1", content)
+        self.assertIn("ALONG_ENGINE_DIR=/opt/along", content)
+        self.assertIn("install.sh --target=all", content)
+        self.assertNotIn("|| true", content)
         self.assertIn("VOLUME [\"/workspace\"", content)
+
+    def test_dockerignore_excludes_secrets_and_state(self):
+        """.dockerignore excludes VCS metadata, dependencies, env secrets, and session state."""
+        ignore_path = os.path.join(REPO_ROOT, ".dockerignore")
+        self.assertTrue(os.path.isfile(ignore_path), "Missing .dockerignore")
+        with open(ignore_path, "r", encoding="utf-8") as f:
+            entries = {line.strip() for line in f if line.strip() and not line.strip().startswith("#")}
+        for required in (".git/", ".env", "*.env", ".along/.session/", ".along/diagnostics/", "node_modules/"):
+            self.assertIn(required, entries, f"Missing .dockerignore entry: {required}")
 
     def test_init_firewall_contains_mandatory_allowlist(self):
         """init-firewall.sh declares iptables egress rules for required endpoints."""

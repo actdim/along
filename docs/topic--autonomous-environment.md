@@ -120,6 +120,9 @@ services:
       net.ipv6.conf.all.disable_ipv6: 1
     cap_add:
       - NET_ADMIN
+    command:
+      - sleep
+      - infinity
     env_file:
       - secrets.env
     environment:
@@ -149,8 +152,10 @@ The autonomous runtime container is built from a single unified `docker/Dockerfi
 - Base System: Ubuntu 24.04 LTS (Noble Numbat).
 - Non-Root User: Replaces default `ubuntu` UID/GID 1000 user (`userdel --remove ubuntu`) and provisions user `along` (UID 1000, GID 1000).
 - Privilege Separation: `sudo` is completely removed from the image and no sudoers files exist. The container entrypoint starts as root to initialize networking, then drops privileges permanently to UID 1000 via `setpriv --reuid=1000 --regid=1000 --init-groups --no-new-privs`.
-- Runtimes: Node.js 20 LTS, Python 3.12, Along Protocol toolchain, `ipset`.
-- Agent Tooling: Claude Code (`@anthropic-ai/claude-code`) and OpenCode (`opencode-ai`).
+- Runtimes: Node.js 22 LTS (build-time guard enforces `>= 22.15` for `codex-acp` `createZstdDecompress`), Python 3.12 with `python-is-python3` so legacy `python` commands keep resolving, `ruamel.yaml>=0.18` installed explicitly, Along Protocol toolchain, `ipset`.
+- Agent Tooling: Claude Code (`@anthropic-ai/claude-code`), OpenCode (`@opencode/cli`, default build arg `OPENCODE_VERSION=2.5.1` for V2 plugin compatibility `>= 2.3.2`), and preinstalled ACP adapters (`@agentclientprotocol/claude-agent-acp` `0.117.1`, `@agentclientprotocol/codex-acp` `2.14.0`) so ACP runs require no runtime `npx` download through the egress firewall.
+- Engine Layout & Environment Markers: `ALONG_CONTAINER=1` identifies the container image; `ALONG_ENGINE_DIR=/opt/along` places `bin/`, `rules/`, and `install-manifest.json` in a root-owned read-only tree (`/usr/local/bin/along` symlinks to `/opt/along/bin/along`, and `scripts/along` resolves symlinks portably), keeping mutable user state in `/home/along/.along`. `ALONG_HOOK_SCRIPT=/opt/along/bin/along_hook.py` is exported so JS/TS hook bridges resolve the engine script without copying `bin/` into `/home/along/.along`. `.dockerignore` excludes `.git/`, `node_modules/`, `.venv/`, build outputs, `.along/.session/`, `.along/diagnostics/`, `.along/worktrees/`, and all `.env` / `*.env` files from the Docker build context.
+- Detached Keep-Alive: `generate_compose_yaml()` emits `command: ["sleep", "infinity"]` for the `runner` service (without `tty` or `stdin_open`) so detached `along env up` stays running instead of exiting 0 on `CMD ["bash"]`; interactive `docker run -it` retains `CMD ["bash"]`.
 
 ---
 

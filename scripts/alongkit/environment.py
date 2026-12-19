@@ -353,6 +353,7 @@ def generate_compose_yaml(config: Dict[str, Any]) -> str:
             "net.ipv6.conf.all.disable_ipv6": 1,
         },
         "cap_add": ["NET_ADMIN"],
+        "command": ["sleep", "infinity"],
     }
     if gvisor:
         runner_service["runtime"] = "runsc"

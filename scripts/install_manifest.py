@@ -141,22 +141,22 @@ def main():
     log = sys.stderr if as_json else sys.stdout
 
     if command == "show":
-        manifest = install.read_manifest(resolved_homes.along)
+        manifest = install.read_manifest(resolved_homes.engine)
         if as_json:
             sys.stdout.write(json.dumps(manifest, indent=2) + "\n")
         if not manifest:
             log.write(f"   no install manifest at "
-                      f"{install.manifest_path(resolved_homes.along)}\n")
+                      f"{install.manifest_path(resolved_homes.engine)}\n")
             return 0
         log.write(f"   Along {manifest.get('version', '?')} installed "
                   f"{manifest.get('updated', '?')} for "
                   f"{', '.join(manifest.get('providers') or [])}\n")
         log.write(f"   {len(manifest.get('files') or {})} files, recorded in "
-                  f"{install.manifest_path(resolved_homes.along)}\n")
+                  f"{install.manifest_path(resolved_homes.engine)}\n")
         return 0
 
     if command == "uninstall":
-        report = install.uninstall(resolved_homes.along, dry_run=dry_run)
+        report = install.uninstall(resolved_homes.engine, dry_run=dry_run)
         verb = "would remove" if dry_run else "removed"
         log.write(f"   {verb} {len(report['removed'])} of {report['recorded']} "
                   f"recorded files\n")

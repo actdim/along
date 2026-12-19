@@ -478,6 +478,9 @@ def build_policy(repo_root: str, options: Optional[Dict[str, Any]] = None,
     if not is_along_repo:
         denied.append(canonical(os.path.join(home_dir, ".along", "bin")))
         denied.append(canonical(os.path.join(root, ".along", "bin")))
+        engine_dir = ((os.environ if env is None else env).get("ALONG_ENGINE_DIR") or "").strip()
+        if engine_dir:
+            denied.append(canonical(os.path.join(engine_dir, "bin")))
 
     cache_roots = package_cache_roots(home_dir, os.environ if env is None else env, workspace_root=root)
 

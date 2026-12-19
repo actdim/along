@@ -343,7 +343,8 @@ def resolve_installed_hook_script(
 
     - Local installs in the Along dev repository keep relative `"scripts/along_hook.py"`.
     - Global installs and local installs in consumer repositories resolve an existing
-      installed `along_hook.py`: `<ALONG_HOME or ~/.along>/bin/along_hook.py`, then
+      installed `along_hook.py`: `<ALONG_ENGINE_DIR>/bin/along_hook.py` (when set),
+      then `<ALONG_HOME or ~/.along>/bin/along_hook.py`, then
       `repo.resolve_tool_script("along_hook.py", ...)`.
     Returns None when no runnable script exists on disk.
     """
@@ -351,6 +352,12 @@ def resolve_installed_hook_script(
         dev_script = os.path.join(repo_root, "scripts", "along_hook.py")
         if os.path.isfile(dev_script):
             return "scripts/along_hook.py"
+
+    engine_dir = (os.environ.get("ALONG_ENGINE_DIR") or "").strip()
+    if engine_dir:
+        engine_hook = os.path.abspath(os.path.join(engine_dir, "bin", "along_hook.py"))
+        if os.path.isfile(engine_hook):
+            return engine_hook
 
     global_dir = service_config.resolve_global_dir() or repo.global_along_dir()
     if global_dir:
@@ -365,6 +372,11 @@ def resolve_installed_hook_script(
     if resolved and os.path.isfile(resolved):
         return resolved
     return None
+
+
+def _hook_python() -> str:
+    """Return the hook interpreter command for the current OS platform."""
+    return "python" if os.name == "nt" else "python3"
 
 
 def get_hook_command(
@@ -385,7 +397,7 @@ def get_hook_command(
         if script_path == "scripts/along_hook.py"
         else _format_hook_script_path(script_path)
     )
-    return f"python {formatted_path} --runtime {runtime} --event {event}"
+    return f"{_hook_python()} {formatted_path} --runtime {runtime} --event {event}"
 
 
 #: Runtimes whose global hooks are installed/refreshed automatically by installers and

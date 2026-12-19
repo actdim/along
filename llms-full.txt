@@ -1275,6 +1275,9 @@ services:
       net.ipv6.conf.all.disable_ipv6: 1
     cap_add:
       - NET_ADMIN
+    command:
+      - sleep
+      - infinity
     env_file:
       - secrets.env
     environment:
@@ -1304,8 +1307,10 @@ The autonomous runtime container is built from a single unified `docker/Dockerfi
 - Base System: Ubuntu 24.04 LTS (Noble Numbat).
 - Non-Root User: Replaces default `ubuntu` UID/GID 1000 user (`userdel --remove ubuntu`) and provisions user `along` (UID 1000, GID 1000).
 - Privilege Separation: `sudo` is completely removed from the image and no sudoers files exist. The container entrypoint starts as root to initialize networking, then drops privileges permanently to UID 1000 via `setpriv --reuid=1000 --regid=1000 --init-groups --no-new-privs`.
-- Runtimes: Node.js 20 LTS, Python 3.12, Along Protocol toolchain, `ipset`.
-- Agent Tooling: Claude Code (`@anthropic-ai/claude-code`) and OpenCode (`opencode-ai`).
+- Runtimes: Node.js 22 LTS (build-time guard enforces `>= 22.15` for `codex-acp` `createZstdDecompress`), Python 3.12 with `python-is-python3` so legacy `python` commands keep resolving, `ruamel.yaml>=0.18` installed explicitly, Along Protocol toolchain, `ipset`.
+- Agent Tooling: Claude Code (`@anthropic-ai/claude-code`), OpenCode (`@opencode/cli`, default build arg `OPENCODE_VERSION=2.5.1` for V2 plugin compatibility `>= 2.3.2`), and preinstalled ACP adapters (`@agentclientprotocol/claude-agent-acp` `0.117.1`, `@agentclientprotocol/codex-acp` `2.14.0`) so ACP runs require no runtime `npx` download through the egress firewall.
+- Engine Layout & Environment Markers: `ALONG_CONTAINER=1` identifies the container image; `ALONG_ENGINE_DIR=/opt/along` places `bin/`, `rules/`, and `install-manifest.json` in a root-owned read-only tree (`/usr/local/bin/along` symlinks to `/opt/along/bin/along`, and `scripts/along` resolves symlinks portably), keeping mutable user state in `/home/along/.along`. `ALONG_HOOK_SCRIPT=/opt/along/bin/along_hook.py` is exported so JS/TS hook bridges resolve the engine script without copying `bin/` into `/home/along/.along`. `.dockerignore` excludes `.git/`, `node_modules/`, `.venv/`, build outputs, `.along/.session/`, `.along/diagnostics/`, `.along/worktrees/`, and all `.env` / `*.env` files from the Docker build context.
+- Detached Keep-Alive: `generate_compose_yaml()` emits `command: ["sleep", "infinity"]` for the `runner` service (without `tty` or `stdin_open`) so detached `along env up` stays running instead of exiting 0 on `CMD ["bash"]`; interactive `docker run -it` retains `CMD ["bash"]`.
 
 ---
 
@@ -4518,6 +4523,8 @@ When an agent emits a tool call, the execution loop flows through the hook harne
    - The re-exec marker (`ALONGKIT_BOOTSTRAPPED`) guards one re-exec only: `ensure_deps()` clears it once the dependencies import, so an engine started from a bootstrapped process (an installer running `install_manifest.py` under a bare interpreter) still bootstraps itself instead of exiting `2`.
    - `~/.along/venv` carries the runtime dependencies only. The repository's own test hook (`.along/scripts/test.py`) first calls `bootstrap.ensure_project_env()`, which re-executes through `uv run --project <repo>` so the suite gets the `dev` group (the dashboard stack); without `uv`, tests that need that stack are skipped with a reason.
    - On Windows, global hook commands use forward slashes only (`python C:/Users/<user>/.along/bin/along_hook.py ...`). Claude Code runs hooks through Git Bash, which strips backslashes; Python then cannot open the script and exits `2`, blocking every tool. Re-running `along update --global` rewrites old entries in place.
+   - Hook interpreter selection (`_hook_python()` in `alongkit.hooks.config`): emitted command hooks use `python3` on POSIX hosts (where stock distributions such as Ubuntu 24.04 omit `python`) and `python` on Windows (where `python3.exe` can resolve to the Microsoft Store stub). Re-running `along hook install` or `along update` rewrites legacy `python .../along_hook.py` entries in place while preserving foreign hooks.
+   - Separate engine directory (`ALONG_ENGINE_DIR`): when set (for example `/opt/along` inside the autonomous container image), `alongkit.install` installs `bin/`, `rules/`, and `install-manifest.json` into `ALONG_ENGINE_DIR` while keeping mutable state under `ALONG_HOME`; `resolve_installed_hook_script()` checks `<ALONG_ENGINE_DIR>/bin/along_hook.py` first, `rules.get_global_rules_dir()` prefers `<ALONG_ENGINE_DIR>/rules`, and workspace containment denies writes under `<ALONG_ENGINE_DIR>/bin`. When unset, host installs keep engine and state together under `ALONG_HOME`.
 6. **Global Hook Centralization & Recursive Monorepo Purge**:
    - Since Along v3.9.2, runtime hooks are installed globally in user home configurations (`~/.gemini/config/hooks.json`, `~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.config/opencode/plugins/along-gates.js`, `~/.dsh/profiles/*/cordis.patch.yml`, `~/.pi/agent/extensions/along-gates.ts`), while global Cursor hooks (`~/.cursor/hooks.json`) stay opt-in (`along hook install --runtime cursor --global`).
    - In non-dev consumer repositories, `along init` follows the same global-first policy: it purges any stale or broken project-level Along hooks, ensures the default global hooks are installed (excluding opt-in Cursor global hooks), and reconciles commit attribution (`reconcile_attribution`), leaving zero project hook manifests pointing to `scripts/along_hook.py`. Only the Along dev repository (`repo.is_dev_repo`) runs local `along hook install --runtime all` during `along init`.

@@ -1,0 +1,13 @@
+.git/
+node_modules/
+.venv/
+**/__pycache__/
+.along/.session/
+.along/diagnostics/
+.along/worktrees/
+site/
+dist/
+.env
+*.env
+**/.env
+**/*.env

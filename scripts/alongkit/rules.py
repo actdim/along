@@ -115,6 +115,12 @@ def detect_required_rules(repo_root: str) -> Set[str]:
 
 
 def get_global_rules_dir() -> str:
+    # Prefer ALONG_ENGINE_DIR/rules when configured (e.g. read-only container engine).
+    engine_dir = (os.environ.get("ALONG_ENGINE_DIR") or "").strip()
+    if engine_dir:
+        engine_rules = os.path.join(engine_dir, "rules")
+        if os.path.exists(engine_rules):
+            return engine_rules
     # Use ~/.along/rules as the definitive source of rule packs
     user_home = os.path.expanduser("~")
     along_home = os.path.join(user_home, ".along", "rules")

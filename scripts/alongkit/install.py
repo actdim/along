@@ -91,6 +91,7 @@ class Homes:
 
     user: str
     along: str
+    engine: str
     claude: str
     codex: str
     opencode: str
@@ -102,9 +103,16 @@ class Homes:
     @classmethod
     def defaults(cls, user_home: Optional[str] = None, **overrides) -> "Homes":
         home = os.path.abspath(user_home or os.path.expanduser("~"))
+        along_val = (
+            os.path.abspath(overrides["along"])
+            if overrides.get("along")
+            else (os.environ.get("ALONG_HOME") or os.path.join(home, ".along"))
+        )
+        engine_env = (os.environ.get("ALONG_ENGINE_DIR") or "").strip()
         values = {
             "user": home,
-            "along": os.environ.get("ALONG_HOME") or os.path.join(home, ".along"),
+            "along": along_val,
+            "engine": os.path.abspath(engine_env) if engine_env else along_val,
             "claude": os.path.join(home, ".claude"),
             "codex": os.path.join(home, ".codex"),
             "opencode": os.path.join(home, ".config", "opencode"),
@@ -123,7 +131,7 @@ class Homes:
 
     @property
     def bin(self) -> str:
-        return os.path.join(self.along, "bin")
+        return os.path.join(self.engine, "bin")
 
 
 # ---------------------------------------------------------------------------
@@ -516,7 +524,7 @@ def planned_files(source_root: str, homes: Homes,
     rules_dir = os.path.join(source_root, "rules")
     skills = source_skills(source_root)
     
-    plan.update(_copy_pairs(rules_dir, os.path.join(homes.along, "rules")))
+    plan.update(_copy_pairs(rules_dir, os.path.join(homes.engine, "rules")))
 
     for provider in providers:
         if provider in FOLDER_PROVIDERS:
@@ -550,7 +558,7 @@ def owned_roots(homes: Homes, providers: Sequence[str]) -> List[str]:
     Codex file is stale, and deleting them would uninstall a provider the user never
     mentioned.
     """
-    roots = [homes.bin, os.path.join(homes.along, "rules")]
+    roots = [homes.bin, os.path.join(homes.engine, "rules")]
     for provider in providers:
         if provider in FOLDER_PROVIDERS:
             home = homes.provider_home(provider)
@@ -697,7 +705,7 @@ def sync_manifest(source_root: str, homes: Homes, providers: Sequence[str],
     unnecessary, and therefore what keeps a user's own files in `~/.claude/rules/`
     alive across an install.
     """
-    previous = read_manifest(homes.along)
+    previous = read_manifest(homes.engine)
     previous_files: Dict[str, str] = dict(previous.get("files") or {})
     plan = planned_files(source_root, homes, providers)
     roots = owned_roots(homes, providers)
@@ -745,15 +753,16 @@ def sync_manifest(source_root: str, homes: Homes, providers: Sequence[str],
         "source": path_key(source_root),
         "providers": list(providers),
         "homes": {"along": path_key(homes.along),
+                  "engine": path_key(homes.engine),
                   **{name: path_key(homes.provider_home(name)) for name in PROVIDERS}},
         "files": dict(sorted({**kept, **present}.items())),
     }
     manifest = ""
     if not dry_run:
-        manifest = write_manifest(homes.along, payload)
+        manifest = write_manifest(homes.engine, payload)
 
     return {
-        "manifest": manifest or manifest_path(homes.along),
+        "manifest": manifest or manifest_path(homes.engine),
         "version": version_string,
         "providers": list(providers),
         "installed": len(present),

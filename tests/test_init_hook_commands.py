@@ -41,7 +41,7 @@ from alongkit.hooks import (
     install_dsh_hooks,
     resolve_installed_hook_script,
 )
-from alongkit.hooks.config import hook_entry_commands
+from alongkit.hooks.config import _hook_python, get_hook_command, hook_entry_commands
 
 _INIT_SCRIPT = os.path.join(SCRIPTS_DIR, "along_init.py")
 _HOOK_SCRIPT = os.path.join(SCRIPTS_DIR, "along_hook.py")
@@ -291,8 +291,93 @@ class TestInitAndHookCommands(unittest.TestCase):
             self.assertEqual(status, "installed", msg)
             data = json.loads(textio.read_text(os.path.join(dev_sim, ".claude", "settings.json")))
             cmd = data["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
-            self.assertEqual(cmd, "python scripts/along_hook.py --runtime claude --event UserPromptSubmit")
+            self.assertEqual(cmd, f"{_hook_python()} scripts/along_hook.py --runtime claude --event UserPromptSubmit")
             self.assertEqual(audit_hook_command_paths(dev_sim), [])
+
+    def _make_dev_sim(self, name: str = "dev-sim-interp") -> str:
+        dev_sim = os.path.join(self.base, name)
+        os.makedirs(os.path.join(dev_sim, "skills", "along-init"), exist_ok=True)
+        os.makedirs(os.path.join(dev_sim, "skills", "along-version-bump"), exist_ok=True)
+        os.makedirs(os.path.join(dev_sim, "scripts"), exist_ok=True)
+        textio.write_text(os.path.join(dev_sim, "skills", "along-init", "SKILL.md"), "---\nname: along-init\n---\n")
+        textio.write_text(os.path.join(dev_sim, "skills", "along-version-bump", "SKILL.md"), "---\nname: along-version-bump\n---\n")
+        shutil.copy2(_HOOK_SCRIPT, os.path.join(dev_sim, "scripts", "along_hook.py"))
+        return dev_sim
+
+    def test_hook_command_uses_python3_on_posix(self) -> None:
+        dev_sim = self._make_dev_sim("dev-sim-posix")
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                mock.patch("alongkit.hooks.config._hook_python", return_value="python3"):
+            cmd = get_hook_command("claude", "PreToolUse", repo_root=dev_sim)
+            self.assertTrue(cmd.startswith("python3 "), f"Expected python3 prefix, got: {cmd}")
+
+    def test_hook_command_uses_python_on_windows(self) -> None:
+        dev_sim = self._make_dev_sim("dev-sim-win")
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                mock.patch("alongkit.hooks.config._hook_python", return_value="python"):
+            cmd = get_hook_command("claude", "PreToolUse", repo_root=dev_sim)
+            self.assertTrue(cmd.startswith("python "), f"Expected python prefix, got: {cmd}")
+            self.assertFalse(cmd.startswith("python3"), f"Did not expect python3 prefix, got: {cmd}")
+
+    def test_reinstall_rewrites_legacy_python_hook_on_posix(self) -> None:
+        installed_hook = _ihc_seed_installed_along_hook(self.along_home)
+        claude_dir = os.path.join(self.home, ".claude")
+        codex_dir = os.path.join(self.home, ".codex")
+        os.makedirs(claude_dir, exist_ok=True)
+        os.makedirs(codex_dir, exist_ok=True)
+        claude_settings = os.path.join(claude_dir, "settings.json")
+        codex_hooks = os.path.join(codex_dir, "hooks.json")
+        foreign_cmd = "echo foreign-hook-preserved"
+
+        textio.write_text(
+            claude_settings,
+            json.dumps({
+                "hooks": {
+                    "PreToolUse": [
+                        {"matcher": "Edit", "hooks": [{"type": "command", "command": f"python {installed_hook} --runtime claude --event PreToolUse"}]},
+                        {"hooks": [{"type": "command", "command": foreign_cmd}]},
+                    ]
+                }
+            }, indent=2) + "\n",
+        )
+        textio.write_text(
+            codex_hooks,
+            json.dumps({
+                "hooks": {
+                    "PreToolUse": [
+                        {"matcher": "Bash", "hooks": [{"type": "command", "command": f"python {installed_hook} --runtime codex --event PreToolUse"}]},
+                        {"hooks": [{"type": "command", "command": foreign_cmd}]},
+                    ]
+                }
+            }, indent=2) + "\n",
+        )
+
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                mock.patch("alongkit.hooks.config._hook_python", return_value="python3"):
+            st_c1, msg_c1 = install_claude_hooks(is_global=True, target_home=claude_dir)
+            st_x1, msg_x1 = install_codex_hooks(is_global=True, target_home=codex_dir)
+            self.assertEqual(st_c1, "installed", msg_c1)
+            self.assertEqual(st_x1, "installed", msg_x1)
+
+            claude_bytes_1 = open(claude_settings, "rb").read()
+            codex_bytes_1 = open(codex_hooks, "rb").read()
+
+            for label, mpath in (("claude", claude_settings), ("codex", codex_hooks)):
+                cmds = _ihc_collect_manifest_commands(mpath)
+                self.assertIn(foreign_cmd, cmds, f"{label} lost foreign hook")
+                along_cmds = [c for c in cmds if "along_hook.py" in c]
+                self.assertTrue(along_cmds, f"{label} has no Along commands")
+                for c in along_cmds:
+                    self.assertTrue(c.startswith("python3 "), f"{label} command not python3: {c}")
+                    self.assertFalse(c.startswith("python "), f"{label} command still uses python: {c}")
+
+            # Second run must be byte-identical and report present
+            st_c2, msg_c2 = install_claude_hooks(is_global=True, target_home=claude_dir)
+            st_x2, msg_x2 = install_codex_hooks(is_global=True, target_home=codex_dir)
+            self.assertEqual(st_c2, "present", msg_c2)
+            self.assertEqual(st_x2, "present", msg_x2)
+            self.assertEqual(open(claude_settings, "rb").read(), claude_bytes_1)
+            self.assertEqual(open(codex_hooks, "rb").read(), codex_bytes_1)
 
     def test_doctor_fails_on_broken_project_and_global_hook_commands(self) -> None:
         repo_dir = self._make_consumer_git_repo("broken-doctor")

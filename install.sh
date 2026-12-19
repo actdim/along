@@ -25,6 +25,7 @@ UNINSTALL=0
 REGISTER_MCP=0
 INCLUDE_UNVERIFIED_MCP=0
 ALONG_HOME="${ALONG_HOME:-$HOME/.along}"
+ALONG_ENGINE_DIR="${ALONG_ENGINE_DIR:-}"
 CLAUDE_HOME="${CLAUDE_HOME:-$HOME/.claude}"
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 OPENCODE_HOME="${OPENCODE_HOME:-$HOME/.config/opencode}"
@@ -59,6 +60,7 @@ for arg in "$@"; do
     case "$_prev_flag" in
       --target)           TARGET="$arg" ;;
       --along-home)       ALONG_HOME="$arg" ;;
+      --engine-dir)       ALONG_ENGINE_DIR="$arg" ;;
       --claude-home)      CLAUDE_HOME="$arg" ;;
       --codex-home)       CODEX_HOME="$arg" ;;
       --opencode-home)    OPENCODE_HOME="$arg" ;;
@@ -83,6 +85,8 @@ for arg in "$@"; do
     --no-path-update)     NO_PATH_UPDATE=1 ;;
     --along-home=*)       ALONG_HOME="${arg#*=}" ;;
     --along-home)         _prev_flag="--along-home" ;;
+    --engine-dir=*)       ALONG_ENGINE_DIR="${arg#*=}" ;;
+    --engine-dir)         _prev_flag="--engine-dir" ;;
     --claude-home=*)      CLAUDE_HOME="${arg#*=}" ;;
     --claude-home)        _prev_flag="--claude-home" ;;
     --codex-home=*)       CODEX_HOME="${arg#*=}" ;;
@@ -177,6 +181,9 @@ done
 # Passed to both engines so a run never has to guess where a provider was installed,
 # and so a test can point the whole installer at a throwaway directory. A plain array,
 # not `mapfile`: macOS still ships bash 3.2, which has no `mapfile`.
+if [ -n "$ALONG_ENGINE_DIR" ]; then
+  export ALONG_ENGINE_DIR
+fi
 HOME_ARGS=(
   --user-home "$(dirname "$CLAUDE_HOME")"
   --along-home "$ALONG_HOME"
@@ -260,7 +267,7 @@ install_skillfolders() {  # $1 = tool home dir; installs SKILL.md folders verbat
 install_rulefolders() {
   local rules_src="$SCRIPT_DIR/rules"
   [ -d "$rules_src" ] || return 0
-  local dst="$ALONG_HOME/rules"
+  local dst="${ALONG_ENGINE_DIR:-$ALONG_HOME}/rules"
   mkdir -p "$dst"
   # Copied over, not replaced
   cp -r "$rules_src"/. "$dst/"
@@ -270,6 +277,9 @@ install_rulefolders() {
 install_along_scripts() {
   local along_home="$ALONG_HOME"
   local along_bin="$along_home/bin"
+  if [ -n "$ALONG_ENGINE_DIR" ]; then
+    along_bin="$ALONG_ENGINE_DIR/bin"
+  fi
   mkdir -p "$along_bin"
   local scripts_src="$SCRIPT_DIR/scripts"
   if [ -d "$scripts_src" ]; then
