@@ -179,6 +179,42 @@ class TestDockerScriptsStructural(unittest.TestCase):
         self.assertNotEqual(reject_idx, -1)
         self.assertLess(port_rule_idx, reject_idx)
 
+    def test_dockerfile_has_no_login_volumes(self):
+        """Dockerfile, along-runner.service, and entrypoint.sh follow unified config.yaml/.env layout."""
+        df_path = os.path.join(REPO_ROOT, "docker", "Dockerfile")
+        with open(df_path, "rb") as fh:
+            df_raw = fh.read()
+        self.assertNotIn(b"\r\n", df_raw, "docker/Dockerfile must use LF line endings")
+        df_text = df_raw.decode("utf-8")
+
+        vol_lines = [ln.strip() for ln in df_text.splitlines() if ln.strip().startswith("VOLUME ")]
+        self.assertEqual(
+            vol_lines,
+            ['VOLUME ["/workspace", "/home/along/.along", "/home/along/.cache"]'],
+        )
+        self.assertIn("ALONG_ENGINE_DIR=/opt/along", df_text)
+        bad_engine_lines = [
+            ln.strip() for ln in df_text.splitlines()
+            if "/home/along/.along/bin" in ln and "test ! -e /home/along/.along/bin" not in ln
+        ]
+        self.assertEqual(bad_engine_lines, [])
+
+        unit_path = os.path.join(REPO_ROOT, "docker", "along-runner.service")
+        with open(unit_path, "rb") as fh:
+            unit_raw = fh.read()
+        self.assertNotIn(b"\r\n", unit_raw, "docker/along-runner.service must use LF line endings")
+        unit_text = unit_raw.decode("utf-8")
+        self.assertIn("EnvironmentFile=-/home/along/.along/.env", unit_text)
+        self.assertNotIn("runner.env", unit_text)
+
+        entry_path = os.path.join(REPO_ROOT, "docker", "entrypoint.sh")
+        with open(entry_path, "rb") as fh:
+            entry_raw = fh.read()
+        self.assertNotIn(b"\r\n", entry_raw, "docker/entrypoint.sh must use LF line endings")
+        entry_text = entry_raw.decode("utf-8")
+        self.assertIn("No host config at", entry_text)
+        self.assertIn("continuing with defaults", entry_text)
+
 
 @unittest.skipUnless(_real_bash(), "A functional bash shell is required for harness tests")
 class TestDockerScriptsHarness(unittest.TestCase):

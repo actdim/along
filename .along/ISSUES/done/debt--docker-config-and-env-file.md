@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: docker-config-and-env-file
 type: debt
-status: open
+status: done
+completed: 2026-12-20
 priority: high
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-20
 agent: claude-code
 tags: [docker, config, secrets, vps, environment]
 blocked_by: [debt--unified-repo-config-yaml, feat--repo-test-along-home, bug--linux-container-acp-hook-gaps]
@@ -51,8 +52,8 @@ Target layout, identical for tests, `along env` and VPS:
 - REQ-6: Docs (`topic--autonomous-environment`, `topic--vps-service-and-access`) MUST describe the one layout; the `.env.example` template lists variable names only.
 
 ## Acceptance Criteria
-- [ ] `along env up` on a fresh name creates only `config.yaml`, `.env` (from template, mode 600) and `compose.yaml`.
-- [ ] An environment with `env.yaml` + `secrets.env` is migrated once; a rerun changes nothing.
-- [ ] Generated compose: config ro-mount, `env_file: [.env]`, state volume, no login volumes (test).
-- [ ] Opt-in Docker test runs the image with `tests/along-home/config.yaml` mounted and `--env-file tests/along-home/.env`.
-- [ ] Automated tests passing
+- [x] `along env up` on a fresh name creates only `config.yaml`, `.env` (from template, mode 600) and `compose.yaml`.
+- [x] An environment with `env.yaml` + `secrets.env` is migrated once; a rerun changes nothing.
+- [x] Generated compose: config ro-mount, `env_file: [.env]`, state volume, no login volumes (test).
+- [x] Opt-in Docker test runs the image with `tests/along-home/config.yaml` mounted and `--env-file tests/along-home/.env`.
+- [x] Automated tests passing

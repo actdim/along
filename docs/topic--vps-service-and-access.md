@@ -6,7 +6,7 @@ type: topic
 category: architecture
 status: active
 created: 2026-12-08
-updated: 2026-12-08
+updated: 2026-12-20
 tags: [architecture, daemon, dashboard, security, telegram, vps, windows, linux]
 ---
 
@@ -140,7 +140,7 @@ Register `along.example.com` with `@BotFather` (`/setdomain`) if you want one-cl
 
 ### Linux (`systemd` Unit)
 
-Ensure permissions on `~/.along/config.yaml` and `~/.along/.env` are `0600`. Install a user or system unit:
+Ensure permissions on `~/.along/config.yaml` and `~/.along/.env` are `0600`. The shipped bare-VPS unit `docker/along-runner.service` follows the same single host pair (`EnvironmentFile=-/home/along/.along/.env`; no separate `/etc/along/runner.env`). For containerized deployments using the identical `config.yaml` + `.env` layout (including the container level -> source table), see [Autonomous Environment Architecture & Docker Isolation](./topic--autonomous-environment.md). Install a user or system unit:
 
 ```ini
 [Unit]

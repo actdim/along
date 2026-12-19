@@ -9,7 +9,6 @@
 - [ ] `(task)` [release-v5-0-cut](ISSUES/task--release-v5-0-cut.md) - plan approved
 - [ ] `(docs)` [changelog-backfill-v5-0](ISSUES/docs--changelog-backfill-v5-0.md) - plan approved
 - [ ] `(debt)` [done-issue-acceptance-criteria-backfill](ISSUES/debt--done-issue-acceptance-criteria-backfill.md) - plan approved
-- [ ] `(debt)` [docker-config-and-env-file](ISSUES/debt--docker-config-and-env-file.md) - plan approved
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 - [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
 - [ ] `(task)` [gate-event-remeasure](ISSUES/task--gate-event-remeasure.md)
@@ -34,12 +33,13 @@
 - [ ] `(feat)` [doctor-detect-protocol-leak](ISSUES/feat--doctor-detect-protocol-leak.md)
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
-<!-- 43 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
+<!-- 42 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(debt)` [docker-config-and-env-file](ISSUES/done/debt--docker-config-and-env-file.md)
 - [x] `(bug)` [linux-container-acp-hook-gaps](ISSUES/done/bug--linux-container-acp-hook-gaps.md)
 - [x] `(feat)` [repo-test-along-home](ISSUES/done/feat--repo-test-along-home.md)
 - [x] `(feat)` [history-typed-entries](ISSUES/done/feat--history-typed-entries.md)
 - [x] `(debt)` [unified-repo-config-yaml](ISSUES/done/debt--unified-repo-config-yaml.md)
-- [x] `(debt)` [test-temp-dir-leak](ISSUES/done/debt--test-temp-dir-leak.md)
-<!-- 427 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 428 older completed issue(s) archived in .along/ISSUES/done/ -->

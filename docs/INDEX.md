@@ -4,7 +4,7 @@ slug: INDEX
 title: ActDim Along - Knowledge Base Topic Index
 type: index
 created: 2026-09-10
-updated: 2026-12-15
+updated: 2026-12-20
 tags: [index, kb, topics, map]
 ---
 
@@ -99,6 +99,7 @@ flowchart TD
     T_TROUBLESHOOTING -.->|references| T_SETUP_AND_WORKFLOW
     T_TROUBLESHOOTING -.->|references| T_CLI_REFERENCE
     T_TROUBLESHOOTING -.->|references| T_RUNTIME_HOOKS_AND_GATES
+    T_VPS_SERVICE_AND_ACCESS -.->|references| T_AUTONOMOUS_ENVIRONMENT
 ```
 
 ---

@@ -143,7 +143,7 @@ def handle_env_command(repo_root: str, args: List[str]):
             print(f"  Branch:      {res.get('branch', '') or '(none)'}")
             runtimes = ", ".join(res.get("runtimes", []))
             print(f"  Runtimes:    {runtimes or 'default'}")
-            print(f"  Secrets:     {'present' if res.get('has_secrets') else 'missing'}")
+            print(f"  Dotenv:      {'present' if res.get('has_dotenv') else 'missing'}")
             print(f"  Compose:     {'present' if res.get('has_compose') else 'missing'}")
             print(f"  gVisor:      {'enabled' if res.get('gvisor') else 'disabled'}")
         else:

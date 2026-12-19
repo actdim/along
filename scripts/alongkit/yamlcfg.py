@@ -44,6 +44,22 @@ LEGACY_REPO_FILES: Tuple[str, ...] = (
     ".along/config.yml",
 )
 
+#: Legacy `along env` filenames migrated into `config.yaml` and `.env`.
+LEGACY_ENV_YAML_NAME: str = "env.yaml"
+LEGACY_SECRETS_ENV_NAME: str = "secrets.env"
+ENV_CONFIG_NAME: str = "config.yaml"
+ENV_DOTENV_NAME: str = ".env"
+_ENV_SECTION_KEYS: Tuple[str, ...] = (
+    "name",
+    "repo",
+    "branch",
+    "runtimes",
+    "egress_allowlist",
+    "extra_hosts",
+    "image",
+    "gvisor",
+)
+
 #: Module flag flipped to True only when `ruamel.yaml` is actually imported.
 _yaml_imported: bool = False
 
@@ -626,6 +642,133 @@ def migrate_legacy_files(
     )
 
 
+def has_legacy_env_files(env_dir: str) -> bool:
+    """Return True when `env_dir` still contains legacy `env.yaml` or `secrets.env`."""
+    return (
+        os.path.isfile(os.path.join(env_dir, LEGACY_ENV_YAML_NAME))
+        or os.path.isfile(os.path.join(env_dir, LEGACY_SECRETS_ENV_NAME))
+    )
+
+
+def migrate_env_dir(
+    env_dir: str,
+    *,
+    backup_root: Optional[str] = None,
+    now: Optional[datetime] = None,
+) -> bool:
+    """Migrate a legacy `along env` directory (`env.yaml` + `secrets.env`) to `config.yaml` + `.env`.
+
+    Backs up originals to `<backup_root>/<UTC>/envs/<name>/` (defaulting `backup_root` to
+    `<ALONG_HOME>/.migration-backup`), merges into an existing `config.yaml` preserving comments,
+    renames `secrets.env` to `.env` (mode 600 on POSIX), and removes the legacy files.
+    Returns True when anything changed, False when the directory is already migrated.
+    """
+    env_yaml_path = os.path.join(env_dir, LEGACY_ENV_YAML_NAME)
+    secrets_path = os.path.join(env_dir, LEGACY_SECRETS_ENV_NAME)
+    has_env_yaml = os.path.isfile(env_yaml_path)
+    has_secrets_env = os.path.isfile(secrets_path)
+    if not has_env_yaml and not has_secrets_env:
+        return False
+
+    env_name = os.path.basename(os.path.normpath(os.path.abspath(env_dir)))
+    raw_blobs: List[Tuple[str, bytes]] = []
+    legacy_data: Dict[str, Any] = {}
+    if has_env_yaml:
+        env_bytes, legacy_data = _parse_legacy_file(env_yaml_path, label="environment config")
+        raw_blobs.append((LEGACY_ENV_YAML_NAME, env_bytes))
+
+    secrets_bytes = b""
+    if has_secrets_env:
+        with open(secrets_path, "rb") as handle:
+            secrets_bytes = handle.read()
+        raw_blobs.append((LEGACY_SECRETS_ENV_NAME, secrets_bytes))
+
+    if backup_root is None:
+        from . import service_config
+
+        global_dir = service_config.resolve_global_dir() or os.path.join(os.path.expanduser("~"), ".along")
+        base_backup = os.path.join(global_dir, ".migration-backup")
+    else:
+        base_backup = backup_root
+
+    ts = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup_dir = os.path.join(base_backup, ts, "envs", env_name)
+    for rel_name, blob in raw_blobs:
+        write_bytes_atomic(os.path.join(backup_dir, rel_name), blob)
+
+    config_path = os.path.join(env_dir, ENV_CONFIG_NAME)
+    if has_env_yaml:
+        ruamel_yaml = _require_yaml()
+        raw_chat_id = legacy_data.get("telegram_chat_id")
+        chat_id_str = "" if raw_chat_id is None else str(raw_chat_id)
+
+        def _mutate_env_config(doc: Any) -> None:
+            if "version" not in doc:
+                if hasattr(doc, "insert"):
+                    doc.insert(0, "version", 1)
+                else:
+                    doc["version"] = 1
+            env_sec = doc.get("environment")
+            if not isinstance(env_sec, Mapping):
+                env_sec = ruamel_yaml.comments.CommentedMap()
+                doc["environment"] = env_sec
+            if hasattr(env_sec, "fa"):
+                env_sec.fa.set_block_style()
+            for key in _ENV_SECTION_KEYS:
+                if key in legacy_data and key not in env_sec:
+                    env_sec[key] = copy.deepcopy(legacy_data[key])
+            if "name" not in env_sec:
+                env_sec["name"] = env_name
+
+            if chat_id_str:
+                fb = doc.get("feedback")
+                if not isinstance(fb, Mapping):
+                    fb = ruamel_yaml.comments.CommentedMap()
+                    doc["feedback"] = fb
+                if hasattr(fb, "fa"):
+                    fb.fa.set_block_style()
+                transports = fb.get("transports")
+                if not isinstance(transports, Mapping):
+                    transports = ruamel_yaml.comments.CommentedMap()
+                    fb["transports"] = transports
+                if hasattr(transports, "fa"):
+                    transports.fa.set_block_style()
+                tg = transports.get("telegram")
+                if not isinstance(tg, Mapping):
+                    tg = ruamel_yaml.comments.CommentedMap()
+                    transports["telegram"] = tg
+                if hasattr(tg, "fa"):
+                    tg.fa.set_block_style()
+                existing_chat_id = tg.get("chat_id")
+                if existing_chat_id in (None, ""):
+                    tg["chat_id"] = chat_id_str
+
+        edit_yaml_config(config_path, _mutate_env_config, label="environment config")
+
+    dotenv_path = os.path.join(env_dir, ENV_DOTENV_NAME)
+    if has_secrets_env:
+        if not os.path.exists(dotenv_path):
+            write_bytes_atomic(dotenv_path, secrets_bytes)
+        else:
+            existing_vars = envcfg.parse_env_file(dotenv_path)
+            legacy_vars = envcfg.parse_env_file(secrets_path)
+            missing_pairs = [(k, v) for k, v in legacy_vars.items() if k not in existing_vars]
+            if missing_pairs:
+                append_dotenv_pairs(dotenv_path, missing_pairs)
+        if os.name != "nt":
+            try:
+                os.chmod(dotenv_path, 0o600)
+            except OSError:
+                pass
+
+    if has_env_yaml:
+        os.unlink(env_yaml_path)
+    if has_secrets_env:
+        os.unlink(secrets_path)
+    clear_cache()
+    return True
+
+
 def _is_git_worktree(repo_root: str) -> bool:
     res = proc.git(["rev-parse", "--is-inside-work-tree"], cwd=repo_root)
     return res.ok and (res.stdout or "").strip().lower() == "true"
@@ -695,8 +838,10 @@ __all__ = [
     "fallback_env_name",
     "find_legacy_repo_files",
     "format_dotenv_assignment",
+    "has_legacy_env_files",
     "is_secret_key",
     "load_example_template",
+    "migrate_env_dir",
     "migrate_legacy_files",
     "parse_yaml_cached",
     "preferred_env_name",

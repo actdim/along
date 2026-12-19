@@ -42,6 +42,7 @@ ALLOWED_TOP_LEVEL_KEYS: frozenset[str] = frozenset({
     "repos",
     "legacy",
     "inference",
+    "environment",
 })
 VALIDATED_TOP_LEVEL_KEYS: frozenset[str] = ALLOWED_TOP_LEVEL_KEYS
 
@@ -167,6 +168,7 @@ _MAPPING_SECTIONS: Tuple[str, ...] = (
     "repos",
     "legacy",
     "inference",
+    "environment",
 )
 
 
@@ -541,6 +543,26 @@ def _validate_inference(val: Any, errors: List[str]) -> None:
             )
 
 
+def _validate_environment(val: Any, errors: List[str]) -> None:
+    if val is None:
+        return
+    if not isinstance(val, Mapping):
+        errors.append("environment must be a mapping.")
+        return
+    for skey in ("name", "repo", "branch", "image"):
+        if skey in val and val[skey] is not None and not isinstance(val[skey], str):
+            errors.append(f"environment.{skey} must be a string.")
+    for lkey in ("runtimes", "egress_allowlist", "extra_hosts"):
+        if lkey in val and val[lkey] is not None:
+            seq = val[lkey]
+            if not isinstance(seq, Sequence) or isinstance(seq, (str, bytes)):
+                errors.append(f"environment.{lkey} must be a list of strings.")
+            elif not all(isinstance(item, str) for item in seq):
+                errors.append(f"environment.{lkey} must contain only strings.")
+    if "gvisor" in val and val["gvisor"] is not None and not isinstance(val["gvisor"], bool):
+        errors.append("environment.gvisor must be a boolean.")
+
+
 def _validate_mapping_section(val: Any, name: str, errors: List[str]) -> None:
     if val is not None and not isinstance(val, Mapping):
         errors.append(f"{name} must be a mapping.")
@@ -566,6 +588,7 @@ def validate_host_config(raw: Any) -> List[str]:
     _validate_repos(raw.get("repos"), errors)
     _validate_mapping_section(raw.get("legacy"), "legacy", errors)
     _validate_inference(raw.get("inference"), errors)
+    _validate_environment(raw.get("environment"), errors)
     return errors
 
 

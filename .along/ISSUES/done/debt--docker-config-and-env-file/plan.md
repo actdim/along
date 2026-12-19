@@ -157,12 +157,12 @@ Touches: `scripts/alongkit/environment.py`, `scripts/alongkit/yamlcfg.py`, `scri
 6. `along sanitize` -> clean; `along kb-sync`; `python scripts/along_kb_sync.py --check` -> clean.
 
 ## Definition of done
-- [ ] AC1: `env_up` on a fresh name creates only `config.yaml`, `.env` (template, mode 600) and `compose.yaml` (`test_env_up_fresh_creates_only_pair`, `test_ensure_dotenv_file_template`).
-- [ ] AC2: a legacy `env.yaml` + `secrets.env` folder is migrated once with a backup; a rerun changes nothing (`test_legacy_dir_migrates_once`, `test_migration_merges_into_existing_config`).
-- [ ] AC3: compose has the ro config bind, `env_file: [.env]`, `state` volume and no login volumes (`test_compose_standard_layout`).
-- [ ] AC4: opt-in Docker test runs the image with `tests/along-home/config.yaml` mounted `:ro` and `--env-file tests/along-home/.env`.
-- [ ] AC5: commands 1-3, 5-6 pass.
-- [ ] REQ-4 / REQ-5: Dockerfile `VOLUME` without login dirs and `along-runner.service` reads `/home/along/.along/.env` (`test_dockerfile_has_no_login_volumes`).
+- [x] AC1: `env_up` on a fresh name creates only `config.yaml`, `.env` (template, mode 600) and `compose.yaml` (`test_env_up_fresh_creates_only_pair`, `test_ensure_dotenv_file_template`).
+- [x] AC2: a legacy `env.yaml` + `secrets.env` folder is migrated once with a backup; a rerun changes nothing (`test_legacy_dir_migrates_once`, `test_migration_merges_into_existing_config`).
+- [x] AC3: compose has the ro config bind, `env_file: [.env]`, `state` volume and no login volumes (`test_compose_standard_layout`).
+- [x] AC4: opt-in Docker test runs the image with `tests/along-home/config.yaml` mounted `:ro` and `--env-file tests/along-home/.env`.
+- [x] AC5: commands 1-3, 5-6 pass.
+- [x] REQ-4 / REQ-5: Dockerfile `VOLUME` without login dirs and `along-runner.service` reads `/home/along/.along/.env` (`test_dockerfile_has_no_login_volumes`).
 
 ## Do not
 - Do not keep writing or reading `env.yaml` / `secrets.env` outside `yamlcfg.migrate_env_dir`; do not keep a compatibility alias.

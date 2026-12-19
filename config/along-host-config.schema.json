@@ -196,6 +196,29 @@
         }
       },
       "additionalProperties": false
+    },
+    "environment": {
+      "type": "object",
+      "description": "Deployment settings for along env container environments.",
+      "properties": {
+        "name": { "type": "string" },
+        "repo": { "type": "string" },
+        "branch": { "type": "string" },
+        "runtimes": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "egress_allowlist": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "extra_hosts": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "image": { "type": "string" },
+        "gvisor": { "type": "boolean" }
+      }
     }
   }
 }

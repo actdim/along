@@ -4,8 +4,8 @@ alongkit.environment - Isolated Docker Environment Manager for Along Protocol.
 
 Manages dedicated Docker containers for autonomous agent runs on a VPS or host:
 - Provisions host folder structure under /srv/along/envs/<name>/ (or --dir)
-- Manages concise env.yaml (under 20 lines) and template secrets.env
-- Generates deterministic compose.yaml with dedicated isolation volumes
+- Stores deployment settings in config.yaml (environment: section) and values in .env
+- Generates deterministic compose.yaml with config ro-bind, env_file, and state volume
 - Enforces egress firewall allowlist and restart: unless-stopped lifecycle
 - Dispatches docker compose commands for up, down, status, logs, shell, update
 """
@@ -25,13 +25,13 @@ import shutil
 import sys
 from typing import Any, Dict, List, Optional, Union
 
-from . import bootstrap, proc, textio
+from . import bootstrap, proc, textio, yamlcfg
 
 DEFAULT_IMAGE = "actdim/along-autonomous:latest"
 DEFAULT_RUNTIMES = ["claude-code", "opencode"]
 
-ENV_YAML_NAME = "env.yaml"
-SECRETS_ENV_NAME = "secrets.env"
+CONFIG_NAME = "config.yaml"
+DOTENV_NAME = ".env"
 COMPOSE_YAML_NAME = "compose.yaml"
 
 ENV_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
@@ -41,26 +41,12 @@ HOSTPORT_RE = re.compile(r"^[A-Za-z0-9.-]+:([0-9]{1,5})$")
 CIDRPORT_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(/[0-9]+)?:([0-9]{1,5})$")
 EXTRA_HOST_RE = re.compile(r"^[A-Za-z0-9.-]+:(host-gateway|[0-9]{1,3}(?:\.[0-9]{1,3}){3})$")
 RUNTIME_RE = re.compile(r"^[a-z0-9-]+$")
-
-SECRETS_TEMPLATE = """# Model API Keys (per-VPS keys with spend limits recommended)
-ANTHROPIC_API_KEY=
-OPENAI_API_KEY=
-GEMINI_API_KEY=
-
-# Git Repository Credentials (fine-grained repo-scoped token)
-GITHUB_TOKEN=
-
-# Telegram Alerts & Interventions
-TELEGRAM_BOT_TOKEN=
-TELEGRAM_CHAT_ID=
-
-# Autonomous Execution Mode
-ALONG_AUTONOMOUS=1
-"""
+_ENV_REF_NAME_RE = re.compile(r"\$\{([A-Z][A-Z0-9_]*)(?::[-?]|[-?]|})")
+DEFAULT_DOTENV_VARS: tuple[str, ...] = ("GITHUB_TOKEN", "TELEGRAM_BOT_TOKEN")
 
 
 class EnvConfigError(ValueError):
-    """Raised when an env.yaml configuration file is malformed or invalid."""
+    """Raised when an environment config.yaml file is malformed or invalid."""
 
 
 def validate_env_name(name: str) -> str:
@@ -145,92 +131,108 @@ def resolve_env_dir(name: str, base_dir: Optional[str] = None) -> str:
 
 
 def load_env_config(env_dir: str) -> Dict[str, Any]:
-    """Load env.yaml from target environment directory, strictly validating schema."""
-    env_file = os.path.join(env_dir, ENV_YAML_NAME)
-    if not os.path.exists(env_file):
-        raise FileNotFoundError(f"Missing {ENV_YAML_NAME} in {env_dir}")
+    """Load the `environment:` section from `config.yaml`, strictly validating fields."""
+    config_file = os.path.join(env_dir, CONFIG_NAME)
+    if not os.path.exists(config_file):
+        raise FileNotFoundError(f"Missing {CONFIG_NAME} in {env_dir}")
 
     ruamel = bootstrap.require("ruamel.yaml")
     try:
         yaml = ruamel.YAML(typ="safe")
-        content = textio.read_text(env_file, strict=False)
-        data = yaml.load(content)
+        content = textio.read_text(config_file, strict=False)
+        root_data = yaml.load(content)
     except ruamel.error.YAMLError as exc:
-        raise EnvConfigError(f"Malformed {ENV_YAML_NAME} in {env_file}: {exc}") from exc
+        raise EnvConfigError(f"Malformed {CONFIG_NAME} in {config_file}: {exc}") from exc
     except (OSError, ValueError) as exc:
-        raise EnvConfigError(f"Error reading {ENV_YAML_NAME} in {env_file}: {exc}") from exc
+        raise EnvConfigError(f"Error reading {CONFIG_NAME} in {config_file}: {exc}") from exc
 
-    if not isinstance(data, dict):
-        raise EnvConfigError(f"Invalid {ENV_YAML_NAME} in {env_file}: document must be a mapping")
+    if not isinstance(root_data, dict):
+        raise EnvConfigError(f"Invalid {CONFIG_NAME} in {config_file}: document must be a mapping")
+
+    raw_section = root_data.get("environment")
+    if raw_section is None:
+        data: Dict[str, Any] = {}
+    elif not isinstance(raw_section, dict):
+        raise EnvConfigError(f"Invalid 'environment' section in {config_file}: must be a mapping")
+    else:
+        data = raw_section
 
     name = data.get("name") or os.path.basename(os.path.normpath(env_dir))
     try:
         name = validate_env_name(str(name))
     except ValueError as exc:
-        raise EnvConfigError(f"Invalid 'name' in {env_file}: {exc}") from exc
+        raise EnvConfigError(f"Invalid 'name' in {config_file}: {exc}") from exc
 
     repo_url = data.get("repo")
     if repo_url is None:
         repo_url = ""
     elif not isinstance(repo_url, str):
-        raise EnvConfigError(f"Invalid 'repo' in {env_file}: must be a string")
+        raise EnvConfigError(f"Invalid 'repo' in {config_file}: must be a string")
 
     branch = data.get("branch")
     if branch is None:
         branch = "main"
     elif not isinstance(branch, str):
-        raise EnvConfigError(f"Invalid 'branch' in {env_file}: must be a string")
+        raise EnvConfigError(f"Invalid 'branch' in {config_file}: must be a string")
 
     runtimes = data.get("runtimes")
     if runtimes is None:
         runtimes = list(DEFAULT_RUNTIMES)
     elif not isinstance(runtimes, list) or not all(isinstance(r, str) for r in runtimes):
-        raise EnvConfigError(f"Invalid 'runtimes' in {env_file}: must be a list of strings")
+        raise EnvConfigError(f"Invalid 'runtimes' in {config_file}: must be a list of strings")
 
-    telegram_chat_id = data.get("telegram_chat_id")
-    if telegram_chat_id is None:
-        telegram_chat_id = ""
-    elif not isinstance(telegram_chat_id, (str, int)):
-        raise EnvConfigError(f"Invalid 'telegram_chat_id' in {env_file}: must be a string or integer")
-    telegram_chat_id = str(telegram_chat_id)
+    telegram_chat_id = ""
+    fb = root_data.get("feedback")
+    if isinstance(fb, dict):
+        transports = fb.get("transports")
+        if isinstance(transports, dict):
+            tg = transports.get("telegram")
+            if isinstance(tg, dict):
+                raw_chat = tg.get("chat_id")
+                if raw_chat is not None:
+                    if isinstance(raw_chat, bool) or not isinstance(raw_chat, (str, int)):
+                        raise EnvConfigError(
+                            f"Invalid 'feedback.transports.telegram.chat_id' in {config_file}: must be a string or integer"
+                        )
+                    telegram_chat_id = str(raw_chat)
 
     raw_egress = data.get("egress_allowlist")
     if raw_egress is None:
         egress_allowlist = []
     elif not isinstance(raw_egress, list) or not all(isinstance(h, str) for h in raw_egress):
-        raise EnvConfigError(f"Invalid 'egress_allowlist' in {env_file}: must be a list of strings")
+        raise EnvConfigError(f"Invalid 'egress_allowlist' in {config_file}: must be a list of strings")
     else:
         egress_allowlist = []
         for h in raw_egress:
             try:
                 egress_allowlist.append(validate_egress_host(h))
             except ValueError as exc:
-                raise EnvConfigError(f"Invalid egress host in {env_file}: {exc}") from exc
+                raise EnvConfigError(f"Invalid egress host in {config_file}: {exc}") from exc
 
     raw_extra_hosts = data.get("extra_hosts")
     if raw_extra_hosts is None:
         extra_hosts = []
     elif not isinstance(raw_extra_hosts, list) or not all(isinstance(e, str) for e in raw_extra_hosts):
-        raise EnvConfigError(f"Invalid 'extra_hosts' in {env_file}: must be a list of strings")
+        raise EnvConfigError(f"Invalid 'extra_hosts' in {config_file}: must be a list of strings")
     else:
         extra_hosts = []
         for entry in raw_extra_hosts:
             try:
                 extra_hosts.append(validate_extra_host(entry))
             except ValueError as exc:
-                raise EnvConfigError(f"Invalid extra_hosts entry in {env_file}: {exc}") from exc
+                raise EnvConfigError(f"Invalid extra_hosts entry in {config_file}: {exc}") from exc
 
     image = data.get("image")
     if image is None:
         image = DEFAULT_IMAGE
     elif not isinstance(image, str):
-        raise EnvConfigError(f"Invalid 'image' in {env_file}: must be a string")
+        raise EnvConfigError(f"Invalid 'image' in {config_file}: must be a string")
 
     gvisor = data.get("gvisor")
     if gvisor is None:
         gvisor = False
     elif not isinstance(gvisor, bool):
-        raise EnvConfigError(f"Invalid 'gvisor' in {env_file}: must be a boolean")
+        raise EnvConfigError(f"Invalid 'gvisor' in {config_file}: must be a boolean")
 
     return {
         "name": name,
@@ -246,9 +248,9 @@ def load_env_config(env_dir: str) -> Dict[str, Any]:
 
 
 def save_env_config(env_dir: str, config: Dict[str, Any]) -> str:
-    """Save concise env.yaml (under 20 lines) in target environment directory."""
+    """Save the `environment:` section in `config.yaml`, preserving existing comments and sections."""
     os.makedirs(env_dir, exist_ok=True)
-    env_file = os.path.join(env_dir, ENV_YAML_NAME)
+    config_file = os.path.join(env_dir, CONFIG_NAME)
 
     name = validate_env_name(config.get("name") or os.path.basename(os.path.normpath(env_dir)))
     repo_url = str(config.get("repo") or "")
@@ -260,6 +262,7 @@ def save_env_config(env_dir: str, config: Dict[str, Any]) -> str:
     elif not isinstance(runtimes, list):
         raise ValueError("runtimes must be a list")
 
+    has_chat_key = "telegram_chat_id" in config
     telegram_chat_id = str(config.get("telegram_chat_id") or "")
 
     raw_egress = config.get("egress_allowlist")
@@ -281,37 +284,107 @@ def save_env_config(env_dir: str, config: Dict[str, Any]) -> str:
     image = str(config.get("image") or DEFAULT_IMAGE)
     gvisor = bool(config.get("gvisor", False))
 
-    data: Dict[str, Any] = {
-        "name": name,
-        "repo": repo_url,
-        "branch": branch,
-        "runtimes": runtimes,
-        "telegram_chat_id": telegram_chat_id,
-        "egress_allowlist": egress_allowlist,
-        "gvisor": gvisor,
-    }
-    if extra_hosts:
-        data["extra_hosts"] = extra_hosts
-    if image != DEFAULT_IMAGE:
-        data["image"] = image
+    ruamel = bootstrap.require("ruamel.yaml")
 
-    content = _dump_yaml(data)
-    textio.write_text(env_file, content)
-    return env_file
+    def _mutate(doc: Any) -> None:
+        if "version" not in doc:
+            if hasattr(doc, "insert"):
+                doc.insert(0, "version", 1)
+            else:
+                doc["version"] = 1
+
+        env_sec = doc.get("environment")
+        if not isinstance(env_sec, dict):
+            env_sec = ruamel.comments.CommentedMap()
+            doc["environment"] = env_sec
+        if hasattr(env_sec, "fa"):
+            env_sec.fa.set_block_style()
+
+        env_sec["name"] = name
+        env_sec["repo"] = repo_url
+        env_sec["branch"] = branch
+        env_sec["runtimes"] = list(runtimes)
+        env_sec["egress_allowlist"] = list(egress_allowlist)
+        if extra_hosts:
+            env_sec["extra_hosts"] = list(extra_hosts)
+        elif "extra_hosts" in env_sec:
+            del env_sec["extra_hosts"]
+        if image != DEFAULT_IMAGE:
+            env_sec["image"] = image
+        elif "image" in env_sec:
+            del env_sec["image"]
+        env_sec["gvisor"] = gvisor
+
+        if has_chat_key and telegram_chat_id:
+            fb = doc.get("feedback")
+            if not isinstance(fb, dict):
+                fb = ruamel.comments.CommentedMap()
+                doc["feedback"] = fb
+            if hasattr(fb, "fa"):
+                fb.fa.set_block_style()
+            transports = fb.get("transports")
+            if not isinstance(transports, dict):
+                transports = ruamel.comments.CommentedMap()
+                fb["transports"] = transports
+            if hasattr(transports, "fa"):
+                transports.fa.set_block_style()
+            tg = transports.get("telegram")
+            if not isinstance(tg, dict):
+                tg = ruamel.comments.CommentedMap()
+                transports["telegram"] = tg
+            if hasattr(tg, "fa"):
+                tg.fa.set_block_style()
+            tg["chat_id"] = telegram_chat_id
+        elif has_chat_key:
+            fb = doc.get("feedback")
+            if isinstance(fb, dict):
+                transports = fb.get("transports")
+                if isinstance(transports, dict):
+                    tg = transports.get("telegram")
+                    if isinstance(tg, dict) and "chat_id" in tg:
+                        del tg["chat_id"]
+
+    return yamlcfg.edit_yaml_config(
+        config_file,
+        _mutate,
+        error_cls=EnvConfigError,
+        label="environment config",
+    )
 
 
-def ensure_secrets_file(env_dir: str) -> str:
-    """Create secrets.env template if it does not already exist."""
+def _extract_dotenv_vars(config_text: str) -> List[str]:
+    """Return sorted unique env var names referenced as `${NAME...}` plus standard defaults."""
+    cleaned = config_text.replace("$$", "")
+    found = set(_ENV_REF_NAME_RE.findall(cleaned))
+    found.update(DEFAULT_DOTENV_VARS)
+    return sorted(found)
+
+
+def ensure_dotenv_file(env_dir: str, config_text: str) -> str:
+    """Create `.env` from a names-only template (mode 600 on POSIX) if it does not exist."""
     os.makedirs(env_dir, exist_ok=True)
-    secrets_file = os.path.join(env_dir, SECRETS_ENV_NAME)
-    if not os.path.exists(secrets_file):
-        textio.write_text(secrets_file, SECRETS_TEMPLATE)
+    dotenv_file = os.path.join(env_dir, DOTENV_NAME)
+    if not os.path.exists(dotenv_file):
+        header = "# Environment variables for config.yaml (mode 600, never commit)\n"
+        body = "".join(f"{var_name}=\n" for var_name in _extract_dotenv_vars(config_text))
+        textio.write_text(dotenv_file, header + body, newline="\n")
         if os.name != "nt":
             try:
-                os.chmod(secrets_file, 0o600)
+                os.chmod(dotenv_file, 0o600)
             except OSError:
                 pass
-    return secrets_file
+    return dotenv_file
+
+
+def _maybe_migrate_env_dir(env_dir: str) -> bool:
+    """Run one-time legacy environment migration and regenerate compose.yaml if anything moved."""
+    if not yamlcfg.has_legacy_env_files(env_dir):
+        return False
+    migrated = yamlcfg.migrate_env_dir(env_dir)
+    if migrated and os.path.isfile(os.path.join(env_dir, CONFIG_NAME)):
+        cfg = load_env_config(env_dir)
+        write_compose_file(env_dir, cfg)
+    return migrated
 
 
 def generate_compose_yaml(config: Dict[str, Any]) -> str:
@@ -360,12 +433,12 @@ def generate_compose_yaml(config: Dict[str, Any]) -> str:
     if extra_hosts:
         runner_service["extra_hosts"] = extra_hosts
 
-    runner_service["env_file"] = ["secrets.env"]
+    runner_service["env_file"] = [DOTENV_NAME]
     runner_service["environment"] = env_mapping
     runner_service["volumes"] = [
+        f"./{CONFIG_NAME}:/home/along/.along/{CONFIG_NAME}:ro",
+        "state:/home/along/.along",
         "repo:/workspace",
-        "claude_auth:/home/along/.claude",
-        "opencode_auth:/home/along/.opencode",
         "cache:/home/along/.cache",
     ]
 
@@ -374,9 +447,8 @@ def generate_compose_yaml(config: Dict[str, Any]) -> str:
             "runner": runner_service,
         },
         "volumes": {
+            "state": None,
             "repo": None,
-            "claude_auth": None,
-            "opencode_auth": None,
             "cache": None,
         },
     }
@@ -446,8 +518,10 @@ def env_up(
     env_dir = resolve_env_dir(name, base_dir)
     os.makedirs(env_dir, exist_ok=True)
 
-    env_yaml = os.path.join(env_dir, ENV_YAML_NAME)
-    if os.path.exists(env_yaml):
+    _maybe_migrate_env_dir(env_dir)
+
+    config_path = os.path.join(env_dir, CONFIG_NAME)
+    if os.path.exists(config_path):
         config = load_env_config(env_dir)
         if repo_url:
             config["repo"] = repo_url
@@ -465,8 +539,9 @@ def env_up(
             "gvisor": False,
         }
 
-    save_env_config(env_dir, config)
-    ensure_secrets_file(env_dir)
+    saved_config_path = save_env_config(env_dir, config)
+    config_text = textio.read_text(saved_config_path, strict=False)
+    ensure_dotenv_file(env_dir, config_text)
     write_compose_file(env_dir, config)
 
     compose_cmd = get_docker_compose_cmd()
@@ -509,6 +584,8 @@ def env_down(
     env_dir = resolve_env_dir(name, base_dir)
     if not os.path.exists(env_dir):
         raise FileNotFoundError(f"Environment directory not found: {env_dir}")
+
+    _maybe_migrate_env_dir(env_dir)
 
     container_name = f"along-{name}"
     compose_file = os.path.join(env_dir, COMPOSE_YAML_NAME)
@@ -564,11 +641,16 @@ def env_status(
                 "branch": "",
                 "runtimes": [],
                 "gvisor": False,
-                "has_secrets": False,
+                "has_dotenv": False,
                 "has_compose": False,
             }
 
-        has_secrets = os.path.exists(os.path.join(env_dir, SECRETS_ENV_NAME))
+        try:
+            _maybe_migrate_env_dir(env_dir)
+        except (OSError, ValueError) as exc:
+            sys.stderr.write(f"[Warning] Failed to migrate legacy environment '{env_dir}': {exc}\n")
+
+        has_dotenv = os.path.exists(os.path.join(env_dir, DOTENV_NAME))
         has_compose = os.path.exists(os.path.join(env_dir, COMPOSE_YAML_NAME))
 
         try:
@@ -587,7 +669,7 @@ def env_status(
             "branch": config.get("branch", ""),
             "runtimes": config.get("runtimes", []),
             "gvisor": config.get("gvisor", False),
-            "has_secrets": has_secrets,
+            "has_dotenv": has_dotenv,
             "has_compose": has_compose,
         }
 
@@ -600,7 +682,10 @@ def env_status(
 
     for entry in sorted(os.listdir(root)):
         sub = os.path.join(root, entry)
-        if os.path.isdir(sub) and os.path.exists(os.path.join(sub, ENV_YAML_NAME)):
+        if os.path.isdir(sub) and (
+            os.path.exists(os.path.join(sub, CONFIG_NAME))
+            or yamlcfg.has_legacy_env_files(sub)
+        ):
             try:
                 env_res = env_status(name=entry, base_dir=root)
                 if isinstance(env_res, dict):
@@ -678,10 +763,24 @@ def env_update(
     if not os.path.exists(env_dir):
         raise FileNotFoundError(f"Environment directory not found: {env_dir}")
 
+    compose_file = os.path.join(env_dir, COMPOSE_YAML_NAME)
+    had_legacy_volumes = False
+    if os.path.isfile(compose_file):
+        prev_compose = textio.read_text(compose_file, strict=False)
+        had_legacy_volumes = "claude_auth" in prev_compose or "opencode_auth" in prev_compose
+
+    migrated = _maybe_migrate_env_dir(env_dir)
+
     config = load_env_config(env_dir)
     write_compose_file(env_dir, config)
 
-    compose_file = os.path.join(env_dir, COMPOSE_YAML_NAME)
+    if migrated or had_legacy_volumes:
+        sys.stderr.write(
+            "[Notice] Runtime login volumes (claude_auth, opencode_auth) are no longer mounted; "
+            "harnesses use host-configured inference from config.yaml/.env. "
+            "Existing named volumes were left in place for manual cleanup.\n"
+        )
+
     compose_cmd = get_docker_compose_cmd()
     updated = False
     error_msg = None

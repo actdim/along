@@ -211,6 +211,35 @@ class TestHostConfig(unittest.TestCase):
         self.assertTrue(any("experimental_flag" in w for w in cfg.warnings))
         self.assertTrue(cfg.raw["experimental_flag"])
 
+    def test_environment_section_allowed(self) -> None:
+        cfg_path = os.path.join(self.along_home, "config.yaml")
+        textio.write_text(
+            cfg_path,
+            "\n".join([
+                "version: 1",
+                "environment:",
+                "  name: prod-box",
+                "  repo: https://github.com/actdim/along.git",
+                "  branch: main",
+                "  runtimes: [claude-code, opencode]",
+                "  egress_allowlist: [api.example.com]",
+                "  extra_hosts: [host.docker.internal:host-gateway]",
+                "  image: actdim/along-autonomous:latest",
+                "  gvisor: false",
+            ]) + "\n",
+            newline="\n",
+        )
+        cfg = hostconfig.load_host_config(environ=self.env)
+        self.assertEqual(
+            [w for w in cfg.warnings if "Unknown top-level key" in w],
+            [],
+        )
+        self.assertEqual(cfg.raw["environment"]["name"], "prod-box")
+        self.assertEqual(hostconfig.validate_host_config(cfg.raw), [])
+
+        bad_errs = hostconfig.validate_host_config({"version": 1, "environment": {"gvisor": "yes"}})
+        self.assertTrue(any("environment.gvisor" in e for e in bad_errs))
+
     def test_invalid_yaml_raises_with_path_and_line(self) -> None:
         cfg_path = os.path.join(self.along_home, "config.yaml")
         textio.write_text(

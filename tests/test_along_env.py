@@ -10,13 +10,11 @@ from __future__ import annotations
 import io
 import json
 import os
-import shutil
+import re
 import stat
-import subprocess
 import sys
-import tempfile
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 if not os.environ.get("ALONG_TEST_RUNNER"):
     raise SystemExit(
@@ -27,10 +25,13 @@ if not os.environ.get("ALONG_TEST_RUNNER"):
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
-if SCRIPTS_DIR not in sys.path:
-    sys.path.insert(0, SCRIPTS_DIR)
+TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+for _p in (SCRIPTS_DIR, TESTS_DIR):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
-from alongkit import environment, proc
+import hermetic
+from alongkit import environment, proc, textio, yamlcfg
 from alongkit.exceptions import CommandError
 from alongkit.commands.env import handle_env_command
 
@@ -42,10 +43,8 @@ class TestEnvConfigAndCompose(unittest.TestCase):
     """Test environment configuration loading, saving, and compose synthesis."""
 
     def setUp(self):
-        self.tmp_dir = tempfile.mkdtemp(prefix="along-test-env-")
-
-    def tearDown(self):
-        shutil.rmtree(self.tmp_dir, ignore_errors=True)
+        self.tmp_dir = hermetic.temp_dir(self, "env")
+        self.along_home = hermetic.along_home(self)
 
     def test_resolve_env_dir(self):
         """Path resolution properly handles base dir and specific env dir."""
@@ -61,7 +60,7 @@ class TestEnvConfigAndCompose(unittest.TestCase):
             environment.resolve_env_dir("")
 
     def test_save_and_load_config_stays_under_20_lines(self):
-        """env.yaml default configuration must stay under 20 lines."""
+        """config.yaml default environment configuration must stay under 20 non-blank lines."""
         env_dir = os.path.join(self.tmp_dir, "myproj")
         config = {
             "name": "myproj",
@@ -73,12 +72,13 @@ class TestEnvConfigAndCompose(unittest.TestCase):
             "image": "actdim/along-autonomous:latest",
             "gvisor": False,
         }
-        env_file = environment.save_env_config(env_dir, config)
-        self.assertTrue(os.path.exists(env_file))
+        config_file = environment.save_env_config(env_dir, config)
+        self.assertTrue(os.path.exists(config_file))
+        self.assertEqual(os.path.basename(config_file), "config.yaml")
 
-        with open(env_file, "r", encoding="utf-8") as f:
-            lines = [l for l in f.readlines() if l.strip()]
-        self.assertLess(len(lines), 20, f"env.yaml must stay under 20 lines (got {len(lines)})")
+        with open(config_file, "r", encoding="utf-8") as f:
+            lines = [ln for ln in f.readlines() if ln.strip()]
+        self.assertLess(len(lines), 20, f"config.yaml must stay under 20 lines (got {len(lines)})")
 
         loaded = environment.load_env_config(env_dir)
         self.assertEqual(loaded["name"], "myproj")
@@ -88,31 +88,49 @@ class TestEnvConfigAndCompose(unittest.TestCase):
         self.assertEqual(loaded["telegram_chat_id"], "12345")
         self.assertEqual(loaded["egress_allowlist"], ["custom.api.io"])
 
-    def test_ensure_secrets_file_template(self):
-        """secrets.env is created with required secret keys and not overwritten."""
-        env_dir = os.path.join(self.tmp_dir, "secrets-test")
-        secrets_file = environment.ensure_secrets_file(env_dir)
-        self.assertTrue(os.path.exists(secrets_file))
+    def test_ensure_dotenv_file_template(self):
+        """Names-only .env template contains referenced vars plus defaults and is not overwritten."""
+        env_dir = os.path.join(self.tmp_dir, "dotenv-test")
+        config_text = (
+            "version: 1\n"
+            "inference:\n"
+            "  endpoints:\n"
+            "    local:\n"
+            '      api_key: "${LOCAL_API_KEY}"\n'
+            '      base_url: "${LOCAL_URL:-http://127.0.0.1:8080}"\n'
+            '      note: "$${IGNORED_ESCAPED}"\n'
+        )
+        dotenv_file = environment.ensure_dotenv_file(env_dir, config_text)
+        self.assertTrue(os.path.exists(dotenv_file))
+        self.assertEqual(os.path.basename(dotenv_file), ".env")
 
-        with open(secrets_file, "r", encoding="utf-8") as f:
-            content = f.read()
+        if os.name != "nt":
+            mode = stat.S_IMODE(os.stat(dotenv_file).st_mode)
+            self.assertEqual(mode, 0o600)
 
-        self.assertIn("ANTHROPIC_API_KEY=", content)
-        self.assertIn("OPENAI_API_KEY=", content)
-        self.assertIn("GEMINI_API_KEY=", content)
-        self.assertIn("GITHUB_TOKEN=", content)
-        self.assertIn("TELEGRAM_BOT_TOKEN=", content)
-        self.assertIn("ALONG_AUTONOMOUS=1", content)
+        content = textio.read_text(dotenv_file, strict=True)
+        non_comment = [
+            ln.strip() for ln in content.splitlines()
+            if ln.strip() and not ln.strip().startswith("#")
+        ]
+        for ln in non_comment:
+            self.assertRegex(ln, r"^[A-Z0-9_]+=$")
+
+        self.assertEqual(
+            non_comment,
+            ["GITHUB_TOKEN=", "LOCAL_API_KEY=", "LOCAL_URL=", "TELEGRAM_BOT_TOKEN="],
+        )
+        self.assertNotIn("IGNORED_ESCAPED", content)
+        self.assertNotIn("ALONG_AUTONOMOUS", content)
 
         # Calling again does not overwrite custom content
-        with open(secrets_file, "a", encoding="utf-8") as f:
-            f.write("\nCUSTOM_KEY=custom_value\n")
-        environment.ensure_secrets_file(env_dir)
-        with open(secrets_file, "r", encoding="utf-8") as f:
-            self.assertIn("CUSTOM_KEY=custom_value", f.read())
+        with open(dotenv_file, "a", encoding="utf-8") as f:
+            f.write("CUSTOM_KEY=custom_value\n")
+        environment.ensure_dotenv_file(env_dir, config_text)
+        self.assertIn("CUSTOM_KEY=custom_value", textio.read_text(dotenv_file, strict=True))
 
     def test_generate_compose_yaml_deterministic(self):
-        """compose.yaml contains all required volumes, restart policies, and security caps."""
+        """compose.yaml contains standard mounts, restart policies, and security caps."""
         config = {
             "name": "alpha",
             "repo": "https://github.com/actdim/along.git",
@@ -141,15 +159,19 @@ class TestEnvConfigAndCompose(unittest.TestCase):
         self.assertEqual(runner["command"], ["sleep", "infinity"])
         self.assertNotIn("tty", runner)
         self.assertNotIn("stdin_open", runner)
-        self.assertEqual(runner["env_file"], ["secrets.env"])
-        self.assertIn("repo:/workspace", runner["volumes"])
-        self.assertIn("claude_auth:/home/along/.claude", runner["volumes"])
-        self.assertIn("opencode_auth:/home/along/.opencode", runner["volumes"])
-        self.assertIn("cache:/home/along/.cache", runner["volumes"])
-        self.assertIn("repo", data["volumes"])
-        self.assertIn("claude_auth", data["volumes"])
-        self.assertIn("opencode_auth", data["volumes"])
-        self.assertIn("cache", data["volumes"])
+        self.assertEqual(runner["env_file"], [".env"])
+        self.assertEqual(runner["environment"]["ALONG_AUTONOMOUS"], "1")
+        self.assertEqual(runner["environment"]["TELEGRAM_CHAT_ID"], "-1001")
+        self.assertEqual(
+            runner["volumes"],
+            [
+                "./config.yaml:/home/along/.along/config.yaml:ro",
+                "state:/home/along/.along",
+                "repo:/workspace",
+                "cache:/home/along/.cache",
+            ],
+        )
+        self.assertEqual(set(data["volumes"].keys()), {"state", "repo", "cache"})
         self.assertNotIn("runtime", runner)
 
         # Test gVisor switch
@@ -158,8 +180,38 @@ class TestEnvConfigAndCompose(unittest.TestCase):
         data_gvisor = yaml_parser.load(yaml_gvisor)
         self.assertEqual(data_gvisor["services"]["runner"]["runtime"], "runsc")
 
+    def test_compose_standard_layout(self):
+        """Generated compose strictly uses ro config bind, env_file .env, state volume, no login dirs."""
+        config = {
+            "name": "std-env",
+            "repo": "https://github.com/actdim/along.git",
+            "branch": "main",
+            "runtimes": ["claude-code", "opencode"],
+            "egress_allowlist": [],
+            "image": "actdim/along-autonomous:latest",
+            "gvisor": False,
+        }
+        compose_text = environment.generate_compose_yaml(config)
+        ruamel = environment.bootstrap.require("ruamel.yaml")
+        data = ruamel.YAML(typ="safe").load(compose_text)
+        runner = data["services"]["runner"]
+        self.assertEqual(
+            runner["volumes"],
+            [
+                "./config.yaml:/home/along/.along/config.yaml:ro",
+                "state:/home/along/.along",
+                "repo:/workspace",
+                "cache:/home/along/.cache",
+            ],
+        )
+        self.assertEqual(runner["env_file"], [".env"])
+        self.assertEqual(runner["command"], ["sleep", "infinity"])
+        self.assertEqual(set(data["volumes"].keys()), {"state", "repo", "cache"})
+        for forbidden in (".claude", ".opencode", ".codex", "secrets.env"):
+            self.assertNotIn(forbidden, compose_text)
+
     def test_generate_compose_yaml_extra_hosts(self):
-        """extra_hosts round-trips in env.yaml, emits in compose.yaml, and rejects bad entries."""
+        """extra_hosts round-trips in config.yaml, emits in compose.yaml, and rejects bad entries."""
         config = {
             "name": "eh-env",
             "repo": "https://github.com/actdim/along.git",
@@ -184,8 +236,11 @@ class TestEnvConfigAndCompose(unittest.TestCase):
 
         bad_dir = os.path.join(self.tmp_dir, "bad-eh")
         os.makedirs(bad_dir, exist_ok=True)
-        with open(os.path.join(bad_dir, "env.yaml"), "w", encoding="utf-8") as f:
-            f.write('name: bad-eh\nextra_hosts:\n  - "bad name:x"\n')
+        textio.write_text(
+            os.path.join(bad_dir, "config.yaml"),
+            'version: 1\nenvironment:\n  name: bad-eh\n  extra_hosts:\n    - "bad name:x"\n',
+            newline="\n",
+        )
         with self.assertRaises(environment.EnvConfigError):
             environment.load_env_config(bad_dir)
 
@@ -194,13 +249,12 @@ class TestEnvYamlSafety(unittest.TestCase):
     """Test safety against YAML key injection, invalid names, and malformed configuration."""
 
     def setUp(self):
-        self.tmp_dir = tempfile.mkdtemp(prefix="along-test-yaml-safety-")
+        self.tmp_dir = hermetic.temp_dir(self, "yaml-safety")
+        self.along_home = hermetic.along_home(self)
         self.env = dict(os.environ)
         self.env["ALONG_ENVS_DIR"] = self.tmp_dir
+        self.env["ALONG_HOME"] = self.along_home
         self.env["PATH"] = os.path.dirname(sys.executable)
-
-    def tearDown(self):
-        shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
     def test_repo_key_injection_prevention(self):
         """Values with quotes and newlines in repo URL are escaped and cannot inject YAML keys."""
@@ -222,7 +276,6 @@ class TestEnvYamlSafety(unittest.TestCase):
         self.assertEqual(runner["environment"]["ALONG_REPO_URL"], malicious_repo)
         self.assertEqual(runner["environment"]["ALONG_REPO_BRANCH"], 'feature"branch')
 
-        # Test round-trip with save_env_config / load_env_config
         env_dir = os.path.join(self.tmp_dir, "safe-env")
         environment.save_env_config(env_dir, config)
         loaded = environment.load_env_config(env_dir)
@@ -236,26 +289,23 @@ class TestEnvYamlSafety(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     environment.resolve_env_dir(bad_name, base_dir=self.tmp_dir)
 
-        # CLI up with traversal fails with exit code 2
         res = proc.run_capture([sys.executable, ALONG_EXEC, "env", "up", "../x", "--dir", self.tmp_dir],
                                cwd=REPO_ROOT, env=self.env)
         self.assertEqual(res.returncode, 2)
         self.assertIn("[Error]", res.stderr)
 
     def test_malformed_yaml_raises_env_config_error(self):
-        """Malformed env.yaml or non-mapping document raises EnvConfigError."""
+        """Malformed config.yaml or non-mapping document raises EnvConfigError."""
         env_dir = os.path.join(self.tmp_dir, "bad-yaml-env")
         os.makedirs(env_dir, exist_ok=True)
-        env_file = os.path.join(env_dir, "env.yaml")
+        config_file = os.path.join(env_dir, "config.yaml")
 
-        # Incomplete YAML syntax
-        with open(env_file, "w", encoding="utf-8") as f:
+        with open(config_file, "w", encoding="utf-8") as f:
             f.write("a: [\n")
         with self.assertRaises(environment.EnvConfigError):
             environment.load_env_config(env_dir)
 
-        # Document is a list instead of mapping
-        with open(env_file, "w", encoding="utf-8") as f:
+        with open(config_file, "w", encoding="utf-8") as f:
             f.write("- item1\n- item2\n")
         with self.assertRaises(environment.EnvConfigError):
             environment.load_env_config(env_dir)
@@ -280,10 +330,8 @@ class TestEnvDockerFailureHandling(unittest.TestCase):
     """Test non-zero exit codes when docker operations fail."""
 
     def setUp(self):
-        self.tmp_dir = tempfile.mkdtemp(prefix="along-test-fail-")
-
-    def tearDown(self):
-        shutil.rmtree(self.tmp_dir, ignore_errors=True)
+        self.tmp_dir = hermetic.temp_dir(self, "env-fail")
+        self.along_home = hermetic.along_home(self)
 
     def test_up_failure_exits_1(self):
         with patch.object(environment, "get_docker_compose_cmd", return_value=["docker", "compose"]), \
@@ -356,13 +404,11 @@ class TestEnvLifecycle(unittest.TestCase):
     """Test environment lifecycle functions (up, down, status, update)."""
 
     def setUp(self):
-        self.tmp_dir = tempfile.mkdtemp(prefix="along-test-lifecycle-")
-
-    def tearDown(self):
-        shutil.rmtree(self.tmp_dir, ignore_errors=True)
+        self.tmp_dir = hermetic.temp_dir(self, "env-lifecycle")
+        self.along_home = hermetic.along_home(self)
 
     def test_env_up_creates_structure(self):
-        """env_up provisions directory, env.yaml, secrets.env, and compose.yaml."""
+        """env_up provisions directory, config.yaml, .env, and compose.yaml."""
         res = environment.env_up(
             name="testenv",
             repo_url="https://github.com/actdim/along.git",
@@ -373,9 +419,26 @@ class TestEnvLifecycle(unittest.TestCase):
         self.assertEqual(res["name"], "testenv")
         env_dir = res["path"]
         self.assertTrue(os.path.isdir(env_dir))
-        self.assertTrue(os.path.isfile(os.path.join(env_dir, "env.yaml")))
-        self.assertTrue(os.path.isfile(os.path.join(env_dir, "secrets.env")))
+        self.assertTrue(os.path.isfile(os.path.join(env_dir, "config.yaml")))
+        self.assertTrue(os.path.isfile(os.path.join(env_dir, ".env")))
         self.assertTrue(os.path.isfile(os.path.join(env_dir, "compose.yaml")))
+
+    def test_env_up_fresh_creates_only_pair(self):
+        """Fresh env_up creates strictly .env, compose.yaml, and config.yaml."""
+        res = environment.env_up(
+            name="fresh-env",
+            repo_url="https://github.com/actdim/along.git",
+            branch="main",
+            base_dir=self.tmp_dir,
+            run_compose=False,
+        )
+        env_dir = res["path"]
+        self.assertEqual(sorted(os.listdir(env_dir)), [".env", "compose.yaml", "config.yaml"])
+        if os.name != "nt":
+            mode = stat.S_IMODE(os.stat(os.path.join(env_dir, ".env")).st_mode)
+            self.assertEqual(mode, 0o600)
+        loaded = environment.load_env_config(env_dir)
+        self.assertEqual(loaded["name"], "fresh-env")
 
     def test_env_down_preserves_volumes_and_files(self):
         """env_down preserves persistent configuration files."""
@@ -384,8 +447,8 @@ class TestEnvLifecycle(unittest.TestCase):
 
         res_down = environment.env_down("down-test", base_dir=self.tmp_dir, run_compose=False)
         self.assertEqual(res_down["name"], "down-test")
-        self.assertTrue(os.path.isfile(os.path.join(env_dir, "env.yaml")))
-        self.assertTrue(os.path.isfile(os.path.join(env_dir, "secrets.env")))
+        self.assertTrue(os.path.isfile(os.path.join(env_dir, "config.yaml")))
+        self.assertTrue(os.path.isfile(os.path.join(env_dir, ".env")))
         self.assertTrue(os.path.isfile(os.path.join(env_dir, "compose.yaml")))
 
     def test_env_down_nonexistent_raises(self):
@@ -402,7 +465,8 @@ class TestEnvLifecycle(unittest.TestCase):
         self.assertIsInstance(status_a, dict)
         self.assertEqual(status_a["name"], "env-a")
         self.assertEqual(status_a["repo"], "https://repo-a.git")
-        self.assertTrue(status_a["has_secrets"])
+        self.assertTrue(status_a["has_dotenv"])
+        self.assertNotIn("has_secrets", status_a)
         self.assertTrue(status_a["has_compose"])
 
         all_envs = environment.env_status(base_dir=self.tmp_dir)
@@ -413,7 +477,7 @@ class TestEnvLifecycle(unittest.TestCase):
         self.assertIn("env-b", names)
 
     def test_env_update_refreshes_compose(self):
-        """env_update regenerates compose.yaml with any updated env.yaml settings."""
+        """env_update regenerates compose.yaml with any updated config.yaml settings."""
         res_up = environment.env_up("upd-env", base_dir=self.tmp_dir, run_compose=False)
         env_dir = res_up["path"]
 
@@ -424,6 +488,25 @@ class TestEnvLifecycle(unittest.TestCase):
         environment.env_update("upd-env", base_dir=self.tmp_dir, run_compose=False)
         with open(os.path.join(env_dir, "compose.yaml"), "r", encoding="utf-8") as f:
             self.assertIn("runtime: runsc", f.read())
+
+    def test_env_update_warns_once_on_legacy_volumes(self):
+        """env_update prints the removed-login-volumes notice once when replacing legacy compose."""
+        res_up = environment.env_up("warn-env", base_dir=self.tmp_dir, run_compose=False)
+        env_dir = res_up["path"]
+        compose_path = os.path.join(env_dir, "compose.yaml")
+        textio.write_text(
+            compose_path,
+            "services:\n  runner:\n    volumes:\n      - claude_auth:/home/along/.claude\n",
+            newline="\n",
+        )
+        with patch("sys.stderr", new=io.StringIO()) as err1:
+            environment.env_update("warn-env", base_dir=self.tmp_dir, run_compose=False)
+        self.assertIn("claude_auth", err1.getvalue())
+        self.assertIn("left in place", err1.getvalue())
+
+        with patch("sys.stderr", new=io.StringIO()) as err2:
+            environment.env_update("warn-env", base_dir=self.tmp_dir, run_compose=False)
+        self.assertEqual(err2.getvalue(), "")
 
     def test_get_container_status_states(self):
         """get_container_status parses {{.State}} and maps stopped and passed-through states."""
@@ -474,18 +557,141 @@ class TestEnvLifecycle(unittest.TestCase):
                         self.fail("environment.py contains a direct call to subprocess.run")
 
 
+class TestEnvMigration(unittest.TestCase):
+    """Test one-time migration from legacy env.yaml + secrets.env to config.yaml + .env."""
+
+    def setUp(self):
+        self.base_dir = hermetic.temp_dir(self, "envs-mig")
+        self.along_home = hermetic.along_home(self)
+        self.backup_root = hermetic.temp_dir(self, "mig-backup")
+
+    def test_legacy_dir_migrates_once(self):
+        """Legacy env.yaml + secrets.env migrates once with backup; rerun is a byte-identical no-op."""
+        env_dir = os.path.join(self.base_dir, "legacy-env")
+        os.makedirs(env_dir, exist_ok=True)
+        orig_env_yaml = (
+            "name: legacy-env\n"
+            "repo: https://github.com/actdim/along.git\n"
+            "branch: main\n"
+            "runtimes:\n"
+            "  - claude-code\n"
+            "telegram_chat_id: 42\n"
+            "egress_allowlist:\n"
+            "  - api.example.com\n"
+            "gvisor: false\n"
+        )
+        orig_secrets = "GITHUB_TOKEN=abc\n"
+        textio.write_text(os.path.join(env_dir, "env.yaml"), orig_env_yaml, newline="\n")
+        textio.write_text(os.path.join(env_dir, "secrets.env"), orig_secrets, newline="\n")
+
+        status = environment.env_status("legacy-env", base_dir=self.base_dir)
+        self.assertTrue(status["has_dotenv"])
+        self.assertTrue(status["has_compose"])
+        self.assertFalse(os.path.exists(os.path.join(env_dir, "env.yaml")))
+        self.assertFalse(os.path.exists(os.path.join(env_dir, "secrets.env")))
+
+        cfg_path = os.path.join(env_dir, "config.yaml")
+        dotenv_path = os.path.join(env_dir, ".env")
+        ruamel = environment.bootstrap.require("ruamel.yaml")
+        parsed = ruamel.YAML(typ="safe").load(textio.read_text(cfg_path, strict=True))
+        self.assertEqual(parsed["environment"]["name"], "legacy-env")
+        self.assertEqual(parsed["environment"]["egress_allowlist"], ["api.example.com"])
+        self.assertEqual(parsed["feedback"]["transports"]["telegram"]["chat_id"], "42")
+        self.assertIn("GITHUB_TOKEN=abc", textio.read_text(dotenv_path, strict=True))
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(os.stat(dotenv_path).st_mode), 0o600)
+
+        mig_root = os.path.join(self.along_home, ".migration-backup")
+        self.assertTrue(os.path.isdir(mig_root))
+        ts_dirs = os.listdir(mig_root)
+        self.assertEqual(len(ts_dirs), 1)
+        backup_env = os.path.join(mig_root, ts_dirs[0], "envs", "legacy-env")
+        self.assertEqual(textio.read_text(os.path.join(backup_env, "env.yaml"), strict=True), orig_env_yaml)
+        self.assertEqual(textio.read_text(os.path.join(backup_env, "secrets.env"), strict=True), orig_secrets)
+
+        with open(cfg_path, "rb") as fh:
+            cfg_before = fh.read()
+        with open(dotenv_path, "rb") as fh:
+            dotenv_before = fh.read()
+        self.assertFalse(yamlcfg.migrate_env_dir(env_dir, backup_root=self.backup_root))
+        with open(cfg_path, "rb") as fh:
+            self.assertEqual(fh.read(), cfg_before)
+        with open(dotenv_path, "rb") as fh:
+            self.assertEqual(fh.read(), dotenv_before)
+
+        other_dir = os.path.join(self.base_dir, "legacy-explicit")
+        os.makedirs(other_dir, exist_ok=True)
+        textio.write_text(os.path.join(other_dir, "env.yaml"), "name: legacy-explicit\n", newline="\n")
+        textio.write_text(os.path.join(other_dir, "secrets.env"), "GITHUB_TOKEN=xyz\n", newline="\n")
+        self.assertTrue(yamlcfg.migrate_env_dir(other_dir, backup_root=self.backup_root))
+        explicit_ts = os.listdir(self.backup_root)
+        self.assertEqual(len(explicit_ts), 1)
+        explicit_bdir = os.path.join(self.backup_root, explicit_ts[0], "envs", "legacy-explicit")
+        self.assertTrue(os.path.isfile(os.path.join(explicit_bdir, "env.yaml")))
+        self.assertTrue(os.path.isfile(os.path.join(explicit_bdir, "secrets.env")))
+
+    def test_migration_merges_into_existing_config(self):
+        """Existing config.yaml inference section and comments survive migration."""
+        env_dir = os.path.join(self.base_dir, "merge-env")
+        os.makedirs(env_dir, exist_ok=True)
+        existing_cfg = (
+            "# Operator header comment\n"
+            "version: 1\n"
+            "inference:\n"
+            "  # Keep inference comment\n"
+            "  default: local\n"
+            "  endpoints:\n"
+            "    local:\n"
+            "      base_url: http://127.0.0.1:8080\n"
+            "      model: local\n"
+            "      context: 8192\n"
+            "      apis: [openai-chat]\n"
+        )
+        textio.write_text(os.path.join(env_dir, "config.yaml"), existing_cfg, newline="\n")
+        textio.write_text(
+            os.path.join(env_dir, "env.yaml"),
+            "name: merge-env\ntelegram_chat_id: 7\negress_allowlist:\n  - x.example.com\n",
+            newline="\n",
+        )
+        self.assertTrue(yamlcfg.migrate_env_dir(env_dir, backup_root=self.backup_root))
+        merged_text = textio.read_text(os.path.join(env_dir, "config.yaml"), strict=True)
+        self.assertIn("# Operator header comment", merged_text)
+        self.assertIn("# Keep inference comment", merged_text)
+        ruamel = environment.bootstrap.require("ruamel.yaml")
+        parsed = ruamel.YAML(typ="safe").load(merged_text)
+        self.assertEqual(parsed["inference"]["default"], "local")
+        self.assertEqual(parsed["environment"]["name"], "merge-env")
+        self.assertEqual(parsed["environment"]["egress_allowlist"], ["x.example.com"])
+        self.assertEqual(parsed["feedback"]["transports"]["telegram"]["chat_id"], "7")
+        self.assertFalse(yamlcfg.migrate_env_dir(env_dir, backup_root=self.backup_root))
+
+    def test_env_status_listing_includes_legacy_dir(self):
+        """env_status listing discovers and migrates legacy env.yaml directories."""
+        env_dir = os.path.join(self.base_dir, "old-list-env")
+        os.makedirs(env_dir, exist_ok=True)
+        textio.write_text(
+            os.path.join(env_dir, "env.yaml"),
+            "name: old-list-env\nrepo: https://example.com/repo.git\n",
+            newline="\n",
+        )
+        listing = environment.env_status(base_dir=self.base_dir)
+        self.assertEqual(len(listing), 1)
+        self.assertEqual(listing[0]["name"], "old-list-env")
+        self.assertFalse(os.path.exists(os.path.join(env_dir, "env.yaml")))
+        self.assertTrue(os.path.isfile(os.path.join(env_dir, "config.yaml")))
+
+
 class TestEnvCliCommands(unittest.TestCase):
     """Test CLI commands and argument parsing for along env."""
 
     def setUp(self):
-        self.tmp_dir = tempfile.mkdtemp(prefix="along-cli-env-")
+        self.tmp_dir = hermetic.temp_dir(self, "cli-env")
+        self.along_home = hermetic.along_home(self)
         self.env = dict(os.environ)
         self.env["ALONG_ENVS_DIR"] = self.tmp_dir
+        self.env["ALONG_HOME"] = self.along_home
         # Ensure tests are hermetic and cannot invoke real docker
         self.env["PATH"] = os.path.dirname(sys.executable)
-
-    def tearDown(self):
-        shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
     def _run(self, *args: str) -> proc.Result:
         return proc.run_capture([sys.executable, ALONG_EXEC, "env", *args], cwd=REPO_ROOT, env=self.env)
@@ -532,8 +738,8 @@ class TestEnvCliCommands(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertIn("docker", res.stderr.lower())
         env_dir = os.path.join(self.tmp_dir, "no-docker-proj")
-        self.assertTrue(os.path.isfile(os.path.join(env_dir, "env.yaml")))
-        self.assertTrue(os.path.isfile(os.path.join(env_dir, "secrets.env")))
+        self.assertTrue(os.path.isfile(os.path.join(env_dir, "config.yaml")))
+        self.assertTrue(os.path.isfile(os.path.join(env_dir, ".env")))
         self.assertTrue(os.path.isfile(os.path.join(env_dir, "compose.yaml")))
 
     def test_cli_up_status_and_down_lifecycle(self):
@@ -555,7 +761,8 @@ class TestEnvCliCommands(unittest.TestCase):
                 data = json.loads(fake_out.getvalue())
                 self.assertEqual(data["name"], "cli-proj")
                 self.assertEqual(data["repo"], "https://github.com/actdim/along.git")
-                self.assertTrue(data["has_secrets"])
+                self.assertTrue(data["has_dotenv"])
+                self.assertNotIn("has_secrets", data)
                 self.assertTrue(data["has_compose"])
 
         # 3. STATUS (table listing)

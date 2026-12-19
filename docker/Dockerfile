@@ -90,7 +90,7 @@ COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/init-firewall.sh /usr/local/bin/entrypoint.sh
 
 # Declare volume mount points
-VOLUME ["/workspace", "/home/along/.claude", "/home/along/.opencode", "/home/along/.cache"]
+VOLUME ["/workspace", "/home/along/.along", "/home/along/.cache"]
 
 WORKDIR /workspace
 

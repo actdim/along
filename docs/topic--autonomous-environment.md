@@ -6,7 +6,7 @@ type: topic
 category: architecture
 status: active
 created: 2026-10-23
-updated: 2026-12-19
+updated: 2026-12-20
 tags: [architecture, docker, isolation, autonomous, environment, security, vps]
 ---
 
@@ -32,32 +32,45 @@ As codified in [ADR-2026-10-17--docker-isolation-now-gvisor-later](./decisions/A
 
 ## 2. Environment Architecture & Isolation Model
 
-Each environment managed by `along env` adheres to an explicit isolation invariant:
+Each environment managed by `along env` adheres to the single `config.yaml` + `.env` pair used across host, tests, and VPS deployments:
 
 ```text
 Host / VPS (/srv/along/envs/<name>/)
-├── env.yaml        (Declarative settings, under 20 lines)
-├── secrets.env     (API keys, git token, telegram credentials)
-└── compose.yaml    (Deterministic docker compose specification)
-        │
-        ▼
+|-- config.yaml     (Along host config + environment: section)
+|-- .env            (Mode 600 values for ${VAR} refs, names-only template)
+`-- compose.yaml    (Deterministic docker compose specification)
+        |
+        v
 Container Boundary (along-<name>)
-├── Non-Root User: along (UID 1000, GID 1000 via setpriv)
-├── Egress Allowlist Firewall (iptables + ipset: model APIs, GitHub, PyPI, npm)
-└── Isolated Named Volumes:
-    ├── repo          -> /workspace (Only writable project tree)
-    ├── claude_auth   -> /home/along/.claude
-    ├── opencode_auth -> /home/along/.opencode
-    └── cache         -> /home/along/.cache
+|-- Non-Root User: along (UID 1000, GID 1000 via setpriv)
+|-- Egress Allowlist Firewall (iptables + ipset: model APIs, GitHub, PyPI, npm)
+|-- Env Values: injected via env_file: [.env] (never mounted as a file)
+|-- Config Bind: ./config.yaml -> /home/along/.along/config.yaml:ro
+`-- Isolated Named Volumes:
+    |-- state -> /home/along/.along (mutable state only; engine lives in /opt/along)
+    |-- repo  -> /workspace (writable project checkout)
+    `-- cache -> /home/along/.cache
 ```
 
+### Container Level -> Source Mapping
+
+| Container level / path | Source | Mechanism |
+| :--- | :--- | :--- |
+| `/home/along/.along/config.yaml` | Host environment folder `config.yaml` (or `tests/along-home/config.yaml` in tests) | Read-only bind mount (`:ro`) |
+| Process environment (`${VAR}` values) | Host environment folder `.env` (mode `0600`) | Docker `env_file: [.env]` / `--env-file .env` (never mounted) |
+| `/home/along/.along/*` (mutable state) | Docker named volume `state` | Named volume (`state:/home/along/.along`) |
+| `/opt/along` (Along engine) | Unified container image (`ALONG_ENGINE_DIR=/opt/along`) | Read-only image layer; symlinked at `/usr/local/bin/along` |
+| `/workspace/.along/config.yaml` | Cloned repository checkout | Tracked file in repo |
+| Repo env values | Optional git-ignored `/workspace/.along/.env` | `env_file` (root `<repo>/.env` is never read) |
+| `.claude`, `.opencode`, `.codex` | Not mounted | No login volumes; harnesses use host-configured inference |
+
 ### Persistent State Invariant
-All authentication tokens, agent login sessions, and Git repository clones are stored strictly inside named Docker volumes. Consequently:
-- Stopping an environment with `along env down` preserves all agent login state and work in progress.
-- Starting the environment again with `along env up` instantly restores operational readiness without re-authentication.
+Mutable Along state, caches, and Git repository clones are stored in named Docker volumes (`state`, `repo`, `cache`). No runtime login volumes (`claude_auth`, `opencode_auth`, `.codex`) are mounted; harnesses use inference endpoints configured in `config.yaml` and `.env`.
+- Stopping an environment with `along env down` preserves state and work in progress.
+- Updating the image with `along env update` ships the new engine under `/opt/along` while sessions and diagnostics survive in the `state` volume.
 
 ### Future Hardening: gVisor Runtime
-The `env.yaml` schema includes an optional `gvisor: true` switch. When enabled on hosts with `runsc` installed, the generated `compose.yaml` appends `runtime: runsc` to provide kernel-level virtualization and protection against container escape vulnerabilities.
+The `environment:` section in `config.yaml` includes an optional `gvisor: true` switch. When enabled on hosts with `runsc` installed, the generated `compose.yaml` appends `runtime: runsc` to provide kernel-level virtualization and protection against container escape vulnerabilities.
 
 ---
 
@@ -66,42 +79,38 @@ The `env.yaml` schema includes an optional `gvisor: true` switch. When enabled o
 By default on Linux systems, environments are provisioned under `/srv/along/envs/<name>/` (configurable via `--dir` or the `ALONG_ENVS_DIR` environment variable).
 Environment names are validated against `^[a-z0-9][a-z0-9_-]{0,62}$` to prevent directory traversal (`../`) and ensure container name safety.
 
-### 3.1 env.yaml
-Declarative environment descriptor serialized using ruamel round-trip mode and designed to stay strictly under 20 lines:
+### 3.1 config.yaml
+Host-level Along configuration for the container plus a top-level `environment:` section for deployment fields (`telegram_chat_id` lives in `feedback.transports.telegram.chat_id`), serialized using comment-preserving `ruamel.yaml` round-trip editing via `alongkit.yamlcfg`:
 
 ```yaml
-name: myproj
-repo: "https://github.com/actdim/along.git"
-branch: "main"
-runtimes:
-  - claude-code
-  - opencode
-telegram_chat_id: ""
-egress_allowlist: []
-gvisor: false
-image: "actdim/along-autonomous:latest"
+version: 1
+environment:
+  name: myproj
+  repo: "https://github.com/actdim/along.git"
+  branch: "main"
+  runtimes:
+    - claude-code
+    - opencode
+  egress_allowlist: []
+  gvisor: false
+feedback:
+  transports:
+    telegram:
+      chat_id: ""
 ```
 
-### 3.2 secrets.env
-Uncommitted secrets file with restricted filesystem permissions (`chmod 0600` on POSIX):
+Along inside the container validates `environment:` as a known top-level host config key and ignores it during normal operation.
+
+### 3.2 .env
+Uncommitted environment file created from a names-only template with restricted filesystem permissions (`chmod 0600` on POSIX). Template lines contain only variable names referenced as `${NAME}` in `config.yaml` plus `GITHUB_TOKEN=` and `TELEGRAM_BOT_TOKEN=` (no literal values; `ALONG_AUTONOMOUS=1` stays in `compose.yaml`):
 
 ```env
-# Model API Keys (scoped keys with spend limits recommended)
-ANTHROPIC_API_KEY=sk-ant-...
-OPENAI_API_KEY=sk-...
-GEMINI_API_KEY=AIza...
-
-# Git Repository Credentials (fine-grained repo-scoped token)
-GITHUB_TOKEN=ghp_...
-
-# Telegram Alerts & Interventions
-TELEGRAM_BOT_TOKEN=123456:ABC-DEF...
-TELEGRAM_CHAT_ID=-100123456789
-
-# Autonomous Execution Mode & Self-Approval
-ALONG_AUTONOMOUS=1
-ALONG_ARCHITECT_SELF_APPROVAL=0  # Set to 1 to allow orchestrator architect self-approval without operator plan approval
+# Environment variables for config.yaml (mode 600, never commit)
+GITHUB_TOKEN=
+TELEGRAM_BOT_TOKEN=
 ```
+
+Operators fill in values locally. Existing `.env` files are never overwritten.
 
 ### 3.3 compose.yaml
 Deterministically synthesized compose specification created by `along env up` or `along env update`:
@@ -124,7 +133,7 @@ services:
       - sleep
       - infinity
     env_file:
-      - secrets.env
+      - .env
     environment:
       ALONG_ENV_NAME: myproj
       ALONG_AUTONOMOUS: "1"
@@ -132,17 +141,24 @@ services:
       ALONG_REPO_BRANCH: "main"
       ALONG_RUNTIMES: "claude-code,opencode"
     volumes:
+      - ./config.yaml:/home/along/.along/config.yaml:ro
+      - state:/home/along/.along
       - repo:/workspace
-      - claude_auth:/home/along/.claude
-      - opencode_auth:/home/along/.opencode
       - cache:/home/along/.cache
 
 volumes:
+  state:
   repo:
-  claude_auth:
-  opencode_auth:
   cache:
 ```
+
+### 3.4 Automatic Legacy Migration
+Every `along env` lifecycle command (`up`, `down`, `status`, `update`) runs `yamlcfg.migrate_env_dir(env_dir)` once on folders that still contain `env.yaml` or `secrets.env`:
+- Backs up originals atomically to `<ALONG_HOME>/.migration-backup/<UTC>/envs/<name>/` (outside any repository).
+- Merges `env.yaml` settings into `config.yaml`'s `environment:` section (preserving existing sections and comments) and moves `telegram_chat_id` to `feedback.transports.telegram.chat_id`.
+- Moves `secrets.env` to `.env` with mode `0600` (appending missing keys if `.env` already exists), removes the legacy files, and regenerates `compose.yaml`.
+- Idempotent: rerunning after migration returns `False` and leaves `config.yaml` and `.env` unchanged.
+- `along env update` emits a one-time notice when replacing legacy login volumes (`claude_auth`, `opencode_auth`); old named volumes are left untouched for manual removal.
 
 ---
 
@@ -154,7 +170,7 @@ The autonomous runtime container is built from a single unified `docker/Dockerfi
 - Privilege Separation: `sudo` is completely removed from the image and no sudoers files exist. The container entrypoint starts as root to initialize networking, then drops privileges permanently to UID 1000 via `setpriv --reuid=1000 --regid=1000 --init-groups --no-new-privs`.
 - Runtimes: Node.js 22 LTS (build-time guard enforces `>= 22.15` for `codex-acp` `createZstdDecompress`), Python 3.12 with `python-is-python3` so legacy `python` commands keep resolving, `ruamel.yaml>=0.18` installed explicitly, Along Protocol toolchain, `ipset`.
 - Agent Tooling: Claude Code (`@anthropic-ai/claude-code`), OpenCode (`@opencode/cli`, default build arg `OPENCODE_VERSION=2.5.1` for V2 plugin compatibility `>= 2.3.2`), and preinstalled ACP adapters (`@agentclientprotocol/claude-agent-acp` `0.117.1`, `@agentclientprotocol/codex-acp` `2.14.0`) so ACP runs require no runtime `npx` download through the egress firewall.
-- Engine Layout & Environment Markers: `ALONG_CONTAINER=1` identifies the container image; `ALONG_ENGINE_DIR=/opt/along` places `bin/`, `rules/`, and `install-manifest.json` in a root-owned read-only tree (`/usr/local/bin/along` symlinks to `/opt/along/bin/along`, and `scripts/along` resolves symlinks portably), keeping mutable user state in `/home/along/.along`. `ALONG_HOOK_SCRIPT=/opt/along/bin/along_hook.py` is exported so JS/TS hook bridges resolve the engine script without copying `bin/` into `/home/along/.along`. `.dockerignore` excludes `.git/`, `node_modules/`, `.venv/`, build outputs, `.along/.session/`, `.along/diagnostics/`, `.along/worktrees/`, and all `.env` / `*.env` files from the Docker build context.
+- Engine Layout & Environment Markers: `ALONG_CONTAINER=1` identifies the container image; `ALONG_ENGINE_DIR=/opt/along` places `bin/`, `rules/`, and `install-manifest.json` in a root-owned read-only tree (`/usr/local/bin/along` symlinks to `/opt/along/bin/along`, and `scripts/along` resolves symlinks portably), keeping mutable user state in `/home/along/.along`. `docker/Dockerfile` declares `VOLUME ["/workspace", "/home/along/.along", "/home/along/.cache"]` with no login-directory volumes; one image serves tests, `along env`, and VPS deployments. If `/home/along/.along/config.yaml` is absent at startup, `docker/entrypoint.sh` prints a notice to stderr and continues with defaults. `ALONG_HOOK_SCRIPT=/opt/along/bin/along_hook.py` is exported so JS/TS hook bridges resolve the engine script without copying `bin/` into `/home/along/.along`. `.dockerignore` excludes `.git/`, `node_modules/`, `.venv/`, build outputs, `.along/.session/`, `.along/diagnostics/`, `.along/worktrees/`, and all `.env` / `*.env` files from the Docker build context.
 - Detached Keep-Alive: `generate_compose_yaml()` emits `command: ["sleep", "infinity"]` for the `runner` service (without `tty` or `stdin_open`) so detached `along env up` stays running instead of exiting 0 on `CMD ["bash"]`; interactive `docker run -it` retains `CMD ["bash"]`.
 
 ---
@@ -176,11 +192,11 @@ Container network egress is strictly regulated at container startup by `docker/i
   - `registry.npmjs.org` (Node.js package installation)
   - `api.telegram.org` (Telegram alerts and long-polling supervisor gateway)
 
-Custom host additions can be specified in `env.yaml` under `egress_allowlist` (or via `ALONG_EXTRA_EGRESS` comma-separated values) and are injected into the firewall via root-owned file `/run/along/egress.list`:
+Custom host additions can be specified in `config.yaml` under `environment.egress_allowlist` (or via `ALONG_EXTRA_EGRESS` comma-separated values) and are injected into the firewall via root-owned file `/run/along/egress.list`:
 
 - **Bare host or CIDR** (`api.example.com`, `10.0.0.0/8`): added to the `along-allow` (`hash:net`) ipset, permitting outbound TCP ports `80,443` only.
 - **Explicit `host:port` or `CIDR:port`** (`host.docker.internal:8080`, `10.0.0.0/8:5432`): port must be an integer in `1..65535` (invalid entries fail closed via `lockdown`). Resolved entries are added as `<ip>,tcp:<port>` (or `<cidr>,tcp:<port>`) to a separate `along-allow-port` (`hash:net,port`) ipset matched with `--match-set along-allow-port dst,dst` before the final `REJECT` rule, refreshed atomically via tmp + `ipset swap` alongside `along-allow`. This opens a single destination IP/port without disabling the firewall globally with `ALONG_FIREWALL=off`.
-- **`extra_hosts` and `host.docker.internal` on Linux**: `env.yaml` accepts an optional `extra_hosts` list of validated `name:host-gateway` or `name:IPv4` entries (emitted only when non-empty to keep default `env.yaml` files under 20 lines) and forwards them to `compose.yaml`. Passing `host.docker.internal:host-gateway` (or `docker run --add-host=host.docker.internal:host-gateway`) registers the host gateway in `/etc/hosts`, which `getent ahostsv4` in `docker/init-firewall.sh` resolves directly when populating `along-allow-port`.
+- **`extra_hosts` and `host.docker.internal` on Linux**: `config.yaml` `environment:` accepts an optional `extra_hosts` list of validated `name:host-gateway` or `name:IPv4` entries (emitted only when non-empty to keep default `config.yaml` files concise) and forwards them to `compose.yaml`. Passing `host.docker.internal:host-gateway` (or `docker run --add-host=host.docker.internal:host-gateway`) registers the host gateway in `/etc/hosts`, which `getent ahostsv4` in `docker/init-firewall.sh` resolves directly when populating `along-allow-port`.
 
 ---
 
@@ -273,7 +289,7 @@ Architect self-approval: Multi-agent orchestration requires human operator plan 
 
 ## 7. Accepted Operational Risks
 
-1. Model API Key Exposure: Agents executing inside the container have access to model keys injected via `secrets.env`. Operators should use per-VPS keys with strict budget limits.
+1. Model API Key Exposure: Agents executing inside the container have access to model keys injected via `.env` (`env_file`). Operators should use per-VPS keys with strict budget limits.
 2. Fine-Grained Git Permissions: Git credentials are handled via the ephemeral credential helper (`/usr/local/bin/git-credential-along`), ensuring tokens are supplied in-memory and never written to `/workspace/.git/config`.
 3. DNS Tunnelling Through Docker Resolver: While outbound port 53 is restricted to the Docker embedded resolver (127.0.0.11), queries forwarded upstream could theoretically be abused for low-bandwidth DNS data exfiltration. Operators requiring air-gapped isolation should use explicit private upstream resolvers.
 4. Telegram Bot Token: In the MVP, supervisor notifications share the environment credentials. Future milestones separate orchestrator and worker containers.

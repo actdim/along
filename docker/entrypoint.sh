@@ -55,6 +55,11 @@ if [ -d "$WORKSPACE_DIR" ] && [ -n "${ALONG_REPO_URL:-}" ]; then
     fi
 fi
 
+ALONG_CONFIG_FILE="${ALONG_HOME:-/home/along/.along}/config.yaml"
+if [ ! -f "$ALONG_CONFIG_FILE" ]; then
+    echo "[Info] No host config at $ALONG_CONFIG_FILE; continuing with defaults" >&2
+fi
+
 if [ "$#" -eq 0 ]; then
     set -- /bin/bash
 fi

@@ -14,6 +14,7 @@ import sys
 import time
 import unittest
 import uuid
+from unittest import mock
 
 if not os.environ.get("ALONG_TEST_RUNNER"):
     raise SystemExit(
@@ -586,6 +587,68 @@ class TestDockerImageRuntimes(unittest.TestCase):
         )
         parts = inspect.stdout.strip().split()
         self.assertEqual(parts, ["running", "0"], f"Unexpected container state: {inspect.stdout!r}")
+
+    def test_config_mount_and_env_file_config_show(self):
+        """Opt-in run mounts config.yaml:ro and passes .env via --env-file without mounting .env."""
+        home_src = hermetic.temp_dir(self, "docker-home")
+        shutil.copy2(
+            os.path.join(along_home.TEST_ALONG_HOME, "config.yaml"),
+            os.path.join(home_src, "config.yaml"),
+        )
+        dotenv_path = os.path.join(home_src, ".env")
+        with open(dotenv_path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("ALONG_TEST_ENDPOINT=docker-local\nALONG_TEST_HOST_URL=http://10.20.30.40:9999\n")
+
+        with mock.patch.dict(os.environ, {"ALONG_TEST_HOME_SRC": home_src}, clear=False):
+            ep = inference.Endpoint(
+                name="docker-local",
+                base_url="http://host.docker.internal:8080",
+                model="local",
+                context=131072,
+                apis=("openai-chat", "openai-responses", "anthropic-messages"),
+            )
+            mount_args = along_home.docker_run_args(ep)
+
+        res_inf = subprocess.run(
+            [
+                "docker", "run", "--rm",
+                "-e", "ALONG_FIREWALL=off",
+                *mount_args,
+                self.image_tag,
+                "along", "inference", "show", "--json",
+            ],
+            capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(res_inf.returncode, 0, f"{res_inf.stdout}\n{res_inf.stderr}")
+        payload = json.loads(res_inf.stdout)
+        self.assertEqual(payload.get("default"), "docker-local")
+        endpoints = payload.get("endpoints") or {}
+        self.assertIn("host-local", endpoints)
+        self.assertEqual(endpoints["host-local"].get("base_url"), "http://10.20.30.40:9999")
+
+        res_cfg = subprocess.run(
+            [
+                "docker", "run", "--rm",
+                "-e", "ALONG_FIREWALL=off",
+                *mount_args,
+                self.image_tag,
+                "along", "config", "show",
+            ],
+            capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(res_cfg.returncode, 0, f"{res_cfg.stdout}\n{res_cfg.stderr}")
+
+        res_no_env = subprocess.run(
+            [
+                "docker", "run", "--rm",
+                "-e", "ALONG_FIREWALL=off",
+                *mount_args,
+                self.image_tag,
+                "test", "!", "-e", "/home/along/.along/.env",
+            ],
+            capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(res_no_env.returncode, 0, ".env must not be mounted inside /home/along/.along/")
 
 
 if __name__ == "__main__":
