@@ -5,6 +5,7 @@
 - [ ] `(feat)` [pi-custom-endpoint-support](ISSUES/feat--pi-custom-endpoint-support.md) - plan approved
 
 ## Backlog
+- [ ] `(feat)` [shared-checkout-branch-guard](ISSUES/feat--shared-checkout-branch-guard.md)
 - [ ] `(feat)` [cli-black-box-contract](ISSUES/feat--cli-black-box-contract.md)
 - [ ] `(feat)` [otlp-grpc-transport](ISSUES/feat--otlp-grpc-transport.md) - plan approved
 - [ ] `(feat)` [telegram-approval-callback-and-timeout](ISSUES/feat--telegram-approval-callback-and-timeout.md) - plan approved
@@ -34,8 +35,7 @@
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
 - [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
 - [ ] `(docs)` [tiered-model-workflow-guide](ISSUES/docs--tiered-model-workflow-guide.md)
-- [ ] `(feat)` [clean-turn-context-isolation-in-along-team](ISSUES/feat--clean-turn-context-isolation-in-along-team.md)
-<!-- 40 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+<!-- 41 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [docker-config-and-env-file](ISSUES/done/debt--docker-config-and-env-file.md)
