@@ -151,6 +151,48 @@ class TestRuntimeHome(unittest.TestCase):
                 )
         self.assertIn("boom", str(ctx.exception))
 
+    def test_prepare_pi_home_writes_models_and_extension(self) -> None:
+        pi_ep = inference.Endpoint(
+            name="pi-local",
+            base_url="http://127.0.0.1:8080",
+            model="m-pi",
+            context=8192,
+            apis=("openai-chat",),
+            api_key_ref="${PI_RH_KEY}",
+        )
+        pi_launch = inference.runtime_launch("pi", pi_ep, {"PI_RH_KEY": "sk-rh-pi-secret"})
+        pi_home = hermetic.temp_dir(self, "pi-home")
+        runtime_home.prepare_pi_home(pi_home, pi_launch, repo_root=self.repo)
+
+        models_path = os.path.join(pi_home, "models.json")
+        ext_path = os.path.join(pi_home, "extensions", "along-gates.ts")
+        self.assertTrue(os.path.isfile(models_path))
+        self.assertTrue(os.path.isfile(ext_path))
+        models_txt = textio.read_text(models_path, strict=False)
+        self.assertNotIn("sk-rh-pi-secret", models_txt)
+        parsed = json.loads(models_txt)
+        self.assertEqual(parsed["providers"]["along-local"]["apiKey"], "$PI_RH_KEY")
+        self.assertEqual(parsed["providers"]["along-local"]["api"], "openai-completions")
+
+    def test_prepare_pi_home_fails_closed(self) -> None:
+        pi_ep = inference.Endpoint(
+            name="pi-local",
+            base_url="http://127.0.0.1:8080",
+            model="m-pi",
+            context=8192,
+            apis=("openai-chat",),
+        )
+        pi_launch = inference.runtime_launch("pi", pi_ep, {})
+        pi_home = hermetic.temp_dir(self, "pi-home-fail")
+        with mock.patch(
+            "alongkit.hooks.config.install_pi_hooks",
+            return_value=("failed", "x"),
+        ):
+            with self.assertRaises(RuntimeError) as ctx:
+                runtime_home.prepare_pi_home(pi_home, pi_launch, repo_root=self.repo)
+        self.assertIn("Pi gate extension could not be installed", str(ctx.exception))
+        self.assertIn("x", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

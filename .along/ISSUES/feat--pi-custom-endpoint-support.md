@@ -3,10 +3,10 @@ protocol: along
 protocol_version: "4.9.1"
 slug: pi-custom-endpoint-support
 type: feat
-status: open
+status: in-progress
 priority: medium
 created: 2026-12-15
-updated: 2026-12-15
+updated: 2026-12-20
 agent: antigravity
 tags: [inference, pi, runner]
 blocked_by: [debt--compose-style-env-references, bug--codex-acp-headless-gaps]
@@ -35,6 +35,6 @@ Proposed default (2026-12-17, see `plan.md`): standalone child of `feat--harness
 
 ## Acceptance Criteria
 
-- [ ] `along inference env --runtime pi` and `along run pi --inference` route requests to the configured local endpoint instead of `api.openai.com`.
-- [ ] Hermetic tests cover generated Pi provider configuration and secret redaction.
-- [ ] Live `pi` invocation against a local llama.cpp endpoint succeeds without OpenAI credentials.
+- [x] `along inference env --runtime pi` and `along run pi --inference` route requests to the configured local endpoint instead of `api.openai.com`.
+- [x] Hermetic tests cover generated Pi provider configuration and secret redaction.
+- [x] Live `pi` invocation against a local llama.cpp endpoint succeeds without OpenAI credentials (verified 2026-12-20: `python scripts/along_exec.py run pi --adhoc -p "Reply with OK"` invoked host `ensure.ps1 qwen35-9b` for `http://127.0.0.1:8080`, exited `0`, `outcome: "done"`, `model: "local"`, `text: "OK"`, `input_tokens: 6165`, `output_tokens: 2`, `cost: 0.0`, `run_id: acee7bcfd2484a419b16c891dad9c41a`; `python scripts/along_exec.py run pi --dry-run --adhoc -p "Reply with OK"` confirmed `--provider along-local --model local`, temp `PI_CODING_AGENT_DIR`, `baseUrl: http://127.0.0.1:8080/v1`, `ALONG_LOCAL_INFERENCE_KEY: local-no-key`, and no OpenAI credentials; `inference ensure` + `ALONG_LIVE_INFERENCE=1 python .along/scripts/test.py tests/test_inference_integration.py -v` in the same session passed `7/7`, `0` skipped, including `test_live_local_inference_smoke`).

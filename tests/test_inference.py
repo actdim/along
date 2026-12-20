@@ -369,7 +369,7 @@ class TestInferenceRuntimeLaunch(unittest.TestCase):
 
     def test_refuses_unsupported_runtimes_and_missing_apis(self) -> None:
         full_ep = self._ep()
-        for unsupported in ("pi", "antigravity", "generic", "unknown"):
+        for unsupported in ("antigravity", "generic", "unknown"):
             with self.assertRaises(inference.InferenceUnsupported):
                 inference.runtime_launch(unsupported, full_ep, {})
 
@@ -444,6 +444,86 @@ class TestInferenceRuntimeLaunch(unittest.TestCase):
         with self.assertRaises(inference.InferenceUnsupported) as ctx:
             inference.runtime_launch("dsh", ep, {})
         self.assertIn("openai-chat", str(ctx.exception))
+
+
+class TestPiLaunch(unittest.TestCase):
+    def _pi_ep(
+        self,
+        apis=("openai-chat",),
+        api_key_ref=None,
+        name="local",
+        profile="qwen35-9b",
+    ):
+        return inference.Endpoint(
+            name=name,
+            base_url="http://127.0.0.1:8080",
+            model="local",
+            context=65536,
+            apis=apis,
+            api_key_ref=api_key_ref,
+            profile=profile,
+        )
+
+    def test_pi_models_json_keyless(self) -> None:
+        launch = inference.runtime_launch("pi", self._pi_ep(), {})
+        self.assertEqual(launch.runtime, "pi")
+        self.assertEqual(launch.home_env, "PI_CODING_AGENT_DIR")
+        self.assertEqual(launch.args, ("--provider", "along-local"))
+        self.assertEqual(launch.secret_env, {})
+        self.assertEqual(launch.env[inference.DEFAULT_CODEX_KEY_ENV], inference.NON_SECRET_PLACEHOLDER_KEY)
+        data = json.loads(launch.home_files["models.json"])
+        prov = data["providers"]["along-local"]
+        self.assertEqual(prov["baseUrl"], "http://127.0.0.1:8080/v1")
+        self.assertEqual(prov["api"], "openai-completions")
+        self.assertEqual(prov["apiKey"], f"${inference.DEFAULT_CODEX_KEY_ENV}")
+        self.assertEqual(prov["models"][0]["id"], "local")
+        self.assertEqual(prov["models"][0]["name"], "along: qwen35-9b")
+        self.assertEqual(prov["models"][0]["contextWindow"], 65536)
+        self.assertEqual(prov["models"][0]["maxTokens"], 16384)
+        self.assertTrue(prov["models"][0]["reasoning"])
+
+    def test_pi_models_json_secret_key_not_written(self) -> None:
+        sentinel = "sk-pi-secret-1"
+        ep = self._pi_ep(api_key_ref="${PI_TEST_KEY}")
+        launch = inference.runtime_launch("pi", ep, {"PI_TEST_KEY": sentinel})
+        raw_models = launch.home_files["models.json"]
+        self.assertNotIn(sentinel, raw_models)
+        self.assertNotIn(sentinel, repr(launch))
+        self.assertNotIn("baseUrl", repr(launch))
+        self.assertIn("home_files=['models.json']", repr(launch))
+        self.assertEqual(launch.secret_env, {"PI_TEST_KEY": sentinel})
+        self.assertEqual(launch.secret_refs, {"PI_TEST_KEY": "PI_TEST_KEY"})
+        self.assertEqual(json.loads(raw_models)["providers"]["along-local"]["apiKey"], "$PI_TEST_KEY")
+
+    def test_pi_models_json_composite_key_uses_generated_var(self) -> None:
+        sentinel = "sk-pi-comp-2"
+        ep = self._pi_ep(api_key_ref="${A:-${B}}", name="local-gpu")
+        launch = inference.runtime_launch("pi", ep, {"B": sentinel})
+        self.assertNotIn(sentinel, launch.home_files["models.json"])
+        self.assertNotIn(sentinel, repr(launch))
+        self.assertEqual(launch.secret_env, {"ALONG_INFERENCE_KEY_LOCAL_GPU": sentinel})
+        self.assertEqual(
+            json.loads(launch.home_files["models.json"])["providers"]["along-local"]["apiKey"],
+            "$ALONG_INFERENCE_KEY_LOCAL_GPU",
+        )
+
+    def test_pi_refuses_without_openai_chat(self) -> None:
+        with self.assertRaises(inference.InferenceUnsupported) as ctx:
+            inference.runtime_launch("pi", self._pi_ep(apis=("anthropic-messages",)), {})
+        self.assertIn("openai-chat", str(ctx.exception))
+
+    def test_other_runtimes_have_no_home_files(self) -> None:
+        ep = inference.Endpoint(
+            name="all",
+            base_url="http://127.0.0.1:8080",
+            model="local",
+            context=8192,
+            apis=("openai-chat", "openai-responses", "anthropic-messages"),
+        )
+        for rt in ("claude", "codex", "opencode", "dsh"):
+            launch = inference.runtime_launch(rt, ep, {})
+            self.assertEqual(launch.home_files, {}, f"unexpected home_files for {rt}")
+            self.assertEqual(launch.home_env, "", f"unexpected home_env for {rt}")
 
 
 if __name__ == "__main__":

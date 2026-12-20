@@ -13,7 +13,7 @@ if __name__ == "__main__":
 import json
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from .. import handoff
+from .. import handoff, runtime_home
 from .base import BaseRunner, merge_args
 
 _WRITE_TOOL_NAMES = frozenset({"write", "edit"})
@@ -87,6 +87,7 @@ class PiRunner(BaseRunner):
     default_binary: str = "pi"
     cli_version: str = "0.55.0"
     brief_via_stdin: bool = True
+    SUPPORTED_STAGE_OPTIONS = frozenset({"inference"})
 
     RUNTIME_ENV_ALLOW: Set[str] = {
         "ANTHROPIC_API_KEY",
@@ -131,11 +132,93 @@ class PiRunner(BaseRunner):
         cmd = merge_args(cmd, r_args, self.VALUE_FLAGS)
         if self.extra_args:
             cmd = merge_args(cmd, self.extra_args, self.VALUE_FLAGS)
+        inf_args = self._inference_args()
+        if inf_args:
+            cmd = merge_args(cmd, inf_args, self.VALUE_FLAGS)
         if not self.brief_via_stdin and prompt:
             if prompt.startswith("-"):
                 cmd.append("--")
             cmd.append(prompt)
         return cmd
+
+    def execute_run(
+        self,
+        brief: str,
+        role: str = "implementer",
+        model: Optional[str] = None,
+        timeout: Optional[int] = None,
+        step: Optional[int] = None,
+        run_id: Optional[str] = None,
+        handoff_note: Optional[str] = None,
+        dry_run: Optional[bool] = None,
+        effort: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Run Pi headless JSON mode, isolating PI_CODING_AGENT_DIR with models.json and Along gates."""
+        home_files = getattr(self.inference, "home_files", None) if self.inference is not None else None
+        if not home_files:
+            return super().execute_run(
+                brief,
+                role=role,
+                model=model,
+                timeout=timeout,
+                step=step,
+                run_id=run_id,
+                handoff_note=handoff_note,
+                dry_run=dry_run,
+                effort=effort,
+            )
+
+        home_env_var = getattr(self.inference, "home_env", "") or "PI_CODING_AGENT_DIR"
+        is_dry_run = self.dry_run if dry_run is None else bool(dry_run)
+        if is_dry_run:
+            redacted_files = {
+                str(name): self._scrub_secret_literals(str(content))
+                for name, content in sorted(home_files.items())
+            }
+            self._runtime_home_env = {home_env_var: "<temp, created at run>"}
+            try:
+                record = super().execute_run(
+                    brief,
+                    role=role,
+                    model=model,
+                    timeout=timeout,
+                    step=step,
+                    run_id=run_id,
+                    handoff_note=handoff_note,
+                    dry_run=dry_run,
+                    effort=effort,
+                )
+            finally:
+                self._runtime_home_env.clear()
+            if isinstance(record, dict):
+                record["home_files"] = redacted_files
+            if self.last_result is not None:
+                try:
+                    dry_obj = json.loads(self.last_result.stdout)
+                except (json.JSONDecodeError, ValueError):
+                    dry_obj = None
+                if isinstance(dry_obj, dict):
+                    dry_obj["home_files"] = redacted_files
+                    self.last_result.stdout = json.dumps(dry_obj, indent=2)
+            return record
+
+        with runtime_home.temp_runtime_home("along-pi-") as home:
+            runtime_home.prepare_pi_home(home, self.inference, repo_root=self.repo_root)
+            self._runtime_home_env = {home_env_var: home}
+            try:
+                return super().execute_run(
+                    brief,
+                    role=role,
+                    model=model,
+                    timeout=timeout,
+                    step=step,
+                    run_id=run_id,
+                    handoff_note=handoff_note,
+                    dry_run=dry_run,
+                    effort=effort,
+                )
+            finally:
+                self._runtime_home_env.clear()
 
     def parse_output(self, stdout: str, stderr: str, exit_code: int) -> Dict[str, Any]:
         """Parse Pi `--mode json` JSONL event stream into outcome, text, changed_files, and usage."""

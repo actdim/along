@@ -72,6 +72,7 @@ RUNTIME_API_MAP: Dict[str, str] = {
     "codex": "openai-responses",
     "dsh": "openai-chat",
     "opencode": "openai-chat",
+    "pi": "openai-chat",
 }
 
 
@@ -120,13 +121,17 @@ class Launch:
     model: str = ""
     runtime: str = ""
     endpoint_name: str = ""
+    home_files: Dict[str, str] = field(repr=False, default_factory=dict)
+    home_env: str = ""
 
     def __repr__(self) -> str:
         masked = {k: "<redacted>" for k in self.secret_env}
+        home_names = sorted(self.home_files)
         return (
             f"Launch(runtime={self.runtime!r}, endpoint_name={self.endpoint_name!r}, "
             f"model={self.model!r}, env={self.env!r}, secret_env={masked!r}, "
-            f"secret_refs={self.secret_refs!r}, args={self.args!r})"
+            f"secret_refs={self.secret_refs!r}, args={self.args!r}, "
+            f"home_env={self.home_env!r}, home_files={home_names!r})"
         )
 
     def __str__(self) -> str:
@@ -438,13 +443,10 @@ def runtime_launch(
     - Per Decision 5 (REQ-2), `dsh` maps wire API `openai-chat` with `DEEPSEEK_BASE_URL` set
       to `<base_url>/v1`, `DEEPSEEK_MODEL` set to `<model>`, and `DEEPSEEK_API_KEY` carried
       via `secret_env`/`secret_refs` (or placeholder in `env` when keyless).
+    - Verified against installed `pi` (`1.8.0`): `models.json` uses `api: "openai-completions"`
+      and requires `"apiKey": "$<VAR>"` (bare var names are treated as literal keys).
     """
     rt = canonical_runtime_name(runtime)
-    if rt == "pi":
-        raise InferenceUnsupported(
-            f"runtime '{runtime}' has no custom endpoint support yet "
-            "(installed Pi ignores OPENAI_BASE_URL for custom models; see feat--pi-custom-endpoint-support)"
-        )
     if rt not in RUNTIME_API_MAP:
         raise InferenceUnsupported(f"runtime '{runtime}' has no custom endpoint support")
 
@@ -463,6 +465,8 @@ def runtime_launch(
     secret_refs: Dict[str, str] = {}
     args: Tuple[str, ...] = ()
     model = endpoint.model
+    home_files: Dict[str, str] = {}
+    home_env = ""
 
     if rt == "claude":
         env = {
@@ -542,6 +546,34 @@ def runtime_launch(
             secret_refs["DEEPSEEK_API_KEY"] = source_var
         else:
             env["DEEPSEEK_API_KEY"] = key_val
+    elif rt == "pi":
+        if is_secret:
+            secret_env[source_var] = key_val
+            secret_refs[source_var] = source_var
+        else:
+            env[source_var] = key_val
+        # Pi 1.8.0 treats bare apiKey strings as literals; "$VAR" resolves from process env.
+        pi_models = {
+            "providers": {
+                "along-local": {
+                    "baseUrl": f"{endpoint.base_url.rstrip('/')}/v1",
+                    "api": "openai-completions",
+                    "apiKey": f"${source_var}",
+                    "models": [
+                        {
+                            "id": endpoint.model,
+                            "name": f"along: {endpoint.profile or endpoint.model}",
+                            "contextWindow": int(endpoint.context),
+                            "maxTokens": max(1, int(endpoint.context) // 4),
+                            "reasoning": True,
+                        }
+                    ],
+                }
+            }
+        }
+        home_files["models.json"] = json.dumps(pi_models, indent=2, sort_keys=True) + "\n"
+        home_env = "PI_CODING_AGENT_DIR"
+        args = ("--provider", "along-local")
 
     return Launch(
         env=env,
@@ -551,6 +583,8 @@ def runtime_launch(
         model=model,
         runtime=rt,
         endpoint_name=endpoint.name,
+        home_files=home_files,
+        home_env=home_env,
     )
 
 

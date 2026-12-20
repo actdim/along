@@ -2,6 +2,7 @@
 
 ## Active
 - [ ] `(feat)` [harness-config-only-routing](ISSUES/feat--harness-config-only-routing.md) - plan approved
+- [ ] `(feat)` [pi-custom-endpoint-support](ISSUES/feat--pi-custom-endpoint-support.md) - plan approved
 
 ## Backlog
 - [ ] `(feat)` [cli-black-box-contract](ISSUES/feat--cli-black-box-contract.md)
@@ -16,7 +17,6 @@
 - [ ] `(feat)` [telegram-gateway-extended](ISSUES/feat--telegram-gateway-extended.md)
 - [ ] `(feat)` [interactive-harness-inference-launch](ISSUES/feat--interactive-harness-inference-launch.md) - plan approved
 - [ ] `(feat)` [multi-subproject-scope](ISSUES/feat--multi-subproject-scope.md) - plan approved
-- [ ] `(feat)` [pi-custom-endpoint-support](ISSUES/feat--pi-custom-endpoint-support.md) - plan approved
 - [ ] `(task)` [require-python-311](ISSUES/task--require-python-311.md)
 - [ ] `(debt)` [daemon-run-record-retention](ISSUES/debt--daemon-run-record-retention.md)
 - [ ] `(feat)` [unified-along-gitignore](ISSUES/feat--unified-along-gitignore.md) - plan approved
@@ -34,7 +34,8 @@
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
 - [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
 - [ ] `(docs)` [tiered-model-workflow-guide](ISSUES/docs--tiered-model-workflow-guide.md)
-<!-- 41 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [clean-turn-context-isolation-in-along-team](ISSUES/feat--clean-turn-context-isolation-in-along-team.md)
+<!-- 40 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [docker-config-and-env-file](ISSUES/done/debt--docker-config-and-env-file.md)

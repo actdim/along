@@ -10,6 +10,7 @@ sources:
   - path: scripts/alongkit/inference.py
   - path: scripts/alongkit/runtime_home.py
   - path: scripts/alongkit/runner/codex.py
+  - path: scripts/alongkit/runner/pi.py
   - path: scripts/alongkit/hostconfig.py
   - path: scripts/alongkit/commands/inference.py
   - path: config/along-host-config.schema.json
@@ -23,7 +24,7 @@ sources:
 
 # Host Local Inference Endpoints
 
-`alongkit.inference` lets host operators configure local or private model endpoints once in `~/.along/config.yaml` and route supported Along runtimes (`claude`, `codex`, `opencode`) cleanly without committing host paths, GPU parameters, or API keys to any repository.
+`alongkit.inference` lets host operators configure local or private model endpoints once in `~/.along/config.yaml` and route supported Along runtimes (`claude`, `codex`, `opencode`, `pi`) cleanly without committing host paths, GPU parameters, or API keys to any repository.
 
 ---
 
@@ -81,16 +82,17 @@ Launcher scripts typically accept requests without restarting when the requested
 
 ## 4. Invariants & Failure Modes (Runtime Mapping & Redaction)
 
-`inference.runtime_launch(runtime, endpoint, env_map)` computes a `Launch(env, secret_env, secret_refs, args, model)` object:
+`inference.runtime_launch(runtime, endpoint, env_map)` computes a `Launch(env, secret_env, secret_refs, args, model, home_files, home_env)` object:
 
 | Runtime | Wire API Required | Injected Env / Args |
 | :--- | :--- | :--- |
 | `claude`, `claude-code` | `anthropic-messages` | `ANTHROPIC_BASE_URL=<base_url>`, `ANTHROPIC_AUTH_TOKEN` (via `secret_env` when `api_key` resolves), `ANTHROPIC_API_KEY=""`, `ANTHROPIC_MODEL` + family/subagent model vars = `<model>`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS=<context>`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `API_TIMEOUT_MS=600000` |
 | `codex` | `openai-responses` | `secret_env[<var>]` (single ref `NAME` or `ALONG_INFERENCE_KEY_<ENDPOINT_UPPER>`, else `ALONG_LOCAL_INFERENCE_KEY=local-no-key`), appended `-c` args: `model_provider=along-local`, `model_providers.along-local.{name,base_url=<base_url>/v1,wire_api=responses,env_key}`, `model_context_window=<context>` |
 | `opencode` | `openai-chat` | `OPENCODE_CONFIG_CONTENT` inline JSON declaring provider `along-local` (`@ai-sdk/openai-compatible`, `baseURL: <base_url>/v1`, `apiKey: "{env:<var>}"`, `models.<model>.limit`), `model: along-local/<model>` |
-| `pi`, `antigravity`, `deepseek`, `generic`, others | - | Refused with `InferenceUnsupported` (CLI exit code `2`) |
+| `pi`, `pi-coding-agent` | `openai-chat` | `models.json` in run-scoped `PI_CODING_AGENT_DIR` (`BaseRunner._runtime_home_env`, temp dir deleted on exit/error) declaring provider `along-local` (`api: "openai-completions"`, `baseUrl: <base_url>/v1`, `apiKey: "$<var>"`, `models[0]` with `contextWindow` / `maxTokens` / `reasoning`), gate extension `extensions/along-gates.ts` copied via `runtime_home.prepare_pi_home()` (fail closed), `--provider along-local --model <model>`; `along inference env --runtime pi` writes the non-secret files to `<ALONG_HOME>/inference/pi/<endpoint>/` |
+| `antigravity`, `generic`, others | - | Refused with `InferenceUnsupported` (CLI exit code `2`) |
 
-*(Note: installed Pi CLI ignores `OPENAI_BASE_URL` for custom model identifiers; dedicated `models.json` / `LLAMA_BASE_URL` wiring is tracked separately.)*
+*(Note: installed `pi` `1.8.0` ignores `OPENAI_BASE_URL` and treats bare `apiKey` identifiers in `models.json` as literal strings; generated `models.json` uses `"$<var>"` so Pi resolves the key from the child environment without writing secrets to disk. `PiRunner.cli_version` remains `"0.55.0"` to match the recorded stream fixtures under `tests/fixtures/runtimes/pi/0.55.0/`.)*
 
 Secret safety:
 - `Launch.secret_env` is excluded from `repr(Launch)`, `str(Launch)`, and `along inference env` outputs (which emit `secret_refs` var names only).
@@ -107,7 +109,7 @@ Secret safety:
   - `along inference env --runtime <rt> [<name>] [--format json|sh|ps1] [--no-ensure]`
   See [Along CLI Command Reference](./topic--cli-reference.md).
 - **Direct runner execution**: `along run <runtime> --inference [<name>]` (`--inference` is mutually exclusive with `--base-url`).
-- **Pipelines**: Set `inference: true` or `inference: <name>` on agent stages (`ClaudeCodeRunner`, `CodexRunner`, `OpenCodeRunner`). `PipelineOrchestrator` ensures each referenced endpoint once per pipeline run and validates stage option compatibility up front. See [Multi-Runtime Orchestration](./topic--multi-runtime-orchestration.md).
+- **Pipelines**: Set `inference: true` or `inference: <name>` on agent stages (`ClaudeCodeRunner`, `CodexRunner`, `OpenCodeRunner`, `PiRunner`, `DeepSeekHarnessRunner`). `PipelineOrchestrator` ensures each referenced endpoint once per pipeline run and validates stage option compatibility up front. See [Multi-Runtime Orchestration](./topic--multi-runtime-orchestration.md).
 - **ACP conformance probe**: `python tests/conformance/acp_probe.py run --runtime claude --repo <path> --scenario create --inference local` (`--inference` is mutually exclusive with `--cmd`; for `codex`, `acp_probe` provisions an isolated temporary `CODEX_HOME` with `config.toml` and `hooks.json` via `alongkit.runtime_home` because `@agentclientprotocol/codex-acp` ignores `-c` CLI flags, sets the mode via `codex_sandbox_mode(..., transport="acp")` instead of Auto review `agent`, and records `hook_gap` when tool calls execute without hook events).
 - **Opt-in live tests**: Use `require_local_inference(runtime=...)` from `tests/support/local_inference.py`. Default `python .along/scripts/test.py` runs remain hermetic and skip live tests unless `ALONG_LIVE_INFERENCE=1` is set.
 

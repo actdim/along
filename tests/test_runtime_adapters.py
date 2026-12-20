@@ -398,10 +398,6 @@ class TestCommandLineAndFlagMapping(unittest.TestCase):
             err = io.StringIO()
             with redirect_stdout(buf), redirect_stderr(err):
                 code = handle_run_command(self.repo, [key, "--dry-run", "--binary", f"fake-{key}"])
-            if key == "pi":
-                self.assertEqual(code, 2, f"expected exit 2 for pi until Order 20, got {code}: {err.getvalue()}")
-                self.assertIn("no custom endpoint support yet", err.getvalue())
-                continue
             self.assertEqual(code, 0, f"along run {key} --dry-run failed: {err.getvalue()}")
             payload = json.loads(buf.getvalue())
             self.assertTrue(payload.get("dry_run"), f"Expected dry_run payload for {key}")
@@ -761,6 +757,187 @@ class TestPiEnvironmentIsolation(unittest.TestCase):
         finally:
             os.environ.clear()
             os.environ.update(orig_env)
+
+
+class TestPiIsolatedAgentHome(unittest.TestCase):
+    """Verify PiRunner isolates PI_CODING_AGENT_DIR, cleans temp homes, and never touches ~/.pi/agent."""
+
+    def setUp(self) -> None:
+        from alongkit import inference
+        self.along_home = hermetic.along_home(self)
+        textio.write_text(
+            os.path.join(self.along_home, "bin", "along_hook.py"),
+            "#!/usr/bin/env python3\n",
+            newline="\n",
+        )
+        self.fake_home = hermetic.temp_dir(self, "pi-fake-user-home")
+        self.repo = hermetic.make_repo_fixture(prefix="along-test-pi-home-", test=self)
+        self.secret = "sk-pi-adapter-secret-42"
+        self.ep = inference.Endpoint(
+            name="pi-local",
+            base_url="http://127.0.0.1:8080",
+            model="pi-model-local",
+            context=16384,
+            apis=("openai-chat",),
+            api_key_ref="${PI_ADAPTER_KEY}",
+        )
+        self.launch = inference.runtime_launch("pi", self.ep, {"PI_ADAPTER_KEY": self.secret})
+        self.global_models = os.path.join(self.fake_home, ".pi", "agent", "models.json")
+        self.sentinel_bytes = b'{"providers":{"user-sentinel":{"baseUrl":"http://keep.invalid"}}}\n'
+        os.makedirs(os.path.dirname(self.global_models), exist_ok=True)
+        with open(self.global_models, "wb") as handle:
+            handle.write(self.sentinel_bytes)
+
+    def _run_env(self) -> dict:
+        env = dict(os.environ)
+        env.pop("ALONG_ENGINE_DIR", None)
+        env["ALONG_HOME"] = self.along_home
+        env["HOME"] = self.fake_home
+        env["USERPROFILE"] = self.fake_home
+        return env
+
+    def test_pi_run_uses_temp_agent_dir(self) -> None:
+        runner = PiRunner(
+            repo_root=self.repo,
+            binary_path="custom-pi",
+            allow_adhoc=True,
+            inference=self.launch,
+        )
+        observed = {}
+
+        def _fake_popen(cmd, **kwargs):
+            env = kwargs["env"]
+            home = env.get("PI_CODING_AGENT_DIR")
+            observed["cmd"] = list(cmd)
+            observed["home"] = home
+            observed["key_val"] = env.get("PI_ADAPTER_KEY")
+            observed["has_models"] = bool(home and os.path.isfile(os.path.join(home, "models.json")))
+            observed["has_ext"] = bool(
+                home and os.path.isfile(os.path.join(home, "extensions", "along-gates.ts"))
+            )
+            if observed["has_models"]:
+                observed["models_txt"] = textio.read_text(os.path.join(home, "models.json"), strict=False)
+            fake_proc = mock.MagicMock()
+            fake_proc.pid = 5151
+            fake_proc.returncode = 0
+            fake_proc.communicate.return_value = ("", "")
+            return fake_proc
+
+        with mock.patch.dict(os.environ, self._run_env(), clear=True):
+            with mock.patch.object(PiRunner, "_snapshot_git_status", return_value={}):
+                with mock.patch("alongkit.runner.base.subprocess.Popen", side_effect=_fake_popen):
+                    record = runner.execute_run("check pi isolated home")
+
+        self.assertEqual(record["outcome"], "done")
+        self.assertTrue(observed["has_models"])
+        self.assertTrue(observed["has_ext"])
+        self.assertNotIn(self.secret, observed["models_txt"])
+        self.assertEqual(observed["key_val"], self.secret)
+        self.assertNotEqual(observed["home"], os.path.join(self.fake_home, ".pi", "agent"))
+        self.assertIn("--provider", observed["cmd"])
+        self.assertEqual(observed["cmd"][observed["cmd"].index("--provider") + 1], "along-local")
+        self.assertIn("--model", observed["cmd"])
+        self.assertEqual(observed["cmd"][observed["cmd"].index("--model") + 1], "pi-model-local")
+        self.assertEqual(runner._runtime_home_env, {})
+
+    def test_pi_temp_home_removed_after_run(self) -> None:
+        runner = PiRunner(
+            repo_root=self.repo,
+            binary_path="custom-pi",
+            allow_adhoc=True,
+            inference=self.launch,
+        )
+        seen_homes = []
+
+        def _fake_popen(cmd, **kwargs):
+            del cmd
+            seen_homes.append(kwargs["env"].get("PI_CODING_AGENT_DIR"))
+            fake_proc = mock.MagicMock()
+            fake_proc.pid = 5152
+            fake_proc.returncode = 0
+            fake_proc.communicate.return_value = ("", "")
+            return fake_proc
+
+        with mock.patch.dict(os.environ, self._run_env(), clear=True):
+            with mock.patch.object(PiRunner, "_snapshot_git_status", return_value={}):
+                with mock.patch("alongkit.runner.base.subprocess.Popen", side_effect=_fake_popen):
+                    runner.execute_run("cleanup ok")
+
+        self.assertEqual(len(seen_homes), 1)
+        self.assertTrue(seen_homes[0])
+        self.assertFalse(os.path.exists(seen_homes[0]))
+        self.assertEqual(runner._runtime_home_env, {})
+
+    def test_pi_temp_home_removed_on_error(self) -> None:
+        runner = PiRunner(
+            repo_root=self.repo,
+            binary_path="custom-pi",
+            allow_adhoc=True,
+            inference=self.launch,
+        )
+        seen_homes = []
+
+        def _boom_popen(cmd, **kwargs):
+            del cmd
+            seen_homes.append(kwargs["env"].get("PI_CODING_AGENT_DIR"))
+            raise RuntimeError("spawn exploded")
+
+        with mock.patch.dict(os.environ, self._run_env(), clear=True):
+            with mock.patch.object(PiRunner, "_snapshot_git_status", return_value={}):
+                with mock.patch("alongkit.runner.base.subprocess.Popen", side_effect=_boom_popen):
+                    with self.assertRaises(RuntimeError) as ctx:
+                        runner.execute_run("cleanup error")
+
+        self.assertIn("spawn exploded", str(ctx.exception))
+        self.assertEqual(len(seen_homes), 1)
+        self.assertFalse(os.path.exists(seen_homes[0]))
+        self.assertEqual(runner._runtime_home_env, {})
+
+    def test_pi_global_models_json_untouched(self) -> None:
+        runner = PiRunner(
+            repo_root=self.repo,
+            binary_path="custom-pi",
+            allow_adhoc=True,
+            inference=self.launch,
+        )
+
+        def _fake_popen(cmd, **kwargs):
+            del cmd, kwargs
+            fake_proc = mock.MagicMock()
+            fake_proc.pid = 5153
+            fake_proc.returncode = 0
+            fake_proc.communicate.return_value = ("", "")
+            return fake_proc
+
+        with mock.patch.dict(os.environ, self._run_env(), clear=True):
+            with mock.patch.object(PiRunner, "_snapshot_git_status", return_value={}):
+                with mock.patch("alongkit.runner.base.subprocess.Popen", side_effect=_fake_popen):
+                    runner.execute_run("global sentinel")
+
+        with open(self.global_models, "rb") as handle:
+            after_bytes = handle.read()
+        self.assertEqual(after_bytes, self.sentinel_bytes)
+
+    def test_pi_dry_run_creates_no_dir(self) -> None:
+        runner = PiRunner(
+            repo_root=self.repo,
+            binary_path="custom-pi",
+            allow_adhoc=True,
+            dry_run=True,
+            inference=self.launch,
+        )
+        with mock.patch.dict(os.environ, self._run_env(), clear=True):
+            with mock.patch("tempfile.mkdtemp", side_effect=AssertionError("dry run must not create temp dir")):
+                record = runner.execute_run("preview pi")
+
+        self.assertEqual(record["env"]["PI_CODING_AGENT_DIR"], "<temp, created at run>")
+        self.assertEqual(record["env"]["PI_ADAPTER_KEY"], "<redacted>")
+        self.assertIn("models.json", record["home_files"])
+        self.assertNotIn(self.secret, record["home_files"]["models.json"])
+        stdout_payload = json.loads(runner.last_result.stdout)
+        self.assertIn("models.json", stdout_payload["home_files"])
+        self.assertEqual(stdout_payload["env"]["PI_CODING_AGENT_DIR"], "<temp, created at run>")
+        self.assertEqual(runner._runtime_home_env, {})
 
 
 class TestOutputParsing(unittest.TestCase):

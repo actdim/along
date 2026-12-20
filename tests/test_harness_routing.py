@@ -32,7 +32,7 @@ bootstrap.ensure_deps()
 
 from alongkit import handoff, hostconfig, inference, orchestrator, textio
 from alongkit.commands.ops import handle_run_command
-from alongkit.runner import ClaudeCodeRunner, CodexRunner, DeepSeekHarnessRunner, OpenCodeRunner
+from alongkit.runner import ClaudeCodeRunner, CodexRunner, DeepSeekHarnessRunner, OpenCodeRunner, PiRunner
 
 _HR_CLOUD_KEY = "sk-cloud-test-123"
 
@@ -364,6 +364,31 @@ class TestLoginScrub(unittest.TestCase):
         self.assertEqual(env["DEEPSEEK_BASE_URL"], "http://127.0.0.1:9/v1")
         self.assertEqual(env["DEEPSEEK_MODEL"], "m-local")
         self.assertNotIn("DEEPSEEK_API_KEY", env)
+
+    def test_scrub_pi(self) -> None:
+        isolated = hermetic.temp_dir(self, "pi-isolated")
+        launch = inference.Launch(
+            env={"ALONG_LOCAL_INFERENCE_KEY": "local-no-key"},
+            args=("--provider", "along-local"),
+            model="m-local",
+            runtime="pi",
+            endpoint_name="local-a",
+            home_files={"models.json": "{}"},
+            home_env="PI_CODING_AGENT_DIR",
+        )
+        env = self._build_routed_env(
+            PiRunner,
+            launch,
+            env_overrides={
+                "OPENAI_API_KEY": "override-openai",
+                "GEMINI_API_KEY": "override-gemini",
+                "OPENROUTER_API_KEY": "override-openrouter",
+            },
+            runtime_home_env={"PI_CODING_AGENT_DIR": isolated},
+        )
+        for key in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "GEMINI_API_KEY", "OPENROUTER_API_KEY"):
+            self.assertNotIn(key, env)
+        self.assertEqual(env["PI_CODING_AGENT_DIR"], isolated)
 
     def test_unrouted_runner_env_unchanged(self) -> None:
         runner = CodexRunner(repo_root=self.repo, allow_adhoc=True)

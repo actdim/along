@@ -180,7 +180,20 @@ class TestOpsAndOrchestratorInference(unittest.TestCase):
         self.assertEqual(data["model"], "local")
         self.assertEqual(data["env"]["ANTHROPIC_AUTH_TOKEN"], "<redacted>")
 
-        for refused in ("pi", "antigravity"):
+        pi_ok = proc.run_capture(
+            [sys.executable, ALONG_EXEC, "run", "pi", "--inference", "--dry-run", "--adhoc", "--brief", "probe"],
+            cwd=self.repo,
+            env=self.env,
+            timeout=30,
+        )
+        self.assertEqual(pi_ok.returncode, 0, pi_ok.stderr + pi_ok.stdout)
+        self.assertNotIn(INFINT_SENTINEL, pi_ok.stdout + pi_ok.stderr)
+        pi_data = json.loads(pi_ok.stdout)
+        self.assertEqual(pi_data["env"]["PI_CODING_AGENT_DIR"], "<temp, created at run>")
+        self.assertEqual(pi_data["env"]["LOCAL_KEY"], "<redacted>")
+        self.assertIn("models.json", pi_data["home_files"])
+
+        for refused in ("antigravity",):
             bad_rt = proc.run_capture(
                 [sys.executable, ALONG_EXEC, "run", refused, "--inference", "--dry-run"],
                 cwd=self.repo,
@@ -204,7 +217,7 @@ class TestOpsAndOrchestratorInference(unittest.TestCase):
             # Unsupported runtime rejected fast before stages execute
             bad_cfg = {
                 "name": "bad-inf",
-                "stages": [{"id": "s1", "kind": "agent", "runtime": "pi", "prompt": "hi", "inference": True}],
+                "stages": [{"id": "s1", "kind": "agent", "runtime": "generic", "prompt": "hi", "inference": True}],
             }
             res_bad = orchestrator.PipelineOrchestrator(bad_cfg, repo_root=self.repo, dry_run=True).run()
             self.assertEqual(res_bad["status"], "failed")

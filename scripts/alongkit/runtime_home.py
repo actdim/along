@@ -15,7 +15,7 @@ import json
 import os
 import shutil
 import tempfile
-from typing import Final, Iterator, Mapping
+from typing import Final, Iterator, Mapping, Optional
 
 from . import inference, textio
 from .hooks import config as hooks_config
@@ -74,6 +74,42 @@ def prepare_codex_home(
         raise RuntimeError(f"cannot install Along hooks into isolated CODEX_HOME: {msg}")
 
 
+def prepare_pi_home(
+    home: str,
+    launch: inference.Launch,
+    *,
+    repo_root: Optional[str] = None,
+) -> None:
+    """Write Pi `home_files` and install the Along gate extension into an isolated agent dir.
+
+    Verified against installed `pi` (`1.8.0`):
+    - `providers.<id>` keys: `baseUrl` (`<base_url>/v1`), `api` (`"openai-completions"`),
+      `apiKey`, and `models[]` (`id`, `name`, `contextWindow`, `maxTokens`, `reasoning`).
+    - `apiKey`: bare identifiers are treated as literal API keys by `pi 1.8.0`; `"$<VAR>"`
+      dynamically resolves the environment variable (verified via `pi auth print-api-key`,
+      `pi auth check --json`, and a local mock HTTP server receiving `Authorization: Bearer`).
+    - CLI flags: `--provider <name>` (requires `--model`), `--model <pattern>`, `--mode json`,
+      `-p`/`--print`, `--no-session`, `--thinking <level>`, `--agent-dir <dir>`, `--offline`.
+    - Isolation: `PI_CODING_AGENT_DIR` redirects config, auth, models, and extensions without
+      reading or writing `~/.pi/agent/`.
+
+    Raises RuntimeError if `install_pi_hooks()` does not return `installed` or `present`.
+    """
+    os.makedirs(home, exist_ok=True)
+    for name, content in sorted(launch.home_files.items()):
+        if not name or os.path.basename(name) != name or name in (".", ".."):
+            raise ValueError(f"Invalid runtime home file name: {name!r}")
+        dest = os.path.join(home, name)
+        textio.write_text(dest, content, newline="\n")
+    status, msg = hooks_config.install_pi_hooks(
+        repo_root=repo_root,
+        is_global=True,
+        target_home=home,
+    )
+    if status not in ("installed", "present"):
+        raise RuntimeError(f"Pi gate extension could not be installed into the run home: {msg}")
+
+
 def codex_sandbox_mode(environ: Mapping[str, str], *, transport: str = "oneshot") -> str:
     """Select Codex sandbox/ACP mode without ever returning Auto review (`agent`)."""
     if transport not in ("oneshot", "acp"):
@@ -88,5 +124,6 @@ __all__ = [
     "codex_config_toml",
     "codex_sandbox_mode",
     "prepare_codex_home",
+    "prepare_pi_home",
     "temp_runtime_home",
 ]

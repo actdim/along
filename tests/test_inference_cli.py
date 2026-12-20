@@ -222,9 +222,75 @@ class TestInferenceCli(unittest.TestCase):
         self.assertIn("CLI args:", x_ps1.stderr)
 
         # Refused runtime and missing API -> exit 2
-        self.assertEqual(self._run("inference", "env", "--runtime", "pi", "--no-ensure").returncode, 2)
+        self.assertEqual(self._run("inference", "env", "--runtime", "antigravity", "--no-ensure").returncode, 2)
         self.assertEqual(self._run("inference", "env", "--runtime", "claude", "chatonly", "--no-ensure").returncode, 2)
         self.assertEqual(self._run("inference", "env", "--runtime", "claude", "--bogus").returncode, 2)
+
+    def test_env_pi_writes_stable_home_without_secret(self) -> None:
+        dead_port = _infcli_free_port()
+        self._write_host(
+            "\n".join([
+                "version: 1",
+                "inference:",
+                "  default: local",
+                "  endpoints:",
+                "    local:",
+                f"      base_url: http://127.0.0.1:{dead_port}",
+                "      model: local",
+                "      context: 65536",
+                "      apis: [openai-chat]",
+                '      api_key: "${LLAMA_LOCAL_API_KEY}"',
+            ]) + "\n",
+            f"LLAMA_LOCAL_API_KEY={INFCLI_SENTINEL}\n",
+        )
+        res = self._run("inference", "env", "--runtime", "pi", "--no-ensure", "--format", "json")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertNotIn(INFCLI_SENTINEL, res.stdout + res.stderr)
+        data = json.loads(res.stdout)
+        home_dir = data["home_dir"]
+        expected_dir = os.path.join(self.along_home, "inference", "pi", "local")
+        self.assertEqual(os.path.normpath(home_dir), os.path.normpath(expected_dir))
+        self.assertEqual(data["env"]["PI_CODING_AGENT_DIR"], home_dir)
+        self.assertEqual(data["secret_refs"], {"LLAMA_LOCAL_API_KEY": "LLAMA_LOCAL_API_KEY"})
+        models_path = os.path.join(home_dir, "models.json")
+        ext_path = os.path.join(home_dir, "extensions", "along-gates.ts")
+        self.assertTrue(os.path.isfile(models_path))
+        self.assertTrue(os.path.isfile(ext_path))
+        models_txt = textio.read_text(models_path, strict=False)
+        self.assertNotIn(INFCLI_SENTINEL, models_txt)
+        parsed = json.loads(models_txt)
+        self.assertEqual(parsed["providers"]["along-local"]["apiKey"], "$LLAMA_LOCAL_API_KEY")
+
+    def test_env_pi_sh_format_exports_agent_dir(self) -> None:
+        dead_port = _infcli_free_port()
+        self._write_host(
+            "\n".join([
+                "version: 1",
+                "inference:",
+                "  default: local",
+                "  endpoints:",
+                "    local:",
+                f"      base_url: http://127.0.0.1:{dead_port}",
+                "      model: local",
+                "      context: 65536",
+                "      apis: [openai-chat]",
+                '      api_key: "${LLAMA_LOCAL_API_KEY}"',
+            ]) + "\n",
+            f"LLAMA_LOCAL_API_KEY={INFCLI_SENTINEL}\n",
+        )
+        res_sh = self._run("inference", "env", "--runtime", "pi", "--no-ensure", "--format", "sh")
+        self.assertEqual(res_sh.returncode, 0, res_sh.stderr)
+        self.assertNotIn(INFCLI_SENTINEL, res_sh.stdout + res_sh.stderr)
+        expected_dir = os.path.join(self.along_home, "inference", "pi", "local")
+        self.assertIn(f"export PI_CODING_AGENT_DIR='{expected_dir}'", res_sh.stdout)
+        self.assertIn('export LLAMA_LOCAL_API_KEY="$LLAMA_LOCAL_API_KEY"', res_sh.stdout)
+        self.assertIn("# args: --provider along-local --model local", res_sh.stdout)
+
+        res_ps1 = self._run("inference", "env", "--runtime", "pi", "--no-ensure", "--format", "ps1")
+        self.assertEqual(res_ps1.returncode, 0, res_ps1.stderr)
+        self.assertNotIn(INFCLI_SENTINEL, res_ps1.stdout + res_ps1.stderr)
+        self.assertIn(f"$env:PI_CODING_AGENT_DIR = '{expected_dir}'", res_ps1.stdout)
+        self.assertIn("# args: --provider along-local --model local", res_ps1.stdout)
 
     def test_inference_show_prints_reference_not_value(self) -> None:
         secret = "infcli-show-secret-xyz-321"

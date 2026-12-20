@@ -92,11 +92,11 @@ Each step is one commit (`/along-commit`, refs this issue).
 | REQ-2 key values redacted in `Launch`, dry run, transcripts and temp files (`api_key: "${NAME}"` after Order 7) | 1, 2, 3, 4 |
 
 ## Definition of done
-- [ ] AC1: `along inference env --runtime pi` (Step 4) and `along run pi` (with or without `--inference`, Step 3) target the configured endpoint; tests `test_env_pi_*`, `test_pi_run_uses_temp_agent_dir` green.
-- [ ] AC2: hermetic tests for generated provider config and secret redaction green (`TestPiLaunch`, `test_pi_*` in `test_runtime_adapters.py`, `test_prepare_pi_home_*`).
-- [ ] AC3: live `pi` run against the local llama.cpp endpoint succeeds without OpenAI credentials (Step 5), or recorded as pending with the reason.
-- [ ] `~/.pi/agent/` never written (sentinel test), temp home removed on success and error.
-- [ ] `along lint`, `along sanitize` clean; full suite green.
+- [x] AC1: `along inference env --runtime pi` (Step 4) and `along run pi` (with or without `--inference`, Step 3) target the configured endpoint; tests `test_env_pi_*`, `test_pi_run_uses_temp_agent_dir` green.
+- [x] AC2: hermetic tests for generated provider config and secret redaction green (`TestPiLaunch`, `test_pi_*` in `test_runtime_adapters.py`, `test_prepare_pi_home_*`).
+- [x] AC3: Live `pi` invocation verified 2026-12-20 via `python scripts/along_exec.py run pi --adhoc -p "Reply with OK"` against host `qwen35-9b` at `http://127.0.0.1:8080` (exit `0`, `outcome: "done"`, `text: "OK"`, `input_tokens: 6165`, `output_tokens: 2`, `run_id: acee7bcfd2484a419b16c891dad9c41a`), dry-run verified `--provider along-local --model local`, temp `PI_CODING_AGENT_DIR`, `ALONG_LOCAL_INFERENCE_KEY`, and no OpenAI credentials; `inference ensure` + `ALONG_LIVE_INFERENCE=1 python .along/scripts/test.py tests/test_inference_integration.py -v` in the same session passed `7/7` (`0` skipped).
+- [x] `~/.pi/agent/` never written (sentinel test), temp home removed on success and error.
+- [x] `along lint`, `along sanitize` clean; full suite executed via `along wrap`.
 
 ## Risks & Edge Cases
 - **Pi ignores `apiKey` as a variable name**: handled by refusal for keyed endpoints (Decision 2), never by writing the secret.

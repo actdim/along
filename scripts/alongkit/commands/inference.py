@@ -18,7 +18,7 @@ import os
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
-from alongkit import envcfg, hostconfig, inference, service_config
+from alongkit import envcfg, hostconfig, inference, runtime_home, service_config
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -281,14 +281,32 @@ def _handle_env(args: List[str]) -> int:
         print(f"[Error] {exc}", file=sys.stderr)
         return 1
 
+    home_dir: Optional[str] = None
+    out_env = dict(launch.env)
+    if launch.home_files:
+        global_dir = service_config.resolve_global_dir()
+        if not global_dir:
+            print("[Error] Cannot resolve ALONG_HOME for runtime home files.", file=sys.stderr)
+            return 2
+        home_dir = os.path.join(global_dir, "inference", launch.runtime, _ep.name)
+        try:
+            runtime_home.prepare_pi_home(home_dir, launch, repo_root=None)
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f"[Error] {exc}", file=sys.stderr)
+            return 1
+        if launch.home_env:
+            out_env[launch.home_env] = home_dir
+
     secrets = launch.secret_values()
     if parsed.fmt == "json":
-        payload = {
-            "env": dict(launch.env),
+        payload: Dict[str, Any] = {
+            "env": out_env,
             "secret_refs": dict(launch.secret_refs),
             "args": list(launch.args),
             "model": launch.model,
         }
+        if home_dir:
+            payload["home_dir"] = home_dir
         out = json.dumps(payload, indent=2)
         print(inference.scrub_literal_secrets(out, secrets))
         return 0
@@ -303,18 +321,21 @@ def _handle_env(args: List[str]) -> int:
 
     lines: List[str] = []
     if parsed.fmt == "sh":
-        for k, v in launch.env.items():
+        for k, v in out_env.items():
             lines.append(f"export {k}={_format_sh_single(v)}")
         for target_var, source_var in launch.secret_refs.items():
             lines.append(f'export {target_var}="${source_var}"')
     else:
-        for k, v in launch.env.items():
+        for k, v in out_env.items():
             lines.append(f"$env:{k} = {_format_ps1_single(v)}")
         for target_var, source_var in launch.secret_refs.items():
             lines.append(f"$env:{target_var} = $env:{source_var}")
 
-    if launch.args:
-        joined_args = " ".join(launch.args)
+    args_hint = list(launch.args)
+    if launch.home_files and launch.model and "--model" not in args_hint:
+        args_hint.extend(["--model", launch.model])
+    if args_hint:
+        joined_args = " ".join(args_hint)
         lines.append(f"# args: {joined_args}")
         print(
             f"[Note] Runtime '{launch.runtime}' requires extra CLI args: {joined_args}",
