@@ -4,7 +4,7 @@
 <!-- No active issues -->
 
 ## Backlog
-- [ ] `(feat)` [shared-checkout-branch-guard](ISSUES/feat--shared-checkout-branch-guard.md)
+- [ ] `(feat)` [shared-checkout-branch-guard](ISSUES/feat--shared-checkout-branch-guard.md) - plan approved
 - [ ] `(feat)` [cli-black-box-contract](ISSUES/feat--cli-black-box-contract.md)
 - [ ] `(docs)` [changelog-backfill-v5-0](ISSUES/docs--changelog-backfill-v5-0.md) - plan approved
 - [ ] `(feat)` [otlp-grpc-transport](ISSUES/feat--otlp-grpc-transport.md) - plan approved

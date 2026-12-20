@@ -11,6 +11,7 @@ agent: claude-code
 tags: [gates, risk, git]
 blocked_by: []
 related: [task--release-v5-0-cut, feat--pi-custom-endpoint-support]
+plan_status: approved
 ---
 
 # Gate: forbid branch creation and HEAD switches in a shared checkout
