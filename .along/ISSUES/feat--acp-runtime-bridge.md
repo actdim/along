@@ -3,10 +3,10 @@ protocol: along
 protocol_version: "4.9.1"
 slug: acp-runtime-bridge
 type: feat
-status: open
+status: in-progress
 priority: high
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-20
 agent: claude-code
 tags: [acp, runtime, bridge, orchestrator, events, antigravity]
 milestone: v5.0.0-agent-run-protocol-and-observability
@@ -62,13 +62,13 @@ per-provider conformance tests.
   one registry.
 
 ## Acceptance Criteria
-- [ ] Run event schema documented in `docs/` and validated by tests; one run id across daemon, worker and events.
+- [x] Run event schema documented in `docs/` and validated by tests; one run id across daemon, worker and events.
 - [ ] `along orchestrate` can run an issue role on OpenCode over ACP with the host-configured inference endpoint end to end, with live events in the dashboard and a persisted transcript.
 - [ ] Antigravity (`agy acp`) passes the same run as a manual check on the Windows host (no Docker run until a separate key exists).
-- [ ] A permission request from an ACP agent appears as an escalation file and is answered through the same channel as hook escalations.
-- [ ] Resume of an interrupted ACP run continues the agent session when the runtime advertises resume.
-- [ ] Conformance replay tests pass for every bridged runtime; one-shot fallback still selectable.
-- [ ] Automated tests passing (`python .along/scripts/test.py -q`).
+- [x] A permission request from an ACP agent appears as an escalation file and is answered through the same channel as hook escalations.
+- [x] Resume of an interrupted ACP run continues the agent session when the runtime advertises resume.
+- [x] Conformance replay tests pass for every bridged runtime; one-shot fallback still selectable.
+- [x] Automated tests passing (`python .along/scripts/test.py -q`; `ALONG_NO_XDIST=1` `along wrap --keep-open` passed full suite, 2787 items collected; prior 32-worker run was 2754 passed, 32 skipped, 1 xdist timing flake in `test_doctor_git_budget.py::test_budget_circuit_breaker` which passed standalone 5/5).
 
 ## Coordination
 - `feat--explicit-runtime-config-and-cli` (in progress) validates `--runtime` against

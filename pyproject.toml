@@ -45,6 +45,11 @@ webdev = [
     "playwright>=1.40.0",
 ]
 
+# Optional ACP SDK payload validation (core stdio bridge uses stdlib only).
+acp = [
+    "agent-client-protocol>=1.1.0",
+]
+
 # All optional extensions: dashboard and webdev runner.
 all = [
     "actdim-along[dash]",

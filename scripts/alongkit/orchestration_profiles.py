@@ -23,6 +23,7 @@ import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from . import envcfg, repo, service_config
+from .runner.registry import VALID_TRANSPORTS, oneshot_runtime_names
 
 MODE_DIRECT: str = "direct"
 MODE_TEAM_NATIVE: str = "team-native"
@@ -34,17 +35,7 @@ WORKSPACE_WORKTREE: str = "worktree"
 VALID_WORKSPACES: Tuple[str, ...] = (WORKSPACE_INHERIT, WORKSPACE_WORKTREE)
 
 SUPPORTED_ROLES: Tuple[str, ...] = ("scout", "architect", "implementer", "reviewer")
-VALID_RUNTIMES: Tuple[str, ...] = (
-    "claude",
-    "claude-code",
-    "codex",
-    "deepseek",
-    "deepseek-harness",
-    "dsh",
-    "opencode",
-    "pi",
-    "generic",
-)
+VALID_RUNTIMES: Tuple[str, ...] = oneshot_runtime_names()
 
 PROFILES_DIR_NAME: str = "orchestration"
 DEFAULT_TIMEOUT: int = 1800
@@ -286,6 +277,10 @@ def validate_profile_dict(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
                     errors.append(f"Role '{r_name}' missing required 'runtime'")
             elif rt not in VALID_RUNTIMES:
                 errors.append(f"Role '{r_name}' specifies invalid runtime '{rt}'. Expected one of: {list(VALID_RUNTIMES)}")
+            if r_cfg.get("transport") is not None:
+                tr = str(r_cfg.get("transport")).strip().lower()
+                if tr not in VALID_TRANSPORTS:
+                    errors.append("transport must be acp or oneshot")
 
     return len(errors) == 0, errors
 
@@ -376,6 +371,12 @@ def _normalize_stage_dict(raw_stage: Dict[str, Any], idx: int, defaults: Dict[st
     stage["model"] = stage_model if stage_model is not None else _normalize_opt_str(defaults.get("model"))
     stage_effort = _normalize_opt_str(stage.get("effort"))
     stage["effort"] = stage_effort if stage_effort is not None else _normalize_opt_str(defaults.get("effort"))
+    stage_transport = _normalize_opt_str(stage.get("transport"))
+    stage["transport"] = stage_transport.lower() if stage_transport is not None else (
+        _normalize_opt_str(defaults.get("transport")).lower()
+        if _normalize_opt_str(defaults.get("transport")) is not None
+        else None
+    )
     if stage.get("timeout") is None and defaults.get("timeout") is not None:
         stage["timeout"] = defaults.get("timeout")
     if stage.get("working_dir") is None and defaults.get("working_dir") is not None:
@@ -519,6 +520,10 @@ def validate_pipeline_dict(data: Any) -> Tuple[bool, List[str]]:
 
             if "expect_verdict" in merged_agent and not isinstance(merged_agent["expect_verdict"], bool):
                 errors.append(f"Stage '{stage_id}' field 'expect_verdict' must be a boolean")
+            if merged_agent.get("transport") is not None:
+                tr = str(merged_agent.get("transport")).strip().lower()
+                if tr not in VALID_TRANSPORTS:
+                    errors.append(f"Stage '{stage_id}': transport must be acp or oneshot")
 
         validate_cmd = raw_stage.get("validate")
         if validate_cmd is not None:
@@ -747,6 +752,11 @@ def resolve_pipeline_config(
                     stage["model"] = str(overrides["model"]).strip()
                 if overrides.get("effort"):
                     stage["effort"] = str(overrides["effort"]).strip()
+                if overrides.get("transport"):
+                    tr = str(overrides["transport"]).strip().lower()
+                    if tr not in VALID_TRANSPORTS:
+                        raise ValueError("transport must be acp or oneshot")
+                    stage["transport"] = tr
             if overrides.get("timeout") is not None:
                 stage["timeout"] = int(overrides["timeout"])
         normalized_stages.append(stage)

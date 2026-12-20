@@ -360,42 +360,61 @@ def _fold_events(fold: Dict[str, Any], events: Sequence[Dict[str, Any]]) -> None
     terminal_event: Optional[Dict[str, Any]] = fold["terminal_event"]
     needs_input_event: Optional[Dict[str, Any]] = fold["needs_input_event"]
 
+    from .acp import events as acp_events
+
     for ev in events:
-        ev_type = str(ev.get("event") or "")
+        if not isinstance(ev, dict):
+            continue
+        ev_type = acp_events.legacy_event_name(ev)
+        if not ev_type:
+            continue
+        data = ev.get("data") if isinstance(ev.get("data"), dict) else {}
+
+        def _field(name: str, _ev: Dict[str, Any] = ev, _data: Dict[str, Any] = data) -> Any:
+            val = _ev.get(name)
+            return val if val is not None else _data.get(name)
+
         if ev_type == "run_started":
             terminal_event = None
             needs_input_event = None
-        sid = ev.get("stage_id")
+        sid = _field("stage_id")
         if sid:
             sid_str = str(sid)
+            attempt_val = _field("attempt")
+            runtime_val = _field("runtime")
+            model_val = _field("model")
+            effort_val = _field("effort")
+            duration_val = _field("duration_ms")
+            detail_val = _field("detail")
+            status_val = _field("status")
             if sid_str not in stages_map:
                 stage_order.append(sid_str)
                 stages_map[sid_str] = {
                     "id": sid_str,
                     "status": "pending",
-                    "attempt": ev.get("attempt") or 1,
-                    "runtime": ev.get("runtime"),
-                    "model": ev.get("model"),
-                    "effort": ev.get("effort"),
-                    "duration_ms": ev.get("duration_ms") or 0.0,
-                    "detail": ev.get("detail") or "",
+                    "attempt": attempt_val or 1,
+                    "runtime": runtime_val,
+                    "model": model_val,
+                    "effort": effort_val,
+                    "duration_ms": duration_val or 0.0,
+                    "detail": detail_val or "",
                 }
             entry = stages_map[sid_str]
-            if ev.get("attempt") is not None:
-                entry["attempt"] = ev.get("attempt")
-            if ev.get("runtime"):
-                entry["runtime"] = ev.get("runtime")
-            if ev.get("model"):
-                entry["model"] = ev.get("model")
-            if ev.get("effort"):
-                entry["effort"] = ev.get("effort")
-            if ev.get("duration_ms"):
-                entry["duration_ms"] = ev.get("duration_ms")
-            if ev.get("detail"):
-                entry["detail"] = ev.get("detail")
+            if attempt_val is not None:
+                entry["attempt"] = attempt_val
+            if runtime_val:
+                entry["runtime"] = runtime_val
+            if model_val:
+                entry["model"] = model_val
+            if effort_val:
+                entry["effort"] = effort_val
+            if duration_val:
+                entry["duration_ms"] = duration_val
+            if detail_val:
+                entry["detail"] = detail_val
 
             if ev_type == "stage_started":
-                entry["status"] = ev.get("status") or "running"
+                entry["status"] = status_val or "running"
                 current_stage = sid_str
             elif ev_type == "stage_retry":
                 entry["status"] = "retry"
@@ -407,7 +426,7 @@ def _fold_events(fold: Dict[str, Any], events: Sequence[Dict[str, Any]]) -> None
                 current_stage = sid_str
                 needs_input_event = ev
             elif ev_type == "stage_finished":
-                entry["status"] = ev.get("status") or "passed"
+                entry["status"] = status_val or "passed"
 
         if ev_type == "run_finished":
             terminal_event = ev
@@ -1491,6 +1510,8 @@ class RunnerDaemon:
                 cmd.extend(["--model", str(overrides["model"])])
             if overrides.get("effort"):
                 cmd.extend(["--effort", str(overrides["effort"])])
+            if overrides.get("transport"):
+                cmd.extend(["--transport", str(overrides["transport"])])
             if overrides.get("timeout") is not None:
                 cmd.extend(["--timeout", str(int(overrides["timeout"]))])
             return cmd
@@ -1520,6 +1541,8 @@ class RunnerDaemon:
             cmd.extend(["--model", str(overrides["model"])])
         if overrides.get("effort"):
             cmd.extend(["--effort", str(overrides["effort"])])
+        if overrides.get("transport"):
+            cmd.extend(["--transport", str(overrides["transport"])])
         if overrides.get("timeout") is not None:
             cmd.extend(["--timeout", str(int(overrides["timeout"]))])
         set_vars = rec.get("set_vars")

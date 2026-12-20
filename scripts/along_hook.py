@@ -447,6 +447,23 @@ def _evaluate_and_respond(
         for k in config.gates:
             config.gates[k] = mode
 
+    esc_dir = os.environ.get("ALONG_ESCALATION_DIR")
+    prev_esc_handler = None
+    installed_file_esc = False
+    if esc_dir and str(esc_dir).strip():
+        from alongkit.hooks import escalation as hook_escalation
+        prev_esc_handler = hook_escalation.get_escalation_handler()
+        if prev_esc_handler is None:
+            raw_timeout = os.environ.get("ALONG_ESCALATION_TIMEOUT")
+            try:
+                esc_timeout = float(raw_timeout) if raw_timeout else hook_escalation.DEFAULT_ESCALATION_TIMEOUT
+            except ValueError:
+                esc_timeout = hook_escalation.DEFAULT_ESCALATION_TIMEOUT
+            hook_escalation.set_escalation_handler(
+                hook_escalation.FileEscalationHandler(str(esc_dir).strip(), esc_timeout)
+            )
+            installed_file_esc = True
+
     try:
         result = evaluate_event(event, repo_root=effective_root, config=config)
     except (OSError, UnicodeDecodeError, ValueError, KeyError, AttributeError) as exc:
@@ -457,6 +474,10 @@ def _evaluate_and_respond(
             reason=f"Along Runtime Gate Error: {exc}",
             exit_code=2,
         )
+    finally:
+        if installed_file_esc:
+            from alongkit.hooks import escalation as hook_escalation
+            hook_escalation.set_escalation_handler(prev_esc_handler)
 
     if getattr(result, "decision", None) and result.decision.value != "deny":
         # After evaluate_event succeeds, record telemetry if in a runner session

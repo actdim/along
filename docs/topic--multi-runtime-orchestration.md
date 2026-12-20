@@ -118,6 +118,31 @@ Operational settings (`runtime`, `model`, `effort`, and per-role `roles.<role>.*
 2. **Explicit override file `--config` / `ALONG_SERVICE_CONFIG`** (`host-override`): Host-wide operator override YAML/JSON file.
 3. **Repository Config** (`repo:.along/config.yaml`): `.along/config.yaml` (unmigrated legacy `along.json`, `along.yaml`, `along.yml`, `.along/config.json`, `.along/config.yml` are read in memory with a deprecation warning until migrated).
 4. **Host Per-Repo Block** (`host-repo`): `repos.<repo_key>` in `~/.along/config.yaml` (then explicit override file), allowing a VPS operator to pin settings per repository.
+
+### 3.2 ACP Runtime Registry, Transport Selection & Fallback
+
+Runtime registration is centralized in `scripts/alongkit/runner/registry.py` (`REGISTRY` of frozen `RuntimeSpec` entries). `RUNNER_MAP`, `ORCHESTRATOR_RUNTIMES`, `VALID_RUNTIMES`, and `service_config._get_runner_class` derive from it, while `spec.inference_api` delegates dynamically to `inference.RUNTIME_API_MAP`.
+
+| Runtime | Default transport | ACP command / pin | Preflight conditions |
+| :--- | :--- | :--- | :--- |
+| `opencode` | `acp` | `opencode acp` (`2.4.2`) | `opencode >= 2.3.2` for V2 gate plugin |
+| `claude` (`claude-code`) | `acp` | `npx -y @agentclientprotocol/claude-agent-acp@0.117.1` | `npx` on PATH; `python3` on POSIX |
+| `antigravity` (`agy`) | `acp` (Windows only) | `agy acp` (`1.5.27`) | Blocked on non-Windows OS |
+| `codex` | `oneshot` unless `CODEX_ACP_HOOKS_TRUSTED` | `npx -y @agentclientprotocol/codex-acp@2.14.0` | Trusted hooks flag and `node >= 22.15` |
+| `pi`, `dsh`, `generic` | `oneshot` | None | Oneshot only |
+
+Transport precedence (`registry.select_transport`):
+
+1. CLI `--transport acp|oneshot`
+2. Stage or role `transport` field
+3. Repository config `runtimes.<name>.transport` (via `repoconfig.load_repo_config()`)
+4. Registry default transport
+
+When `acp` is selected and `registry.preflight_acp(spec)` returns a reason string:
+- If a oneshot runner exists, the orchestrator logs `[Warning] ACP unavailable for <runtime>: <reason>; using oneshot` to stderr, records `transport_fallback` on the run/stage record, and runs the oneshot adapter.
+- If no oneshot runner exists (for example `agy` on Linux), preflight raises `RuntimeNotConfiguredError`.
+
+ACP role modes strictly exclude bypass modes (`bypassPermissions`, `bypass-permissions`, `danger-full-access`, `full-access`, `agent`); read-only roles select `plan` or `read-only`, and write roles select non-bypass edit modes (`acceptEdits`, `accept-edits`, `auto`, `workspace-write`, `build`).
 5. **Environment Variables** (`env`): `ALONG_PIPELINE_RUNTIME`, `ALONG_PIPELINE_MODEL`, `ALONG_PIPELINE_EFFORT` from the merged env map (process env > host `.env` > repo `.env`). `ALONG_RUNTIME` is never used for execution selection; it identifies the host harness.
 6. **CLI / UI / API Overrides** (`cli`): Explicit flags (`--runtime`, `--model`, `--effort`, `--scout`, etc.) or `POST /api/runs` body overrides.
 

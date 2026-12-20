@@ -109,6 +109,13 @@ def _format_stage_event(ev_id: int, ev: Dict[str, Any]) -> str:
     return f"id: {ev_id}\nevent: stage_event\ndata: {json.dumps(ev)}\n\n"
 
 
+def _event_sse_id(ev: Dict[str, Any], fallback_id: int) -> int:
+    seq = ev.get("seq")
+    if isinstance(seq, int) and not isinstance(seq, bool) and seq >= 1:
+        return seq
+    return fallback_id
+
+
 async def tail_run_events_sse(
     *,
     events_file: Path,
@@ -122,9 +129,9 @@ async def tail_run_events_sse(
 ) -> AsyncGenerator[str, None]:
     """Async SSE generator tailing `<run_id>.events.jsonl` and `<run_id>.json` state.
 
-    Every `stage_event` carries `id: <n>` (0-based index of the event in the file).
-    When `last_event_id` is given, only events with a greater id are replayed.
-    The idle timeout is measured from the last emitted event or status change,
+    Every `stage_event` carries `id: <seq>` for schema 2 events or `id: <n>` (0-based line
+    index) for schema 1 events. When `last_event_id` is given, only events with a greater id
+    are replayed. The idle timeout is measured from the last emitted event or status change,
     so an active long run is never cut; heartbeats do not count as activity.
     """
     offset = 0
@@ -141,7 +148,7 @@ async def tail_run_events_sse(
 
         new_events, offset = daemon.read_run_events(str(events_file), offset)
         for ev in new_events:
-            ev_id = next_id
+            ev_id = _event_sse_id(ev, next_id)
             next_id += 1
             if ev_id <= resume_after:
                 continue
@@ -166,7 +173,7 @@ async def tail_run_events_sse(
             # Drain any trailing line written right as status finalized
             trailing, offset = daemon.read_run_events(str(events_file), offset)
             for ev in trailing:
-                ev_id = next_id
+                ev_id = _event_sse_id(ev, next_id)
                 next_id += 1
                 if ev_id <= resume_after:
                     continue

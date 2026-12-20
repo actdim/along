@@ -338,4 +338,34 @@ Subprocess execution uses new process groups (`CREATE_NEW_PROCESS_GROUP` on Wind
 - Windows: Terminates entire process trees via `taskkill /PID <pid> /T /F`, preventing orphaned tool processes or lingering npm `.cmd` shims.
 - POSIX: Signals process groups via `os.killpg(pgid, signal.SIGTERM)` followed by `SIGKILL` after a grace deadline.
 
+### 6.3 Run Event Schema 2 & ACP Bridge Transport
+
+Orchestrator stage events and live ACP agent updates share one versioned run event envelope (`scripts/alongkit/acp/events.py`, `RUN_EVENT_SCHEMA = 2`) with a single `run_id` across daemon, worker, and stream files (`.along/.daemon/runs/<run_id>.events.jsonl`):
+
+```json
+{
+  "schema": 2,
+  "seq": 1,
+  "ts": "2026-12-20T00:00:00.000Z",
+  "run_id": "pipe-abc123",
+  "session_key": "opencode--ses_123",
+  "slug": "example-issue",
+  "stage_id": "implement",
+  "role": "implementer",
+  "runtime": "opencode",
+  "kind": "tool_call.started",
+  "turn_id": "turn-001",
+  "item_id": "call-001",
+  "data": {}
+}
+```
+
+- **Monotonic `seq`**: Starts at `1` per run and resumes after the highest `seq` found on disk under `textio.file_lock`.
+- **Event kinds (`RUN_EVENT_KINDS`)**: `run.started`, `stage.started`, `stage.completed`, `stage.failed`, `stage.retrying`, `run.needs_input`, `run.finished`, `session.initialized`, `turn.started`, `turn.completed`, `turn.cancelled`, `message.delta`, `message.completed`, `thought.delta`, `thought.completed`, `tool_call.started`, `tool_call.updated`, `tool_call.completed`, `plan.updated`, `file_change`, `permission.requested`, `permission.resolved`, `question.opened`, `usage.updated`, `error`.
+- **Backward compatibility**: Orchestrator stage events retain legacy top-level keys (`event`, `pipeline`, `attempt`, `status`, `model`, `effort`, `duration_ms`, `detail`) while duplicating them in `data`. `daemon._fold_events` and SSE tailing accept both schema 1 and schema 2 events, using `seq` as SSE `id:` when present.
+- **Redaction and transcripts**: All event `data` passes `Redactor` plus e-mail redaction (`[REDACTED_EMAIL]`). When `transcript_path` is set (`handoff.get_transcript_ndjson_path`), `message.delta` and `thought.delta` coalesce into completed records inside `.along/.session/<slug>/runs/<run_id>.transcript.ndjson`.
+- **Stdlib transport & optional SDK**: `AcpStdioClient` (`scripts/alongkit/acp/client.py`) uses stdlib stdio JSON-RPC 2.0 only and never imports `agent-client-protocol` or `pydantic`. Optional payload validation lives in `scripts/alongkit/acp/models.py` behind the `acp` extra.
+- **Escalation channel & correlation**: Before launch, `AcpRunner` scrubs host agent variables (`inference.scrub_host_agent_env`) and injects `ALONG_ISSUE_SLUG`, `ALONG_DAEMON_RUN_ID`, `ALONG_ESCALATION_DIR`, and `ALONG_ESCALATION_TIMEOUT` (default `120` s). Permission requests (`source: "acp"`, `kind: "tool"`), agent questions (`kind: "question"`), and hook escalations (`source: "hook"`) share `<ALONG_ESCALATION_DIR>/<req_id>.{request,decision,withdrawn}.json`, failing closed on timeout and never auto-selecting `allow_always`.
+
+
 

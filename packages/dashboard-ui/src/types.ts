@@ -58,6 +58,15 @@ export type DashboardMetrics = DashboardMetricsSchema;
 export type FullDashboardData = FullDashboardDataSchema;
 
 export interface RunStageEventPayload {
+  schema?: number;
+  seq?: number;
+  kind?: string;
+  role?: string | null;
+  runtime?: string | null;
+  stage_id?: string | null;
+  turn_id?: string | null;
+  item_id?: string | null;
+  data?: Record<string, unknown>;
   event?: string;
   id?: string;
   target?: string;

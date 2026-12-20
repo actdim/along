@@ -783,7 +783,7 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
                     "model", "effort", "duration_ms", "detail",
                 ):
                     self.assertIn(key, ev)
-                self.assertEqual(ev["schema"], 1)
+                self.assertEqual(ev["schema"], 2)
 
     def test_issue_bound_pipeline_events_permitted_by_along_wrap(self) -> None:
         slug = "pipeline-wrap-compat"
@@ -1219,7 +1219,7 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
                     with redirect_stdout(buf):
                         rc = handle_orchestrate_command(
                             self.repo,
-                            ["pipeline", pipe_file, "--checkpoint-file", cp_path, "--set", "target_msg=custom-val", "--json"],
+                            ["pipeline", pipe_file, "--transport", "oneshot", "--checkpoint-file", cp_path, "--set", "target_msg=custom-val", "--json"],
                         )
                 self.assertEqual(rc, 3)
                 paused = json.loads(buf.getvalue())
@@ -1240,7 +1240,7 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
                     with redirect_stdout(buf_res):
                         rc_res = handle_orchestrate_command(
                             self.repo,
-                            ["pipeline", "--checkpoint-file", cp_path, "--resume", "--json"],
+                            ["pipeline", "--transport", "oneshot", "--checkpoint-file", cp_path, "--resume", "--json"],
                         )
                 self.assertEqual(rc_res, 0)
                 resumed = json.loads(buf_res.getvalue())

@@ -2052,6 +2052,8 @@ def unrecorded_files(repo_root: str, slug: str) -> List[str]:
                     parts[1].endswith(".json")
                     or parts[1].endswith(".events.jsonl")
                     or parts[1].endswith(".checkpoint.json")
+                    or parts[1].endswith(".transcript.log")
+                    or parts[1].endswith(".transcript.ndjson")
                 ):
                     continue
                 if parts[0] == "questions" and len(parts) == 2 and parts[1].endswith(".md"):

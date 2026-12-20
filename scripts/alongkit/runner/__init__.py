@@ -20,19 +20,17 @@ from .deepseek import DeepSeekHarnessRunner, format_usage_summary
 from .generic import GenericCliRunner
 from .opencode import OpenCodeRunner
 from .pi import PiRunner
+from .registry import (
+    REGISTRY,
+    RuntimeSpec,
+    all_runtime_names,
+    get_spec,
+    oneshot_runner_map,
+    oneshot_runtime_names,
+)
 from .stream import ChunkedStreamSupervisor
 
-RUNNER_MAP: Dict[str, Type[BaseRunner]] = {
-    "claude": ClaudeCodeRunner,
-    "claude-code": ClaudeCodeRunner,
-    "codex": CodexRunner,
-    "deepseek": DeepSeekHarnessRunner,
-    "deepseek-harness": DeepSeekHarnessRunner,
-    "dsh": DeepSeekHarnessRunner,
-    "opencode": OpenCodeRunner,
-    "pi": PiRunner,
-    "generic": GenericCliRunner,
-}
+RUNNER_MAP: Dict[str, Type[BaseRunner]] = oneshot_runner_map()
 
 
 def get_runner(runtime: str, **kwargs: Any) -> BaseRunner:
@@ -55,7 +53,14 @@ __all__ = [
     "GenericCliRunner",
     "OpenCodeRunner",
     "PiRunner",
+    "REGISTRY",
+    "RUNNER_MAP",
     "RunResult",
+    "RuntimeSpec",
+    "all_runtime_names",
     "format_usage_summary",
     "get_runner",
+    "get_spec",
+    "oneshot_runner_map",
+    "oneshot_runtime_names",
 ]

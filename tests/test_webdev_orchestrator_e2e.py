@@ -334,6 +334,7 @@ class TestWebDevOrchestratorE2E(unittest.TestCase):
             rc_auto, auto_res = self._run_cli_pipeline([
                 "webdev-verify",
                 "--runtime", "claude-code",
+                "--transport", "oneshot",
                 "--set", "input=checklist.md",
                 "--set", f"out={scenario_rel}",
                 "--set", f"issue={slug}",
@@ -355,6 +356,7 @@ class TestWebDevOrchestratorE2E(unittest.TestCase):
             rc_pause, pause_res = self._run_cli_pipeline([
                 "webdev-verify",
                 "--runtime", "claude-code",
+                "--transport", "oneshot",
                 "--issue", slug,
                 "--set", "input=checklist.md",
                 "--set", f"out={scenario_rel}",
@@ -396,6 +398,7 @@ class TestWebDevOrchestratorE2E(unittest.TestCase):
              mock.patch.dict(os.environ, env_clean, clear=False):
             rc_res, resumed_res = self._run_cli_pipeline([
                 "webdev-verify",
+                "--transport", "oneshot",
                 "--checkpoint-file", cp_path,
                 "--resume",
                 "--json",

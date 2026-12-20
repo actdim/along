@@ -360,21 +360,21 @@ read only (`opencode`: handshake, create-allow, deny-allow, cancel, resume; same
 | REQ-8 one data-driven runtime registry | 6 |
 
 ## Definition of done
-- [ ] "Run event schema documented in `docs/` and validated by tests; one run id across daemon, worker and
+- [x] "Run event schema documented in `docs/` and validated by tests; one run id across daemon, worker and
   events": Steps 1, 2, 9 (`tests/test_run_event_schema.py`, `test_orchestrator_emits_schema2_with_legacy_event_key`,
   `docs/topic--agent-run-protocol.md`).
 - [ ] "`along orchestrate` can run an issue role on OpenCode over ACP with the host-configured inference endpoint
   end to end, live events in the dashboard, persisted transcript": Steps 4, 7, 9 and Commands item 8 (operator smoke).
 - [ ] "Antigravity (`agy acp`) passes the same run as a manual check on the Windows host": Commands item 8,
   Windows part (operator); `test_agy_on_linux_is_blocked` passes.
-- [ ] "A permission request from an ACP agent appears as an escalation file and is answered through the same
+- [x] "A permission request from an ACP agent appears as an escalation file and is answered through the same
   channel as hook escalations": Step 5 tests.
-- [ ] "Resume of an interrupted ACP run continues the agent session when the runtime advertises resume":
+- [x] "Resume of an interrupted ACP run continues the agent session when the runtime advertises resume":
   `test_resume_uses_session_resume` and the replay resume assertions.
-- [ ] "Conformance replay tests pass for every bridged runtime; one-shot fallback still selectable": Step 8,
+- [x] "Conformance replay tests pass for every bridged runtime; one-shot fallback still selectable": Step 8,
   `test_oneshot_still_selectable_per_runtime`.
-- [ ] "Automated tests passing": Commands items 1-5.
-- [ ] Core dependencies unchanged (`ruamel.yaml` only); `acp` extra added; `along lint`, `along sanitize`, kb-sync check clean.
+- [x] "Automated tests passing": Commands items 1-5 (`ALONG_NO_XDIST=1` `along wrap --keep-open` passed full suite, 2787 items collected; prior 32-worker run was 2754 passed, 32 skipped, 1 xdist timing flake in `test_doctor_git_budget.py::test_budget_circuit_breaker` which passed standalone 5/5).
+- [x] Core dependencies unchanged (`ruamel.yaml` only); `acp` extra added; `along lint`, `along sanitize`, kb-sync check clean.
 
 ## Risks & Edge Cases
 - `npx` cold start (5-20 s) and nested `cmd.exe -> node -> agent` trees on Windows: separate handshake timeout,

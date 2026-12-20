@@ -856,6 +856,92 @@ class TestResumeRefusal(unittest.TestCase):
         rec = d.resume_run(run_id, dispatch_now=False)
         self.assertEqual(rec["status"], "queued")
 
+    def test_fold_reads_schema1_and_schema2(self) -> None:
+        s1_events = [
+            {"schema": 1, "event": "run_started", "run_id": "r1"},
+            {"schema": 1, "event": "stage_started", "stage_id": "a", "attempt": 1, "runtime": "opencode", "status": "running"},
+            {"schema": 1, "event": "stage_finished", "stage_id": "a", "attempt": 1, "runtime": "opencode", "status": "passed", "duration_ms": 12.5, "detail": "ok"},
+            {"schema": 1, "event": "stage_skipped", "stage_id": "b", "runtime": "opencode"},
+            {"schema": 1, "event": "run_finished", "status": "completed"},
+        ]
+        s2_events = [
+            {"schema": 2, "seq": 1, "run_id": "r2", "kind": "run.started", "data": {}},
+            {"schema": 2, "seq": 2, "run_id": "r2", "stage_id": "a", "runtime": "opencode", "kind": "stage.started", "data": {"attempt": 1, "status": "running"}},
+            {"schema": 2, "seq": 3, "run_id": "r2", "stage_id": "a", "runtime": "opencode", "kind": "tool_call.started", "data": {"title": "read"}},
+            {"schema": 2, "seq": 4, "run_id": "r2", "stage_id": "a", "runtime": "opencode", "kind": "stage.completed", "data": {"attempt": 1, "status": "passed", "duration_ms": 12.5, "detail": "ok"}},
+            {"schema": 2, "seq": 5, "run_id": "r2", "stage_id": "b", "runtime": "opencode", "kind": "stage.completed", "data": {"status": "skipped"}},
+            {"schema": 2, "seq": 6, "run_id": "r2", "kind": "run.finished", "data": {"status": "completed"}},
+        ]
+        f1 = daemon._new_fold()
+        daemon._fold_events(f1, s1_events)
+        f2 = daemon._new_fold()
+        daemon._fold_events(f2, s2_events)
+        sum1 = daemon._fold_summary(f1)
+        sum2 = daemon._fold_summary(f2)
+        self.assertEqual(sum1["stages"], sum2["stages"])
+        self.assertEqual(sum1["current_stage"], sum2["current_stage"])
+        self.assertEqual(sum2["terminal_event"]["kind"], "run.finished")
+
+    def test_sse_streams_schema2_progress_during_stage(self) -> None:
+        import asyncio
+        from pathlib import Path
+        from dashboard.core.watcher import tail_run_events_sse
+
+        repo = hermetic.make_repo_fixture(prefix="along-test-sse-s2-")
+        self.addCleanup(hermetic.rmtree, repo)
+        ev_file = Path(daemon.get_run_events_path(repo, "sse-s2"))
+        rec_file = Path(daemon.get_run_record_path(repo, "sse-s2"))
+        ev_file.parent.mkdir(parents=True, exist_ok=True)
+        rec_file.write_text(json.dumps({"run_id": "sse-s2", "status": "running"}), encoding="utf-8")
+        ev_file.write_text(
+            json.dumps({"schema": 2, "seq": 1, "run_id": "sse-s2", "kind": "run.started", "data": {}}) + "\n"
+            + json.dumps({"schema": 2, "seq": 2, "run_id": "sse-s2", "kind": "tool_call.started", "data": {"title": "read"}}) + "\n",
+            encoding="utf-8",
+        )
+
+        async def _collect_live() -> list[str]:
+            out: list[str] = []
+            gen = tail_run_events_sse(
+                events_file=ev_file,
+                record_file=rec_file,
+                poll_interval=0.01,
+                max_idle_seconds=5.0,
+            )
+            for _ in range(3):
+                out.append(await gen.__anext__())
+            # Append event 3 and finalize while verifying live events arrived first
+            with open(ev_file, "a", encoding="utf-8", newline="\n") as fh:
+                fh.write(json.dumps({"schema": 2, "seq": 3, "run_id": "sse-s2", "kind": "message.delta", "data": {"text": "ok"}}) + "\n")
+            rec_file.write_text(json.dumps({"run_id": "sse-s2", "status": "completed"}), encoding="utf-8")
+            async for chunk in gen:
+                out.append(chunk)
+            return out
+
+        async def _collect_resume() -> list[str]:
+            out: list[str] = []
+            async for chunk in tail_run_events_sse(
+                events_file=ev_file,
+                record_file=rec_file,
+                poll_interval=0.01,
+                max_idle_seconds=5.0,
+                last_event_id=2,
+            ):
+                out.append(chunk)
+            return out
+
+        live_chunks = asyncio.run(_collect_live())
+        joined_live = "".join(live_chunks)
+        self.assertIn("id: 1\nevent: stage_event", joined_live)
+        self.assertIn("id: 2\nevent: stage_event", joined_live)
+        self.assertIn("id: 3\nevent: stage_event", joined_live)
+        self.assertIn('"status": "completed"', joined_live)
+
+        resumed_chunks = asyncio.run(_collect_resume())
+        joined_resumed = "".join(resumed_chunks)
+        self.assertNotIn("id: 1\n", joined_resumed)
+        self.assertNotIn("id: 2\n", joined_resumed)
+        self.assertIn("id: 3\nevent: stage_event", joined_resumed)
+
 
 if __name__ == "__main__":
     unittest.main()

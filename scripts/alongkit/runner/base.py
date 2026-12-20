@@ -131,6 +131,7 @@ class BaseRunner:
         "TZ", "TERM", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
         "XDG_STATE_HOME", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
         "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS",
+        "ALONG_ESCALATION_DIR", "ALONG_ESCALATION_TIMEOUT", "ALONG_DAEMON_RUN_ID",
     }
     ENV_ALLOW_PREFIXES: Tuple[str, ...] = ("LC_",)
     RUNTIME_ENV_ALLOW: Set[str] = set()

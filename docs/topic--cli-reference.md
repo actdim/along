@@ -840,6 +840,7 @@ Cross-runtime multi-agent supervisor orchestrator for tiered model workflows. Ex
   - `--reviewer <runtime>`: Runtime adapter for reviewer role.
   - `--model <model>`: Default model override across roles.
   - `--effort <level>`: Default reasoning effort override across roles.
+  - `--transport <acp|oneshot>`: Override runtime transport for issue or pipeline orchestration (precedence: CLI > stage/role > repo `runtimes.<name>.transport` > registry default).
   - `--skip-scout`: Skip scout research phase.
   - `--skip-architect`: Skip architect living plan phase.
   - `--force`: Force claim acquisition or execution restart.

@@ -633,13 +633,12 @@ def _get_runner_class(runtime: str) -> Optional[Any]:
     rt = str(runtime or "").strip().lower()
     if not rt:
         return None
-    from .runner import AntigravityRunner, RUNNER_MAP
+    from .runner.registry import get_spec
 
-    if rt in RUNNER_MAP:
-        return RUNNER_MAP[rt]
-    if rt in ("antigravity", "agy"):
-        return AntigravityRunner
-    return None
+    spec = get_spec(rt)
+    if spec is None:
+        return None
+    return spec.oneshot_runner_cls or spec.ide_runner_cls
 
 
 def _is_explicit_executable_file(candidate: str) -> bool:

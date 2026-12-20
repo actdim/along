@@ -24,15 +24,26 @@ if __name__ == "__main__":
     )
 
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
+import threading
+import time
+import uuid
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .. import proc, repo, session, textio
+from ..telemetry.redactor import Redactor
 from . import deletion, shellparse
 from .adapters.normalize import SHELL_TOOLS
 from .models import GateDecision, GateResult, HookEvent
+
+DEFAULT_ESCALATION_TIMEOUT: float = 120.0
+ESCALATION_POLL_INTERVAL: float = 0.25
+ESCALATION_RECORD_SCHEMA: int = 1
+_RE_ESC_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+_ESC_REDACTOR = Redactor()
 
 OP_PUSH_DEFAULT = "push_to_default_branch"
 OP_TAG_RELEASE = "tag_or_release"
@@ -314,6 +325,169 @@ def record_escalation_outcome(
         pass
 
 
+def _utc_iso_after(seconds: float = 0.0) -> str:
+    dt = datetime.now(timezone.utc) + timedelta(seconds=float(seconds))
+    return dt.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def _redact_escalation_text(text: str) -> str:
+    if not text:
+        return ""
+    return _ESC_REDACTOR.sanitize_text(_RE_ESC_EMAIL.sub("[REDACTED_EMAIL]", str(text)))
+
+
+def _atomic_write_json(path: str, payload: Dict[str, Any]) -> None:
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp_path = f"{path}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+    data = json.dumps(payload, indent=2, ensure_ascii=True) + "\n"
+    with open(tmp_path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(data)
+        handle.flush()
+    os.replace(tmp_path, path)
+
+
+def _escalation_timeout_from_env(default: float = DEFAULT_ESCALATION_TIMEOUT) -> float:
+    raw = os.environ.get("ALONG_ESCALATION_TIMEOUT")
+    if raw is None or not str(raw).strip():
+        return float(default)
+    try:
+        val = float(str(raw).strip())
+        return val if val > 0 else float(default)
+    except ValueError:
+        return float(default)
+
+
+def write_escalation_request(directory: str, record: Dict[str, Any]) -> str:
+    """Atomically write `<req_id>.request.json` matching the shared escalation schema."""
+    req_id = str(record.get("req_id") or f"esc-{uuid.uuid4().hex[:12]}").strip()
+    timeout_s = float(record.get("timeout_seconds") or DEFAULT_ESCALATION_TIMEOUT)
+    created_at = str(record.get("created_at") or _utc_iso_after(0.0))
+    expires_at = str(record.get("expires_at") or _utc_iso_after(timeout_s))
+    payload: Dict[str, Any] = {
+        "schema": ESCALATION_RECORD_SCHEMA,
+        "req_id": req_id,
+        "run_id": str(record.get("run_id") or ""),
+        "issue_slug": str(record.get("issue_slug") or ""),
+        "source": str(record.get("source") or "hook"),
+        "kind": str(record.get("kind") or "tool"),
+        "op_type": str(record.get("op_type") or ""),
+        "tool_name": str(record.get("tool_name") or ""),
+        "redacted_detail": _redact_escalation_text(str(record.get("redacted_detail") or "")),
+        "redacted_command": _redact_escalation_text(str(record.get("redacted_command") or "")),
+        "options": list(record.get("options") or []),
+        "created_at": created_at,
+        "expires_at": expires_at,
+    }
+    req_path = os.path.join(directory, f"{req_id}.request.json")
+    _atomic_write_json(req_path, payload)
+    return req_id
+
+
+def await_escalation_decision(
+    directory: str,
+    req_id: str,
+    timeout: float = DEFAULT_ESCALATION_TIMEOUT,
+    *,
+    poll_interval: float = ESCALATION_POLL_INTERVAL,
+    cancel_event: Optional[threading.Event] = None,
+) -> Optional[Dict[str, Any]]:
+    """Poll `<req_id>.decision.json` every `poll_interval` seconds; return None on timeout or cancel."""
+    dec_path = os.path.join(directory, f"{req_id}.decision.json")
+    withdrawn_path = os.path.join(directory, f"{req_id}.withdrawn.json")
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    step = max(0.01, float(poll_interval))
+    while True:
+        if cancel_event is not None and cancel_event.is_set():
+            return None
+        if os.path.isfile(withdrawn_path):
+            return None
+        if os.path.isfile(dec_path):
+            try:
+                with open(dec_path, "r", encoding="utf-8", errors="replace") as handle:
+                    data = json.loads(handle.read())
+                if isinstance(data, dict):
+                    return data
+            except (OSError, json.JSONDecodeError, ValueError):
+                return None
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        time.sleep(min(step, remaining))
+
+
+def withdraw_escalation(directory: str, req_id: str, reason: str = "cancelled") -> str:
+    """Atomically write `<req_id>.withdrawn.json` when an in-flight escalation is cancelled."""
+    path = os.path.join(directory, f"{req_id}.withdrawn.json")
+    _atomic_write_json(path, {
+        "schema": ESCALATION_RECORD_SCHEMA,
+        "req_id": str(req_id),
+        "reason": str(reason or "cancelled"),
+        "withdrawn_at": _utc_iso_after(0.0),
+    })
+    return path
+
+
+class FileEscalationHandler:
+    """File-based escalation handler polling `<ALONG_ESCALATION_DIR>/<req_id>.decision.json`."""
+
+    def __init__(self, directory: str, timeout: float = DEFAULT_ESCALATION_TIMEOUT) -> None:
+        self.directory = str(directory)
+        self.timeout = float(timeout)
+
+    def __call__(
+        self,
+        event: HookEvent,
+        op_type: str,
+        detail: str,
+        repo_root: str,
+    ) -> GateResult:
+        from .predicates import event_session_key
+
+        key = event_session_key(event)
+        slug, _ = session.resolve_active_session(repo_root, key=key)
+        if not slug:
+            candidates = session.in_progress_slugs(repo_root)
+            if len(candidates) == 1:
+                slug = candidates[0]
+        raw_cmd = ""
+        if isinstance(event.tool_args, dict):
+            raw_cmd = str(event.tool_args.get("command") or event.tool_args.get("cmd") or "")
+        req_id = write_escalation_request(self.directory, {
+            "run_id": os.environ.get("ALONG_DAEMON_RUN_ID") or os.environ.get("ALONG_RUN_ID") or "",
+            "issue_slug": slug or "",
+            "source": "hook",
+            "kind": "tool",
+            "op_type": op_type,
+            "tool_name": event.tool_name or "",
+            "redacted_detail": detail,
+            "redacted_command": raw_cmd,
+            "options": [
+                {"optionId": "allow_once", "kind": "allow_once"},
+                {"optionId": "reject_once", "kind": "reject_once"},
+            ],
+            "timeout_seconds": self.timeout,
+        })
+        decision = await_escalation_decision(self.directory, req_id, self.timeout)
+        if decision is None:
+            raise TimeoutError(f"escalation {req_id} timed out after {self.timeout:.1f}s")
+        verdict = str(decision.get("decision") or "").strip().lower()
+        if verdict in ("allow", "approve", "allow_once"):
+            return GateResult(
+                decision=GateDecision.ALLOW,
+                reason=f"Escalation {req_id} approved",
+                gate_name="escalation",
+                exit_code=0,
+            )
+        return GateResult(
+            decision=GateDecision.DENY,
+            reason=f"Escalation {req_id} rejected: {verdict or 'denied'}",
+            gate_name="escalation",
+            exit_code=2,
+        )
+
+
 def route_escalation(
     event: HookEvent,
     op_type: str,
@@ -331,6 +505,10 @@ def route_escalation(
             slug = candidates[0]
 
     handler = get_escalation_handler()
+    if handler is None:
+        esc_dir = os.environ.get("ALONG_ESCALATION_DIR")
+        if esc_dir and str(esc_dir).strip():
+            handler = FileEscalationHandler(str(esc_dir).strip(), _escalation_timeout_from_env())
     if handler is not None:
         try:
             res = handler(event, op_type, detail, repo_root)

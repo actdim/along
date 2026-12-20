@@ -37,23 +37,13 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 import uuid
 
 from . import entities, envcfg, frontmatter, handoff, orchestration_profiles, proc, profiles, repo, service_config, session, textio
-from .runner import BaseRunner, RunResult, get_runner
+from .runner import BaseRunner, RunResult, get_runner, oneshot_runtime_names
 from .webdev import steps as webdev_steps
 
 EXIT_NEEDS_INPUT: int = webdev_steps.EXIT_NEEDS_INPUT
 
 SUPPORTED_ROLES: Tuple[str, ...] = ("scout", "architect", "implementer", "reviewer")
-ORCHESTRATOR_RUNTIMES: Tuple[str, ...] = (
-    "claude",
-    "claude-code",
-    "codex",
-    "deepseek",
-    "deepseek-harness",
-    "dsh",
-    "opencode",
-    "pi",
-    "generic",
-)
+ORCHESTRATOR_RUNTIMES: Tuple[str, ...] = oneshot_runtime_names()
 DEFAULT_MAX_RETRIES: int = 3
 DEFAULT_TIMEOUT: int = 1800
 #: The claim outlives one run by this much, so a renewal before the next run never finds it expired.
@@ -170,6 +160,7 @@ class CrossRuntimeOrchestrator:
         events_file: Optional[str] = None,
         resume: bool = False,
         run_id: Optional[str] = None,
+        transport: Optional[str] = None,
     ) -> None:
         self.repo_root = os.path.abspath(repo_root) if repo_root else (repo.find_repo_root() or os.getcwd())
         self.slug = resolve_orchestrator_issue(self.repo_root, slug)
@@ -192,7 +183,10 @@ class CrossRuntimeOrchestrator:
         self.execution_log: List[Dict[str, Any]] = []
         self.events_file: Optional[str] = os.path.abspath(events_file) if events_file else None
         self.resume: bool = bool(resume)
+        self.transport: Optional[str] = str(transport).strip().lower() if transport else None
+        self._role_transport_fallback: Dict[str, str] = {}
         self.events: List[Dict[str, Any]] = []
+        self._event_assembler: Optional[Any] = None
 
         self.tracer: Optional[Any] = None
         try:
@@ -219,28 +213,48 @@ class CrossRuntimeOrchestrator:
         duration_ms: float = 0.0,
         detail: str = "",
     ) -> Dict[str, Any]:
-        payload: Dict[str, Any] = {
-            "schema": 1,
-            "ts": session._utc_now_iso(),
-            "run_id": self.run_id,
+        from .acp import events as acp_events
+
+        if self._event_assembler is None or self._event_assembler.events_path != self.events_file:
+            self._event_assembler = acp_events.RunEventAssembler(
+                self.run_id,
+                self.events_file,
+                slug=self.slug,
+            )
+        eff_status = "skipped" if event == "stage_skipped" and not status else status
+        dur = round(float(duration_ms), 1)
+        det = str(detail or "")
+        legacy_fields: Dict[str, Any] = {
             "pipeline": self.slug,
             "event": event,
             "stage_id": stage_id,
             "attempt": attempt,
-            "status": status,
+            "status": eff_status,
             "runtime": runtime,
             "model": model,
             "effort": effort,
-            "duration_ms": round(float(duration_ms), 1),
-            "detail": str(detail or ""),
+            "duration_ms": dur,
+            "detail": det,
         }
+        kind = acp_events.map_legacy_event_kind(event, eff_status)
+        data = {
+            "pipeline": self.slug,
+            "attempt": attempt,
+            "status": eff_status,
+            "model": model,
+            "effort": effort,
+            "duration_ms": dur,
+            "detail": det,
+        }
+        payload = self._event_assembler.emit(
+            kind,
+            stage_id=stage_id,
+            runtime=runtime,
+            data=data,
+            extra_fields=legacy_fields,
+            persist_events=bool(self.events_file),
+        )
         self.events.append(payload)
-        if self.events_file:
-            parent = os.path.dirname(self.events_file)
-            if parent:
-                os.makedirs(parent, exist_ok=True)
-            with open(self.events_file, "a", encoding="utf-8", newline="\n") as handle:
-                handle.write(json.dumps(payload, ensure_ascii=True) + "\n")
         return payload
 
     def _role_timeout(self, role: str) -> int:
@@ -288,8 +302,18 @@ class CrossRuntimeOrchestrator:
             )
             service_config.preflight_runtime(resolved)
 
+    def _load_repo_cfg_safe(self) -> Any:
+        from . import repoconfig
+
+        try:
+            return repoconfig.load_repo_config(self.repo_root)
+        except (OSError, ValueError):
+            return None
+
     def _instantiate_runner(self, role: str) -> BaseRunner:
         """Instantiate configured runner adapter for a given role."""
+        from .runner import registry as runner_registry
+
         r_cfg = self.role_config.get(role, {})
         runtime = r_cfg.get("runtime")
         if not runtime:
@@ -302,32 +326,48 @@ class CrossRuntimeOrchestrator:
         model = r_cfg.get("model")
         extra_args = r_cfg.get("args") or []
         r_timeout = self._role_timeout(role)
+        base_kwargs: Dict[str, Any] = {
+            "repo_root": self.repo_root,
+            "issue_slug": self.slug,
+            "model": model,
+            "timeout": r_timeout,
+            "extra_args": extra_args,
+            "dry_run": self.dry_run,
+            "role": role,
+            "env_passthrough": r_cfg.get("env_passthrough"),
+        }
+
+        if not self.runner_factory:
+            spec = runner_registry.get_spec(runtime)
+            if spec is not None:
+                selected_transport = runner_registry.select_transport(
+                    runtime,
+                    cli=self.transport,
+                    role_cfg=r_cfg,
+                    repo_cfg=self._load_repo_cfg_safe(),
+                )
+                if selected_transport == "acp":
+                    reason = runner_registry.preflight_acp(spec, repo_root=self.repo_root)
+                    if reason is None:
+                        from .runner.acp_runner import AcpRunner
+                        runner = AcpRunner(spec=spec, events_file=self.events_file, **base_kwargs)
+                        self.active_runner = runner
+                        return runner
+                    if spec.oneshot_runner_cls is not None:
+                        print(f"[Warning] ACP unavailable for {runtime}: {reason}; using oneshot", file=sys.stderr)
+                        self._role_transport_fallback[role] = reason
+                    else:
+                        raise service_config.RuntimeNotConfiguredError(reason)
 
         if not self.runner_factory and runtime in ("antigravity", "agy"):
             from .runner.antigravity import AntigravityRunner
-            runner = AntigravityRunner(
-                repo_root=self.repo_root,
-                issue_slug=self.slug,
-                model=model,
-                timeout=r_timeout,
-                extra_args=extra_args,
-                dry_run=self.dry_run,
-                role=role,
-                env_passthrough=r_cfg.get("env_passthrough"),
-            )
+            runner = AntigravityRunner(**base_kwargs)
         else:
             factory = self.runner_factory or get_runner
-            runner = factory(
-                runtime=runtime,
-                repo_root=self.repo_root,
-                issue_slug=self.slug,
-                model=model,
-                timeout=r_timeout,
-                extra_args=extra_args,
-                dry_run=self.dry_run,
-                role=role,
-                env_passthrough=r_cfg.get("env_passthrough"),
-            )
+            runner = factory(runtime=runtime, **base_kwargs)
+        fallback = self._role_transport_fallback.get(role)
+        if fallback:
+            runner.transport_fallback = fallback
         self.active_runner = runner
         return runner
 
@@ -1117,6 +1157,7 @@ class PipelineOrchestrator:
         from_stage: Optional[str] = None,
         resume: bool = False,
         run_id: Optional[str] = None,
+        transport: Optional[str] = None,
     ) -> None:
         self.repo_root = repo.canonical_path(repo_root) if repo_root else (repo.find_repo_root() or os.getcwd())
         merged_overrides = dict(overrides) if overrides else {}
@@ -1127,6 +1168,8 @@ class PipelineOrchestrator:
         self.dry_run = bool(dry_run)
         self.from_stage = str(from_stage).strip() if from_stage else None
         self.resume = bool(resume)
+        self.transport: Optional[str] = str(transport).strip().lower() if transport else None
+        self._stage_transport_fallback: Dict[str, str] = {}
         self._checkpoint_data: Optional[Dict[str, Any]] = None
 
         resolved_cp_path: Optional[str] = os.path.abspath(checkpoint_file) if checkpoint_file else None
@@ -1189,6 +1232,7 @@ class PipelineOrchestrator:
         self.on_event = on_event
         self.runner_factory = runner_factory
         self.events: List[Dict[str, Any]] = []
+        self._event_assembler: Optional[Any] = None
         self.execution_log: List[Dict[str, Any]] = []
         self._active_process: Optional[subprocess.Popen] = None
         self._env_map = envcfg.load_env_vars(repo_root=self.repo_root, extra_dirs=(self.config_dir,))
@@ -1233,30 +1277,52 @@ class PipelineOrchestrator:
         duration_ms: float = 0.0,
         detail: str = "",
     ) -> Dict[str, Any]:
-        payload: Dict[str, Any] = {
-            "schema": 1,
-            "ts": session._utc_now_iso(),
-            "run_id": self.run_id,
+        from .acp import events as acp_events
+
+        persist = bool(self.events_file and (not self.dry_run or self._explicit_events_file))
+        target_path = self.events_file if persist else None
+        if self._event_assembler is None or self._event_assembler.events_path != target_path:
+            self._event_assembler = acp_events.RunEventAssembler(
+                self.run_id,
+                target_path,
+                slug=self.issue_slug,
+            )
+        eff_status = "skipped" if event == "stage_skipped" and not status else status
+        dur = round(float(duration_ms), 1)
+        det = str(detail or "")
+        legacy_fields: Dict[str, Any] = {
             "pipeline": self.pipeline_name,
             "event": event,
             "stage_id": stage_id,
             "attempt": attempt,
-            "status": status,
+            "status": eff_status,
             "runtime": runtime,
             "model": model,
             "effort": effort,
-            "duration_ms": round(float(duration_ms), 1),
-            "detail": str(detail or ""),
+            "duration_ms": dur,
+            "detail": det,
         }
+        kind = acp_events.map_legacy_event_kind(event, eff_status)
+        data = {
+            "pipeline": self.pipeline_name,
+            "attempt": attempt,
+            "status": eff_status,
+            "model": model,
+            "effort": effort,
+            "duration_ms": dur,
+            "detail": det,
+        }
+        payload = self._event_assembler.emit(
+            kind,
+            stage_id=stage_id,
+            runtime=runtime,
+            data=data,
+            extra_fields=legacy_fields,
+            persist_events=persist,
+        )
         self.events.append(payload)
         if self.on_event:
             self.on_event(dict(payload))
-        if self.events_file and (not self.dry_run or self._explicit_events_file):
-            parent = os.path.dirname(self.events_file)
-            if parent:
-                os.makedirs(parent, exist_ok=True)
-            with open(self.events_file, "a", encoding="utf-8", newline="\n") as handle:
-                handle.write(json.dumps(payload, ensure_ascii=True) + "\n")
         return payload
 
     def _resolve_working_dir(self, stage: Dict[str, Any]) -> str:
@@ -1619,12 +1685,48 @@ class PipelineOrchestrator:
         if stage.get("inference") or (self.runner_factory is None and inference_mod.is_routed(runtime)):
             runner_kwargs["inference"] = self._resolve_stage_inference(stage, runtime)
 
+        if not self.runner_factory:
+            from . import repoconfig
+            from .runner import registry as runner_registry
+
+            spec = runner_registry.get_spec(runtime)
+            if spec is not None:
+                try:
+                    repo_cfg = repoconfig.load_repo_config(self.repo_root)
+                except (OSError, ValueError):
+                    repo_cfg = None
+                selected_transport = runner_registry.select_transport(
+                    runtime,
+                    cli=self.transport,
+                    stage=stage,
+                    repo_cfg=repo_cfg,
+                )
+                if selected_transport == "acp":
+                    reason = runner_registry.preflight_acp(spec, repo_root=self.repo_root)
+                    if reason is None:
+                        from .runner.acp_runner import AcpRunner
+                        return AcpRunner(
+                            spec=spec,
+                            events_file=self.events_file,
+                            assembler_listener=self.on_event,
+                            **runner_kwargs,
+                        )
+                    if spec.oneshot_runner_cls is not None:
+                        print(f"[Warning] ACP unavailable for {runtime}: {reason}; using oneshot", file=sys.stderr)
+                        self._stage_transport_fallback[str(stage["id"])] = reason
+                    else:
+                        raise service_config.RuntimeNotConfiguredError(reason)
+
         if not self.runner_factory and runtime in ("antigravity", "agy"):
             from .runner.antigravity import AntigravityRunner
             return AntigravityRunner(**runner_kwargs)
 
         factory = self.runner_factory or get_runner
-        return factory(runtime=runtime, **runner_kwargs)
+        runner = factory(runtime=runtime, **runner_kwargs)
+        fallback = self._stage_transport_fallback.get(str(stage["id"]))
+        if fallback:
+            runner.transport_fallback = fallback
+        return runner
 
     def _unsupported_stage_option(self) -> Optional[str]:
         """First agent-stage option its runtime does not support, as an error message.
@@ -1970,6 +2072,10 @@ class PipelineOrchestrator:
                                 step=idx + 1,
                                 dry_run=self.dry_run,
                             )
+                            fallback = getattr(runner, "transport_fallback", None)
+                            if fallback:
+                                record["transport_fallback"] = fallback
+                                stage_entry["transport_fallback"] = fallback
                             self.execution_log.append({"stage_id": stage_id, "attempt": attempt, "record": record})
                             outcome = str(record.get("outcome") or "")
                             text_output = (
@@ -2255,6 +2361,7 @@ def run_pipeline_orchestration(
     from_stage: Optional[str] = None,
     resume: bool = False,
     run_id: Optional[str] = None,
+    transport: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Convenience helper to validate and execute a declarative stages: pipeline."""
     orch = PipelineOrchestrator(
@@ -2272,6 +2379,7 @@ def run_pipeline_orchestration(
         from_stage=from_stage,
         resume=resume,
         run_id=run_id,
+        transport=transport,
     )
     return orch.run()
 
@@ -2291,6 +2399,7 @@ def run_orchestration(
     events_file: Optional[str] = None,
     resume: bool = False,
     run_id: Optional[str] = None,
+    transport: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Convenience function to configure and execute orchestration."""
     role_cfg = load_role_config(repo_root, overrides=overrides, profile=profile)
@@ -2307,6 +2416,7 @@ def run_orchestration(
         events_file=events_file,
         resume=resume,
         run_id=run_id,
+        transport=transport,
     )
     return orch.orchestrate(skip_scout=skip_scout, skip_architect=skip_architect)
 

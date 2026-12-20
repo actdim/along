@@ -38,6 +38,7 @@ def _handle_orchestrate_pipeline_command(repo_root: str, args: List[str]) -> int
     )
     parser.add_argument("--list", action="store_true", help="List built-in and repository pipeline templates")
     parser.add_argument("--runtime", type=str, default=None, choices=orchestration_profiles.VALID_RUNTIMES, help="Override agent runtime")
+    parser.add_argument("--transport", type=str, default=None, choices=("acp", "oneshot"), help="Select runtime transport (acp or oneshot)")
     parser.add_argument("--model", type=str, default=None, help="Override agent model identifier")
     parser.add_argument("--effort", type=str, default=None, help="Override reasoning effort level")
     parser.add_argument("--timeout", type=int, default=None, help="Override per-stage timeout in seconds")
@@ -88,6 +89,8 @@ def _handle_orchestrate_pipeline_command(repo_root: str, args: List[str]) -> int
     overrides: Dict[str, Any] = {}
     if parsed.runtime:
         overrides["runtime"] = parsed.runtime
+    if parsed.transport:
+        overrides["transport"] = parsed.transport
     if parsed.model:
         overrides["model"] = parsed.model
     if parsed.effort:
@@ -109,6 +112,7 @@ def _handle_orchestrate_pipeline_command(repo_root: str, args: List[str]) -> int
             from_stage=parsed.from_stage,
             resume=parsed.resume,
             run_id=parsed.run_id,
+            transport=parsed.transport,
         )
     except (FileNotFoundError, ValueError, OSError) as exc:
         print(f"[Error] {exc}", file=sys.stderr)
@@ -168,6 +172,7 @@ def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:
     parser.add_argument("--implementer", type=str, default=None, choices=orchestrator.ORCHESTRATOR_RUNTIMES, help="Runtime adapter for implementer role")
     parser.add_argument("--reviewer", type=str, default=None, choices=orchestrator.ORCHESTRATOR_RUNTIMES, help="Runtime adapter for reviewer role")
     parser.add_argument("--profile", type=str, default=None, help="Named orchestration profile (e.g. direct, cross-tiered)")
+    parser.add_argument("--transport", type=str, default=None, choices=("acp", "oneshot"), help="Select runtime transport (acp or oneshot)")
     parser.add_argument("--model", type=str, default=None, help="Default model override across roles")
     parser.add_argument("--effort", type=str, default=None, help="Default reasoning effort override across roles")
     parser.add_argument("--skip-scout", action="store_true", help="Skip scout research phase")
@@ -229,6 +234,7 @@ def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:
             events_file=parsed.events_file,
             resume=parsed.resume,
             run_id=parsed.run_id,
+            transport=parsed.transport,
         )
     except (FileNotFoundError, ValueError, OSError) as exc:
         if parsed.json:

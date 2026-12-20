@@ -507,6 +507,7 @@ class TestScenarioValidatorAndTurnkeyFolders(unittest.TestCase):
                 repo_root=self.temp_repo,
                 overrides={"runtime": "opencode"},
                 dry_run=True,
+                transport="oneshot",
             )
             self.assertEqual(dry_res["status"], "dry-run", dry_res)
             self.assertEqual(len(dry_res["stages"]), 2)

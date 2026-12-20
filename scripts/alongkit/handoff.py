@@ -205,6 +205,12 @@ def get_transcript_path(repo_root: str, slug: str, run_id: str) -> str:
     return os.path.join(get_runs_dir(repo_root, slug), f"{clean_id}.transcript.log")
 
 
+def get_transcript_ndjson_path(repo_root: str, slug: str, run_id: str) -> str:
+    """Path of the compacted ACP NDJSON transcript: <runs dir>/<run_id>.transcript.ndjson."""
+    clean_id = _require_safe_id(run_id, "run_id")
+    return os.path.join(get_runs_dir(repo_root, slug), f"{clean_id}.transcript.ndjson")
+
+
 def _cap_head_tail(text: str, max_bytes: int) -> str:
     """Keep the head and tail of `text` within roughly `max_bytes` UTF-8 bytes."""
     data = text.encode("utf-8", errors="replace")
