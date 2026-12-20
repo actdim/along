@@ -62,7 +62,7 @@ Container Boundary (along-<name>)
 | `/opt/along` (Along engine) | Unified container image (`ALONG_ENGINE_DIR=/opt/along`) | Read-only image layer; symlinked at `/usr/local/bin/along` |
 | `/workspace/.along/config.yaml` | Cloned repository checkout | Tracked file in repo |
 | Repo env values | Optional git-ignored `/workspace/.along/.env` | `env_file` (root `<repo>/.env` is never read) |
-| `.claude`, `.opencode`, `.codex` | Not mounted | No login volumes; harnesses use host-configured inference |
+| `.claude`, `.opencode`, `.codex`, `.pi`, `.dsh` | Not mounted | No login volumes; routed harnesses use host-configured inference (`agy` is the Windows-only subscription exception; see [Host Local Inference Endpoints](./topic--local-inference.md)) |
 
 ### Persistent State Invariant
 Mutable Along state, caches, and Git repository clones are stored in named Docker volumes (`state`, `repo`, `cache`). No runtime login volumes (`claude_auth`, `opencode_auth`, `.codex`) are mounted; harnesses use inference endpoints configured in `config.yaml` and `.env`.

@@ -16,7 +16,7 @@ import shutil
 import subprocess
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
-from .. import handoff, proc
+from .. import handoff, inference as inference_mod, proc, runtime_home
 from .base import BaseRunner, merge_args
 
 
@@ -94,6 +94,7 @@ class DeepSeekHarnessRunner(BaseRunner):
         )
         self.brief_via_stdin = bool(brief_via_stdin)
         self.timeout_seconds = raw_timeout
+        self._runtime_patch_path: Optional[str] = None
 
     @classmethod
     def role_args(cls, role: str) -> List[str]:
@@ -156,9 +157,12 @@ class DeepSeekHarnessRunner(BaseRunner):
             binary,
             "--profile",
             "headless",
-            "--json",
         ]
-        if self.model:
+        # dsh requires launcher flag --patch before app flags like --json, and rejects --model.
+        if self.inference is not None and self._runtime_patch_path:
+            cmd.extend(["--patch", self._runtime_patch_path])
+        cmd.append("--json")
+        if self.model and self.inference is None:
             cmd.extend(["--model", self.model])
         role = self.role or "implementer"
         r_args = self.role_args(role)
@@ -202,17 +206,80 @@ class DeepSeekHarnessRunner(BaseRunner):
             eff_timeout = self.DEFAULT_TIMEOUT_SECONDS
         if float(eff_timeout) <= 0:
             raise ValueError(f"DeepSeekHarnessRunner timeout must be positive, got {eff_timeout!r}")
-        return super().execute_run(
-            brief=brief,
-            role=role,
-            model=model,
-            timeout=eff_timeout,  # type: ignore[arg-type]
-            step=step,
-            run_id=run_id,
-            handoff_note=handoff_note,
-            dry_run=dry_run,
-            effort=effort,
-        )
+
+        home_files = getattr(self.inference, "home_files", None) if self.inference is not None else None
+        if not home_files:
+            return super().execute_run(
+                brief=brief,
+                role=role,
+                model=model,
+                timeout=eff_timeout,  # type: ignore[arg-type]
+                step=step,
+                run_id=run_id,
+                handoff_note=handoff_note,
+                dry_run=dry_run,
+                effort=effort,
+            )
+
+        effective_model = model or self.model
+        inf_model = getattr(self.inference, "model", "") or ""
+        model_override = effective_model if (effective_model and effective_model != inf_model) else None
+        is_dry_run = self.dry_run if dry_run is None else bool(dry_run)
+        if is_dry_run:
+            redacted_files: Dict[str, str] = {}
+            for name, content in sorted(home_files.items()):
+                text = str(content)
+                if name == "along-patch.yml" and model_override:
+                    text = inference_mod.override_dsh_patch_model(text, model_override)
+                redacted_files[str(name)] = self._scrub_secret_literals(text)
+            self._runtime_patch_path = "<temp, created at run>/along-patch.yml"
+            try:
+                record = super().execute_run(
+                    brief=brief,
+                    role=role,
+                    model=model,
+                    timeout=eff_timeout,  # type: ignore[arg-type]
+                    step=step,
+                    run_id=run_id,
+                    handoff_note=handoff_note,
+                    dry_run=dry_run,
+                    effort=effort,
+                )
+            finally:
+                self._runtime_patch_path = None
+            if isinstance(record, dict):
+                record["home_files"] = redacted_files
+            if self.last_result is not None:
+                try:
+                    dry_obj = json.loads(self.last_result.stdout)
+                except (json.JSONDecodeError, ValueError):
+                    dry_obj = None
+                if isinstance(dry_obj, dict):
+                    dry_obj["home_files"] = redacted_files
+                    self.last_result.stdout = json.dumps(dry_obj, indent=2)
+            return record
+
+        with runtime_home.temp_runtime_home("along-dsh-") as home:
+            patch_path = runtime_home.prepare_dsh_home(
+                home,
+                self.inference,
+                model_override=model_override,
+            )
+            self._runtime_patch_path = patch_path
+            try:
+                return super().execute_run(
+                    brief=brief,
+                    role=role,
+                    model=model,
+                    timeout=eff_timeout,  # type: ignore[arg-type]
+                    step=step,
+                    run_id=run_id,
+                    handoff_note=handoff_note,
+                    dry_run=dry_run,
+                    effort=effort,
+                )
+            finally:
+                self._runtime_patch_path = None
 
     def parse_output(self, stdout: str, stderr: str, exit_code: int) -> Dict[str, Any]:
         """Parse structured NDJSON or JSON events emitted by DSH headless."""
@@ -233,7 +300,7 @@ class DeepSeekHarnessRunner(BaseRunner):
         if clean_stdout.startswith("{") and clean_stdout.endswith("}"):
             try:
                 single_data = json.loads(clean_stdout)
-                if isinstance(single_data, dict):
+                if isinstance(single_data, dict) and "type" not in single_data:
                     parsed_single = True
                     if single_data.get("is_error"):
                         failed = True
@@ -268,6 +335,10 @@ class DeepSeekHarnessRunner(BaseRunner):
                 ev_type = str(data.get("type") or "").lower()
                 if ev_type in ("error", "fatal"):
                     failed = True
+                elif ev_type == "final":
+                    reason = data.get("reason")
+                    if isinstance(reason, dict) and str(reason.get("kind") or "").lower() == "error":
+                        failed = True
 
                 part = data.get("part")
                 if isinstance(part, dict):
@@ -302,16 +373,21 @@ class DeepSeekHarnessRunner(BaseRunner):
                             except (ValueError, TypeError):
                                 pass
 
-                # Top-level direct keys
+                # Top-level direct keys (avoid duplicating streamed text from dsh 0.2.2 `final` event)
                 if "text" in data and isinstance(data["text"], str):
-                    messages.append(data["text"])
+                    if ev_type != "final" or not messages:
+                        messages.append(data["text"])
                 if "handoff_note" in data:
                     handoff_note = str(data["handoff_note"])
                 if "usage" in data and isinstance(data["usage"], dict):
                     u = data["usage"]
                     try:
-                        total_input_tokens += int(u.get("input_tokens") or u.get("prompt_tokens") or 0)
-                        total_output_tokens += int(u.get("output_tokens") or u.get("completion_tokens") or 0)
+                        total_input_tokens += int(
+                            u.get("input_tokens") or u.get("prompt_tokens") or u.get("inputTokens") or 0
+                        )
+                        total_output_tokens += int(
+                            u.get("output_tokens") or u.get("completion_tokens") or u.get("outputTokens") or 0
+                        )
                         c_read = u.get("cache_read_tokens") or u.get("prompt_cache_hit_tokens") or 0
                         c_write = u.get("cache_write_tokens") or u.get("prompt_cache_miss_tokens") or 0
                         reas = u.get("reasoning_tokens") or 0

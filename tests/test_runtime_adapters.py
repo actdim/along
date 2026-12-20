@@ -1102,6 +1102,26 @@ class TestOutputParsing(unittest.TestCase):
         parsed = runner.parse_output(ndjson_payload, "", exit_code=0)
         self.assertEqual(parsed["outcome"], "fail")
 
+    def test_deepseek_022_final_dedup_and_camel_usage(self) -> None:
+        runner = DeepSeekHarnessRunner(repo_root=self.repo)
+        ok_payload = "\n".join([
+            json.dumps({"type": "session", "sessionId": "session-1"}),
+            json.dumps({"type": "text", "text": "OK"}),
+            json.dumps({"type": "status", "phase": "step_end", "usage": {"inputTokens": 9897, "outputTokens": 2, "totalTokens": 9899}}),
+            json.dumps({"type": "final", "sessionId": "session-1", "reason": {"kind": "completed"}, "text": "OK"}),
+        ])
+        parsed_ok = runner.parse_output(ok_payload, "", exit_code=0)
+        self.assertEqual(parsed_ok["outcome"], "done")
+        self.assertEqual(parsed_ok["text"], "OK")
+        self.assertEqual(parsed_ok["usage"]["input_tokens"], 9897)
+        self.assertEqual(parsed_ok["usage"]["output_tokens"], 2)
+
+        err_payload = "\n".join([
+            json.dumps({"type": "final", "sessionId": "session-2", "reason": {"kind": "error", "error": {"message": "Connection error."}}, "text": ""}),
+        ])
+        parsed_err = runner.parse_output(err_payload, "", exit_code=0)
+        self.assertEqual(parsed_err["outcome"], "fail")
+
     def test_generic_line_buffered_capture(self) -> None:
         runner = GenericCliRunner(repo_root=self.repo)
         stdout_text = "line 1: start\nline 2: executing step\nline 3: done\n"

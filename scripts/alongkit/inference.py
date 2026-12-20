@@ -235,6 +235,7 @@ def interactive_argv(
     binary: str,
     model_override: Optional[str] = None,
     extra_args: Sequence[str] = (),
+    patch_path: Optional[str] = None,
 ) -> List[str]:
     """Build interactive CLI argv (no headless automation flags) for a configured `Launch`.
 
@@ -253,9 +254,8 @@ def interactive_argv(
       requires `--model <pattern>`. Uses isolated `PI_CODING_AGENT_DIR/models.json`.
     - `dsh` (0.2.2-rc.5): requires `--profile <name>`, rejects `--model` on both `headless`
       and `web`, ships no `tui` profile, and restricts `desktop` to Electron. Passes
-      `--profile web` (only shipped terminal-launched interactive profile) with `DEEPSEEK_*`
-      env vars; runtime consumption of `DEEPSEEK_BASE_URL`/`DEEPSEEK_MODEL` remains pending
-      parent Order 19 Step B2 verification.
+      `--profile web` (and `--patch <path>` when provided, placed before extra app flags)
+      so `llm-pi-ai` and `agent-default-model` route requests to the configured endpoint.
     """
     rt = canonical_runtime_name(runtime)
     override = (model_override or "").strip()
@@ -280,7 +280,11 @@ def interactive_argv(
     if rt == "pi":
         return [binary, "--provider", "along-local", "--model", model, *tail]
     if rt == "dsh":
-        return [binary, "--profile", "web", *tail]
+        cmd = [binary, "--profile", "web"]
+        if patch_path:
+            cmd.extend(["--patch", patch_path])
+        cmd.extend(tail)
+        return cmd
 
     raise InferenceUnsupported(f"runtime '{runtime}' has no interactive inference launch support")
 
@@ -547,6 +551,67 @@ def is_routed(runtime: str) -> bool:
     return canonical_runtime_name(runtime) in ROUTED_RUNTIMES
 
 
+def dsh_patch_yaml(endpoint: Endpoint, *, model_override: Optional[str] = None) -> str:
+    """Build a non-secret Cordis `--patch` YAML overlay for `dsh` (`llm-pi-ai`)."""
+    model_id = (model_override or "").strip() or endpoint.model
+    max_tokens = max(1, int(endpoint.context) // 4)
+    label = f"along: {endpoint.profile or model_id}"
+    lines = [
+        "- id: llm-deepseek-account",
+        "  disabled: true",
+        "- id: llm-pi-ai",
+        "  config:",
+        "    providers:",
+        "      along-local:",
+        "        api: openai-completions",
+        f"        baseURL: {json.dumps(endpoint.base_url.rstrip('/') + '/v1')}",
+        '        apiKeyEnv: "DEEPSEEK_API_KEY"',
+        "        models:",
+        f"          - id: {json.dumps(model_id)}",
+        f"            name: {json.dumps(label)}",
+        f"            contextWindow: {int(endpoint.context)}",
+        f"            maxTokens: {max_tokens}",
+        "            input: [text]",
+        "- id: agent-default-model",
+        "  config:",
+        "    provider: along-local",
+        f"    model: {json.dumps(model_id)}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def override_dsh_patch_model(patch_text: str, model_override: str) -> str:
+    """Return `patch_text` with `llm-pi-ai` and `agent-default-model` model ids updated."""
+    override = (model_override or "").strip()
+    if not override:
+        return patch_text
+    import io
+    from ruamel.yaml import YAML
+
+    yaml = YAML(typ="safe")
+    data = yaml.load(patch_text)
+    if not isinstance(data, list):
+        return patch_text
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        eid = entry.get("id")
+        cfg = entry.get("config")
+        if eid == "llm-pi-ai" and isinstance(cfg, dict):
+            prov = ((cfg.get("providers") or {}).get("along-local") or {})
+            models = prov.get("models")
+            if isinstance(models, list) and models and isinstance(models[0], dict):
+                models[0]["id"] = override
+                models[0]["name"] = f"along: {override}"
+        elif eid == "agent-default-model" and isinstance(cfg, dict):
+            cfg["model"] = override
+    buf = io.StringIO()
+    dumper = YAML()
+    dumper.default_flow_style = False
+    dumper.dump(data, buf)
+    return buf.getvalue()
+
+
 def runtime_launch(
     runtime: str,
     endpoint: Endpoint,
@@ -557,19 +622,16 @@ def runtime_launch(
     """Build `Launch` env, secret_env, refs, args, and model targeting `endpoint` for `runtime`.
 
     Verified against installed `dsh` (`0.2.2-rc.5`):
-    - `dsh --profile headless --help` lists `--json`, `--session-id`, `--permission-mode`,
-      `--approval-policy`, and `--add-dir` (no `--model` CLI flag).
-    - `--dump-default-config` and `--dump-config-schema` show `llm-deepseek`
-      (`@deepseek-ai/dsh-llm-deepseek-api-key`, `apiKeyEnv` default `DEEPSEEK_API_KEY`,
-      `baseURL`, `models`), `llm-pi-ai` (`@deepseek-ai/dsh-llm-pi-ai`, custom providers with
-      `api` in `openai-completions`, `openai-responses`, `anthropic-messages`), and
-      `agent-default-model` (`provider: deepseek-official`, `model: deepseek-flash`).
-    - Setting `DEEPSEEK_BASE_URL` and `DEEPSEEK_MODEL` does not change `--dump-config` YAML
-      output; Step B2 live smoke on Windows must verify whether `dsh 0.2.2-rc.5` reads them
-      directly in runtime JS or requires a `--patch` overlay.
-    - Per Decision 5 (REQ-2), `dsh` maps wire API `openai-chat` with `DEEPSEEK_BASE_URL` set
-      to `<base_url>/v1`, `DEEPSEEK_MODEL` set to `<model>`, and `DEEPSEEK_API_KEY` carried
-      via `secret_env`/`secret_refs` (or placeholder in `env` when keyless).
+    - `dsh --profile headless --help` rejects `--model` (`unknown option '--model'`).
+    - Setting `DEEPSEEK_BASE_URL` and `DEEPSEEK_MODEL` does not redirect the default
+      `deepseek-official` Messages transport (`DeepSeek Messages transport failed`).
+    - Routing `dsh` through an OpenAI-compatible endpoint requires a Cordis `--patch`
+      overlay (placed before app flags like `--json`) disabling `llm-deepseek-account`,
+      configuring `llm-pi-ai` provider `along-local` (`api: openai-completions`,
+      `baseURL: <base_url>/v1`, `apiKeyEnv: DEEPSEEK_API_KEY`), and setting
+      `agent-default-model` to `along-local` / `<model>`.
+    - `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`, and `DEEPSEEK_API_KEY` remain populated in
+      `Launch.env` / `Launch.secret_env` for REQ-2 compatibility.
     - Verified against installed `pi` (`1.8.0`): `models.json` uses `api: "openai-completions"`
       and requires `"apiKey": "$<VAR>"` (bare var names are treated as literal keys).
     """
@@ -673,6 +735,7 @@ def runtime_launch(
             secret_refs["DEEPSEEK_API_KEY"] = source_var
         else:
             env["DEEPSEEK_API_KEY"] = key_val
+        home_files["along-patch.yml"] = dsh_patch_yaml(endpoint)
     elif rt == "pi":
         if is_secret:
             secret_env[source_var] = key_val
@@ -764,12 +827,14 @@ __all__ = [
     "RUNTIME_API_MAP",
     "VALID_APIS",
     "canonical_runtime_name",
+    "dsh_patch_yaml",
     "ensure",
     "generated_key_env_name",
     "health",
     "interactive_argv",
     "is_routed",
     "load_endpoints",
+    "override_dsh_patch_model",
     "prepare_launch",
     "redact_secrets_in_text",
     "resolve",

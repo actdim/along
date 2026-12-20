@@ -118,6 +118,16 @@ class TestInteractiveArgv(unittest.TestCase):
         self.assertEqual(argv, ["dsh-bin", "--profile", "web"])
         self.assertNotIn("--model", argv)
 
+        argv_patch = inference.interactive_argv(
+            "dsh",
+            launch,
+            binary="dsh-bin",
+            patch_path="/tmp/along-patch.yml",
+            extra_args=["--port", "0"],
+        )
+        self._assert_no_headless(argv_patch)
+        self.assertEqual(argv_patch, ["dsh-bin", "--profile", "web", "--patch", "/tmp/along-patch.yml", "--port", "0"])
+
     def test_argv_appends_extra_args_last(self) -> None:
         extra = ["--custom-flag", "val"]
         for rt in inference.ROUTED_RUNTIMES:
@@ -191,7 +201,7 @@ class TestRuntimeHomeDispatch(unittest.TestCase):
         self.assertTrue(runtime_home.needs_home("pi-coding-agent"))
         self.assertFalse(runtime_home.needs_home("claude"))
         self.assertFalse(runtime_home.needs_home("opencode"))
-        self.assertFalse(runtime_home.needs_home("dsh"))
+        self.assertTrue(runtime_home.needs_home("dsh"))
 
     def test_prepare_for_dispatches_and_rejects_other_runtimes(self) -> None:
         codex_dir = hermetic.temp_dir(self, "codex-dispatch")
@@ -205,6 +215,11 @@ class TestRuntimeHomeDispatch(unittest.TestCase):
         runtime_home.prepare_for("pi", pi_dir, pi_launch, self.ep, repo_root=self.repo)
         self.assertTrue(os.path.isfile(os.path.join(pi_dir, "models.json")))
         self.assertTrue(os.path.isfile(os.path.join(pi_dir, "extensions", "along-gates.ts")))
+
+        dsh_dir = hermetic.temp_dir(self, "dsh-dispatch")
+        dsh_launch = _inf_launch_for("dsh")
+        runtime_home.prepare_for("dsh", dsh_dir, dsh_launch, self.ep, repo_root=self.repo)
+        self.assertTrue(os.path.isfile(os.path.join(dsh_dir, "along-patch.yml")))
 
         with self.assertRaises(ValueError):
             runtime_home.prepare_for("claude", hermetic.temp_dir(self, "bad-rt"), _inf_launch_for("claude"), self.ep, repo_root=self.repo)
@@ -396,7 +411,7 @@ class TestLaunchCommand(unittest.TestCase):
         run_mock.assert_not_called()
 
     def test_launch_dry_run_never_ensures(self) -> None:
-        for rt, expect_home in (("claude", False), ("codex", True), ("pi", True)):
+        for rt, expect_home in (("claude", False), ("codex", True), ("pi", True), ("dsh", True)):
             with (
                 mock.patch("alongkit.inference.ensure", side_effect=AssertionError("ensure must not run")),
                 mock.patch("tempfile.mkdtemp", side_effect=AssertionError("mkdtemp must not run")),
@@ -421,12 +436,19 @@ class TestLaunchCommand(unittest.TestCase):
                 self.assertIsNone(payload["runtime_home"])
 
     def test_launch_temp_home_removed(self) -> None:
-        for rt, home_var in (("codex", "CODEX_HOME"), ("pi", "PI_CODING_AGENT_DIR")):
+        for rt, home_var in (("codex", "CODEX_HOME"), ("pi", "PI_CODING_AGENT_DIR"), ("dsh", "")):
             seen: dict[str, object] = {}
 
-            def _check_home(cmd, cwd=None, env=None, shell=False, _hv=home_var):
-                del cmd, cwd, shell
-                h = (env or {}).get(_hv, "")
+            def _check_home(cmd, cwd=None, env=None, shell=False, _hv=home_var, _rt=rt):
+                del cwd, shell
+                if _rt == "dsh":
+                    idx = cmd.index("--patch")
+                    patch_file = cmd[idx + 1]
+                    h = os.path.dirname(patch_file)
+                    seen["patch_text"] = textio.read_text(patch_file)
+                    seen["env_keys"] = sorted(k for k in (env or {}) if k == "")
+                else:
+                    h = (env or {}).get(_hv, "")
                 seen["path"] = h
                 seen["existed"] = bool(h) and os.path.isdir(h)
                 return 0
@@ -438,18 +460,26 @@ class TestLaunchCommand(unittest.TestCase):
                 mock.patch("alongkit.service_config.preflight_runtime", return_value=f"/bin/{rt}"),
                 mock.patch("alongkit.proc.run_passthrough", side_effect=_check_home),
             ):
-                code, _out, err = self._invoke(rt)
+                extra = ["--model", "override-dsh"] if rt == "dsh" else []
+                code, _out, err = self._invoke(rt, *extra)
             self.assertEqual(code, 0, err)
             self.assertTrue(seen["existed"])
             self.assertFalse(os.path.exists(str(seen["path"])))
+            if rt == "dsh":
+                self.assertEqual(seen["env_keys"], [])
+                self.assertIn('model: "override-dsh"', str(seen["patch_text"]))
+                self.assertNotIn(self.SECRET, str(seen["patch_text"]))
 
     def test_launch_temp_home_removed_on_interrupt(self) -> None:
-        for rt, home_var in (("codex", "CODEX_HOME"), ("pi", "PI_CODING_AGENT_DIR")):
+        for rt, home_var in (("codex", "CODEX_HOME"), ("pi", "PI_CODING_AGENT_DIR"), ("dsh", "")):
             seen_path: list[str] = []
 
-            def _raise_int(cmd, cwd=None, env=None, shell=False, _hv=home_var):
-                del cmd, cwd, shell
-                seen_path.append((env or {}).get(_hv, ""))
+            def _raise_int(cmd, cwd=None, env=None, shell=False, _hv=home_var, _rt=rt):
+                del cwd, shell
+                if _rt == "dsh":
+                    seen_path.append(os.path.dirname(cmd[cmd.index("--patch") + 1]))
+                else:
+                    seen_path.append((env or {}).get(_hv, ""))
                 raise KeyboardInterrupt()
 
             with (
@@ -498,8 +528,12 @@ class TestLaunchCommand(unittest.TestCase):
         self.assertEqual(code, 0, err)
         run_mock.assert_not_called()
         dsh_payload = json.loads(out)
-        self.assertEqual(dsh_payload["command"], ["/bin/dsh", "--profile", "web"])
+        self.assertEqual(
+            dsh_payload["command"],
+            ["/bin/dsh", "--profile", "web", "--patch", "<temp, created at launch>/along-patch.yml"],
+        )
         self.assertEqual(dsh_payload["env"]["DEEPSEEK_MODEL"], "custom-dsh")
+        self.assertEqual(dsh_payload["runtime_home"]["files"], ["along-patch.yml"])
 
 
 if __name__ == "__main__":

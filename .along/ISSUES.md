@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(feat)` [harness-config-only-routing](ISSUES/feat--harness-config-only-routing.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(feat)` [shared-checkout-branch-guard](ISSUES/feat--shared-checkout-branch-guard.md)
@@ -39,7 +39,7 @@
 ## Done (recent)
 - [x] `(feat)` [pi-custom-endpoint-support](ISSUES/done/feat--pi-custom-endpoint-support.md)
 - [x] `(feat)` [interactive-harness-inference-launch](ISSUES/done/feat--interactive-harness-inference-launch.md)
+- [x] `(feat)` [harness-config-only-routing](ISSUES/done/feat--harness-config-only-routing.md)
 - [x] `(debt)` [docker-config-and-env-file](ISSUES/done/debt--docker-config-and-env-file.md)
 - [x] `(bug)` [linux-container-acp-hook-gaps](ISSUES/done/bug--linux-container-acp-hook-gaps.md)
-- [x] `(bug)` [codex-acp-headless-gaps](ISSUES/done/bug--codex-acp-headless-gaps.md)
-<!-- 431 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 432 older completed issue(s) archived in .along/ISSUES/done/ -->

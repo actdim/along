@@ -110,9 +110,35 @@ def prepare_pi_home(
         raise RuntimeError(f"Pi gate extension could not be installed into the run home: {msg}")
 
 
+def prepare_dsh_home(
+    home: str,
+    launch: inference.Launch,
+    endpoint: Optional[inference.Endpoint] = None,
+    *,
+    model_override: Optional[str] = None,
+) -> str:
+    """Write DSH non-secret Cordis `--patch` overlay files into `home` and return patch path."""
+    os.makedirs(home, exist_ok=True)
+    override = (model_override or "").strip()
+    written_patch = ""
+    for name, content in sorted(launch.home_files.items()):
+        if not name or os.path.basename(name) != name or name in (".", ".."):
+            raise ValueError(f"Invalid runtime home file name: {name!r}")
+        if name == "along-patch.yml" and override:
+            if endpoint is not None:
+                content = inference.dsh_patch_yaml(endpoint, model_override=override)
+            else:
+                content = inference.override_dsh_patch_model(content, override)
+        dest = os.path.join(home, name)
+        textio.write_text(dest, content, newline="\n")
+        if name == "along-patch.yml":
+            written_patch = dest
+    return written_patch or os.path.join(home, "along-patch.yml")
+
+
 def needs_home(runtime: str) -> bool:
-    """Return True when `runtime` requires an isolated temporary runtime home directory."""
-    return inference.canonical_runtime_name(runtime) in ("codex", "pi")
+    """Return True when `runtime` requires an isolated temporary runtime directory."""
+    return inference.canonical_runtime_name(runtime) in ("codex", "pi", "dsh")
 
 
 def prepare_for(
@@ -122,8 +148,9 @@ def prepare_for(
     endpoint: inference.Endpoint,
     *,
     repo_root: Optional[str],
+    model_override: Optional[str] = None,
 ) -> None:
-    """Populate an isolated runtime home directory for `codex` or `pi`."""
+    """Populate an isolated runtime home/patch directory for `codex`, `pi`, or `dsh`."""
     rt = inference.canonical_runtime_name(runtime)
     if rt == "codex":
         if not repo_root:
@@ -132,6 +159,9 @@ def prepare_for(
         return
     if rt == "pi":
         prepare_pi_home(home, launch, repo_root=repo_root)
+        return
+    if rt == "dsh":
+        prepare_dsh_home(home, launch, endpoint, model_override=model_override)
         return
     raise ValueError(f"runtime {runtime!r} does not use an isolated runtime home")
 
@@ -151,6 +181,7 @@ __all__ = [
     "codex_sandbox_mode",
     "needs_home",
     "prepare_codex_home",
+    "prepare_dsh_home",
     "prepare_for",
     "prepare_pi_home",
     "temp_runtime_home",

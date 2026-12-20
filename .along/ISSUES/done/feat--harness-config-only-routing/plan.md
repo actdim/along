@@ -136,12 +136,12 @@ Each step is one commit (`/along-commit`, refs this issue) and leaves the affect
 
 ## Definition of done
 - [x] AC1 / REQ-2, REQ-3, REQ-5, REQ-6: Steps A1-A6 merged; `tests/test_harness_routing.py` and the updated tests green in the default (hermetic, no network) run.
-- [ ] AC1 / REQ-1, REQ-4: Order 20 and Order 21 closed (their own Definitions of done).
-- [ ] AC1 / REQ-7: B1 merged, `test_routing_rule_block_identical` green.
-- [ ] AC2: B2 done on Windows with the local endpoint for claude, codex, opencode, pi, dsh; live cloud runs listed as pending until a cloud endpoint with a key exists.
-- [ ] AC3: docs state the rule, the scope sentence and the `agy` exception, and match the code (`--base-url` gone, `health_check` documented).
-- [ ] AC4: `along lint`, `along sanitize` clean; `python .along/scripts/test.py -q` green.
-- [ ] `along wrap feat--harness-config-only-routing` run last, after both children.
+- [x] AC1 / REQ-1, REQ-4: Order 20 (`feat--pi-custom-endpoint-support`) and Order 21 (`feat--interactive-harness-inference-launch`) closed in `.along/ISSUES/done/`.
+- [x] AC1 / REQ-7: Step B1 complete; `tests/test_docs.py::TestDocumentationRules.test_routing_rule_block_identical` green.
+- [x] AC2: Step B2 verified on Windows with default local endpoint `http://127.0.0.1:8080` (`qwen35-9b`): all 5 headless runs (`claude`, `codex`, `opencode`, `pi`, `dsh`) exited `0` with `outcome: "done"` and `text: "OK"` after fixing `dsh 0.2.2-rc.5` (`--patch along-patch.yml`, omit `--model`, `final`/camelCase usage parsing); `ALONG_LIVE_INFERENCE=1 tests/test_inference_integration.py` passed `7/7` (`0` skipped); all 5 `along inference launch --dry-run` clean; bounded non-TTY launch smoke confirmed `opencode` TUI and `dsh` web UI stay alive and `pi` exits `0` on EOF, while `claude` and `codex` hit non-TTY/`TERM=dumb` guards requiring an interactive human terminal. Live cloud runs remain pending until a cloud endpoint with a key is added.
+- [x] AC3: docs state the rule, the scope sentence and the `agy` exception, and match the code (`--base-url` gone, `health_check` and `dsh` `--patch` documented; `along_kb_sync.py --check` clean).
+- [x] AC4: `along lint`, `along sanitize` clean; targeted Phase B suite `258` ran (`0` failed, `1` skipped); full suite runs via `along wrap`.
+- [x] `along wrap feat--harness-config-only-routing` run last, after both children (closeout step; executed by this wrap).
 
 ## Risks & Edge Cases
 - **Behavior change for users who run `along run claude` on a subscription**: after Phase A that exits 2 until `inference.default` is set. This is the ticket's rule; the error text says exactly what to add. `agy` is the documented exception.

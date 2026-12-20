@@ -292,6 +292,39 @@ class TestInferenceCli(unittest.TestCase):
         self.assertIn(f"$env:PI_CODING_AGENT_DIR = '{expected_dir}'", res_ps1.stdout)
         self.assertIn("# args: --provider along-local --model local", res_ps1.stdout)
 
+    def test_env_dsh_writes_patch_and_emits_patch_arg(self) -> None:
+        dead_port = _infcli_free_port()
+        self._write_host(
+            "\n".join([
+                "version: 1",
+                "inference:",
+                "  default: local",
+                "  endpoints:",
+                "    local:",
+                f"      base_url: http://127.0.0.1:{dead_port}",
+                "      model: local",
+                "      context: 65536",
+                "      apis: [openai-chat]",
+                '      api_key: "${DSH_TEST_KEY}"',
+            ]) + "\n",
+            f"DSH_TEST_KEY={INFCLI_SENTINEL}\n",
+        )
+        res = self._run("inference", "env", "--runtime", "dsh", "--no-ensure", "--format", "json")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertNotIn(INFCLI_SENTINEL, res.stdout + res.stderr)
+        data = json.loads(res.stdout)
+        expected_dir = os.path.join(self.along_home, "inference", "dsh", "local")
+        expected_patch = os.path.join(expected_dir, "along-patch.yml")
+        self.assertEqual(os.path.normpath(data["home_dir"]), os.path.normpath(expected_dir))
+        self.assertEqual(data["args"], ["--patch", expected_patch])
+        self.assertEqual(data["secret_refs"], {"DEEPSEEK_API_KEY": "DSH_TEST_KEY"})
+        self.assertTrue(os.path.isfile(expected_patch))
+        self.assertFalse(os.path.exists(os.path.join(expected_dir, "extensions", "along-gates.ts")))
+        patch_txt = textio.read_text(expected_patch, strict=False)
+        self.assertNotIn(INFCLI_SENTINEL, patch_txt)
+        self.assertIn("llm-pi-ai", patch_txt)
+        self.assertIn("agent-default-model", patch_txt)
+
     def test_inference_show_prints_reference_not_value(self) -> None:
         secret = "infcli-show-secret-xyz-321"
         dead_port = _infcli_free_port()

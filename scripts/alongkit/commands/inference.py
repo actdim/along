@@ -296,6 +296,7 @@ def _handle_env(args: List[str]) -> int:
         return 1
 
     home_dir: Optional[str] = None
+    extra_args_hint: List[str] = []
     out_env = dict(launch.env)
     if launch.home_files:
         global_dir = service_config.resolve_global_dir()
@@ -304,7 +305,11 @@ def _handle_env(args: List[str]) -> int:
             return 2
         home_dir = os.path.join(global_dir, "inference", launch.runtime, _ep.name)
         try:
-            runtime_home.prepare_pi_home(home_dir, launch, repo_root=None)
+            if launch.runtime == "dsh":
+                patch_path = runtime_home.prepare_dsh_home(home_dir, launch, _ep)
+                extra_args_hint.extend(["--patch", patch_path])
+            else:
+                runtime_home.prepare_pi_home(home_dir, launch, repo_root=None)
         except (OSError, RuntimeError, ValueError) as exc:
             print(f"[Error] {exc}", file=sys.stderr)
             return 1
@@ -316,7 +321,7 @@ def _handle_env(args: List[str]) -> int:
         payload: Dict[str, Any] = {
             "env": out_env,
             "secret_refs": dict(launch.secret_refs),
-            "args": list(launch.args),
+            "args": [*launch.args, *extra_args_hint],
             "model": launch.model,
         }
         if home_dir:
@@ -345,8 +350,8 @@ def _handle_env(args: List[str]) -> int:
         for target_var, source_var in launch.secret_refs.items():
             lines.append(f"$env:{target_var} = $env:{source_var}")
 
-    args_hint = list(launch.args)
-    if launch.home_files and launch.model and "--model" not in args_hint:
+    args_hint = [*launch.args, *extra_args_hint]
+    if launch.home_env and launch.home_files and launch.model and "--model" not in args_hint:
         args_hint.extend(["--model", launch.model])
     if args_hint:
         joined_args = " ".join(args_hint)
@@ -449,6 +454,7 @@ def _handle_launch(args: List[str], *, repo_root: Optional[str] = None) -> int:
         print(f"[Error] {exc}", file=sys.stderr)
         return 1
 
+    dry_patch_path = "<temp, created at launch>/along-patch.yml" if rt_canon == "dsh" else None
     try:
         argv = inference.interactive_argv(
             rt_canon,
@@ -456,6 +462,7 @@ def _handle_launch(args: List[str], *, repo_root: Optional[str] = None) -> int:
             binary=binary,
             model_override=parsed.model,
             extra_args=extra_args,
+            patch_path=dry_patch_path,
         )
     except inference.InferenceUnsupported as exc:
         print(f"[Error] {exc}", file=sys.stderr)
@@ -500,7 +507,7 @@ def _handle_launch(args: List[str], *, repo_root: Optional[str] = None) -> int:
 
     effective_repo_root = repo_root or cwd
     if needs_home:
-        prefix = "along-codex-" if rt_canon == "codex" else "along-pi-"
+        prefix = f"along-{rt_canon}-"
         try:
             with runtime_home.temp_runtime_home(prefix) as home_dir:
                 runtime_home.prepare_for(
@@ -509,11 +516,25 @@ def _handle_launch(args: List[str], *, repo_root: Optional[str] = None) -> int:
                     launch,
                     ep,
                     repo_root=effective_repo_root,
+                    model_override=parsed.model,
                 )
-                child_env[home_env_var] = home_dir
+                run_argv = (
+                    inference.interactive_argv(
+                        rt_canon,
+                        launch,
+                        binary=binary,
+                        model_override=parsed.model,
+                        extra_args=extra_args,
+                        patch_path=os.path.join(home_dir, "along-patch.yml"),
+                    )
+                    if rt_canon == "dsh"
+                    else argv
+                )
+                if home_env_var:
+                    child_env[home_env_var] = home_dir
                 child_env.update(effective_launch_env)
                 child_env.update(launch.secret_env)
-                return proc.run_passthrough(argv, cwd=cwd, env=child_env)
+                return proc.run_passthrough(run_argv, cwd=cwd, env=child_env)
         except KeyboardInterrupt:
             return 130
         except (OSError, RuntimeError, ValueError) as exc:

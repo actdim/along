@@ -429,6 +429,17 @@ class TestInferenceRuntimeLaunch(unittest.TestCase):
         self.assertNotIn("sk-dsh-1", repr(launch))
         self.assertEqual(launch.env["DEEPSEEK_BASE_URL"], "http://127.0.0.1:8080/v1")
         self.assertEqual(launch.env["DEEPSEEK_MODEL"], ep.model)
+        self.assertIn("along-patch.yml", launch.home_files)
+        patch = launch.home_files["along-patch.yml"]
+        self.assertNotIn("sk-dsh-1", patch)
+        self.assertIn("llm-deepseek-account", patch)
+        self.assertIn("disabled: true", patch)
+        self.assertIn("llm-pi-ai", patch)
+        self.assertIn("api: openai-completions", patch)
+        self.assertIn('baseURL: "http://127.0.0.1:8080/v1"', patch)
+        self.assertIn('apiKeyEnv: "DEEPSEEK_API_KEY"', patch)
+        self.assertIn("agent-default-model", patch)
+        self.assertIn(f'model: "{ep.model}"', patch)
 
     def test_runtime_launch_dsh_keyless_placeholder(self) -> None:
         ep = self._ep(api_key_ref=None)
@@ -438,6 +449,17 @@ class TestInferenceRuntimeLaunch(unittest.TestCase):
         self.assertEqual(launch.env["DEEPSEEK_API_KEY"], inference.NON_SECRET_PLACEHOLDER_KEY)
         self.assertEqual(launch.env["DEEPSEEK_BASE_URL"], "http://127.0.0.1:8080/v1")
         self.assertEqual(launch.env["DEEPSEEK_MODEL"], ep.model)
+        self.assertIn("along-patch.yml", launch.home_files)
+        patch = launch.home_files["along-patch.yml"]
+        self.assertNotIn("sk-dsh-1", patch)
+        self.assertIn("llm-deepseek-account", patch)
+        self.assertIn("disabled: true", patch)
+        self.assertIn("llm-pi-ai", patch)
+        self.assertIn("api: openai-completions", patch)
+        self.assertIn('baseURL: "http://127.0.0.1:8080/v1"', patch)
+        self.assertIn('apiKeyEnv: "DEEPSEEK_API_KEY"', patch)
+        self.assertIn("agent-default-model", patch)
+        self.assertIn(f'model: "{ep.model}"', patch)
 
     def test_runtime_launch_dsh_refuses_without_openai_chat(self) -> None:
         ep = self._ep(apis=("anthropic-messages",))
@@ -520,7 +542,7 @@ class TestPiLaunch(unittest.TestCase):
             context=8192,
             apis=("openai-chat", "openai-responses", "anthropic-messages"),
         )
-        for rt in ("claude", "codex", "opencode", "dsh"):
+        for rt in ("claude", "codex", "opencode"):
             launch = inference.runtime_launch(rt, ep, {})
             self.assertEqual(launch.home_files, {}, f"unexpected home_files for {rt}")
             self.assertEqual(launch.home_env, "", f"unexpected home_env for {rt}")

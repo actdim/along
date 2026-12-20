@@ -649,6 +649,38 @@ class TestDocumentationRules(unittest.TestCase):
         self.assertIn("require-plan-approval", step2)
         self.assertIn("along plan approve", step2)
 
+    def test_routing_rule_block_identical(self):
+        """Normative routing-rule block must match verbatim across the three runtime docs."""
+        start_marker = "<!-- along:routing-rule:start -->"
+        end_marker = "<!-- along:routing-rule:end -->"
+        doc_rels = (
+            "docs/topic--local-inference.md",
+            "docs/topic--multi-runtime-orchestration.md",
+            "docs/topic--cli-reference.md",
+        )
+        blocks: dict[str, str] = {}
+        for rel in doc_rels:
+            content = textio.read_text(os.path.join(REPO_ROOT, *rel.split("/")))
+            self.assertEqual(content.count(start_marker), 1, f"{rel}: expected one start marker")
+            self.assertEqual(content.count(end_marker), 1, f"{rel}: expected one end marker")
+            start = content.index(start_marker) + len(start_marker)
+            end = content.index(end_marker)
+            self.assertLess(start, end, f"{rel}: routing-rule markers out of order")
+            block = content[start:end].strip()
+            self.assertTrue(block, f"{rel}: routing-rule block must not be empty")
+            blocks[rel] = block
+
+        reference = blocks[doc_rels[0]]
+        for rel in doc_rels[1:]:
+            self.assertEqual(
+                blocks[rel],
+                reference,
+                f"{rel}: routing-rule block differs from {doc_rels[0]}",
+            )
+        self.assertIn("agy", reference)
+        self.assertIn("inference.default", reference)
+        self.assertIn("along inference launch", reference)
+
 
 if __name__ == "__main__":
     unittest.main()

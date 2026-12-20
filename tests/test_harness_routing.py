@@ -178,6 +178,11 @@ class TestRunEntryRouting(unittest.TestCase):
         self.assertEqual(payload["env"]["DEEPSEEK_BASE_URL"], "https://dsh.invalid/v1")
         self.assertEqual(payload["env"]["DEEPSEEK_MODEL"], "m-dsh")
         self.assertEqual(payload["env"]["DEEPSEEK_API_KEY"], "<redacted>")
+        self.assertNotIn("--model", payload["command"])
+        self.assertIn("--patch", payload["command"])
+        self.assertLess(payload["command"].index("--patch"), payload["command"].index("--json"))
+        self.assertIn("along-patch.yml", payload["home_files"])
+        self.assertNotIn("sk-dsh-1", payload["home_files"]["along-patch.yml"])
 
     def test_run_dsh_refusal_exit_2(self) -> None:
         textio.write_text(

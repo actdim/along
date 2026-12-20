@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: harness-config-only-routing
 type: feat
-status: in-progress
+status: done
+completed: 2026-12-20
 priority: high
 created: 2026-12-17
 updated: 2026-12-20
@@ -50,7 +51,7 @@ between a local and a cloud model by editing that config. This work was split ou
 Proposed defaults (2026-12-17, see `plan.md`): Q1 parent with two children (`parent:` set in feat--pi-custom-endpoint-support and feat--interactive-harness-inference-launch), Phase A here, then the children, then Phase B (docs, acceptance); Q2 `along inference launch <runtime> [<endpoint>]`; Q3 hermetic mocks + opt-in `cloud-test` in `tests/along-home/`; Q4 `along env` propagation in a follow-up issue; new Q5 remove `--base-url`; new Q6 `health_check: false` for cloud endpoints.
 
 ## Acceptance Criteria
-- [ ] REQ-1 to REQ-7 implemented, each with hermetic tests in the default run (mock endpoint, no network).
-- [ ] Every routed harness runs through the config with a local endpoint on Windows. Live cloud runs wait until the maintainer adds a cloud endpoint with a key to `~/.along/config.yaml`; hermetic cloud tests cover the rest.
-- [ ] Docs state the rule and the `agy` exception, and match the code.
-- [ ] `along lint` and `along sanitize` clean; `python .along/scripts/test.py -q` green.
+- [x] REQ-1 to REQ-7 implemented, each with hermetic tests in the default run (mock endpoint, no network).
+- [x] Every routed harness runs through the config with a local endpoint on Windows. Live cloud runs wait until the maintainer adds a cloud endpoint with a key to `~/.along/config.yaml`; hermetic cloud tests cover the rest. (Verified 2026-12-20 against default `local` `http://127.0.0.1:8080` `qwen35-9b`: all 5 headless runs `along run <rt> --adhoc -p "Reply with OK"` exited `0` with `outcome: "done"` and `text: "OK"`; `dsh 0.2.2-rc.5` fixed via Cordis `--patch along-patch.yml`, omitting `--model`, and `final`/camelCase usage parsing; `ALONG_LIVE_INFERENCE=1 tests/test_inference_integration.py` passed `7/7`, `0` skipped; all 5 `along inference launch <rt> --dry-run` clean; bounded non-TTY launch smoke confirmed `opencode` TUI and `dsh` web UI stay alive and `pi` exits `0` on EOF, while `claude` and `codex` hit non-TTY/`TERM=dumb` guards requiring a real interactive terminal.)
+- [x] Docs state the rule and the `agy` exception, and match the code.
+- [x] `along lint` and `along sanitize` clean; `python .along/scripts/test.py -q` green.

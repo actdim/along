@@ -64,6 +64,7 @@ Validation rules:
 - `apis` must be a non-empty subset of `{openai-chat, openai-responses, anthropic-messages}`.
 - `ensure`, when set, must be a non-empty argv list of non-empty strings (shell strings are rejected).
 - `health_path` must start with `/`; `ensure_timeout` must be a positive number.
+- `health_check` (optional boolean, default `true`): when `false` (for example on cloud endpoints without an unauthenticated `/health` route), `ensure()` skips probing and `show --health` reports `skipped (health_check: false)`. Setting `health_check: false` together with a non-empty `ensure` argv is a validation error.
 
 ---
 
@@ -82,16 +83,33 @@ Launcher scripts typically accept requests without restarting when the requested
 
 ## 4. Invariants & Failure Modes (Runtime Mapping & Redaction)
 
+<!-- along:routing-rule:start -->
+### Routing rule (normative)
+
+Applies only to harness processes Along starts (`along run`, orchestrator stages, daemon and pipelines, `along inference launch`). A harness the operator opens under their own login is not affected; Along only installs hooks and gates there.
+
+Selection order: stage `inference:` or `--inference <name>` -> `inference.default` -> exit `2` (no login fallback). Endpoint names under `inference.endpoints` are free-form.
+
+1. Along reads the selected endpoint from `~/.along/config.yaml`, adapts it to the harness, and launches the harness through it.
+2. The endpoint may be local (llama.cpp) or cloud (for example DeepSeek, any OpenAI-compatible service).
+3. A harness never uses its own login or subscription as inference source: no `~/.codex/auth.json`, no Google or ChatGPT account login, no OAuth. Host variables that carry such authentication are removed from the child environment.
+4. Same rule on Windows and Linux, in tests, in the ACP probe, in WebDev and in orchestration.
+5. Exception: `agy` (Antigravity) is not routable through the Along config here. Its runs use the maintainer's subscription on Windows only and are labelled as such. It is out of scope.
+<!-- along:routing-rule:end -->
+
 `inference.runtime_launch(runtime, endpoint, env_map)` computes a `Launch(env, secret_env, secret_refs, args, model, home_files, home_env)` object:
 
 | Runtime | Wire API Required | Injected Env / Args |
 | :--- | :--- | :--- |
 | `claude`, `claude-code` | `anthropic-messages` | `ANTHROPIC_BASE_URL=<base_url>`, `ANTHROPIC_AUTH_TOKEN` (via `secret_env` when `api_key` resolves), `ANTHROPIC_API_KEY=""`, `ANTHROPIC_MODEL` + family/subagent model vars = `<model>`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS=<context>`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `API_TIMEOUT_MS=600000` |
-| `codex` | `openai-responses` | `secret_env[<var>]` (single ref `NAME` or `ALONG_INFERENCE_KEY_<ENDPOINT_UPPER>`, else `ALONG_LOCAL_INFERENCE_KEY=local-no-key`), appended `-c` args: `model_provider=along-local`, `model_providers.along-local.{name,base_url=<base_url>/v1,wire_api=responses,env_key}`, `model_context_window=<context>` |
+| `codex` | `openai-responses` | `secret_env[<var>]` (single ref `NAME` or `ALONG_INFERENCE_KEY_<ENDPOINT_UPPER>`, else `ALONG_LOCAL_INFERENCE_KEY=local-no-key`), isolated temp `CODEX_HOME` (`config.toml`, `hooks.json`), appended `-c` args: `model_provider=along-local`, `model_providers.along-local.{name,base_url=<base_url>/v1,wire_api=responses,env_key}`, `model_context_window=<context>` |
 | `opencode` | `openai-chat` | `OPENCODE_CONFIG_CONTENT` inline JSON declaring provider `along-local` (`@ai-sdk/openai-compatible`, `baseURL: <base_url>/v1`, `apiKey: "{env:<var>}"`, `models.<model>.limit`), `model: along-local/<model>` |
 | `pi`, `pi-coding-agent` | `openai-chat` | `models.json` in run-scoped `PI_CODING_AGENT_DIR` (`BaseRunner._runtime_home_env`, temp dir deleted on exit/error) declaring provider `along-local` (`api: "openai-completions"`, `baseUrl: <base_url>/v1`, `apiKey: "$<var>"`, `models[0]` with `contextWindow` / `maxTokens` / `reasoning`), gate extension `extensions/along-gates.ts` copied via `runtime_home.prepare_pi_home()` (fail closed), `--provider along-local --model <model>`; `along inference env --runtime pi` writes the non-secret files to `<ALONG_HOME>/inference/pi/<endpoint>/` |
-| `dsh`, `deepseek`, `deepseek-harness` | `openai-chat` | `DEEPSEEK_BASE_URL=<base_url>/v1`, `DEEPSEEK_MODEL=<model>`, `DEEPSEEK_API_KEY` via `secret_env`/`secret_refs` (or placeholder when keyless); runtime JS consumption in `dsh 0.2.2-rc.5` remains pending live verification in parent Order 19 Step B2 |
-| `antigravity`, `generic`, others | - | Refused with `InferenceUnsupported` (CLI exit code `2`) |
+| `dsh`, `deepseek`, `deepseek-harness` | `openai-chat` | Non-secret Cordis overlay `along-patch.yml` (passed via `--patch <path>` before app flags such as `--json`, temp dir deleted on exit/error) disabling `llm-deepseek-account`, configuring `llm-pi-ai` provider `along-local` (`api: openai-completions`, `baseURL: <base_url>/v1`, `apiKeyEnv: DEEPSEEK_API_KEY`, model metadata), and setting `agent-default-model` to `along-local/<model>`; `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`, and `DEEPSEEK_API_KEY` (via `secret_env`/`secret_refs` or placeholder) remain set; `--model` is omitted on routed runs because `dsh 0.2.2-rc.5` rejects it; `along inference env --runtime dsh` writes `along-patch.yml` to `<ALONG_HOME>/inference/dsh/<endpoint>/` |
+| `agy`, `antigravity` | - | Unrouted exception (maintainer subscription, Windows only); passing `--inference` exits `2` |
+| `generic`, others | - | Refused with `InferenceUnsupported` (CLI exit code `2`) |
+
+For cloud endpoints without an unauthenticated `/health` endpoint, set `health_check: false` (cannot be combined with `ensure`). `BaseRunner.build_env()` strips `inference.ROUTING_SCRUB_VARS` from host and caller-supplied `env_overrides` whenever `self.inference` is set, then applies runner-owned `_runtime_home_env` and `Launch.env` / `secret_env`.
 
 *(Note: installed `pi` `1.8.0` ignores `OPENAI_BASE_URL` and treats bare `apiKey` identifiers in `models.json` as literal strings; generated `models.json` uses `"$<var>"` so Pi resolves the key from the child environment without writing secrets to disk. `PiRunner.cli_version` remains `"0.55.0"` to match the recorded stream fixtures under `tests/fixtures/runtimes/pi/0.55.0/`.)*
 
@@ -118,10 +136,10 @@ Secret safety:
     - `codex` (`0.178.0`): `[binary, "-m", <model>, *Launch.args, "--dangerously-bypass-hook-trust"]` inside a temp `CODEX_HOME` (deleted on exit or `KeyboardInterrupt`); `supports_codex_interactive_hook_trust()` probes `[binary, "--help"]` once (cached) and refuses with exit `2` if absent so hooks are never skipped.
     - `opencode` (`v2.4.2`): `[binary, "--standalone"]` (top-level `opencode` rejects `-m` and `--model`; `--standalone` starts a private server reading `OPENCODE_CONFIG_CONTENT`; `--model` updates the child-env JSON copy).
     - `pi` (`1.8.0`): `[binary, "--provider", "along-local", "--model", <model>]` inside a temp `PI_CODING_AGENT_DIR` (deleted on exit or `KeyboardInterrupt`).
-    - `dsh` (`0.2.2-rc.5`): `[binary, "--profile", "web"]` (`dsh` requires `--profile`, rejects `--model` on both `headless` and `web`, ships no `tui` profile, and restricts `desktop` to Electron; `--model` updates `DEEPSEEK_MODEL` in child env).
+    - `dsh` (`0.2.2-rc.5`): `[binary, "--profile", "web", "--patch", "<temp>/along-patch.yml"]` (`dsh` requires `--profile`, rejects `--model` on both `headless` and `web`, ships no `tui` profile, restricts `desktop` to Electron, and ignores `DEEPSEEK_BASE_URL`/`DEEPSEEK_MODEL` on its default Messages transport; `--model` updates both `DEEPSEEK_MODEL` and `along-patch.yml`).
   - `--dry-run` skips `ensure()`, temp directory creation, and process execution, emitting redacted JSON `{runtime, endpoint, cwd, command, env, scrubbed, runtime_home}` scrubbed through `scrub_literal_secrets()`.
   - Exit codes: child code (`0` on success), `1` on unavailable endpoint or missing binary (`127` if spawn fails), `2` on config/unsupported/wire-API/hook-trust refusal or bad arguments, `130` on interrupt.
-- **Direct runner execution**: `along run <runtime> --inference [<name>]` (`--inference` is mutually exclusive with `--base-url`).
+- **Direct runner execution**: `along run <runtime> [--inference <name>]` (routed runtimes resolve `inference.default` when `--inference` is omitted and exit `2` if unset; legacy `--base-url` was removed and exits `2`).
 - **Pipelines**: Set `inference: true` or `inference: <name>` on agent stages (`ClaudeCodeRunner`, `CodexRunner`, `OpenCodeRunner`, `PiRunner`, `DeepSeekHarnessRunner`). `PipelineOrchestrator` ensures each referenced endpoint once per pipeline run and validates stage option compatibility up front. See [Multi-Runtime Orchestration](./topic--multi-runtime-orchestration.md).
 - **ACP conformance probe**: `python tests/conformance/acp_probe.py run --runtime claude --repo <path> --scenario create --inference local` (`--inference` is mutually exclusive with `--cmd`; for `codex`, `acp_probe` provisions an isolated temporary `CODEX_HOME` with `config.toml` and `hooks.json` via `alongkit.runtime_home` because `@agentclientprotocol/codex-acp` ignores `-c` CLI flags, sets the mode via `codex_sandbox_mode(..., transport="acp")` instead of Auto review `agent`, and records `hook_gap` when tool calls execute without hook events).
 - **Opt-in live tests**: Use `require_local_inference(runtime=...)` from `tests/support/local_inference.py`. Default `python .along/scripts/test.py` runs remain hermetic and skip live tests unless `ALONG_LIVE_INFERENCE=1` is set.
