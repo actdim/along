@@ -7,10 +7,10 @@
 ## Backlog
 - [ ] `(feat)` [shared-checkout-branch-guard](ISSUES/feat--shared-checkout-branch-guard.md)
 - [ ] `(feat)` [cli-black-box-contract](ISSUES/feat--cli-black-box-contract.md)
+- [ ] `(docs)` [changelog-backfill-v5-0](ISSUES/docs--changelog-backfill-v5-0.md) - plan approved
 - [ ] `(feat)` [otlp-grpc-transport](ISSUES/feat--otlp-grpc-transport.md) - plan approved
 - [ ] `(feat)` [telegram-approval-callback-and-timeout](ISSUES/feat--telegram-approval-callback-and-timeout.md) - plan approved
 - [ ] `(task)` [release-v5-0-cut](ISSUES/task--release-v5-0-cut.md) - plan approved
-- [ ] `(docs)` [changelog-backfill-v5-0](ISSUES/docs--changelog-backfill-v5-0.md) - plan approved
 - [ ] `(debt)` [done-issue-acceptance-criteria-backfill](ISSUES/debt--done-issue-acceptance-criteria-backfill.md) - plan approved
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 - [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
