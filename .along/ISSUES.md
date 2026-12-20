@@ -4,6 +4,7 @@
 <!-- No active issues -->
 
 ## Backlog
+- [ ] `(feat)` [cli-black-box-contract](ISSUES/feat--cli-black-box-contract.md)
 - [ ] `(feat)` [otlp-grpc-transport](ISSUES/feat--otlp-grpc-transport.md) - plan approved
 - [ ] `(feat)` [telegram-approval-callback-and-timeout](ISSUES/feat--telegram-approval-callback-and-timeout.md) - plan approved
 - [ ] `(task)` [release-v5-0-cut](ISSUES/task--release-v5-0-cut.md) - plan approved
@@ -33,8 +34,7 @@
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
 - [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
-- [ ] `(docs)` [tiered-model-workflow-guide](ISSUES/docs--tiered-model-workflow-guide.md)
-<!-- 41 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+<!-- 42 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [docker-config-and-env-file](ISSUES/done/debt--docker-config-and-env-file.md)
