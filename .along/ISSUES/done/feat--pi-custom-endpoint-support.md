@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: pi-custom-endpoint-support
 type: feat
-status: in-progress
+status: done
+completed: 2026-12-20
 priority: medium
 created: 2026-12-15
 updated: 2026-12-20

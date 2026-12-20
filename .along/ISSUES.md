@@ -2,7 +2,6 @@
 
 ## Active
 - [ ] `(feat)` [harness-config-only-routing](ISSUES/feat--harness-config-only-routing.md) - plan approved
-- [ ] `(feat)` [pi-custom-endpoint-support](ISSUES/feat--pi-custom-endpoint-support.md) - plan approved
 
 ## Backlog
 - [ ] `(feat)` [shared-checkout-branch-guard](ISSUES/feat--shared-checkout-branch-guard.md)
@@ -38,9 +37,9 @@
 <!-- 41 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(feat)` [pi-custom-endpoint-support](ISSUES/done/feat--pi-custom-endpoint-support.md)
 - [x] `(debt)` [docker-config-and-env-file](ISSUES/done/debt--docker-config-and-env-file.md)
 - [x] `(bug)` [linux-container-acp-hook-gaps](ISSUES/done/bug--linux-container-acp-hook-gaps.md)
 - [x] `(bug)` [codex-acp-headless-gaps](ISSUES/done/bug--codex-acp-headless-gaps.md)
 - [x] `(feat)` [repo-test-along-home](ISSUES/done/feat--repo-test-along-home.md)
-- [x] `(feat)` [history-typed-entries](ISSUES/done/feat--history-typed-entries.md)
-<!-- 429 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 430 older completed issue(s) archived in .along/ISSUES/done/ -->
