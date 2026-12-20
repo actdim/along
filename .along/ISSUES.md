@@ -41,5 +41,5 @@
 - [x] `(feat)` [interactive-harness-inference-launch](ISSUES/done/feat--interactive-harness-inference-launch.md)
 - [x] `(feat)` [harness-config-only-routing](ISSUES/done/feat--harness-config-only-routing.md)
 - [x] `(debt)` [docker-config-and-env-file](ISSUES/done/debt--docker-config-and-env-file.md)
-- [x] `(bug)` [linux-container-acp-hook-gaps](ISSUES/done/bug--linux-container-acp-hook-gaps.md)
-<!-- 432 older completed issue(s) archived in .along/ISSUES/done/ -->
+- [x] `(bug)` [wrap-keep-open-plan-checklist](ISSUES/done/bug--wrap-keep-open-plan-checklist.md)
+<!-- 433 older completed issue(s) archived in .along/ISSUES/done/ -->

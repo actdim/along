@@ -789,6 +789,66 @@ class TestLifecycleWrap(unittest.TestCase):
         )
         self.assertEqual(code_forced, 0)
 
+    def test_24b_wrap_keep_open_allows_uncompleted_plan_checklist(self):
+        """Partial --keep-open wrap succeeds with unchecked plan items and preserves plan/status."""
+        session.record_plan(
+            self.root,
+            "fixture-sample-task",
+            "# Plan\n- [ ] Step A\n- [x] Step B\n",
+            "test",
+        )
+        issue_path = os.path.join(self.root, ".along", "ISSUES", "task--fixture-sample-task.md")
+        done_path = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        plan_path = os.path.join(self.root, ".along", "ISSUES", "task--fixture-sample-task", "plan.md")
+
+        code = lifecycle.execute_wrap(
+            self.root,
+            "fixture-sample-task",
+            keep_open=True,
+            no_verify=True,
+            decisions=[],
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(os.path.isfile(issue_path))
+        self.assertFalse(os.path.exists(done_path))
+        fm, _ = frontmatter.parse(textio.read_text(issue_path))
+        self.assertEqual(fm["status"], "in-progress")
+        self.assertIn("- [ ] Step A", textio.read_text(plan_path))
+        self.assertIn("- [ ] Step A", session.read_plan(self.root, "fixture-sample-task"))
+
+    def test_24c_wrap_cancelled_allows_uncompleted_plan_checklist_while_done_aborts(self):
+        """Non-delivered status succeeds without --force-reason while done still rejects unchecked plan items."""
+        session.record_plan(
+            self.root,
+            "fixture-sample-task",
+            "# Plan\n- [ ] Step A\n- [x] Step B\n",
+            "test",
+        )
+        with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+            code_done = lifecycle.execute_wrap(
+                self.root,
+                "fixture-sample-task",
+                status="done",
+                no_verify=True,
+                decisions=[],
+            )
+            err_done = mock_stderr.getvalue()
+        self.assertEqual(code_done, 2)
+        self.assertIn("living plan for 'fixture-sample-task' has 1 uncompleted checklist item", err_done)
+
+        code_cancelled = lifecycle.execute_wrap(
+            self.root,
+            "fixture-sample-task",
+            status="cancelled",
+            no_verify=True,
+            decisions=[],
+        )
+        self.assertEqual(code_cancelled, 0)
+        done_path = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        self.assertTrue(os.path.isfile(done_path))
+        fm, _ = frontmatter.parse(textio.read_text(done_path))
+        self.assertEqual(fm["status"], "cancelled")
+
     def test_25_wrap_passes_prune_intent_for_docs_issues(self):
         """Wrap forwards --prune-intent when closing issue with type: docs or tag cleanup."""
         issue_path = os.path.join(self.root, ".along", "ISSUES", "task--fixture-sample-task.md")

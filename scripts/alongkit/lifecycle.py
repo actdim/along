@@ -1953,7 +1953,7 @@ def execute_wrap(
 
 
     # Verify that living plan checklist items are completed
-    if has_blackboard:
+    if has_blackboard and status in entities.DELIVERED_ISSUE_STATUSES:
         plan_text = session.read_plan(repo_root, clean_slug)
         plan_unchecked = markdown.extract_unchecked_checklist_items(plan_text)
         if plan_unchecked:

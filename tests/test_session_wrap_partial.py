@@ -10,6 +10,11 @@ import sys
 import tempfile
 import unittest
 
+TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if TESTS_DIR not in sys.path:
+    sys.path.insert(0, TESTS_DIR)
+import hermetic
+
 
 class TestSessionWrapPartial(unittest.TestCase):
     def setUp(self):
@@ -122,6 +127,84 @@ class TestSessionWrapPartial(unittest.TestCase):
             issue_body = f.read()
             self.assertIn("status: in-progress", issue_body)
             self.assertIn("- [x] Phase 1: Setup data", issue_body)
+
+    def test_keep_open_with_active_blackboard_and_unchecked_plan(self):
+        """CLI --keep-open succeeds with active blackboard and unchecked plan.md items."""
+        hermetic.along_home(self)
+
+        start_res = self._run("start", self.slug)
+        self.assertEqual(start_res.returncode, 0, f"stderr: {start_res.stderr}\nstdout: {start_res.stdout}")
+
+        state_file = os.path.join(self.along_dir, ".session", self.slug, "state.json")
+        self.assertTrue(os.path.isfile(state_file))
+
+        plan_file = os.path.join(self.issues_dir, self.key, "plan.md")
+        with open(plan_file, "w", encoding="utf-8") as f:
+            f.write(
+                "# Living Plan: Multi-phase work\n\n"
+                "- [ ] Step 1: Setup data\n"
+                "- [ ] Step 2: Add endpoints\n"
+            )
+
+        keep_open_res = self._run(
+            "session", "wrap", self.slug,
+            "--keep-open",
+            "--summary", "Checkpoint with unchecked plan items",
+            "--no-decisions",
+            "-n",
+            "--reason", "Unit testing partial wrap with active blackboard",
+            "--no-commit",
+        )
+        self.assertEqual(
+            keep_open_res.returncode,
+            0,
+            f"stderr: {keep_open_res.stderr}\nstdout: {keep_open_res.stdout}",
+        )
+        self.assertTrue(os.path.isfile(self.issue_file))
+        with open(self.issue_file, "r", encoding="utf-8") as f:
+            self.assertIn("status: in-progress", f.read())
+        with open(plan_file, "r", encoding="utf-8") as f:
+            self.assertIn("- [ ] Step 1: Setup data", f.read())
+
+    def test_phase_with_active_blackboard_and_unchecked_plan(self):
+        """CLI --phase succeeds with active blackboard and unchecked plan.md items."""
+        hermetic.along_home(self)
+
+        start_res = self._run("start", self.slug)
+        self.assertEqual(start_res.returncode, 0, f"stderr: {start_res.stderr}\nstdout: {start_res.stdout}")
+
+        state_file = os.path.join(self.along_dir, ".session", self.slug, "state.json")
+        self.assertTrue(os.path.isfile(state_file))
+
+        plan_file = os.path.join(self.issues_dir, self.key, "plan.md")
+        with open(plan_file, "w", encoding="utf-8") as f:
+            f.write(
+                "# Living Plan: Multi-phase work\n\n"
+                "- [ ] Step 1: Setup data\n"
+                "- [ ] Step 2: Add endpoints\n"
+            )
+
+        phase_res = self._run(
+            "session", "wrap", self.slug,
+            "--phase", "Phase 1: Setup data",
+            "--summary", "Completed Phase 1 with unchecked plan items",
+            "--no-decisions",
+            "-n",
+            "--reason", "Unit testing phase wrap with active blackboard",
+            "--no-commit",
+        )
+        self.assertEqual(
+            phase_res.returncode,
+            0,
+            f"stderr: {phase_res.stderr}\nstdout: {phase_res.stdout}",
+        )
+        self.assertTrue(os.path.isfile(self.issue_file))
+        with open(self.issue_file, "r", encoding="utf-8") as f:
+            issue_body = f.read()
+            self.assertIn("status: in-progress", issue_body)
+            self.assertIn("- [x] Phase 1: Setup data", issue_body)
+        with open(plan_file, "r", encoding="utf-8") as f:
+            self.assertIn("- [ ] Step 1: Setup data", f.read())
 
 
 if __name__ == "__main__":
