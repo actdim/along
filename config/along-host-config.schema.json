@@ -218,7 +218,18 @@
           "items": { "type": "string" }
         },
         "image": { "type": "string" },
-        "gvisor": { "type": "boolean" }
+        "build_context": { "type": "string" },
+        "gvisor": { "type": "boolean" },
+        "daemon": { "type": "boolean" },
+        "git_author": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "email"],
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "email": { "type": "string", "minLength": 1 }
+          }
+        }
       }
     }
   }

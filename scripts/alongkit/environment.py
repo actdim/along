@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional, Union
 from . import bootstrap, proc, textio, yamlcfg
 
 DEFAULT_IMAGE = "actdim/along-autonomous:latest"
+LOCAL_IMAGE = "along-autonomous:local"
 DEFAULT_RUNTIMES = ["claude-code", "opencode"]
 
 CONFIG_NAME = "config.yaml"
@@ -234,6 +235,26 @@ def load_env_config(env_dir: str) -> Dict[str, Any]:
     elif not isinstance(gvisor, bool):
         raise EnvConfigError(f"Invalid 'gvisor' in {config_file}: must be a boolean")
 
+    daemon = data.get("daemon")
+    if daemon is None:
+        daemon = True
+    elif not isinstance(daemon, bool):
+        raise EnvConfigError(f"Invalid 'daemon' in {config_file}: must be a boolean")
+
+    raw_git_author = data.get("git_author")
+    if raw_git_author is None:
+        git_author: Dict[str, str] = {}
+    else:
+        git_author = _validate_git_author(raw_git_author, config_file)
+
+    build_context = data.get("build_context")
+    if build_context is None:
+        build_context = ""
+    elif not isinstance(build_context, str):
+        raise EnvConfigError(f"Invalid 'build_context' in {config_file}: must be a string")
+    elif build_context and not os.path.isabs(build_context):
+        raise EnvConfigError(f"Invalid 'build_context' in {config_file}: must be an absolute path")
+
     return {
         "name": name,
         "repo": repo_url,
@@ -244,7 +265,38 @@ def load_env_config(env_dir: str) -> Dict[str, Any]:
         "extra_hosts": extra_hosts,
         "image": image,
         "gvisor": gvisor,
+        "daemon": daemon,
+        "git_author": git_author,
+        "build_context": build_context,
     }
+
+
+def _validate_git_author(value: Any, config_file: str) -> Dict[str, str]:
+    """Validate git_author mapping `{name: <text>, email: <address>}`."""
+    msg = (
+        f"Invalid 'git_author' in {config_file}: "
+        "expected {name: <text>, email: <address>}"
+    )
+    if not isinstance(value, dict) or set(value.keys()) != {"name", "email"}:
+        raise EnvConfigError(msg)
+    author_name = value.get("name")
+    author_email = value.get("email")
+    if (
+        not isinstance(author_name, str)
+        or not author_name.strip()
+        or not isinstance(author_email, str)
+        or not author_email.strip()
+        or "@" not in author_email
+    ):
+        raise EnvConfigError(msg)
+    return {"name": author_name.strip(), "email": author_email.strip()}
+
+
+def _check_build_context(path: str) -> None:
+    """Ensure build_context points to a directory containing docker/Dockerfile."""
+    dockerfile = os.path.join(path, "docker", "Dockerfile")
+    if not os.path.isfile(dockerfile):
+        raise EnvConfigError(f"build_context '{path}' has no docker/Dockerfile")
 
 
 def save_env_config(env_dir: str, config: Dict[str, Any]) -> str:
@@ -284,6 +336,30 @@ def save_env_config(env_dir: str, config: Dict[str, Any]) -> str:
     image = str(config.get("image") or DEFAULT_IMAGE)
     gvisor = bool(config.get("gvisor", False))
 
+    raw_daemon = config.get("daemon", True)
+    if raw_daemon is None:
+        daemon = True
+    elif isinstance(raw_daemon, bool):
+        daemon = raw_daemon
+    else:
+        raise EnvConfigError(f"Invalid 'daemon' in {config_file}: must be a boolean")
+
+    raw_git_author = config.get("git_author")
+    if raw_git_author is None or raw_git_author == {}:
+        git_author: Dict[str, str] = {}
+    else:
+        git_author = _validate_git_author(raw_git_author, config_file)
+
+    raw_build_context = config.get("build_context")
+    if raw_build_context is None:
+        build_context = ""
+    elif not isinstance(raw_build_context, str):
+        raise EnvConfigError(f"Invalid 'build_context' in {config_file}: must be a string")
+    elif raw_build_context and not os.path.isabs(raw_build_context):
+        raise EnvConfigError(f"Invalid 'build_context' in {config_file}: must be an absolute path")
+    else:
+        build_context = raw_build_context
+
     ruamel = bootstrap.require("ruamel.yaml")
 
     def _mutate(doc: Any) -> None:
@@ -314,6 +390,17 @@ def save_env_config(env_dir: str, config: Dict[str, Any]) -> str:
         elif "image" in env_sec:
             del env_sec["image"]
         env_sec["gvisor"] = gvisor
+        env_sec["daemon"] = daemon
+        if git_author:
+            ga_map = ruamel.comments.CommentedMap(git_author)
+            ga_map.fa.set_block_style()
+            env_sec["git_author"] = ga_map
+        elif "git_author" in env_sec:
+            del env_sec["git_author"]
+        if build_context:
+            env_sec["build_context"] = build_context
+        elif "build_context" in env_sec:
+            del env_sec["build_context"]
 
         if has_chat_key and telegram_chat_id:
             fb = doc.get("feedback")
@@ -400,6 +487,17 @@ def generate_compose_yaml(config: Dict[str, Any]) -> str:
     raw_extra_hosts = config.get("extra_hosts") or []
     extra_hosts = [validate_extra_host(e) for e in raw_extra_hosts]
     gvisor = bool(config.get("gvisor", False))
+    build_context = str(config.get("build_context") or "")
+    effective_image = LOCAL_IMAGE if (build_context and image == DEFAULT_IMAGE) else image
+    raw_daemon = config.get("daemon", True)
+    daemon = True if raw_daemon is None else bool(raw_daemon)
+    raw_git_author = config.get("git_author")
+    if isinstance(raw_git_author, dict) and raw_git_author.get("name") and raw_git_author.get("email"):
+        author_name = str(raw_git_author["name"])
+        author_email = str(raw_git_author["email"])
+    else:
+        author_name = f"Along Runner ({name})"
+        author_email = f"along-{name}@localhost"
 
     runtimes_csv = ",".join(runtimes)
     egress_csv = ",".join(egress_allowlist)
@@ -415,9 +513,20 @@ def generate_compose_yaml(config: Dict[str, Any]) -> str:
         env_mapping["ALONG_EXTRA_EGRESS"] = egress_csv
     if telegram_chat_id:
         env_mapping["TELEGRAM_CHAT_ID"] = telegram_chat_id
+    env_mapping["GIT_AUTHOR_NAME"] = author_name
+    env_mapping["GIT_AUTHOR_EMAIL"] = author_email
+    env_mapping["GIT_COMMITTER_NAME"] = author_name
+    env_mapping["GIT_COMMITTER_EMAIL"] = author_email
 
     runner_service: Dict[str, Any] = {
-        "image": image,
+        "image": effective_image,
+    }
+    if build_context:
+        runner_service["build"] = {
+            "context": build_context,
+            "dockerfile": "docker/Dockerfile",
+        }
+    runner_service.update({
         "container_name": f"along-{name}",
         "init": True,
         "restart": "unless-stopped",
@@ -426,8 +535,12 @@ def generate_compose_yaml(config: Dict[str, Any]) -> str:
             "net.ipv6.conf.all.disable_ipv6": 1,
         },
         "cap_add": ["NET_ADMIN"],
-        "command": ["sleep", "infinity"],
-    }
+    })
+    if daemon and repo_url:
+        runner_service["command"] = ["along", "daemon", "start", "--foreground"]
+        runner_service["working_dir"] = "/workspace"
+    else:
+        runner_service["command"] = ["sleep", "infinity"]
     if gvisor:
         runner_service["runtime"] = "runsc"
     if extra_hosts:
@@ -512,6 +625,7 @@ def env_up(
     branch: Optional[str] = None,
     base_dir: Optional[str] = None,
     run_compose: bool = True,
+    build_context: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Create and start isolated environment."""
     validate_env_name(name)
@@ -537,7 +651,14 @@ def env_up(
             "egress_allowlist": [],
             "image": DEFAULT_IMAGE,
             "gvisor": False,
+            "daemon": True,
+            "build_context": "",
         }
+
+    if build_context is not None:
+        config["build_context"] = os.path.abspath(build_context) if build_context else ""
+    if config.get("build_context"):
+        _check_build_context(config["build_context"])
 
     saved_config_path = save_env_config(env_dir, config)
     config_text = textio.read_text(saved_config_path, strict=False)
@@ -772,6 +893,9 @@ def env_update(
     migrated = _maybe_migrate_env_dir(env_dir)
 
     config = load_env_config(env_dir)
+    build_context = config.get("build_context") or ""
+    if build_context:
+        _check_build_context(build_context)
     write_compose_file(env_dir, config)
 
     if migrated or had_legacy_volumes:
@@ -787,11 +911,15 @@ def env_update(
 
     if run_compose:
         if compose_cmd and os.path.exists(compose_file):
-            pull_cmd = compose_cmd + ["-f", compose_file, "pull"]
+            prep_action = "build" if build_context else "pull"
+            prep_cmd = compose_cmd + ["-f", compose_file, prep_action]
             up_cmd = compose_cmd + ["-f", compose_file, "up", "-d"]
-            res_pull = proc.run_capture(pull_cmd, cwd=env_dir)
-            if res_pull.returncode != 0:
-                error_msg = res_pull.stderr.strip() or f"docker compose pull failed with exit code {res_pull.returncode}"
+            res_prep = proc.run_capture(prep_cmd, cwd=env_dir)
+            if res_prep.returncode != 0:
+                error_msg = (
+                    res_prep.stderr.strip()
+                    or f"docker compose {prep_action} failed with exit code {res_prep.returncode}"
+                )
             else:
                 res = proc.run_capture(up_cmd, cwd=env_dir)
                 if res.returncode == 0:

@@ -156,7 +156,8 @@ class TestEnvConfigAndCompose(unittest.TestCase):
         self.assertEqual(runner.get("security_opt"), ["no-new-privileges:true"])
         self.assertEqual(runner.get("sysctls"), {"net.ipv6.conf.all.disable_ipv6": 1})
         self.assertEqual(runner["cap_add"], ["NET_ADMIN"])
-        self.assertEqual(runner["command"], ["sleep", "infinity"])
+        self.assertEqual(runner["command"], ["along", "daemon", "start", "--foreground"])
+        self.assertEqual(runner["working_dir"], "/workspace")
         self.assertNotIn("tty", runner)
         self.assertNotIn("stdin_open", runner)
         self.assertEqual(runner["env_file"], [".env"])
@@ -205,7 +206,8 @@ class TestEnvConfigAndCompose(unittest.TestCase):
             ],
         )
         self.assertEqual(runner["env_file"], [".env"])
-        self.assertEqual(runner["command"], ["sleep", "infinity"])
+        self.assertEqual(runner["command"], ["along", "daemon", "start", "--foreground"])
+        self.assertEqual(runner["working_dir"], "/workspace")
         self.assertEqual(set(data["volumes"].keys()), {"state", "repo", "cache"})
         for forbidden in (".claude", ".opencode", ".codex", "secrets.env"):
             self.assertNotIn(forbidden, compose_text)
@@ -243,6 +245,182 @@ class TestEnvConfigAndCompose(unittest.TestCase):
         )
         with self.assertRaises(environment.EnvConfigError):
             environment.load_env_config(bad_dir)
+
+    def test_compose_daemon_command_when_repo_set(self):
+        """Repo set with default daemon mode runs along daemon start --foreground in /workspace."""
+        config = {
+            "name": "d-env",
+            "repo": "https://github.com/actdim/along.git",
+            "branch": "main",
+            "runtimes": ["claude-code", "opencode"],
+            "egress_allowlist": [],
+        }
+        ruamel = environment.bootstrap.require("ruamel.yaml")
+        data = ruamel.YAML(typ="safe").load(environment.generate_compose_yaml(config))
+        runner = data["services"]["runner"]
+        self.assertEqual(runner["command"], ["along", "daemon", "start", "--foreground"])
+        self.assertEqual(runner["working_dir"], "/workspace")
+
+    def test_compose_keepalive_without_repo_or_with_daemon_false(self):
+        """Empty repo or daemon=false falls back to sleep infinity with no working_dir."""
+        ruamel = environment.bootstrap.require("ruamel.yaml")
+        parser = ruamel.YAML(typ="safe")
+
+        no_repo_cfg = {"name": "idle-a", "repo": "", "daemon": True}
+        runner_a = parser.load(environment.generate_compose_yaml(no_repo_cfg))["services"]["runner"]
+        self.assertEqual(runner_a["command"], ["sleep", "infinity"])
+        self.assertNotIn("working_dir", runner_a)
+
+        disabled_cfg = {
+            "name": "idle-b",
+            "repo": "https://github.com/actdim/along.git",
+            "daemon": False,
+        }
+        runner_b = parser.load(environment.generate_compose_yaml(disabled_cfg))["services"]["runner"]
+        self.assertEqual(runner_b["command"], ["sleep", "infinity"])
+        self.assertNotIn("working_dir", runner_b)
+
+    def test_compose_git_identity_default_and_custom(self):
+        """GIT_AUTHOR_* and GIT_COMMITTER_* default from env name and honor git_author overrides."""
+        ruamel = environment.bootstrap.require("ruamel.yaml")
+        parser = ruamel.YAML(typ="safe")
+
+        default_cfg = {"name": "bot1", "repo": "https://github.com/actdim/along.git"}
+        env_default = parser.load(environment.generate_compose_yaml(default_cfg))["services"]["runner"]["environment"]
+        self.assertEqual(env_default["GIT_AUTHOR_NAME"], "Along Runner (bot1)")
+        self.assertEqual(env_default["GIT_AUTHOR_EMAIL"], "along-bot1@localhost")
+        self.assertEqual(env_default["GIT_COMMITTER_NAME"], "Along Runner (bot1)")
+        self.assertEqual(env_default["GIT_COMMITTER_EMAIL"], "along-bot1@localhost")
+
+        custom_cfg = {
+            "name": "bot1",
+            "repo": "https://github.com/actdim/along.git",
+            "git_author": {"name": "CI Bot", "email": "ci@example.com"},
+        }
+        env_custom = parser.load(environment.generate_compose_yaml(custom_cfg))["services"]["runner"]["environment"]
+        self.assertEqual(env_custom["GIT_AUTHOR_NAME"], "CI Bot")
+        self.assertEqual(env_custom["GIT_AUTHOR_EMAIL"], "ci@example.com")
+        self.assertEqual(env_custom["GIT_COMMITTER_NAME"], "CI Bot")
+        self.assertEqual(env_custom["GIT_COMMITTER_EMAIL"], "ci@example.com")
+
+        env_dir = os.path.join(self.tmp_dir, "bot1")
+        environment.save_env_config(env_dir, custom_cfg)
+        loaded = environment.load_env_config(env_dir)
+        self.assertEqual(loaded["daemon"], True)
+        self.assertEqual(loaded["git_author"], {"name": "CI Bot", "email": "ci@example.com"})
+
+    def test_load_env_config_rejects_bad_daemon_and_git_author(self):
+        """Invalid daemon or git_author entries raise EnvConfigError naming the bad key."""
+        cases = [
+            ("daemon", 'daemon: "yes"\n'),
+            ("git_author", 'git_author:\n    name: ""\n'),
+            ("git_author", "git_author:\n    name: a\n    email: b\n"),
+            ("git_author", "git_author:\n    name: a\n    email: a@b\n    extra: 1\n"),
+        ]
+        for idx, (expected_key, snippet) in enumerate(cases):
+            with self.subTest(expected_key=expected_key, snippet=snippet):
+                case_dir = os.path.join(self.tmp_dir, f"bad-step1-{idx}")
+                os.makedirs(case_dir, exist_ok=True)
+                textio.write_text(
+                    os.path.join(case_dir, "config.yaml"),
+                    f"version: 1\nenvironment:\n  name: bad-{idx}\n  {snippet}",
+                    newline="\n",
+                )
+                with self.assertRaises(environment.EnvConfigError) as cm:
+                    environment.load_env_config(case_dir)
+                self.assertIn(expected_key, str(cm.exception))
+
+    def test_compose_build_context_sets_build_and_local_image(self):
+        """build_context adds compose build mapping and swaps DEFAULT_IMAGE to LOCAL_IMAGE."""
+        ruamel = environment.bootstrap.require("ruamel.yaml")
+        parser = ruamel.YAML(typ="safe")
+        checkout = os.path.abspath(os.path.join(self.tmp_dir, "along-src"))
+
+        cfg_default = {
+            "name": "local-env",
+            "repo": "https://github.com/actdim/along.git",
+            "image": environment.DEFAULT_IMAGE,
+            "build_context": checkout,
+        }
+        runner_default = parser.load(environment.generate_compose_yaml(cfg_default))["services"]["runner"]
+        self.assertEqual(
+            runner_default["build"],
+            {"context": checkout, "dockerfile": "docker/Dockerfile"},
+        )
+        self.assertEqual(runner_default["image"], "along-autonomous:local")
+        keys = list(runner_default.keys())
+        self.assertEqual(keys.index("build"), keys.index("image") + 1)
+
+        cfg_custom = dict(cfg_default, image="registry.example.com/custom:1")
+        runner_custom = parser.load(environment.generate_compose_yaml(cfg_custom))["services"]["runner"]
+        self.assertEqual(runner_custom["image"], "registry.example.com/custom:1")
+        self.assertEqual(
+            runner_custom["build"],
+            {"context": checkout, "dockerfile": "docker/Dockerfile"},
+        )
+
+    def test_env_up_build_context_without_dockerfile_raises(self):
+        """env_up rejects build_context lacking docker/Dockerfile and accepts one that has it."""
+        empty_ctx = os.path.join(self.tmp_dir, "empty-ctx")
+        os.makedirs(empty_ctx, exist_ok=True)
+        with self.assertRaises(environment.EnvConfigError) as cm:
+            environment.env_up("bc-fail", base_dir=self.tmp_dir, run_compose=False, build_context=empty_ctx)
+        self.assertIn("docker/Dockerfile", str(cm.exception))
+
+        valid_ctx = os.path.join(self.tmp_dir, "valid-ctx")
+        os.makedirs(os.path.join(valid_ctx, "docker"), exist_ok=True)
+        textio.write_text(os.path.join(valid_ctx, "docker", "Dockerfile"), "", newline="\n")
+        res = environment.env_up("bc-ok", base_dir=self.tmp_dir, run_compose=False, build_context=valid_ctx)
+        loaded = environment.load_env_config(res["path"])
+        self.assertEqual(loaded["build_context"], os.path.abspath(valid_ctx))
+
+        rel_dir = os.path.join(self.tmp_dir, "rel-bc")
+        os.makedirs(rel_dir, exist_ok=True)
+        textio.write_text(
+            os.path.join(rel_dir, "config.yaml"),
+            "version: 1\nenvironment:\n  name: rel-bc\n  build_context: relative/path\n",
+            newline="\n",
+        )
+        with self.assertRaises(environment.EnvConfigError) as cm_rel:
+            environment.load_env_config(rel_dir)
+        self.assertIn("build_context", str(cm_rel.exception))
+
+        nonstr_dir = os.path.join(self.tmp_dir, "nonstr-bc")
+        os.makedirs(nonstr_dir, exist_ok=True)
+        textio.write_text(
+            os.path.join(nonstr_dir, "config.yaml"),
+            "version: 1\nenvironment:\n  name: nonstr-bc\n  build_context: 123\n",
+            newline="\n",
+        )
+        with self.assertRaises(environment.EnvConfigError) as cm_type:
+            environment.load_env_config(nonstr_dir)
+        self.assertIn("build_context", str(cm_type.exception))
+
+    def test_env_update_with_build_context_builds_not_pulls(self):
+        """env_update runs compose build then up -d without pull or --build when build_context is set."""
+        checkout = os.path.join(self.tmp_dir, "upd-ctx")
+        os.makedirs(os.path.join(checkout, "docker"), exist_ok=True)
+        textio.write_text(os.path.join(checkout, "docker", "Dockerfile"), "", newline="\n")
+        environment.env_up("upd-bc", base_dir=self.tmp_dir, run_compose=False, build_context=checkout)
+
+        recorded_calls = []
+
+        def fake_run_bc(cmd, **kwargs):
+            recorded_calls.append(list(cmd))
+            return proc.Result(cmd, 0, "ok", "")
+
+        with patch.object(environment, "get_docker_compose_cmd", return_value=["docker", "compose"]), \
+             patch.object(environment.proc, "run_capture", side_effect=fake_run_bc):
+            res = environment.env_update("upd-bc", base_dir=self.tmp_dir, run_compose=True)
+
+        self.assertTrue(res["updated"])
+        self.assertIsNone(res["error"])
+        self.assertEqual(len(recorded_calls), 2)
+        self.assertEqual(recorded_calls[0][-1], "build")
+        self.assertEqual(recorded_calls[1][-2:], ["up", "-d"])
+        for call in recorded_calls:
+            self.assertNotIn("pull", call)
+            self.assertNotIn("--build", call)
 
 
 class TestEnvYamlSafety(unittest.TestCase):
@@ -811,6 +989,24 @@ class TestEnvCliCommands(unittest.TestCase):
         self.assertEqual(res.returncode, 0)
         self.assertIn("Usage: along env", res.stdout)
 
+    def test_cli_up_build_context_flag(self):
+        """along env up --build-context stores the absolute checkout path in config.yaml."""
+        checkout = os.path.join(self.tmp_dir, "cli-checkout")
+        os.makedirs(os.path.join(checkout, "docker"), exist_ok=True)
+        textio.write_text(os.path.join(checkout, "docker", "Dockerfile"), "", newline="\n")
+
+        with patch.object(environment, "get_docker_compose_cmd", return_value=["docker", "compose"]), \
+             patch.object(environment.proc, "run_capture", return_value=proc.Result([], 0, "", "")), \
+             patch.object(environment, "get_container_status", return_value="running"):
+            with patch("sys.stdout", new=io.StringIO()):
+                code = handle_env_command(
+                    REPO_ROOT,
+                    ["up", "x", "--dir", self.tmp_dir, "--build-context", checkout],
+                )
+        self.assertEqual(code or 0, 0)
+        loaded = environment.load_env_config(os.path.join(self.tmp_dir, "x"))
+        self.assertEqual(loaded["build_context"], os.path.abspath(checkout))
+
 
 class TestDockerAssetsIntegrity(unittest.TestCase):
     """Test Docker assets specifications and firewall allowlist."""
@@ -840,6 +1036,8 @@ class TestDockerAssetsIntegrity(unittest.TestCase):
 
         self.assertIn("@anthropic-ai/claude-code", content)
         self.assertIn("@opencode/cli", content)
+        self.assertIn("ARG CODEX_VERSION=", content)
+        self.assertIn("@openai/codex@${CODEX_VERSION}", content)
         self.assertNotIn("opencode-ai", content)
         self.assertIn("python-is-python3", content)
         self.assertIn("node_${NODE_VERSION}", content)

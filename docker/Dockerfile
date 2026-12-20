@@ -15,6 +15,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 ARG OPENCODE_VERSION=2.5.1
 ARG CLAUDE_AGENT_ACP_VERSION=0.117.1
 ARG CODEX_ACP_VERSION=2.14.0
+ARG CODEX_VERSION=0.176.1
 
 # Install base dependencies, Python 3.12, networking/firewall utilities, and git
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -48,6 +49,7 @@ RUN node -e "const [a,b]=process.versions.node.split('.').map(Number); if (a<22|
 RUN npm install -g \
     @anthropic-ai/claude-code \
     "@opencode/cli@${OPENCODE_VERSION}" \
+    "@openai/codex@${CODEX_VERSION}" \
     "@agentclientprotocol/claude-agent-acp@${CLAUDE_AGENT_ACP_VERSION}" \
     "@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}" \
     && npm cache clean --force

@@ -151,6 +151,10 @@ Register `along.example.com` with `@BotFather` (`/setdomain`) if you want one-cl
 
 ## 6. Host Service Deployment Recipes
 
+### Container Variant (`along env`)
+
+When deployed with `along env`, the container runs `along daemon start --foreground` directly inside `/workspace` (no `systemd` unit is installed inside the container), supervised by Docker Compose `restart: unless-stopped`. See [Fresh Ubuntu VPS](./topic--autonomous-environment.md#fresh-ubuntu-vps) for prerequisites, the `config.yaml` + `.env` pair, and local image builds with `--build-context`.
+
 ### Linux (`systemd` Unit)
 
 Ensure permissions on `~/.along/config.yaml` and `~/.along/.env` are `0600`. The shipped bare-VPS unit `docker/along-runner.service` follows the same single host pair (`EnvironmentFile=-/home/along/.along/.env`; no separate `/etc/along/runner.env`). For containerized deployments using the identical `config.yaml` + `.env` layout (including the container level -> source table), see [Autonomous Environment Architecture & Docker Isolation](./topic--autonomous-environment.md). Install a user or system unit:

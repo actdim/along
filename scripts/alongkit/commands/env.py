@@ -28,7 +28,7 @@ def handle_env_command(repo_root: str, args: List[str]):
         print("Usage: along env [up|down|status|logs|shell|update] [args...]")
         print("")
         print("Isolated Docker Environment Commands:")
-        print("  up       <name> [--repo <url>] [--branch <branch>] [--dir <path>]")
+        print("  up       <name> [--repo <url>] [--branch <branch>] [--build-context <along-checkout>] [--dir <path>]")
         print("  down     <name> [--dir <path>]")
         print("  status   [<name>] [--dir <path>] [--json]")
         print("  logs     <name> [-f] [--tail <n>] [--dir <path>]")
@@ -46,15 +46,19 @@ def handle_env_command(repo_root: str, args: List[str]):
     # 1. UP
     if subcmd == "up":
         if not sub_args or sub_args[0] in ("-h", "--help"):
-            print("Usage: along env up <name> [--repo <url>] [--branch <branch>] [--dir <path>]")
+            print("Usage: along env up <name> [--repo <url>] [--branch <branch>] [--build-context <along-checkout>] [--dir <path>]")
             return 0
 
-        require_entity_name(sub_args[0], "along env up <name> [--repo <url>] [--branch <branch>] [--dir <path>]")
+        require_entity_name(
+            sub_args[0],
+            "along env up <name> [--repo <url>] [--branch <branch>] [--build-context <along-checkout>] [--dir <path>]",
+        )
 
         parser = argparse.ArgumentParser(prog="along env up", allow_abbrev=False)
         parser.add_argument("name")
         parser.add_argument("--repo", default=None)
         parser.add_argument("--branch", default=None)
+        parser.add_argument("--build-context", default=None)
         parser.add_argument("--dir", default=None)
         parsed, extra = parser.parse_known_args(sub_args)
         check_unknown_args(extra, "along env up")
@@ -65,6 +69,7 @@ def handle_env_command(repo_root: str, args: List[str]):
                 repo_url=parsed.repo,
                 branch=parsed.branch,
                 base_dir=parsed.dir,
+                build_context=parsed.build_context,
             )
             if res.get("error"):
                 raise CommandError(str(res["error"]))

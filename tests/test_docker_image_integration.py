@@ -434,6 +434,13 @@ class TestDockerImageRuntimes(unittest.TestCase):
         along_res = self._exec("along", "--version")
         self.assertEqual(along_res.returncode, 0, along_res.stderr)
 
+    def test_codex_cli_present(self):
+        """Image includes the pinned Codex CLI binary matching CODEX_VERSION."""
+        expected = os.environ.get("CODEX_VERSION", "0.176.1")
+        res = self._exec("codex", "--version")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn(expected, res.stdout + res.stderr)
+
     def test_global_hook_commands_use_python3(self):
         """Global Claude and Codex hook manifests invoke python3 against /opt/along/bin/along_hook.py."""
         for path in ("/home/along/.claude/settings.json", "/home/along/.codex/hooks.json"):

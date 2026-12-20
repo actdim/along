@@ -6,7 +6,7 @@ type: topic
 category: architecture
 status: active
 created: 2026-10-23
-updated: 2026-12-20
+updated: 2026-12-21
 tags: [architecture, docker, isolation, autonomous, environment, security, vps]
 ---
 
@@ -93,6 +93,9 @@ environment:
     - opencode
   egress_allowlist: []
   gvisor: false
+  daemon: true
+  # git_author: { name: "Along Runner (myproj)", email: "along-myproj@localhost" }
+  # build_context: /opt/along-src
 feedback:
   transports:
     telegram:
@@ -130,8 +133,11 @@ services:
     cap_add:
       - NET_ADMIN
     command:
-      - sleep
-      - infinity
+      - along
+      - daemon
+      - start
+      - --foreground
+    working_dir: /workspace
     env_file:
       - .env
     environment:
@@ -140,6 +146,10 @@ services:
       ALONG_REPO_URL: "https://github.com/actdim/along.git"
       ALONG_REPO_BRANCH: "main"
       ALONG_RUNTIMES: "claude-code,opencode"
+      GIT_AUTHOR_NAME: "Along Runner (myproj)"
+      GIT_AUTHOR_EMAIL: along-myproj@localhost
+      GIT_COMMITTER_NAME: "Along Runner (myproj)"
+      GIT_COMMITTER_EMAIL: along-myproj@localhost
     volumes:
       - ./config.yaml:/home/along/.along/config.yaml:ro
       - state:/home/along/.along
@@ -169,9 +179,9 @@ The autonomous runtime container is built from a single unified `docker/Dockerfi
 - Non-Root User: Replaces default `ubuntu` UID/GID 1000 user (`userdel --remove ubuntu`) and provisions user `along` (UID 1000, GID 1000).
 - Privilege Separation: `sudo` is completely removed from the image and no sudoers files exist. The container entrypoint starts as root to initialize networking, then drops privileges permanently to UID 1000 via `setpriv --reuid=1000 --regid=1000 --init-groups --no-new-privs`.
 - Runtimes: Node.js 22 LTS (build-time guard enforces `>= 22.15` for `codex-acp` `createZstdDecompress`), Python 3.12 with `python-is-python3` so legacy `python` commands keep resolving, `ruamel.yaml>=0.18` installed explicitly, Along Protocol toolchain, `ipset`.
-- Agent Tooling: Claude Code (`@anthropic-ai/claude-code`), OpenCode (`@opencode/cli`, default build arg `OPENCODE_VERSION=2.5.1` for V2 plugin compatibility `>= 2.3.2`), and preinstalled ACP adapters (`@agentclientprotocol/claude-agent-acp` `0.117.1`, `@agentclientprotocol/codex-acp` `2.14.0`) so ACP runs require no runtime `npx` download through the egress firewall.
+- Agent Tooling: Claude Code (`@anthropic-ai/claude-code`), OpenCode (`@opencode/cli`, default build arg `OPENCODE_VERSION=2.5.1` for V2 plugin compatibility `>= 2.3.2`), Codex CLI (`@openai/codex`, default build arg `CODEX_VERSION=0.176.1`), and preinstalled ACP adapters (`@agentclientprotocol/claude-agent-acp` `0.117.1`, `@agentclientprotocol/codex-acp` `2.14.0`) so ACP runs require no runtime `npx` download through the egress firewall.
 - Engine Layout & Environment Markers: `ALONG_CONTAINER=1` identifies the container image; `ALONG_ENGINE_DIR=/opt/along` places `bin/`, `rules/`, and `install-manifest.json` in a root-owned read-only tree (`/usr/local/bin/along` symlinks to `/opt/along/bin/along`, and `scripts/along` resolves symlinks portably), keeping mutable user state in `/home/along/.along`. `docker/Dockerfile` declares `VOLUME ["/workspace", "/home/along/.along", "/home/along/.cache"]` with no login-directory volumes; one image serves tests, `along env`, and VPS deployments. If `/home/along/.along/config.yaml` is absent at startup, `docker/entrypoint.sh` prints a notice to stderr and continues with defaults. `ALONG_HOOK_SCRIPT=/opt/along/bin/along_hook.py` is exported so JS/TS hook bridges resolve the engine script without copying `bin/` into `/home/along/.along`. `.dockerignore` excludes `.git/`, `node_modules/`, `.venv/`, build outputs, `.along/.session/`, `.along/diagnostics/`, `.along/worktrees/`, and all `.env` / `*.env` files from the Docker build context.
-- Detached Keep-Alive: `generate_compose_yaml()` emits `command: ["sleep", "infinity"]` for the `runner` service (without `tty` or `stdin_open`) so detached `along env up` stays running instead of exiting 0 on `CMD ["bash"]`; interactive `docker run -it` retains `CMD ["bash"]`.
+- Daemon Default & Keep-Alive Fallback: When `environment.daemon` is `true` (default) and `environment.repo` is non-empty, `generate_compose_yaml()` emits `command: ["along", "daemon", "start", "--foreground"]` and `working_dir: "/workspace"` (no `tty` or `stdin_open`). When `repo` is empty or `daemon: false`, it emits `command: ["sleep", "infinity"]` with no `working_dir` so detached `along env up` stays running instead of exiting 0 on `CMD ["bash"]`; interactive `docker run -it` retains `CMD ["bash"]`.
 
 ---
 
@@ -207,15 +217,37 @@ The `along env` toolchain provides six operational subcommands:
 ### along env up
 Create and start an isolated Docker environment:
 ```bash
-along env up myproj --repo https://github.com/actdim/along.git --branch main
+along env up myproj --repo https://github.com/actdim/along.git --branch main --build-context /opt/along-src
 ```
 Flags:
 - `<name>`: Environment name (required, must match `^[a-z0-9][a-z0-9_-]{0,62}$`).
 - `--repo <url>`: Target Git repository clone URL.
 - `--branch <branch>`: Target branch (default: `main`).
+- `--build-context <along-checkout>`: Optional path to an Along checkout containing `docker/Dockerfile` (stored as an absolute path in `environment.build_context`).
 - `--dir <path>`: Base environments directory or custom environment path.
 
+Relevant `environment:` keys in `config.yaml`:
+- `daemon` (`boolean`, default `true`): When `true` and `repo` is non-empty, `compose.yaml` runs `command: ["along", "daemon", "start", "--foreground"]` in `working_dir: "/workspace"`. Without a Telegram bot token the daemon idles in standby instead of exiting. When `repo` is empty or `daemon: false`, `compose.yaml` falls back to `command: ["sleep", "infinity"]` with no `working_dir`.
+- `git_author` (`{name: <text>, email: <address>}`, optional): Sets `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, and `GIT_COMMITTER_EMAIL` inside the container. When omitted, defaults are `Along Runner (<name>)` and `along-<name>@localhost`.
+- `build_context` (`string`, optional absolute path): Must point to a directory containing `docker/Dockerfile`. Adds `build: {context: <abs path>, dockerfile: "docker/Dockerfile"}` right after `image` and switches the default `actdim/along-autonomous:latest` image tag to `along-autonomous:local` (custom `image` values remain unchanged).
+
 When docker or compose fails, `along env up` exits with non-zero exit code 1.
+
+### Fresh Ubuntu VPS
+To bring up an isolated autonomous environment on a fresh Ubuntu VPS without a published container registry image:
+
+1. **Prerequisites**: Docker Engine with the compose plugin, `git`, `python3` >= 3.11, and Along installed from a local checkout:
+   ```bash
+   git clone https://github.com/actdim/along.git /opt/along-src
+   cd /opt/along-src
+   bash install.sh
+   ```
+2. **Environment folder pair**: Prepare `/srv/along/envs/<name>/config.yaml` (inference endpoint, Telegram bot token reference `"${TELEGRAM_BOT_TOKEN}"`, numeric `operators`, and optional `git_author` / `egress_allowlist` / `extra_hosts`) and `/srv/along/envs/<name>/.env` (mode `0600`, values for referenced `${VAR}` entries such as `GITHUB_TOKEN` and `TELEGRAM_BOT_TOKEN`).
+3. **One command**:
+   ```bash
+   along env up <name> --repo <url> --build-context /opt/along-src
+   ```
+   Compose builds `along-autonomous:local` from `/opt/along-src/docker/Dockerfile` and starts the container running `along daemon start --foreground` in `/workspace`.
 
 ### along env down
 Stop running container while keeping persistent volumes intact:
@@ -254,11 +286,11 @@ along env shell myproj
 ```
 
 ### along env update
-Pull latest container image and restart the runner container (without unnecessary `--build` rebuilds):
+Refresh the container image and restart the runner container (without passing `--build` to `up`). When `environment.build_context` is set, `along env update` runs `docker compose build` instead of `docker compose pull`, then runs `docker compose up -d`:
 ```bash
 along env update myproj
 ```
-When docker pull or compose up fails, `along env update` reports the error and exits with non-zero exit code 1.
+When docker build/pull or compose up fails, `along env update` reports the error and exits with non-zero exit code 1.
 
 ### Runner daemon (`along daemon` and `along serve`)
 
