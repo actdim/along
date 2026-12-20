@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-alongkit.commands.inference - Modular CLI router for `along inference [show|ensure|env]`.
+alongkit.commands.inference - Modular CLI router for `along inference [show|ensure|env|launch]`.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import os
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
-from alongkit import envcfg, hostconfig, inference, runtime_home, service_config
+from alongkit import envcfg, hostconfig, inference, proc, runtime_home, service_config
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -51,15 +51,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_env.add_argument("--no-ensure", action="store_true", help="Skip ensure/health check before emitting env")
 
+    p_launch = sub.add_parser("launch", help="Start a harness interactively on an endpoint")
+    p_launch.add_argument("runtime", help="Target runtime (claude, codex, opencode, pi, dsh)")
+    p_launch.add_argument("name", nargs="?", default=None, help="Endpoint name (defaults to inference.default)")
+    p_launch.add_argument("--dry-run", action="store_true", help="Print redacted command and env without starting server or harness")
+    p_launch.add_argument("-m", "--model", default=None, help="Optional model override")
+    p_launch.add_argument("-b", "--binary", default=None, help="Optional runtime binary path override")
+
     return parser
 
 
 def _print_help() -> None:
-    print("Usage: along inference [show|ensure|env] [options]")
+    print("Usage: along inference [show|ensure|env|launch] [options]")
     print("Subcommands:")
     print("  show    [<name>] [--health] [--json]")
     print("  ensure  [<name>] [--json]")
     print("  env     --runtime <claude|codex|opencode|pi|dsh> [<name>] [--format json|sh|ps1] [--no-ensure]")
+    print("  launch  <runtime> [<endpoint>] [--dry-run] [-m|--model <id>] [-b|--binary <path>] [-- <extra args>]  Start a harness interactively on an endpoint")
 
 
 def _subparser_for(name: str) -> argparse.ArgumentParser:
@@ -82,6 +90,12 @@ def _subparser_for(name: str) -> argparse.ArgumentParser:
             help="Output format (default: json)",
         )
         p.add_argument("--no-ensure", action="store_true", help="Skip ensure/health check before emitting env")
+    elif name == "launch":
+        p.add_argument("runtime", help="Target runtime (claude, codex, opencode, pi, dsh)")
+        p.add_argument("name", nargs="?", default=None, help="Endpoint name (defaults to inference.default)")
+        p.add_argument("--dry-run", action="store_true", help="Print redacted command and env without starting server or harness")
+        p.add_argument("-m", "--model", default=None, help="Optional model override")
+        p.add_argument("-b", "--binary", default=None, help="Optional runtime binary path override")
     return p
 
 
@@ -348,9 +362,174 @@ def _handle_env(args: List[str]) -> int:
     return 0
 
 
+def _apply_launch_model_override(
+    rt_canon: str,
+    launch_env: Dict[str, str],
+    model_override: Optional[str],
+) -> Dict[str, str]:
+    """Apply `--model` override to child env for harnesses without a top-level model flag."""
+    override = (model_override or "").strip()
+    env_out = dict(launch_env)
+    if not override:
+        return env_out
+    if rt_canon == "dsh":
+        env_out["DEEPSEEK_MODEL"] = override
+    elif rt_canon == "opencode" and "OPENCODE_CONFIG_CONTENT" in env_out:
+        try:
+            cfg_obj = json.loads(env_out["OPENCODE_CONFIG_CONTENT"])
+        except (json.JSONDecodeError, ValueError):
+            return env_out
+        if isinstance(cfg_obj, dict):
+            if "/" in override:
+                full_model = override
+                model_id = override.split("/", 1)[1]
+            else:
+                full_model = f"along-local/{override}"
+                model_id = override
+            cfg_obj["model"] = full_model
+            cfg_obj["small_model"] = full_model
+            provider_cfg = ((cfg_obj.get("provider") or {}).get("along-local") or {})
+            models_map = provider_cfg.get("models")
+            if isinstance(models_map, dict) and model_id and model_id not in models_map:
+                template = next(iter(models_map.values()), {})
+                models_map[model_id] = dict(template) if isinstance(template, dict) else {}
+            env_out["OPENCODE_CONFIG_CONTENT"] = json.dumps(cfg_obj, separators=(",", ":"))
+    return env_out
+
+
+def _handle_launch(args: List[str], *, repo_root: Optional[str] = None) -> int:
+    if "--" in args:
+        sep = args.index("--")
+        parse_args = args[:sep]
+        extra_args = args[sep + 1:]
+    else:
+        parse_args = list(args)
+        extra_args = []
+
+    parsed, code = _parse_subcmd("launch", parse_args)
+    if parsed is None:
+        return code
+
+    env_map = service_config.load_service_env()
+    try:
+        cfg = hostconfig.load_host_config()
+        ep, launch = inference.prepare_launch(
+            parsed.runtime,
+            parsed.name,
+            ensure_endpoint=not parsed.dry_run,
+            host=cfg,
+            env_map=env_map,
+        )
+    except (
+        hostconfig.HostConfigError,
+        inference.InferenceNotConfigured,
+        inference.InferenceUnsupported,
+    ) as exc:
+        print(f"[Error] {exc}", file=sys.stderr)
+        return 2
+    except inference.InferenceUnavailable as exc:
+        print(f"[Error] {exc}", file=sys.stderr)
+        return 1
+
+    rt_canon = inference.canonical_runtime_name(parsed.runtime)
+    try:
+        binary = service_config.resolve_runner_binary(rt_canon, binary_override=parsed.binary)
+        if not parsed.dry_run:
+            resolved_defaults = service_config.OperationalDefaults(
+                runtime=rt_canon,
+                model=parsed.model,
+                effort=None,
+                binary=binary,
+                role=None,
+            )
+            binary = service_config.preflight_runtime(resolved_defaults, binary_override=parsed.binary)
+        elif not binary:
+            binary = parsed.binary or rt_canon
+    except service_config.RuntimeNotConfiguredError as exc:
+        print(f"[Error] {exc}", file=sys.stderr)
+        return 1
+
+    try:
+        argv = inference.interactive_argv(
+            rt_canon,
+            launch,
+            binary=binary,
+            model_override=parsed.model,
+            extra_args=extra_args,
+        )
+    except inference.InferenceUnsupported as exc:
+        print(f"[Error] {exc}", file=sys.stderr)
+        return 2
+
+    # Build child env in fixed order:
+    # (a) copy os.environ -> (b) drop ROUTING_SCRUB_VARS -> (c) scrub_host_agent_env
+    # -> (d) set temp runtime home (when needed) -> (e) launch.env -> (f) launch.secret_env.
+    raw_env = dict(os.environ)
+    after_routing = {k: v for k, v in raw_env.items() if k not in inference.ROUTING_SCRUB_VARS}
+    scrubbed_names = set(raw_env) - set(after_routing)
+    child_env = inference.scrub_host_agent_env(after_routing)
+    scrubbed_names.update(set(after_routing) - set(child_env))
+
+    effective_launch_env = _apply_launch_model_override(rt_canon, launch.env, parsed.model)
+    cwd = os.getcwd()
+    needs_home = runtime_home.needs_home(rt_canon)
+    home_env_var = "CODEX_HOME" if rt_canon == "codex" else ("PI_CODING_AGENT_DIR" if rt_canon == "pi" else "")
+
+    if parsed.dry_run:
+        redacted = dict(effective_launch_env)
+        for secret_key in launch.secret_env:
+            redacted[secret_key] = "<redacted>"
+        home_info: Optional[Dict[str, Any]] = None
+        if needs_home:
+            home_files = sorted(launch.home_files)
+            if not home_files and rt_canon == "codex":
+                home_files = ["config.toml", "hooks.json"]
+            home_info = {"path": "<temp, created at launch>", "files": home_files}
+        payload: Dict[str, Any] = {
+            "runtime": rt_canon,
+            "endpoint": ep.name,
+            "cwd": cwd,
+            "command": argv,
+            "env": redacted,
+            "scrubbed": sorted(scrubbed_names),
+            "runtime_home": home_info,
+        }
+        out = json.dumps(payload, indent=2)
+        print(inference.scrub_literal_secrets(out, launch.secret_values()))
+        return 0
+
+    effective_repo_root = repo_root or cwd
+    if needs_home:
+        prefix = "along-codex-" if rt_canon == "codex" else "along-pi-"
+        try:
+            with runtime_home.temp_runtime_home(prefix) as home_dir:
+                runtime_home.prepare_for(
+                    rt_canon,
+                    home_dir,
+                    launch,
+                    ep,
+                    repo_root=effective_repo_root,
+                )
+                child_env[home_env_var] = home_dir
+                child_env.update(effective_launch_env)
+                child_env.update(launch.secret_env)
+                return proc.run_passthrough(argv, cwd=cwd, env=child_env)
+        except KeyboardInterrupt:
+            return 130
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f"[Error] {exc}", file=sys.stderr)
+            return 1
+
+    child_env.update(effective_launch_env)
+    child_env.update(launch.secret_env)
+    try:
+        return proc.run_passthrough(argv, cwd=cwd, env=child_env)
+    except KeyboardInterrupt:
+        return 130
+
+
 def handle_inference_command(repo_root: Optional[str], args: List[str]) -> int:
-    """CLI handler for `along inference [show|ensure|env] [options]`."""
-    del repo_root
+    """CLI handler for `along inference [show|ensure|env|launch] [options]`."""
     if not args or args[0] in ("-h", "--help", "help"):
         _print_help()
         return 0
@@ -363,6 +542,8 @@ def handle_inference_command(repo_root: Optional[str], args: List[str]) -> int:
         return _handle_ensure(rest)
     if subcmd == "env":
         return _handle_env(rest)
+    if subcmd == "launch":
+        return _handle_launch(rest, repo_root=repo_root)
 
     if subcmd.startswith("-"):
         print(f"[Error] Unknown option '{args[0]}' for 'along inference'.", file=sys.stderr)
@@ -370,7 +551,7 @@ def handle_inference_command(repo_root: Optional[str], args: List[str]) -> int:
         return 2
 
     print(
-        f"[Error] Unknown inference subcommand '{subcmd}'. Expected show, ensure, or env.",
+        f"[Error] Unknown inference subcommand '{subcmd}'. Expected show, ensure, env, or launch.",
         file=sys.stderr,
     )
     return 2

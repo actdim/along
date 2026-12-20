@@ -91,11 +91,11 @@ Each step is one commit (`/along-commit`, refs this issue).
 | REQ-5 dry run (here and on `along run --inference`) never ensures and masks secrets | 3; `along run` part in parent Phase A |
 
 ## Definition of done
-- [ ] AC1: `along inference launch` works for claude, codex, opencode, dsh, pi with stdio passthrough (`TestLaunchCommand` per-runtime tests green; live smoke in Step 4 / parent B2).
-- [ ] AC2: `along inference env` and `along run --inference` support `dsh` and `pi` (delivered by Order 19 Phase A and Order 20; verify both are closed before closing this issue).
-- [ ] AC3: `--dry-run` prints redacted command / env without `ensure` (`test_launch_dry_run_never_ensures`).
-- [ ] AC4: hermetic tests for argv, wire-API refusal, temp home cleanup (incl. interrupt), secret redaction, dry run green.
-- [ ] AC5: `docs/topic--local-inference.md` and `docs/topic--cli-reference.md` updated; `python .along/scripts/test.py -q` green; `along lint` / `along sanitize` clean.
+- [x] AC1: `along inference launch` works for claude, codex, opencode, dsh, pi with stdio passthrough (`TestLaunchCommand` per-runtime tests green; live smoke in Step 4 / parent B2).
+- [x] AC2: `along inference env` and `along run --inference` support `dsh` and `pi` (delivered by Order 19 Phase A and Order 20; verify both are closed before closing this issue).
+- [x] AC3: `--dry-run` prints redacted command / env without `ensure` (`test_launch_dry_run_never_ensures`).
+- [x] AC4: hermetic tests for argv, wire-API refusal, temp home cleanup (incl. interrupt), secret redaction, dry run green.
+- [x] AC5: `docs/topic--local-inference.md` and `docs/topic--cli-reference.md` updated; `python .along/scripts/test.py -q` green; `along lint` / `along sanitize` clean.
 
 ## Risks & Edge Cases
 - **Interactive Codex and hook trust**: if the interactive CLI lacks the bypass flag, Codex launch is refused (exit 2) with the reason; the user can still use `along run codex` (one-shot, Order 18).
@@ -115,3 +115,16 @@ Each step is one commit (`/along-commit`, refs this issue).
 - Do not print secret values anywhere but the child env (no logs, no dry-run output).
 - Do not keep a second copy of the session / host-agent variable lists in `acp_probe.py`.
 - Do not hand-edit projections; do not edit existing tests to make them pass (the probe tests must stay green unchanged).
+
+## Revision 2 (2026-12-20T17:13:38Z, along plan revise)
+
+Reason: Step 1 verified opencode v2.4.2 rejects -m/--model and dsh 0.2.2-rc.5 requires --profile web without --model
+
+Adjusted interactive argv based on verified Step 1 CLI `--help` / flag-check output on this Windows host (2026-12-20):
+
+- `opencode v2.4.2`: top-level `opencode` rejects both `-m` and `--model` (`Unrecognized flag`). Use `[binary, "--standalone"]` so OpenCode starts a private server reading `OPENCODE_CONFIG_CONTENT` (`model: along-local/<model>`). If `--model <override>` is supplied to `along inference launch opencode`, `_handle_launch` updates the inline `OPENCODE_CONFIG_CONTENT` JSON copy in child env (never modifying `runtime_launch()`).
+- `dsh 0.2.2-rc.5`: requires `--profile <name>`, rejects `--model` on both `headless` and `web`, has no `tui` profile, and marks `desktop` Electron-only. Use `[binary, "--profile", "web"]` (the only shipped terminal-launched interactive profile) with `DEEPSEEK_*` env vars. If `--model <override>` is supplied to `along inference launch dsh`, `_handle_launch` sets `DEEPSEEK_MODEL` in child env.
+- `codex 0.178.0`: verified `--dangerously-bypass-hook-trust` is present on top-level `codex --help` as well as `codex exec --help`. Probe `[binary, "--help"]` via cached `inference.supports_codex_interactive_hook_trust(binary)` and fail closed with `InferenceUnsupported` (exit 2) when absent.
+- `claude 2.1.346` and `pi 1.8.0`: unchanged (`[binary]` + optional `--model`, and `[binary, "--provider", "along-local", "--model", <model>]`).
+- Step 2 test updates: `test_argv_<rt>_has_no_headless_flags` asserts the verified interactive argv for each runtime (including `opencode` `--standalone` without invalid `-m` and `dsh` `--profile web` without invalid `--model`).
+- Step 3 CLI tracking note: `along team step-done` does not exist in `along team --help`; step transitions use `along scratch update <slug> --step <N> --step-status <status>`.

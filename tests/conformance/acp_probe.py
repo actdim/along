@@ -45,7 +45,7 @@ if str(_SCRIPTS) not in sys.path:
 from alongkit import bootstrap  # noqa: E402
 bootstrap.ensure_deps()
 
-from alongkit.session import SESSION_ENV_VARS, session_key  # noqa: E402
+from alongkit.session import session_key  # noqa: E402
 from alongkit.telemetry.redactor import Redactor  # noqa: E402
 from alongkit import hostconfig as along_hostconfig  # noqa: E402
 from alongkit import inference as along_inference  # noqa: E402
@@ -97,13 +97,6 @@ SCENARIOS: dict[str, str] = {
 }
 #: Scenarios with their own driver instead of one prompt.
 SPECIAL_SCENARIOS = ("handshake", "cancel", "resume")
-
-#: Environment variables that would tie the probed runtime to the session running the probe.
-_PARENT_SESSION_VARS: tuple[str, ...] = tuple(SESSION_ENV_VARS) + (
-    "CLAUDECODE",
-    "CLAUDE_CODE_ENTRYPOINT",
-    "CLAUDE_CODE_SSE_PORT",
-)
 
 RE_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 #: Home directories inside text that was itself escaped (`C:\\\\Users\\\\name` in an error message
@@ -265,54 +258,8 @@ def choose_permission_option(options: list[dict[str, Any]], policy: str) -> str 
     return None
 
 
-#: Variables a host agent (Claude Code CLI or desktop app) sets for its own child processes:
-#: session ids, host auth refresh, messaging sockets. A probed runtime must start as from a
-#: plain terminal, so none of them may leak into it. User settings such as
-#: CLAUDE_CODE_SUBAGENT_MODEL or CLAUDE_CODE_MAX_CONTEXT_TOKENS are not listed and pass through.
-_HOST_AGENT_VAR_PREFIXES: tuple[str, ...] = (
-    "CLAUDE_AGENT_SDK_",
-    "CLAUDE_PREVIEW_",
-    "CLAUDE_CODE_HOST_",
-    "CLAUDE_CODE_CHILD_",
-    "CLAUDE_CODE_MESSAGING_",
-    "CLAUDE_CODE_SESSION_",
-    "CLAUDE_CODE_STARTUP_",
-    "CLAUDE_CODE_EMIT_",
-    "CLAUDE_CODE_ENABLE_",
-)
-_HOST_AGENT_VARS: tuple[str, ...] = (
-    "CLAUDE_PID",
-    "CLAUDE_EFFORT",
-    "CLAUDE_CODE_ACCOUNT_UUID",
-    "CLAUDE_CODE_ORGANIZATION_UUID",
-    "CLAUDE_CODE_USER_EMAIL",
-    "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH",
-    "CLAUDE_CODE_EAGER_FLUSH",
-    "CLAUDE_CODE_REPORT_FINDINGS",
-    "CLAUDE_CODE_SIMPLE",
-    "CLAUDE_CODE_DISABLE_CRON",
-    "CLAUDE_CODE_DISABLE_TERMINAL_TITLE",
-    "CLAUDE_CODE_TERMINAL_MCP_TOOLS",
-    "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
-    "CLAUDE_CODE_DESKTOP_APP_VERSION",
-    "CLAUDE_CODE_EXECPATH",
-)
-_PROVIDER_KEY_VARS: tuple[str, ...] = ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
-
-
-def _is_host_agent_var(name: str, env: dict[str, str]) -> bool:
-    if name in _PARENT_SESSION_VARS or name in _HOST_AGENT_VARS:
-        return True
-    if name.startswith(_HOST_AGENT_VAR_PREFIXES):
-        return True
-    # The desktop app points its children at a local auth proxy with no key of its own; a
-    # provider configured by the user (local llama.cpp, DeepSeek) comes with a key and stays.
-    return name == "ANTHROPIC_BASE_URL" and not any(k in env for k in _PROVIDER_KEY_VARS)
-
-
 def _child_env(extra: dict[str, str] | None = None) -> dict[str, str]:
-    parent = dict(os.environ)
-    env = {k: v for k, v in parent.items() if not _is_host_agent_var(k, parent)}
+    env = along_inference.scrub_host_agent_env(os.environ)
     env.update(extra or {})
     return env
 

@@ -6,7 +6,7 @@ title: Along CLI Command Reference
 type: reference
 curated: true
 created: 2026-09-14
-updated: 2026-12-19
+updated: 2026-12-20
 tags: [cli, commands, router, lifecycle, tools, reference, cursor]
 ---
 
@@ -156,7 +156,11 @@ Inspects, ensures, and exports launch environments for host local inference endp
 - **Subcommands**:
   - `show [<name>] [--health] [--json]`: Display configured endpoints, `default` marker, `source`, and redacted `api_key` reference with status (`set` / `unset` / `none`). Health is probed only when `--health` is passed.
   - `ensure [<name>] [--json]`: Check `health_path`; if unhealthy, execute the endpoint's `ensure` argv command, apply any single-line JSON descriptor overrides on stdout, and poll until healthy. Exits `0` on readiness, `1` if ensure/health fails, `2` if unconfigured or unknown endpoint.
-  - `env --runtime <claude|codex|opencode|pi> [<name>] [--format json|sh|ps1] [--no-ensure]`: Ensure endpoint readiness (unless `--no-ensure`) and emit environment overrides, `secret_refs` (never secret values), CLI `args`, and resolved `model`. Exits `2` for refused runtimes (including `pi`, `antigravity`, `deepseek`, `generic`) or when the endpoint lacks the runtime's wire API.
+  - `env --runtime <claude|codex|opencode|pi|dsh> [<name>] [--format json|sh|ps1] [--no-ensure]`: Ensure endpoint readiness (unless `--no-ensure`) and emit environment overrides, `secret_refs` (never secret values), CLI `args`, and resolved `model`. For `pi`, writes non-secret `models.json` and the Along gate extension into `<ALONG_HOME>/inference/pi/<endpoint>/`. Exits `2` for refused runtimes (`antigravity`, `generic`, others) or when the endpoint lacks the runtime's wire API.
+  - `launch <runtime> [<endpoint>] [--dry-run] [-m|--model <id>] [-b|--binary <path>] [-- <extra args>]`: Resolve and `ensure` `<endpoint>` (or `inference.default` when omitted; skipped on `--dry-run`), scrub `ROUTING_SCRUB_VARS` plus parent-session and host-agent variables (`inference.scrub_host_agent_env()`), inject `Launch.secret_env` only into the spawned child process environment, and launch the harness interactively in `cwd` with stdio passthrough (`proc.run_passthrough`). Extra arguments after `--` are appended last.
+    - Verified interactive argv: `claude` (`[binary]` + optional `--model`), `codex` (`[binary, "-m", <model>, *Launch.args, "--dangerously-bypass-hook-trust"]` in an isolated temp `CODEX_HOME`, refused with exit `2` if interactive `codex --help` lacks `--dangerously-bypass-hook-trust`), `opencode` (`[binary, "--standalone"]` reading `OPENCODE_CONFIG_CONTENT`; v2.4.2 rejects `-m`/`--model` at top level, so `--model` updates the child-env JSON copy), `pi` (`[binary, "--provider", "along-local", "--model", <model>]` in an isolated temp `PI_CODING_AGENT_DIR`), `dsh` (`[binary, "--profile", "web"]` with `DEEPSEEK_*` env; 0.2.2-rc.5 requires `--profile`, rejects `--model`, and ships no `tui` profile, so `--model` updates `DEEPSEEK_MODEL`).
+    - `--dry-run` skips `ensure`, temp-home creation, and process launch, printing redacted JSON `{runtime, endpoint, cwd, command, env, scrubbed, runtime_home}` passed through `scrub_literal_secrets()`.
+    - Exit codes: child exit code (`0` on success), `1` if endpoint ensure/health fails or runtime binary is missing (`127` if spawn fails), `2` on config/unsupported/wire-API/hook-trust refusal or bad arguments, `130` on interrupt (after temp-home cleanup).
 - **Usage**:
   ```bash
   along inference show
@@ -164,6 +168,9 @@ Inspects, ensures, and exports launch environments for host local inference endp
   along inference ensure --json
   along inference env --runtime claude --format ps1 --no-ensure
   along inference env --runtime codex --format json --no-ensure
+  along inference launch claude
+  along inference launch codex --dry-run
+  along inference launch opencode --model local-m -- --print-logs
   ```
 
 ### `along doctor`

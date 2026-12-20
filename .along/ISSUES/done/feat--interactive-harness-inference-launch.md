@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: interactive-harness-inference-launch
 type: feat
-status: open
+status: done
+completed: 2026-12-20
 priority: medium
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-20
 agent: antigravity
 tags: [inference, cli, runner, local-llm]
 blocked_by: [feat--pi-custom-endpoint-support, bug--codex-acp-headless-gaps]
@@ -65,8 +66,8 @@ Build on `debt--compose-style-env-references` (`api_key: "${VAR}"` syntax) and `
 Proposed default (2026-12-17, see `plan.md`): one command `along inference launch <runtime> [<endpoint>]`; no top-level per-harness commands, no `along run --interactive` alias; stays a child of `feat--harness-config-only-routing` (`parent:` set), implemented after the parent's Phase A and `feat--pi-custom-endpoint-support`.
 
 ## Acceptance Criteria
-- [ ] Single interactive launch command supports `claude`, `codex`, `opencode`, `dsh`, and `pi` against `~/.along/config.yaml` endpoints with stdio passthrough.
-- [ ] `along inference env` and `along run --inference` also support `dsh` and `pi` (`feat--pi-custom-endpoint-support` integrated or coordinated).
-- [ ] `--dry-run` prints redacted command/env without invoking `ensure` or starting the inference server.
-- [ ] Hermetic tests cover command construction, wire-API refusal, temp `PI_CODING_AGENT_DIR` cleanup, secret redaction, and `--dry-run` not calling `ensure`.
-- [ ] Docs (`docs/topic--local-inference.md`, `docs/topic--cli-reference.md`) updated and `python .along/scripts/test.py -q` passes.
+- [x] Single interactive launch command supports `claude`, `codex`, `opencode`, `dsh`, and `pi` against `~/.along/config.yaml` endpoints with stdio passthrough (hermetic `TestLaunchCommand` green for all five; live interactive TUI smoke against a running local endpoint deferred to parent `feat--harness-config-only-routing` Step B2 per plan).
+- [x] `along inference env` and `along run --inference` support `dsh` and `pi` (`feat--pi-custom-endpoint-support` closed as `done`; `dsh` mapping delivered in parent Phase A).
+- [x] `--dry-run` prints redacted command/env without invoking `ensure` or starting the inference server.
+- [x] Hermetic tests cover command construction, wire-API refusal, temp `PI_CODING_AGENT_DIR` cleanup, secret redaction, and `--dry-run` not calling `ensure`.
+- [x] Docs (`docs/topic--local-inference.md`, `docs/topic--cli-reference.md`) updated and `python .along/scripts/test.py -q` passes.

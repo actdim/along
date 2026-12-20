@@ -25,7 +25,7 @@ from typing import Any, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequ
 import urllib.error
 import urllib.request
 
-from . import envcfg, hostconfig, proc, service_config
+from . import envcfg, hostconfig, proc, service_config, session
 from .exceptions import AlongError
 from .telemetry.redactor import Redactor
 
@@ -53,6 +53,50 @@ ROUTING_SCRUB_VARS: FrozenSet[str] = frozenset({
     "DEEPSEEK_BASE_URL",
     "DEEPSEEK_MODEL",
 })
+
+#: Environment variables that would tie a child runtime to the parent agent session.
+PARENT_SESSION_VARS: Tuple[str, ...] = tuple(session.SESSION_ENV_VARS) + (
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_SSE_PORT",
+)
+
+#: Variables a host agent (Claude Code CLI or desktop app) sets for its own child processes:
+#: session ids, host auth refresh, messaging sockets. User settings such as
+#: CLAUDE_CODE_SUBAGENT_MODEL or CLAUDE_CODE_MAX_CONTEXT_TOKENS are not listed and pass through.
+HOST_AGENT_VAR_PREFIXES: Tuple[str, ...] = (
+    "CLAUDE_AGENT_SDK_",
+    "CLAUDE_PREVIEW_",
+    "CLAUDE_CODE_HOST_",
+    "CLAUDE_CODE_CHILD_",
+    "CLAUDE_CODE_MESSAGING_",
+    "CLAUDE_CODE_SESSION_",
+    "CLAUDE_CODE_STARTUP_",
+    "CLAUDE_CODE_EMIT_",
+    "CLAUDE_CODE_ENABLE_",
+)
+
+HOST_AGENT_VARS: Tuple[str, ...] = (
+    "CLAUDE_PID",
+    "CLAUDE_EFFORT",
+    "CLAUDE_CODE_ACCOUNT_UUID",
+    "CLAUDE_CODE_ORGANIZATION_UUID",
+    "CLAUDE_CODE_USER_EMAIL",
+    "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH",
+    "CLAUDE_CODE_EAGER_FLUSH",
+    "CLAUDE_CODE_REPORT_FINDINGS",
+    "CLAUDE_CODE_SIMPLE",
+    "CLAUDE_CODE_DISABLE_CRON",
+    "CLAUDE_CODE_DISABLE_TERMINAL_TITLE",
+    "CLAUDE_CODE_TERMINAL_MCP_TOOLS",
+    "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+    "CLAUDE_CODE_DESKTOP_APP_VERSION",
+    "CLAUDE_CODE_EXECPATH",
+)
+
+PROVIDER_KEY_VARS: Tuple[str, ...] = ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
+
+_CODEX_INTERACTIVE_HOOK_TRUST_CACHE: Dict[str, bool] = {}
 
 RUNTIME_ALIASES: Dict[str, str] = {
     "claude": "claude",
@@ -156,6 +200,89 @@ def scrub_literal_secrets(text: str, secrets: Iterable[str] = ()) -> str:
         if secret and len(secret) >= 3:
             cleaned = cleaned.replace(secret, "<redacted>")
     return cleaned
+
+
+def _is_host_agent_var(name: str, env: Mapping[str, str]) -> bool:
+    if name in PARENT_SESSION_VARS or name in HOST_AGENT_VARS:
+        return True
+    if name.startswith(HOST_AGENT_VAR_PREFIXES):
+        return True
+    # The desktop app points its children at a local auth proxy with no key of its own; a
+    # provider configured by the user (local llama.cpp, DeepSeek) comes with a key and stays.
+    return name == "ANTHROPIC_BASE_URL" and not any(k in env for k in PROVIDER_KEY_VARS)
+
+
+def scrub_host_agent_env(env: Mapping[str, str]) -> Dict[str, str]:
+    """Return a copy of `env` with parent-session and host-agent variables removed."""
+    return {k: v for k, v in env.items() if not _is_host_agent_var(k, env)}
+
+
+def supports_codex_interactive_hook_trust(binary: str) -> bool:
+    """Return True when interactive `<binary> --help` advertises `--dangerously-bypass-hook-trust`."""
+    if binary in _CODEX_INTERACTIVE_HOOK_TRUST_CACHE:
+        return _CODEX_INTERACTIVE_HOOK_TRUST_CACHE[binary]
+    result = proc.run_capture([binary, "--help"], timeout=10)
+    combined = f"{result.stdout or ''}\n{result.stderr or ''}"
+    supported = "--dangerously-bypass-hook-trust" in combined
+    _CODEX_INTERACTIVE_HOOK_TRUST_CACHE[binary] = supported
+    return supported
+
+
+def interactive_argv(
+    runtime: str,
+    launch: Launch,
+    *,
+    binary: str,
+    model_override: Optional[str] = None,
+    extra_args: Sequence[str] = (),
+) -> List[str]:
+    """Build interactive CLI argv (no headless automation flags) for a configured `Launch`.
+
+    Verified on Windows host (2026-12-20):
+    - `claude` (2.1.346): starts interactive TUI by default without a prompt; supports
+      `--model <id>` (applied only when `model_override` is passed; otherwise `Launch.env`
+      carries `ANTHROPIC_MODEL` and family variables).
+    - `codex` (0.178.0): starts interactive TUI with no subcommand; accepts `-m <model>` and
+      `Launch.args` (`-c ...`); top-level `codex --help` advertises
+      `--dangerously-bypass-hook-trust` (probed at runtime; raises `InferenceUnsupported`
+      when absent so Codex never starts with skipped Along hooks).
+    - `opencode` (v2.4.2): starts interactive TUI with no subcommand; top-level `opencode`
+      rejects both `-m` and `--model` (`Unrecognized flag`). Passes `--standalone` so a
+      private server reads `OPENCODE_CONFIG_CONTENT` (`model: along-local/<model>`).
+    - `pi` (1.8.0): starts interactive TUI by default without a prompt; `--provider <name>`
+      requires `--model <pattern>`. Uses isolated `PI_CODING_AGENT_DIR/models.json`.
+    - `dsh` (0.2.2-rc.5): requires `--profile <name>`, rejects `--model` on both `headless`
+      and `web`, ships no `tui` profile, and restricts `desktop` to Electron. Passes
+      `--profile web` (only shipped terminal-launched interactive profile) with `DEEPSEEK_*`
+      env vars; runtime consumption of `DEEPSEEK_BASE_URL`/`DEEPSEEK_MODEL` remains pending
+      parent Order 19 Step B2 verification.
+    """
+    rt = canonical_runtime_name(runtime)
+    override = (model_override or "").strip()
+    model = override or launch.model
+    tail = list(extra_args)
+
+    if rt == "claude":
+        cmd = [binary]
+        if override:
+            cmd.extend(["--model", override])
+        cmd.extend(tail)
+        return cmd
+    if rt == "codex":
+        if not supports_codex_interactive_hook_trust(binary):
+            raise InferenceUnsupported(
+                "interactive codex cannot trust Along hooks in an isolated CODEX_HOME; "
+                "use along run codex"
+            )
+        return [binary, "-m", model, *launch.args, "--dangerously-bypass-hook-trust", *tail]
+    if rt == "opencode":
+        return [binary, "--standalone", *tail]
+    if rt == "pi":
+        return [binary, "--provider", "along-local", "--model", model, *tail]
+    if rt == "dsh":
+        return [binary, "--profile", "web", *tail]
+
+    raise InferenceUnsupported(f"runtime '{runtime}' has no interactive inference launch support")
 
 
 def redact_secrets_in_text(text: str, secrets: Iterable[str] = ()) -> str:
@@ -622,12 +749,16 @@ __all__ = [
     "DEFAULT_ENSURE_TIMEOUT",
     "DEFAULT_HEALTH_PATH",
     "Endpoint",
+    "HOST_AGENT_VARS",
+    "HOST_AGENT_VAR_PREFIXES",
     "InferenceError",
     "InferenceNotConfigured",
     "InferenceUnavailable",
     "InferenceUnsupported",
     "Launch",
     "NON_SECRET_PLACEHOLDER_KEY",
+    "PARENT_SESSION_VARS",
+    "PROVIDER_KEY_VARS",
     "ROUTED_RUNTIMES",
     "ROUTING_SCRUB_VARS",
     "RUNTIME_API_MAP",
@@ -636,6 +767,7 @@ __all__ = [
     "ensure",
     "generated_key_env_name",
     "health",
+    "interactive_argv",
     "is_routed",
     "load_endpoints",
     "prepare_launch",
@@ -643,5 +775,7 @@ __all__ = [
     "resolve",
     "resolve_endpoint_key",
     "runtime_launch",
+    "scrub_host_agent_env",
     "scrub_literal_secrets",
+    "supports_codex_interactive_hook_trust",
 ]

@@ -317,6 +317,12 @@ class TestInferenceCli(unittest.TestCase):
         self.assertIn("(set)", res.stdout)
         self.assertNotIn(secret, res.stdout + res.stderr)
 
+    def test_help_lists_launch(self) -> None:
+        res = self._run("inference", "--help")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("launch", res.stdout)
+        self.assertIn("Start a harness interactively on an endpoint", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

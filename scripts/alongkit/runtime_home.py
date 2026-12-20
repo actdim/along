@@ -110,6 +110,32 @@ def prepare_pi_home(
         raise RuntimeError(f"Pi gate extension could not be installed into the run home: {msg}")
 
 
+def needs_home(runtime: str) -> bool:
+    """Return True when `runtime` requires an isolated temporary runtime home directory."""
+    return inference.canonical_runtime_name(runtime) in ("codex", "pi")
+
+
+def prepare_for(
+    runtime: str,
+    home: str,
+    launch: inference.Launch,
+    endpoint: inference.Endpoint,
+    *,
+    repo_root: Optional[str],
+) -> None:
+    """Populate an isolated runtime home directory for `codex` or `pi`."""
+    rt = inference.canonical_runtime_name(runtime)
+    if rt == "codex":
+        if not repo_root:
+            raise ValueError("repo_root is required for preparing isolated CODEX_HOME")
+        prepare_codex_home(home, endpoint, launch, repo_root=repo_root)
+        return
+    if rt == "pi":
+        prepare_pi_home(home, launch, repo_root=repo_root)
+        return
+    raise ValueError(f"runtime {runtime!r} does not use an isolated runtime home")
+
+
 def codex_sandbox_mode(environ: Mapping[str, str], *, transport: str = "oneshot") -> str:
     """Select Codex sandbox/ACP mode without ever returning Auto review (`agent`)."""
     if transport not in ("oneshot", "acp"):
@@ -123,7 +149,9 @@ __all__ = [
     "CODEX_ACP_HOOKS_TRUSTED",
     "codex_config_toml",
     "codex_sandbox_mode",
+    "needs_home",
     "prepare_codex_home",
+    "prepare_for",
     "prepare_pi_home",
     "temp_runtime_home",
 ]

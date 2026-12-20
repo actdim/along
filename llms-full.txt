@@ -1599,7 +1599,11 @@ Inspects, ensures, and exports launch environments for host local inference endp
 - **Subcommands**:
   - `show [<name>] [--health] [--json]`: Display configured endpoints, `default` marker, `source`, and redacted `api_key` reference with status (`set` / `unset` / `none`). Health is probed only when `--health` is passed.
   - `ensure [<name>] [--json]`: Check `health_path`; if unhealthy, execute the endpoint's `ensure` argv command, apply any single-line JSON descriptor overrides on stdout, and poll until healthy. Exits `0` on readiness, `1` if ensure/health fails, `2` if unconfigured or unknown endpoint.
-  - `env --runtime <claude|codex|opencode|pi> [<name>] [--format json|sh|ps1] [--no-ensure]`: Ensure endpoint readiness (unless `--no-ensure`) and emit environment overrides, `secret_refs` (never secret values), CLI `args`, and resolved `model`. Exits `2` for refused runtimes (including `pi`, `antigravity`, `deepseek`, `generic`) or when the endpoint lacks the runtime's wire API.
+  - `env --runtime <claude|codex|opencode|pi|dsh> [<name>] [--format json|sh|ps1] [--no-ensure]`: Ensure endpoint readiness (unless `--no-ensure`) and emit environment overrides, `secret_refs` (never secret values), CLI `args`, and resolved `model`. For `pi`, writes non-secret `models.json` and the Along gate extension into `<ALONG_HOME>/inference/pi/<endpoint>/`. Exits `2` for refused runtimes (`antigravity`, `generic`, others) or when the endpoint lacks the runtime's wire API.
+  - `launch <runtime> [<endpoint>] [--dry-run] [-m|--model <id>] [-b|--binary <path>] [-- <extra args>]`: Resolve and `ensure` `<endpoint>` (or `inference.default` when omitted; skipped on `--dry-run`), scrub `ROUTING_SCRUB_VARS` plus parent-session and host-agent variables (`inference.scrub_host_agent_env()`), inject `Launch.secret_env` only into the spawned child process environment, and launch the harness interactively in `cwd` with stdio passthrough (`proc.run_passthrough`). Extra arguments after `--` are appended last.
+    - Verified interactive argv: `claude` (`[binary]` + optional `--model`), `codex` (`[binary, "-m", <model>, *Launch.args, "--dangerously-bypass-hook-trust"]` in an isolated temp `CODEX_HOME`, refused with exit `2` if interactive `codex --help` lacks `--dangerously-bypass-hook-trust`), `opencode` (`[binary, "--standalone"]` reading `OPENCODE_CONFIG_CONTENT`; v2.4.2 rejects `-m`/`--model` at top level, so `--model` updates the child-env JSON copy), `pi` (`[binary, "--provider", "along-local", "--model", <model>]` in an isolated temp `PI_CODING_AGENT_DIR`), `dsh` (`[binary, "--profile", "web"]` with `DEEPSEEK_*` env; 0.2.2-rc.5 requires `--profile`, rejects `--model`, and ships no `tui` profile, so `--model` updates `DEEPSEEK_MODEL`).
+    - `--dry-run` skips `ensure`, temp-home creation, and process launch, printing redacted JSON `{runtime, endpoint, cwd, command, env, scrubbed, runtime_home}` passed through `scrub_literal_secrets()`.
+    - Exit codes: child exit code (`0` on success), `1` if endpoint ensure/health fails or runtime binary is missing (`127` if spawn fails), `2` on config/unsupported/wire-API/hook-trust refusal or bad arguments, `130` on interrupt (after temp-home cleanup).
 - **Usage**:
   ```bash
   along inference show
@@ -1607,6 +1611,9 @@ Inspects, ensures, and exports launch environments for host local inference endp
   along inference ensure --json
   along inference env --runtime claude --format ps1 --no-ensure
   along inference env --runtime codex --format json --no-ensure
+  along inference launch claude
+  along inference launch codex --dry-run
+  along inference launch opencode --model local-m -- --print-logs
   ```
 
 ### `along doctor`
@@ -3461,7 +3468,7 @@ Along adopts the industrial **Diataxis technical writing framework** (standardiz
 
 # Host Local Inference Endpoints
 
-`alongkit.inference` lets host operators configure local or private model endpoints once in `~/.along/config.yaml` and route supported Along runtimes (`claude`, `codex`, `opencode`, `pi`) cleanly without committing host paths, GPU parameters, or API keys to any repository.
+`alongkit.inference` lets host operators configure local or private model endpoints once in `~/.along/config.yaml` and route supported Along runtimes (`claude`, `codex`, `opencode`, `pi`, `dsh`) cleanly without committing host paths, GPU parameters, or API keys to any repository.
 
 ---
 
@@ -3527,6 +3534,7 @@ Launcher scripts typically accept requests without restarting when the requested
 | `codex` | `openai-responses` | `secret_env[<var>]` (single ref `NAME` or `ALONG_INFERENCE_KEY_<ENDPOINT_UPPER>`, else `ALONG_LOCAL_INFERENCE_KEY=local-no-key`), appended `-c` args: `model_provider=along-local`, `model_providers.along-local.{name,base_url=<base_url>/v1,wire_api=responses,env_key}`, `model_context_window=<context>` |
 | `opencode` | `openai-chat` | `OPENCODE_CONFIG_CONTENT` inline JSON declaring provider `along-local` (`@ai-sdk/openai-compatible`, `baseURL: <base_url>/v1`, `apiKey: "{env:<var>}"`, `models.<model>.limit`), `model: along-local/<model>` |
 | `pi`, `pi-coding-agent` | `openai-chat` | `models.json` in run-scoped `PI_CODING_AGENT_DIR` (`BaseRunner._runtime_home_env`, temp dir deleted on exit/error) declaring provider `along-local` (`api: "openai-completions"`, `baseUrl: <base_url>/v1`, `apiKey: "$<var>"`, `models[0]` with `contextWindow` / `maxTokens` / `reasoning`), gate extension `extensions/along-gates.ts` copied via `runtime_home.prepare_pi_home()` (fail closed), `--provider along-local --model <model>`; `along inference env --runtime pi` writes the non-secret files to `<ALONG_HOME>/inference/pi/<endpoint>/` |
+| `dsh`, `deepseek`, `deepseek-harness` | `openai-chat` | `DEEPSEEK_BASE_URL=<base_url>/v1`, `DEEPSEEK_MODEL=<model>`, `DEEPSEEK_API_KEY` via `secret_env`/`secret_refs` (or placeholder when keyless); runtime JS consumption in `dsh 0.2.2-rc.5` remains pending live verification in parent Order 19 Step B2 |
 | `antigravity`, `generic`, others | - | Refused with `InferenceUnsupported` (CLI exit code `2`) |
 
 *(Note: installed `pi` `1.8.0` ignores `OPENAI_BASE_URL` and treats bare `apiKey` identifiers in `models.json` as literal strings; generated `models.json` uses `"$<var>"` so Pi resolves the key from the child environment without writing secrets to disk. `PiRunner.cli_version` remains `"0.55.0"` to match the recorded stream fixtures under `tests/fixtures/runtimes/pi/0.55.0/`.)*
@@ -3540,11 +3548,23 @@ Secret safety:
 
 ## 5. CLI, Pipelines, ACP Probe & Live Tests
 
-- **Inspect / ensure / export env**:
+- **Inspect / ensure / export env / launch interactively**:
   - `along inference show [--health] [--json]`
   - `along inference ensure [<name>] [--json]`
-  - `along inference env --runtime <rt> [<name>] [--format json|sh|ps1] [--no-ensure]`
+  - `along inference env --runtime <rt> [<name>] [--format json|sh|ps1] [--no-ensure]` (retained for shell workflows)
+  - `along inference launch <runtime> [<endpoint>] [--dry-run] [-m|--model <id>] [-b|--binary <path>] [-- <extra args>]`
   See [Along CLI Command Reference](./topic--cli-reference.md).
+- **Interactive launcher details (`inference.interactive_argv()`, `inference.scrub_host_agent_env()`, `runtime_home.needs_home()` / `prepare_for()`)**:
+  - Fixed child-env construction order: copy `os.environ` -> drop `ROUTING_SCRUB_VARS` -> `scrub_host_agent_env()` (shared single source of truth imported by `tests/conformance/acp_probe.py`) -> set temp runtime home (`CODEX_HOME` or `PI_CODING_AGENT_DIR`) -> apply `Launch.env` (with optional `--model` env override for `opencode` / `dsh`) -> apply `Launch.secret_env`.
+  - No headless automation flags (`-p`, `--print`, `--output-format`, `exec`, `--json`, `run`, `--format`, `--dangerously-skip-permissions`, `--no-session`, `--mode`, `headless`) are emitted; stdio inherits the terminal directly via `proc.run_passthrough()`.
+  - Verified interactive argv (Windows host, 2026-12-20):
+    - `claude` (`2.1.346`): `[binary]` (+ `--model <id>` only with an override).
+    - `codex` (`0.178.0`): `[binary, "-m", <model>, *Launch.args, "--dangerously-bypass-hook-trust"]` inside a temp `CODEX_HOME` (deleted on exit or `KeyboardInterrupt`); `supports_codex_interactive_hook_trust()` probes `[binary, "--help"]` once (cached) and refuses with exit `2` if absent so hooks are never skipped.
+    - `opencode` (`v2.4.2`): `[binary, "--standalone"]` (top-level `opencode` rejects `-m` and `--model`; `--standalone` starts a private server reading `OPENCODE_CONFIG_CONTENT`; `--model` updates the child-env JSON copy).
+    - `pi` (`1.8.0`): `[binary, "--provider", "along-local", "--model", <model>]` inside a temp `PI_CODING_AGENT_DIR` (deleted on exit or `KeyboardInterrupt`).
+    - `dsh` (`0.2.2-rc.5`): `[binary, "--profile", "web"]` (`dsh` requires `--profile`, rejects `--model` on both `headless` and `web`, ships no `tui` profile, and restricts `desktop` to Electron; `--model` updates `DEEPSEEK_MODEL` in child env).
+  - `--dry-run` skips `ensure()`, temp directory creation, and process execution, emitting redacted JSON `{runtime, endpoint, cwd, command, env, scrubbed, runtime_home}` scrubbed through `scrub_literal_secrets()`.
+  - Exit codes: child code (`0` on success), `1` on unavailable endpoint or missing binary (`127` if spawn fails), `2` on config/unsupported/wire-API/hook-trust refusal or bad arguments, `130` on interrupt.
 - **Direct runner execution**: `along run <runtime> --inference [<name>]` (`--inference` is mutually exclusive with `--base-url`).
 - **Pipelines**: Set `inference: true` or `inference: <name>` on agent stages (`ClaudeCodeRunner`, `CodexRunner`, `OpenCodeRunner`, `PiRunner`, `DeepSeekHarnessRunner`). `PipelineOrchestrator` ensures each referenced endpoint once per pipeline run and validates stage option compatibility up front. See [Multi-Runtime Orchestration](./topic--multi-runtime-orchestration.md).
 - **ACP conformance probe**: `python tests/conformance/acp_probe.py run --runtime claude --repo <path> --scenario create --inference local` (`--inference` is mutually exclusive with `--cmd`; for `codex`, `acp_probe` provisions an isolated temporary `CODEX_HOME` with `config.toml` and `hooks.json` via `alongkit.runtime_home` because `@agentclientprotocol/codex-acp` ignores `-c` CLI flags, sets the mode via `codex_sandbox_mode(..., transport="acp")` instead of Auto review `agent`, and records `hook_gap` when tool calls execute without hook events).
