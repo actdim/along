@@ -26,7 +26,7 @@ CLI as a black box", but that line is advice, and three gaps make it easy to ign
 1. **Engine-read gate is partial.** `alongkit/hooks/containment.py` denies `~/.along/bin`, `<repo>/.along/bin`
    and `$ALONG_ENGINE_DIR/bin` outside the Along repo. It is not verified against every channel (shell
    `cat`/`grep`/`rg`/`Get-Content`, `python -c "import alongkit; inspect..."`, `__pycache__`, the engine
-   venv under `~/.along/venv`, tracebacks that print source lines), and the Along repo itself is fully exempt,
+   venv under `~/.along/venv`), and the Along repo itself is fully exempt,
    so an agent that works here as a *user* of the CLI reads `scripts/` freely.
 2. **Refusals do not say what to do next.** `CommandError` carries only `message`, `exit_code` and `usage`.
    There is no stable error code, no machine-readable "what is allowed now", and no explicit "stop and ask
@@ -72,16 +72,20 @@ cost. Stable `--json` plus exit codes keep a thin facade cheap if a real consume
 - REQ-4: The denial message MUST name the gate, state that the CLI is a black box, and list the allowed
   alternatives in this order: `along <cmd> --help`, `along explain <code>` (REQ-9), `/along-kb-search`, ask
   the user, `/along-feedback` for a suspected engine bug.
-- REQ-5: CLI failures MUST NOT print engine source lines or a Python traceback on stderr by default. An
-  unexpected exception MUST print one line with a stable code and the path of a diagnostics record under
-  `.along/diagnostics/` or `~/.along/diagnostics/`; the full traceback goes to that record and to stderr only
-  with `ALONG_DEBUG=1`.
-- REQ-6: The gate MUST keep the Along repository exempt for work on an issue whose scope touches `scripts/`,
-  `skills/`, `hooks/` or `tests/`. See Q1 for sessions in this repository that only *use* the CLI.
+- REQ-5: An unexpected exception MUST keep its Python traceback on stderr (nothing is hidden: the source is
+  public and the traceback is needed for bug reports). The CLI MUST add, as the last stderr lines after the
+  traceback, the stable code `internal.unexpected` and `next: report` (file `/along-feedback`, do not retry
+  with guessed flags, do not patch state by hand), so the agent's next step does not depend on reading the
+  traceback.
+- REQ-6: The gate MUST stay off in the Along repository (reads of `scripts/`, `skills/`, `hooks/`, `tests/`
+  are allowed). A read of `scripts/alongkit/**` or `scripts/along_*.py` that follows a CLI refusal or gate
+  denial in the same turn MUST be recorded as an `engine-read-after-refusal` event for `along gates stats`
+  (REQ-20). No denial here in this issue; a deny rule is reconsidered from those numbers.
 
 ### B. Refusal contract
 - REQ-7: Every refusal (gate denial, validation error, lifecycle refusal, precondition failure) MUST carry a
-  stable machine-readable code (`ALONG-<AREA>-<NNN>` or a slug, see Q2), a one-sentence cause, and a `next`
+  stable machine-readable slug code `<area>.<reason>` (for example `gate.plan-not-approved`,
+  `issue.not-found`, `usage.unknown-flag`), a one-sentence cause, and a `next`
   field with exactly one of: `retry_with` (a concrete command), `ask_user` (the question to put to the user),
   `report` (file feedback, do not retry). Codes MUST NOT be reused or renumbered once released.
 - REQ-8: `CommandError` MUST carry `code` and `next`; one central formatter MUST render them for both prose
@@ -92,9 +96,16 @@ cost. Stable `--json` plus exit codes keep a thin facade cheap if a real consume
   approval, scope widening) MUST say so with `next: ask_user` and MUST state that inventing a workaround is a
   protocol violation. The message MUST NOT show the bypass flag as a ready-to-paste command.
 - REQ-11: Exit codes MUST be split so a caller can tell the classes apart without parsing text: `0` success,
-  `1` domain failure, `2` usage error, a dedicated code for gate denial, a dedicated code for "needs user
-  decision", `130` interrupt. Hook exit codes fixed by a runtime (for example Codex `2`) keep their runtime
-  meaning; the mapping MUST be documented. See Q3 for the exact numbers and the compatibility window.
+  `1` generic failure (legacy, not yet classified), `2` usage error, then one decade per class, ordered by how
+  far the agent may go alone and aligned with `next`: `10-19` agent can fix and retry (`retry_with`), `20-29`
+  gate denial (`retry_with` or `ask_user`), `30-39` human decision only (`ask_user`), `40-49` report, do not
+  retry (`report`; includes `internal.unexpected`). `126-255` stay reserved for the shell (`130` interrupt).
+  Each class starts with its first number only (`10`, `20`, `30`, `40`); the other nine are reserved for
+  later subclasses, and a new number MUST NOT change the class of an existing slug code. Exit code is the
+  class, the slug code (REQ-7) is the exact reason. The change
+  ships in 5.0 with no compatibility switch; in-repo hooks, CI workflows, lifecycle scripts and tests that
+  branch on `1`/`2` MUST be updated in the same change, and the changelog MUST list it as breaking. Hook exit
+  codes fixed by a runtime (for example Codex `2`) keep their runtime meaning; the mapping MUST be documented.
 - REQ-12: `along <cmd> --help` MUST be complete for every command and subcommand: every flag, every positional,
   allowed values, exit codes that command can return, and one example. A test MUST fail when a parser accepts
   a flag that `--help` does not show.
@@ -105,7 +116,8 @@ cost. Stable `--json` plus exit codes keep a thin facade cheap if a real consume
 - REQ-14: With `--json`, stdout MUST contain exactly one JSON document and nothing else (no banners, progress
   lines, ANSI codes, BOM); all human text goes to stderr. Encoding MUST be UTF-8 on Windows and Linux
   regardless of console code page.
-- REQ-15: Every JSON document MUST use one envelope: `{"ok": bool, "schema": "<command>/<version>", "data":
+- REQ-15: Every JSON document MUST use one envelope, introduced for all commands at once in 5.0 (the
+  dashboard API client, `along-dash`, tests and CI consumers are updated in the same change): `{"ok": bool, "schema": "<command>/<version>", "data":
   {...}}` on success and `{"ok": false, "schema": ..., "error": {"code", "message", "next"}}` on refusal. A
   refusal under `--json` MUST still exit non-zero.
 - REQ-16: Each JSON shape MUST have a JSON Schema file under `config/` (next to
@@ -117,7 +129,8 @@ cost. Stable `--json` plus exit codes keep a thin facade cheap if a real consume
 
 ### D. Protocol and docs
 - REQ-18: `AGENTS.md` (managed block), `skills/along-init/protocol.md` and `.along/PROTOCOL.md` MUST state the
-  black-box rule as a gate (`[gate: engine-black-box]` or the existing `workspace-containment`, see Q4) and
+  black-box rule as a new gate `[gate: engine-black-box]`, separate from `workspace-containment`, with its own
+  denial message and its own `along gates stats` line, and
   MUST describe the refusal contract in one short paragraph: read `code` and `next`, never read the engine.
 - REQ-19: `docs/topic--cli-reference.md` MUST document the envelope, the exit codes and the code catalogue;
   `docs/topic--runtime-hooks-and-gates.md` MUST document the engine-read gate and its exemptions;
@@ -130,7 +143,7 @@ cost. Stable `--json` plus exit codes keep a thin facade cheap if a real consume
 1. **Audit (no behaviour change).** Inventory: (a) every engine location on Windows and Linux installs and in
    the Docker image; (b) every refusal site (`CommandError`, `ValidationError`, direct `print("[Error]...")` +
    `return 1`, hook denials) with its current text and exit code; (c) every command with its `--json` status,
-   stdout purity and shape. Output: tables in `plan.md`. Decide Q1-Q5 with the maintainer.
+   stdout purity and shape. Output: tables in `plan.md`.
 2. **Engine-read gate** (REQ-1..REQ-6) with hermetic tests per channel and per platform.
 3. **Refusal contract** (REQ-7..REQ-12): formatter and code catalogue first, then migrate refusal sites
    subsystem by subsystem.
@@ -141,27 +154,28 @@ Scope is well over 3 files and crosses hooks, CLI and docs, so execution goes th
 (`Execution Mode: Role-Based`). Phases 2, 3 and 4 may become child issues with `parent:` set to this one if
 the audit shows they are large; decide after Phase 1.
 
-## Open Questions (For Maintainer Review Before Planning)
-- **Q1 (Along repository itself)**: Most observed source-reading happens here, where the gate is exempt by
-  design. Options: (a) keep exempt, rely on the refusal contract; (b) deny `scripts/alongkit/**` reads unless
-  the active issue's `write_scope` or plan touches engine paths; (c) allow reads but record them in
-  `along gates stats` after a refusal in the same turn. Proposed default: (c) now, (b) if the numbers stay high.
-- **Q2 (Code format)**: numeric (`ALONG-GATE-012`) or slug (`gate.plan-not-approved`)? Proposed default: slug,
-  because it is readable in logs and needs no registry of numbers.
-- **Q3 (Exit codes)**: exact numbers for "gate denial" and "needs user decision" (proposed `3` and `4`), and
-  whether to keep `1`/`2` for one release behind `ALONG_LEGACY_EXIT_CODES=1` for CI scripts and hooks.
-- **Q4 (Gate name)**: a new `engine-black-box` gate or an extension of `workspace-containment`? Proposed
-  default: new gate, so it has its own stats line and its own message.
-- **Q5 (Breaking JSON shapes)**: existing `--json` consumers (dashboard API, `along-dash`, tests, CI) read the
-  current shapes. Wrap everything in the envelope at once in 5.0, or version per command? Proposed default:
-  all at once in a major release, with the dashboard client regenerated in the same change.
+## Decisions (maintainer, 2026-12-20)
+- **D1 (Along repository itself)**: the gate stays off here; an engine read that follows a refusal in the same
+  turn is counted in `along gates stats` (REQ-6, REQ-20). A deny rule scoped to the active issue is
+  reconsidered later from those numbers.
+- **D2 (Refusal code format)**: text slug codes `<area>.<reason>`, no numeric registry (REQ-7).
+- **D3 (Exit codes)**: process exit codes are a separate, numeric layer that names only the class. Decades
+  ordered by how far the agent may go alone (`10` retry, `20` gate, `30` human only, `40` report), nine
+  spare numbers per class. Ships in 5.0 at once, no legacy switch (REQ-11).
+- **D4 (Gate name)**: a new gate `engine-black-box`, separate from `workspace-containment` (REQ-18).
+- **D5 (JSON shapes)**: one envelope for all commands at once in 5.0, consumers updated in the same change
+  (REQ-15).
+- **D6 (Tracebacks)**: not hidden. The source is public; the traceback stays on stderr and the CLI appends
+  the code and `next: report` after it (REQ-5).
 
 ## Risks
 - Over-blocking: a shell command that merely mentions `~/.along/bin/along` to *run* it must not be denied.
   Mitigation: tests for run vs read per shell, reuse of the canonical-path logic
   (`debt--canonical-path-gate-expansion`).
-- Exit-code change breaks hooks, CI and user scripts. Mitigation: Q3 compatibility window, changelog entry.
-- JSON envelope breaks the dashboard and tests. Mitigation: Q5, schema tests, same-change client update.
+- Exit-code change breaks hooks, CI and user scripts. There is no compatibility switch (D3).
+  Mitigation: Phase 1 inventory of every in-repo consumer of exit codes, same-change update, a breaking-change
+  entry in the changelog and in `docs/topic--cli-reference.md`.
+- JSON envelope breaks the dashboard and tests. Mitigation: schema tests, same-change client update (D5).
 - A blocked agent with a weak refusal message is worse than today. Mitigation: ship Phase 3 for the gates
   first, and do not release Phase 2 without REQ-4.
 
@@ -171,9 +185,11 @@ the audit shows they are large; decide after Phase 1.
 - Revisit an MCP facade only when a concrete consumer without a shell appears.
 
 ## Acceptance Criteria
-- [ ] Phase 1 audit tables are in `plan.md` and Q1-Q5 are answered by the maintainer.
+- [ ] Phase 1 audit tables are in `plan.md` (engine locations, refusal sites, `--json` status, exit-code
+      consumers).
 - [ ] REQ-1..REQ-6: in a non-Along fixture repository, every listed read channel is denied on Windows and
-      Linux with the REQ-4 message, `along <cmd>` still runs, and no default failure prints engine source.
+      Linux with the REQ-4 message, `along <cmd>` still runs; an unexpected exception keeps its traceback and
+      ends with the code and `next: report`; an engine read after a refusal in the Along repo is counted.
 - [ ] REQ-7..REQ-12: no refusal site bypasses the central formatter (enforced by a test), every released code
       resolves in `along explain`, exit codes match the documented table, `--help` completeness test passes.
 - [ ] REQ-13..REQ-17: every non-exempt command passes the stdout-purity test and validates against its schema
