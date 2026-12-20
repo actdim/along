@@ -843,8 +843,14 @@ Cross-runtime multi-agent supervisor orchestrator for tiered model workflows. Ex
   - `--transport <acp|oneshot>`: Override runtime transport for issue or pipeline orchestration (precedence: CLI > stage/role > repo `runtimes.<name>.transport` > registry default).
   - `--skip-scout`: Skip scout research phase.
   - `--skip-architect`: Skip architect living plan phase.
+  - `--auto-approve-plan`: Approve the architect's plan for this run and continue to implementation (does not approve a waiting issue plan).
+  - `--no-interactive`: Never prompt on a terminal; halt with `needs-input` as in non-TTY runs.
+  - `--resume`: Resume a paused `needs-input` orchestration from saved blackboard state.
+  - `--run-id <id>`: Use this run id instead of minting one.
   - `--force`: Force claim acquisition or execution restart.
   - `--json`: Output execution results as JSON.
+
+  When run in an interactive terminal (TTY stdin and stderr) without `--no-interactive`, `--json`, or `--dry-run`, open questions created during a run are prompted on stderr and answered inline (attributed `operator-cli`), then the loop resumes with the same `run_id` up to 10 rounds; empty input or EOF stops and exits with `needs-input`.
 
 ### `along resolve`
 Semantic and test-gated conflict auto-resolution engine for documentation and source code (`feat--docs-semantic-conflict-resolution`, `feat--test-gated-code-merge-pipeline`).
@@ -900,6 +906,21 @@ Compile compact, role-specific handoff context for an issue (`scripts/alongkit/c
   ```bash
   along brief my-feature --role implementer
   along brief my-feature --role reviewer
+  ```
+
+### `along question`
+Manage file-based operator question entities under `.along/.session/<slug>/questions/<id>.md` (`scripts/alongkit/commands/question.py`).
+- Exit codes: `0` ok, `1` not found or already answered, `2` usage error.
+- **Subcommands**:
+  - `along question list [<slug>] [--status open|answered] [--json]`: List question entities for an issue (defaults to the active session slug).
+  - `along question show <slug> <qid> [--json]`: Display question details, options, recommendation, answer, and body rationale.
+  - `along question answer <slug> <qid> --answer "<text>" [--by <name>]`: Record an operator answer (`--by` defaults to `operator-cli`).
+  - `along question create [<slug>] --question "<text>" [--options "a,b"] [--recommended <a>] [--body "<text>"]`: Create an open question entity (uses `ALONG_ISSUE_SLUG` / bound session when `<slug>` is omitted).
+- **Usage**:
+  ```bash
+  along question list my-feature --status open
+  along question answer my-feature q-1 --answer "RS256"
+  along question create my-feature --question "Which token algorithm?" --options "RS256,HS256" --recommended RS256
   ```
 
 ### `along serve` & `along daemon`

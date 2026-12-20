@@ -267,12 +267,12 @@ after this plan lands. Line numbers above are today's; Orders 19 and 23 edit `or
 | REQ-5 Telegram projection | moved to feat--agent-execution-gate-telegram (23b) |
 
 ## Definition of done
-- [ ] AC "interactive TTY prompts and resumes without exiting": `test_tty_prompt_answers_and_resumes`, `test_rounds_are_bounded`.
-- [ ] AC "`along question list/show/answer` work from CLI": Step 1 tests and `tests/test_subcommand_help.py`.
-- [ ] AC "role briefs explain how to write question files": Step 2 tests.
-- [ ] AC "`--auto-approve-plan` moves from architect to implementer": Step 3 tests.
-- [ ] AC "existing non-interactive and dry-run tests stay green": commands 1-3 with no existing test edited.
-- [ ] Lint, sanitize, kb-sync check clean (commands 4-5).
+- [x] AC "interactive TTY prompts and resumes without exiting": `test_tty_prompt_answers_and_resumes`, `test_rounds_are_bounded`.
+- [x] AC "`along question list/show/answer` work from CLI": Step 1 tests and `tests/test_subcommand_help.py`.
+- [x] AC "role briefs explain how to write question files": Step 2 tests.
+- [x] AC "`--auto-approve-plan` moves from architect to implementer": Step 3 tests.
+- [x] AC "existing non-interactive and dry-run tests stay green": commands 1-3 with no existing test edited.
+- [x] Lint, sanitize, kb-sync check clean (commands 4-5).
 
 ## Risks & Edge Cases
 - An agent that cannot run `along` (sandboxed shell): the brief gives the file fallback; `create_question` and a

@@ -35,12 +35,12 @@
 - [ ] `(feat)` [clean-turn-context-isolation-in-along-team](ISSUES/feat--clean-turn-context-isolation-in-along-team.md)
 - [ ] `(feat)` [cowork-plugin-skill-packaging](ISSUES/feat--cowork-plugin-skill-packaging.md)
 - [ ] `(feat)` [zero-step-state-recovery-and-drift-detection](ISSUES/feat--zero-step-state-recovery-and-drift-detection.md)
-<!-- 38 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+<!-- 37 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(feat)` [agent-interactive-stdin-bridge](ISSUES/done/feat--agent-interactive-stdin-bridge.md)
 - [x] `(feat)` [pi-custom-endpoint-support](ISSUES/done/feat--pi-custom-endpoint-support.md)
 - [x] `(feat)` [interactive-harness-inference-launch](ISSUES/done/feat--interactive-harness-inference-launch.md)
 - [x] `(feat)` [harness-config-only-routing](ISSUES/done/feat--harness-config-only-routing.md)
 - [x] `(debt)` [docker-config-and-env-file](ISSUES/done/debt--docker-config-and-env-file.md)
-- [x] `(bug)` [wrap-keep-open-plan-checklist](ISSUES/done/bug--wrap-keep-open-plan-checklist.md)
-<!-- 433 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 434 older completed issue(s) archived in .along/ISSUES/done/ -->

@@ -985,6 +985,19 @@ def _plan_guidance(repo_root: str, slug: str, role: str) -> str:
             f"`along plan rework {slug} --reason \"...\"`, then stop with outcome needs-input.")
 
 
+def _question_contract(slug: str) -> str:
+    """Tell every role how to ask the operator a question via files. [feat--agent-interactive-stdin-bridge]"""
+    return (
+        "If the ticket, the plan and the answers below do not decide something you need, do not guess. Ask the operator:\n"
+        f"`along question create {slug} --question \"<one question>\" --options \"<a>,<b>\" --recommended \"<a>\"`\n"
+        "Then write one line in the handoff note saying what you asked, make no further edits, and end this run.\n"
+        "The run pauses (needs-input); the answer appears under \"Answered Questions\" in your next brief.\n"
+        f"Without the `along` command, write `.along/.session/{slug}/questions/q-<N>.md` (next free N) with front matter\n"
+        "`id: q-<N>`, `status: open`, `question`, `options` (list), `recommended`, `answer: null`, `answered_by: null`\n"
+        "and the reason in the body."
+    )
+
+
 def generate_brief(
     repo_root: str,
     slug: str,
@@ -1047,6 +1060,9 @@ def generate_brief(
         "",
         "## Plan",
         _plan_guidance(repo_root, slug, role_norm),
+        "",
+        "## Asking the Operator",
+        _question_contract(slug),
         "",
         "## Current Step",
         step_info,

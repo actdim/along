@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -724,6 +726,46 @@ class TestArchitectSelfApprovalGate(unittest.TestCase):
         self.assertTrue(st.get("plan_approved", False))
         self.assertEqual(st.get("phase"), "execution")
 
+    def test_architect_with_auto_approve_flag_advances(self) -> None:
+        def on_architect(runner, role, step, brief):
+            plan_path = session.plan_path(self.repo, self.slug)
+            textio.write_text(plan_path, "# Plan\n\n- [ ] Step 1: Implement\n")
+            return {"outcome": "done"}
+
+        orch = orchestrator.CrossRuntimeOrchestrator(
+            repo_root=self.repo,
+            slug=self.slug,
+            auto_approve_plan=True,
+            runner_factory=lambda runtime, **kw: MockRunner(**kw),
+        )
+        orch._instantiate_runner = lambda role: MockRunner(repo_root=self.repo, issue_slug=self.slug, on_execute=on_architect)
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            res = orch.run_architect_phase()
+
+        self.assertEqual(res["status"], "done")
+        st = session.load_state(self.repo, self.slug)
+        self.assertTrue(st.get("plan_approved", False))
+        self.assertEqual(st.get("approved_by"), "operator (--auto-approve-plan)")
+        self.assertEqual(st.get("phase"), "execution")
+
+    def test_auto_approve_flag_does_not_approve_waiting_issue_plan(self) -> None:
+        plan_path = session.plan_path(self.repo, self.slug)
+        textio.write_text(plan_path, "# Plan\n\n- [ ] Step 1: Implement\n")
+        session.set_plan_status(self.repo, self.slug, "needs-approval")
+
+        orch = orchestrator.CrossRuntimeOrchestrator(
+            repo_root=self.repo,
+            slug=self.slug,
+            auto_approve_plan=True,
+            runner_factory=lambda runtime, **kw: MockRunner(**kw),
+        )
+        with mock.patch.dict(os.environ, {}, clear=True):
+            res = orch.run_issue_plan_phase()
+
+        self.assertIsNotNone(res)
+        self.assertEqual(res["status"], "needs-input")
+
 
 class TestCliOrchestratorCommands(unittest.TestCase):
     """Verify CLI routing for along orchestrate and along team."""
@@ -751,6 +793,139 @@ class TestCliOrchestratorCommands(unittest.TestCase):
     def test_team_unknown_subcommand(self) -> None:
         code = handle_team_command(self.repo, ["invalid-subcommand"])
         self.assertEqual(code, 1)
+
+    def test_cli_passes_auto_approve_plan(self) -> None:
+        with mock.patch(
+            "alongkit.commands.orchestrator.orchestrator.run_orchestration",
+            return_value={"status": "completed"},
+        ) as mock_run:
+            code = handle_orchestrate_command(self.repo, [self.slug, "--auto-approve-plan"])
+        self.assertEqual(code, 0)
+        self.assertTrue(mock_run.called)
+        self.assertIs(mock_run.call_args.kwargs.get("auto_approve_plan"), True)
+
+
+class TestCliInteractiveQuestions(unittest.TestCase):
+    """Verify inline TTY prompting and bounded resume loop in along orchestrate."""
+
+    def setUp(self) -> None:
+        hermetic.along_home(self)
+        self.repo = hermetic.make_repo_fixture(prefix="along-test-orch-interactive-", test=self)
+        self.slug = "fixture-sample-task"
+        session.init_session(self.repo, self.slug, title="Fixture Sample Task")
+
+    def _invoke(self, argv: list[str], stdin_text: str, is_tty: bool) -> tuple[int, str, str]:
+        out = io.StringIO()
+        err = io.StringIO()
+        with (
+            mock.patch("alongkit.commands.orchestrator._stdio_is_tty", return_value=is_tty),
+            mock.patch("sys.stdin", io.StringIO(stdin_text)),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            code = handle_orchestrate_command(self.repo, argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_tty_prompt_answers_and_resumes(self) -> None:
+        calls: list[dict] = []
+
+        def fake_run(**kw):
+            calls.append(kw)
+            if len(calls) == 1:
+                handoff.create_question(
+                    self.repo,
+                    self.slug,
+                    question="Which signing algorithm?",
+                    options=["RS256", "HS256"],
+                    recommended="RS256",
+                )
+                return {"status": "needs-input"}
+            return {"status": "completed"}
+
+        with mock.patch(
+            "alongkit.commands.orchestrator.orchestrator.run_orchestration",
+            side_effect=fake_run,
+        ):
+            code, _out, _err = self._invoke([self.slug], "2\n", is_tty=True)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(len(calls), 2)
+        self.assertIs(calls[1]["resume"], True)
+        self.assertTrue(calls[0]["run_id"])
+        self.assertEqual(calls[0]["run_id"], calls[1]["run_id"])
+        q = handoff.load_question(self.repo, self.slug, "q-1")
+        self.assertIsNotNone(q)
+        self.assertEqual(q["answer"], "HS256")
+        self.assertEqual(q["answered_by"], "operator-cli")
+
+    def test_non_tty_halts_without_prompt(self) -> None:
+        handoff.create_question(self.repo, self.slug, question="Pick one?", options=["a", "b"])
+        with mock.patch(
+            "alongkit.commands.orchestrator.orchestrator.run_orchestration",
+            return_value={"status": "needs-input"},
+        ) as mock_run:
+            code, _out, _err = self._invoke([self.slug], "1\n", is_tty=False)
+
+        self.assertEqual(code, orchestrator.EXIT_NEEDS_INPUT)
+        self.assertEqual(mock_run.call_count, 1)
+        q = handoff.load_question(self.repo, self.slug, "q-1")
+        self.assertEqual(q["status"], "open")
+
+    def test_no_interactive_flag_halts(self) -> None:
+        handoff.create_question(self.repo, self.slug, question="Pick one?", options=["a", "b"])
+        with mock.patch(
+            "alongkit.commands.orchestrator.orchestrator.run_orchestration",
+            return_value={"status": "needs-input"},
+        ) as mock_run:
+            code, _out, _err = self._invoke([self.slug, "--no-interactive"], "1\n", is_tty=True)
+
+        self.assertEqual(code, orchestrator.EXIT_NEEDS_INPUT)
+        self.assertEqual(mock_run.call_count, 1)
+
+    def test_empty_input_stops(self) -> None:
+        handoff.create_question(self.repo, self.slug, question="Pick one?", options=["a", "b"])
+        with mock.patch(
+            "alongkit.commands.orchestrator.orchestrator.run_orchestration",
+            return_value={"status": "needs-input"},
+        ) as mock_run:
+            code, _out, _err = self._invoke([self.slug], "\n", is_tty=True)
+
+        self.assertEqual(code, orchestrator.EXIT_NEEDS_INPUT)
+        self.assertEqual(mock_run.call_count, 1)
+        q = handoff.load_question(self.repo, self.slug, "q-1")
+        self.assertEqual(q["status"], "open")
+
+    def test_plan_wait_does_not_prompt(self) -> None:
+        with mock.patch(
+            "alongkit.commands.orchestrator.orchestrator.run_orchestration",
+            return_value={"status": "needs-input", "reason": "the plan waits for the user's approval"},
+        ) as mock_run:
+            code, _out, err = self._invoke([self.slug], "yes\n", is_tty=True)
+
+        self.assertEqual(code, orchestrator.EXIT_NEEDS_INPUT)
+        self.assertEqual(mock_run.call_count, 1)
+        self.assertIn("along plan approve", err)
+
+    def test_rounds_are_bounded(self) -> None:
+        from alongkit.commands import orchestrator as orch_cmd
+
+        calls = 0
+
+        def fake_run(**_kw):
+            nonlocal calls
+            calls += 1
+            handoff.create_question(self.repo, self.slug, question=f"Question {calls}?")
+            return {"status": "needs-input"}
+
+        answers = "".join(f"ans-{i}\n" for i in range(20))
+        with mock.patch(
+            "alongkit.commands.orchestrator.orchestrator.run_orchestration",
+            side_effect=fake_run,
+        ):
+            code, _out, _err = self._invoke([self.slug], answers, is_tty=True)
+
+        self.assertEqual(code, orchestrator.EXIT_NEEDS_INPUT)
+        self.assertEqual(calls, 1 + orch_cmd.MAX_INTERACTIVE_ROUNDS)
 
 
 class TestCrossRuntimePreflight(unittest.TestCase):

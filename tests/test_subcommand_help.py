@@ -52,6 +52,7 @@ ROUTERS = {
     "config": ["show", "set", "unset"],
     "inference": ["show", "ensure", "env"],
     "doctor": ["entities"],
+    "question": ["list", "show", "answer", "create"],
 }
 
 

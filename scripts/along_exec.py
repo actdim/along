@@ -39,6 +39,7 @@ from alongkit.commands import (
     handle_patch_command,
     handle_permissions_command,
     handle_plan_command,
+    handle_question_command,
     handle_rules_command,
     handle_run_command,
     handle_scratch_command,
@@ -101,7 +102,7 @@ HELP_FLAGS = ("-h", "--help")
 
 _BOARD_COMMANDS = frozenset({
     "issue", "milestone", "milestones", "start", "begin", "session", "plan", "decision",
-    "scratch", "worktree", "wrap", "commit", "brief", "orchestrate", "team", "daemon", "serve",
+    "scratch", "worktree", "wrap", "commit", "brief", "orchestrate", "question", "team", "daemon", "serve",
 })
 
 
@@ -174,6 +175,7 @@ Entity Management Commands:
   lint           Commit-time checks on demand (alias of 'gates check')
   rules          Rule packs management (attach, status, diff, restore)
   brief          Generate deterministic role-based brief (along brief <slug> --role <role>)
+  question       Agent questions for the operator (list|show|answer|create)
   orchestrate    Execute cross-runtime multi-agent loop or stages pipeline (along orchestrate [<slug>|pipeline <cfg>])
   team           Along team multi-agent orchestration (along team orchestrate <slug> [options])
   daemon         VPS runner host daemon and Telegram ingress dispatcher
@@ -359,6 +361,7 @@ def main():
         "run": handle_run_command,
         "brief": handle_brief_command,
         "orchestrate": handle_orchestrate_command,
+        "question": handle_question_command,
         "team": handle_team_command,
         "daemon": handle_daemon_command,
         "serve": handle_serve_command,

@@ -15,14 +15,48 @@ if __name__ == "__main__":
 
 import argparse
 import json
+import re
 import sys
 from typing import Any, Dict, List, Optional
+import uuid
 
-import re
-
-from .. import orchestration_profiles, orchestrator, repo, session
+from .. import handoff, orchestration_profiles, orchestrator, repo, session
 
 _RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+MAX_INTERACTIVE_ROUNDS = 10
+
+
+def _stdio_is_tty() -> bool:
+    """Return True when both stdin and stderr are attached to a terminal."""
+    try:
+        return bool(sys.stdin.isatty() and sys.stderr.isatty())
+    except (AttributeError, ValueError):
+        return False
+
+
+def _prompt_open_questions(repo_root: str, slug: str) -> int:
+    """Prompt the operator on stderr for each open question and persist answers."""
+    answered = 0
+    for q in handoff.list_questions(repo_root, slug, status="open"):
+        options = q.get("options") or []
+        rec = q.get("recommended")
+        sys.stderr.write(f"\n[Question {q['id']}] {q['question']}\n")
+        for idx, opt in enumerate(options, 1):
+            marker = " (recommended)" if rec is not None and opt == rec else ""
+            sys.stderr.write(f"  {idx}) {opt}{marker}\n")
+        sys.stderr.write("Answer (option number or text; empty line stops): ")
+        sys.stderr.flush()
+        line = sys.stdin.readline()
+        if line == "" or line.strip() == "":
+            break
+        raw = line.strip()
+        if raw.isdigit() and 1 <= int(raw) <= len(options):
+            answer = options[int(raw) - 1]
+        else:
+            answer = raw
+        handoff.answer_question(repo_root, slug, q["id"], answer, answered_by="operator-cli")
+        answered += 1
+    return answered
 
 
 def _handle_orchestrate_pipeline_command(repo_root: str, args: List[str]) -> int:
@@ -181,6 +215,8 @@ def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:
     parser.add_argument("--events-file", type=str, default=None, help="Append structured JSONL progress events to path")
     parser.add_argument("--resume", action="store_true", help="Resume a paused needs-input issue orchestration from saved blackboard state")
     parser.add_argument("--run-id", type=str, default=None, help="Use this run id instead of minting one (set by the daemon)")
+    parser.add_argument("--auto-approve-plan", action="store_true", help="Approve the architect's plan for this run and continue to implementation")
+    parser.add_argument("--no-interactive", action="store_true", help="Never prompt; halt with needs-input as before")
     parser.add_argument("--json", action="store_true", help="Output execution results as JSON")
 
     if args and args[0] in ("-h", "--help", "help"):
@@ -219,6 +255,9 @@ def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:
     if not parsed.json:
         print(f"-> [Orchestrator] Dispatching multi-agent loop for issue '{target_slug}'...")
 
+    run_id = parsed.run_id or f"orch-{uuid.uuid4().hex[:12]}"
+    interactive = _stdio_is_tty() and not (parsed.no_interactive or parsed.json or parsed.dry_run)
+
     try:
         result = orchestrator.run_orchestration(
             repo_root=repo_root,
@@ -233,9 +272,45 @@ def handle_orchestrate_command(repo_root: str, args: List[str]) -> int:
             profile=parsed.profile,
             events_file=parsed.events_file,
             resume=parsed.resume,
-            run_id=parsed.run_id,
+            run_id=run_id,
+            auto_approve_plan=parsed.auto_approve_plan,
             transport=parsed.transport,
         )
+        rounds = 0
+        while result.get("status") == "needs-input" and interactive and rounds < MAX_INTERACTIVE_ROUNDS:
+            if not handoff.has_open_questions(repo_root, target_slug):
+                reason = result.get("reason") or "waiting for the user"
+                print(
+                    f"-> [Orchestrator] Paused: {reason}. Approve with 'along plan approve {target_slug}' "
+                    f"or rerun with --auto-approve-plan, then 'along orchestrate {target_slug} --resume'.",
+                    file=sys.stderr,
+                )
+                break
+            answered = _prompt_open_questions(repo_root, target_slug)
+            if answered == 0:
+                break
+            print(
+                f"-> [Orchestrator] Resuming '{target_slug}' with {answered} answer(s)...",
+                file=sys.stderr,
+            )
+            result = orchestrator.run_orchestration(
+                repo_root=repo_root,
+                slug=target_slug,
+                overrides=overrides,
+                max_retries=parsed.max_retries,
+                timeout=parsed.timeout,
+                dry_run=parsed.dry_run,
+                force=parsed.force,
+                skip_scout=parsed.skip_scout,
+                skip_architect=parsed.skip_architect,
+                profile=parsed.profile,
+                events_file=parsed.events_file,
+                resume=True,
+                run_id=run_id,
+                auto_approve_plan=parsed.auto_approve_plan,
+                transport=parsed.transport,
+            )
+            rounds += 1
     except (FileNotFoundError, ValueError, OSError) as exc:
         if parsed.json:
             print(json.dumps({"status": "failed", "slug": target_slug, "reason": str(exc)}, indent=2))

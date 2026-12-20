@@ -597,6 +597,23 @@ Multi-vendor runtimes require compact, deterministic context payloads to execute
         payload = handoff.generate_brief(self.repo, self.slug, role="implementer")
         self.assertIn("Real defect", payload)
 
+    def test_brief_contains_question_contract_for_every_role(self):
+        for role in handoff.SUPPORTED_BRIEF_ROLES:
+            with self.subTest(role=role):
+                payload = handoff.generate_brief(self.repo, self.slug, role=role)
+                self.assertIn("## Asking the Operator", payload)
+                self.assertIn(f"along question create {self.slug}", payload)
+                self.assertLess(
+                    payload.index("## Asking the Operator"),
+                    payload.index("## Current Step"),
+                )
+
+    def test_question_contract_survives_truncation(self):
+        handoff.write_handoff_note(self.repo, self.slug, done="x" * 3000, remaining="y" * 1000)
+        payload = handoff.generate_brief(self.repo, self.slug, role="implementer", max_bytes=2048)
+        self.assertIn("Brief payload truncated to stay within context budget", payload)
+        self.assertIn(f"along question create {self.slug}", payload)
+
 
 class TestReviewVerdictsFailClosed(unittest.TestCase):
     """A review that does not validly say `pass` is not a pass. [bug--orchestrator-review-fail-open]"""

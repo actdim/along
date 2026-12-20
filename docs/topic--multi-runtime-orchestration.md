@@ -159,7 +159,8 @@ Named orchestration profiles resolve in cascade order: CLI overrides -> Issue fr
 The execution lifecycle coordinates across isolated subprocesses:
 
 1. **Phase 1: Scout (Research)**: Generates `research.md` containing symbols, dependencies, and blast radius.
-2. **Phase 2: Architect (Living Plan)**: Creates `plan.md` with numbered steps (`Step 1`, `Step 2`). Requires human or automated plan approval before mutating code.
+2. **Phase 2: Architect (Living Plan)**: Creates `plan.md` with numbered steps (`Step 1`, `Step 2`). Requires human or automated plan approval before mutating code. Pass `--auto-approve-plan` (or set `ALONG_ARCHITECT_SELF_APPROVAL=1`) to approve the architect's plan for that run and advance straight to implementation; waiting issue plans still require `along plan approve`.
+   - **Questions**: Every role brief includes an `## Asking the Operator` contract telling the agent to create a question file via `along question create` (or write `.along/.session/<slug>/questions/q-<N>.md` directly) and pause. Any open question pauses the run with status `needs-input`; operators answer via `along question answer <slug> <qid> --answer "<text>"`, inline in an interactive terminal during `along orchestrate` (up to 10 rounds, recorded as `operator-cli`), or from Telegram in daemon runs (planned under `feat--agent-execution-gate-telegram`).
 3. **Phase 3 & 4: Step Implementation & Review Loop**:
    - `Implementer` executes Step N, updates code, and records touched files.
    - `Reviewer` audits git diff, executes automated tests, and issues a verdict (`PASS` / `FAIL`).

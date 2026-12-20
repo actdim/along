@@ -160,6 +160,7 @@ class CrossRuntimeOrchestrator:
         events_file: Optional[str] = None,
         resume: bool = False,
         run_id: Optional[str] = None,
+        auto_approve_plan: bool = False,
         transport: Optional[str] = None,
     ) -> None:
         self.repo_root = os.path.abspath(repo_root) if repo_root else (repo.find_repo_root() or os.getcwd())
@@ -183,6 +184,7 @@ class CrossRuntimeOrchestrator:
         self.execution_log: List[Dict[str, Any]] = []
         self.events_file: Optional[str] = os.path.abspath(events_file) if events_file else None
         self.resume: bool = bool(resume)
+        self.auto_approve_plan: bool = bool(auto_approve_plan)
         self.transport: Optional[str] = str(transport).strip().lower() if transport else None
         self._role_transport_fallback: Dict[str, str] = {}
         self.events: List[Dict[str, Any]] = []
@@ -489,7 +491,8 @@ class CrossRuntimeOrchestrator:
                         session.save_state(self.repo_root, self.slug, st)
 
         # Architect self-approval requires operator opt-in [bug--autonomous-gate-residual-holes] REQ-7
-        self_approve = os.environ.get("ALONG_ARCHITECT_SELF_APPROVAL", "").strip().lower() in ("1", "true", "yes")
+        env_ok = os.environ.get("ALONG_ARCHITECT_SELF_APPROVAL", "").strip().lower() in ("1", "true", "yes")
+        self_approve = self.auto_approve_plan or env_ok
         if not self_approve:
             session.set_plan_status(self.repo_root, self.slug, "needs-approval")
             session.update_state(self.repo_root, self.slug, status="needs-input")
@@ -505,9 +508,17 @@ class CrossRuntimeOrchestrator:
             st = session.load_state(self.repo_root, self.slug)
             if st:
                 st["approved_by"] = "architect"
+                if self.auto_approve_plan:
+                    st["approved_by"] = "operator (--auto-approve-plan)"
                 st["plan_approved"] = True
                 st["phase"] = "execution"
                 session.save_state(self.repo_root, self.slug, st)
+        if self.auto_approve_plan:
+            session.append_trace(
+                self.repo_root,
+                self.slug,
+                "plan approved by the operator through --auto-approve-plan",
+            )
 
         return {"phase": "architect", "status": "done", "outcome": "done"}
 
@@ -2399,6 +2410,7 @@ def run_orchestration(
     events_file: Optional[str] = None,
     resume: bool = False,
     run_id: Optional[str] = None,
+    auto_approve_plan: bool = False,
     transport: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Convenience function to configure and execute orchestration."""
@@ -2416,6 +2428,7 @@ def run_orchestration(
         events_file=events_file,
         resume=resume,
         run_id=run_id,
+        auto_approve_plan=auto_approve_plan,
         transport=transport,
     )
     return orch.orchestrate(skip_scout=skip_scout, skip_architect=skip_architect)
