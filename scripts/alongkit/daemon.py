@@ -24,6 +24,7 @@ if __name__ == "__main__":
     )
 
 from dataclasses import dataclass, field
+import hashlib
 import json
 import os
 import random
@@ -41,8 +42,10 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-from . import auth, entities, handoff, orchestration_profiles, orchestrator, proc, repo, service_config, session, textio, worktree
+from . import auth, entities, gateway_actions, handoff, orchestration_profiles, orchestrator, proc, repo, service_config, session, textio, worktree
+from .hooks import escalation
 from .proc import is_pid_alive
+from .version import CURRENT_PROTOCOL_VERSION
 from .telegram import (
     API_BASE,
     OperationalChatGateway,
@@ -84,6 +87,8 @@ TERMINAL_RUN_STATUSES: frozenset[str] = frozenset({
 })
 _SAFE_RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SAFE_SLUG_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
+_SEED_ISSUE_PATH_RE = re.compile(r"^\.along/ISSUES/[a-z]+--[a-z0-9-]+\.md$")
+_QUESTION_ID_RE = re.compile(r"^q-\d+$")
 
 
 class RunConflictError(ValueError):
@@ -154,6 +159,20 @@ def get_run_checkpoint_path(repo_root: str, run_id: str) -> str:
 def get_run_agent_path(repo_root: str, run_id: str) -> str:
     """Return `.along/.daemon/runs/<run_id>.agent.json` (agent pid sidecar written by the runner)."""
     return os.path.join(get_runs_dir(repo_root), f"{_validate_run_id(run_id)}.agent.json")
+
+
+def get_run_escalation_dir(repo_root: str, run_id: str) -> str:
+    """Return `.along/.daemon/escalations/<run_id>` directory for file-based escalations."""
+    return os.path.join(get_daemon_dir(repo_root), "escalations", _validate_run_id(run_id))
+
+
+def _format_decision_by(dec: Mapping[str, Any]) -> str:
+    """Format the operator identity from an escalation decision record."""
+    uname = str(dec.get("username") or "").strip().lstrip("@")
+    if uname:
+        return f"@{uname}"
+    uid = str(dec.get("user_id") or "").strip()
+    return f"user {uid}" if uid else "operator"
 
 
 def kill_agent_from_sidecar(repo_root: str, run_id: str) -> bool:
@@ -985,6 +1004,7 @@ class _WorkerHandle:
     cancel_requested: bool = False
     events_path: Optional[str] = None
     fold: Dict[str, Any] = field(default_factory=_new_fold)
+    interaction_fp: str = ""
 
 
 class RunnerDaemon:
@@ -1273,6 +1293,8 @@ class RunnerDaemon:
         chat_id: Optional[Union[int, str]] = None,
         requested_by: Optional[str] = None,
         dispatch_now: bool = True,
+        auto_approve_plan: bool = False,
+        seed_issue: Optional[Mapping[str, str]] = None,
     ) -> Dict[str, Any]:
         """Validate, persist to `.along/.daemon/runs/<run_id>.json`, and wake worker pool."""
         clean_kind = str(kind or "").strip().lower()
@@ -1363,6 +1385,9 @@ class RunnerDaemon:
                 "overrides": clean_overrides,
                 "from_stage": str(from_stage).strip() if from_stage else None,
                 "resume": False,
+                "auto_approve_plan": bool(auto_approve_plan),
+                "seed_issue": dict(seed_issue) if seed_issue else None,
+                "escalations": [],
                 "status": "queued",
                 "dry_run": effective_dry_run,
                 "worktree": effective_wt,
@@ -1500,6 +1525,8 @@ class RunnerDaemon:
                 cmd.extend(["--events-file", events_file])
             if rec.get("resume"):
                 cmd.append("--resume")
+            if rec.get("auto_approve_plan"):
+                cmd.append("--auto-approve-plan")
             if rec.get("dry_run"):
                 cmd.append("--dry-run")
             rt = overrides.get("runtime")
@@ -1616,6 +1643,31 @@ class RunnerDaemon:
                         rec["worktree_path"] = wt_info.path
                         rec["worktree_branch"] = wt_info.branch
 
+                    seed = rec.get("seed_issue")
+                    if seed is not None:
+                        seed_path = seed.get("path") if isinstance(seed, Mapping) else None
+                        seed_content = seed.get("content") if isinstance(seed, Mapping) else None
+                        if (
+                            not isinstance(seed_path, str)
+                            or not isinstance(seed_content, str)
+                            or not _SEED_ISSUE_PATH_RE.match(seed_path)
+                        ):
+                            rec["status"] = "failed"
+                            rec["finished_at"] = _utc_now_iso()
+                            rec["reason"] = "Invalid seed issue path"
+                            save_run_record(self.repo_root, rec)
+                            self.log(f"Failed starting run '{rid}': Invalid seed issue path", level="ERROR")
+                            if rec.get("chat_id"):
+                                self._send_telegram(rec["chat_id"], f"Run '{rid}' failed to start: Invalid seed issue path")
+                            continue
+                        target_issue_path = os.path.join(exec_cwd, *seed_path.split("/"))
+                        if not os.path.exists(target_issue_path):
+                            os.makedirs(os.path.dirname(target_issue_path), exist_ok=True)
+                            textio.write_text(target_issue_path, seed_content, newline="\n", atomic=True)
+
+                    esc_dir = get_run_escalation_dir(self.repo_root, rid)
+                    os.makedirs(esc_dir, exist_ok=True)
+
                     cmd = self._build_worker_command(rec)
                     popen_obj = self._spawn_worker_subprocess(
                         cmd,
@@ -1624,6 +1676,7 @@ class RunnerDaemon:
                         extra_env={
                             "ALONG_DAEMON_RUN_ID": rid,
                             "ALONG_DAEMON_RUNS_DIR": get_runs_dir(self.repo_root),
+                            "ALONG_ESCALATION_DIR": esc_dir,
                         },
                     )
                 except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
@@ -1769,17 +1822,121 @@ class RunnerDaemon:
                 self._sync_daemon_summary_state()
         return finished
 
+    def _run_context_root(self, rec: Mapping[str, Any]) -> str:
+        """Return the active working root for a run (worktree when present, else repo root)."""
+        wt_path = rec.get("worktree_path")
+        if wt_path and os.path.isdir(str(wt_path)):
+            return str(wt_path)
+        return self.repo_root
+
+    def _collect_interactions(self, rec: Mapping[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
+        """Collect pending tool escalations and open question files for a run."""
+        rid = str(rec.get("run_id") or "")
+        pending_esc: List[Dict[str, Any]] = []
+        if rid:
+            try:
+                esc_dir = get_run_escalation_dir(self.repo_root, rid)
+                for item in escalation.list_escalations(esc_dir):
+                    if item.get("state") == "pending" and item.get("kind") == "tool":
+                        pending_esc.append(item)
+            except ValueError:
+                pass
+        open_qs: List[Dict[str, Any]] = []
+        if rec.get("status") == "needs-input" and rec.get("slug"):
+            ctx_root = self._run_context_root(rec)
+            for q in handoff.list_questions(ctx_root, str(rec["slug"]), status="open"):
+                open_qs.append({
+                    "id": q.get("id"),
+                    "question": q.get("question"),
+                    "options": list(q.get("options") or []),
+                    "recommended": q.get("recommended"),
+                })
+        return {"escalations": pending_esc, "questions": open_qs}
+
+    def _sync_escalation_history(self, rec: Dict[str, Any]) -> bool:
+        """Append resolved escalation records from disk into `rec['escalations']`."""
+        rid = str(rec.get("run_id") or "")
+        if not rid:
+            return False
+        try:
+            esc_dir = get_run_escalation_dir(self.repo_root, rid)
+            items = escalation.list_escalations(esc_dir)
+        except ValueError:
+            return False
+        history = rec.get("escalations")
+        if not isinstance(history, list):
+            history = []
+            rec["escalations"] = history
+        seen = {
+            str(entry.get("req_id") or "")
+            for entry in history
+            if isinstance(entry, Mapping) and entry.get("req_id")
+        }
+        changed = False
+        for item in items:
+            state = str(item.get("state") or "")
+            if state == "pending":
+                continue
+            req_id = str(item.get("req_id") or "")
+            if not req_id or req_id in seen:
+                continue
+            dec = item.get("decision_record") if isinstance(item.get("decision_record"), Mapping) else {}
+            outcome = "timeout" if state == "expired" else state
+            by = _format_decision_by(dec) if dec else "system"
+            at = dec.get("decided_at") if dec else item.get("expires_at")
+            history.append({
+                "req_id": req_id,
+                "op_type": str(item.get("op_type") or ""),
+                "tool_name": str(item.get("tool_name") or ""),
+                "outcome": outcome,
+                "by": by,
+                "at": at,
+            })
+            seen.add(req_id)
+            changed = True
+        return changed
+
+    def _send_card(
+        self,
+        rec: Dict[str, Any],
+        *,
+        events: Optional[Sequence[Mapping[str, Any]]] = None,
+        force: bool = False,
+    ) -> None:
+        """Send or update a run's Live Status Card with current interactions and keyboard."""
+        if self.chat_gateway is None or not rec.get("chat_id"):
+            return
+        interactions = self._collect_interactions(rec)
+        changed = self._sync_escalation_history(rec)
+        markup = gateway_actions.build_interaction_keyboard(str(rec.get("run_id") or ""), interactions)
+        before_mid = rec.get("telegram_message_id")
+        self.chat_gateway.send_or_update_run_card(
+            rec,
+            events=events,
+            force=force or changed,
+            reply_markup=markup,
+            interactions=interactions,
+        )
+        if rec.get("telegram_message_id") != before_mid or changed:
+            save_run_record(self.repo_root, rec)
+
     def _poll_worker_events_locked(self, rid: str, handle: _WorkerHandle) -> None:
         """Read newly appended `.events.jsonl` lines for a running worker and update record/cards.
 
         Incremental: reads from the cached byte offset and folds only the new events into the
-        handle's summary; the run record is loaded only when something new arrived.
+        handle's summary; interaction state is checked on every tick so escalations surface fast.
         """
-        if handle.events_path is None:
-            first = load_run_record(self.repo_root, rid)
-            if not first:
-                return
-            handle.events_path = str(first.get("events_file") or "")
+        cur_rec = load_run_record(self.repo_root, rid)
+        if cur_rec is not None and handle.events_path is None:
+            handle.events_path = str(cur_rec.get("events_file") or "")
+        if cur_rec is not None and cur_rec.get("chat_id"):
+            interactions = self._collect_interactions(cur_rec)
+            fp = hashlib.sha256(
+                json.dumps(interactions, sort_keys=True, default=str).encode("utf-8")
+            ).hexdigest()
+            if fp != handle.interaction_fp:
+                handle.interaction_fp = fp
+                self._send_card(cur_rec, force=True)
         if not handle.events_path:
             return
         new_events, new_offset = read_run_events(handle.events_path, handle.events_offset)
@@ -1801,10 +1958,7 @@ class RunnerDaemon:
     def _on_run_started_notification(self, rec: Dict[str, Any]) -> None:
         """Send initial Live Status Card for a started run."""
         if self.chat_gateway is not None:
-            before_mid = rec.get("telegram_message_id")
-            self.chat_gateway.send_or_update_run_card(rec, force=True)
-            if rec.get("telegram_message_id") != before_mid:
-                save_run_record(self.repo_root, rec)
+            self._send_card(rec, force=True)
             return
         target = rec.get("target") or rec.get("slug") or rec.get("run_id")
         self._send_telegram(rec["chat_id"], f"Starting execution for '{target}' (run: {rec['run_id']})...")
@@ -1814,18 +1968,12 @@ class RunnerDaemon:
         if self.chat_gateway is None:
             return
         force = any(ev.get("event") in ("needs_input", "run_finished") for ev in new_events)
-        before_mid = rec.get("telegram_message_id")
-        self.chat_gateway.send_or_update_run_card(rec, events=new_events, force=force)
-        if rec.get("telegram_message_id") != before_mid:
-            save_run_record(self.repo_root, rec)
+        self._send_card(rec, events=new_events, force=force)
 
     def _on_run_finished_notification(self, rec: Dict[str, Any]) -> None:
         """Flush terminal Live Status Card immediately on completion, pause, or failure."""
         if self.chat_gateway is not None:
-            before_mid = rec.get("telegram_message_id")
-            self.chat_gateway.send_or_update_run_card(rec, force=True)
-            if rec.get("telegram_message_id") != before_mid:
-                save_run_record(self.repo_root, rec)
+            self._send_card(rec, force=True)
             return
         target = rec.get("target") or rec.get("slug") or rec.get("run_id")
         st = rec.get("status")
@@ -1975,7 +2123,7 @@ class RunnerDaemon:
                 raise RunConflictError(conflict)
 
             if answer and slug:
-                target_root = rec.get("worktree_path") if (rec.get("worktree_path") and os.path.isdir(str(rec.get("worktree_path")))) else self.repo_root
+                target_root = self._run_context_root(rec)
                 for q in handoff.list_questions(target_root, str(slug), status="open"):
                     handoff.answer_question(target_root, str(slug), str(q["id"]), str(answer), answered_by="operator")
 
@@ -2066,13 +2214,112 @@ class RunnerDaemon:
             with self._queue_lock:
                 self._sync_daemon_summary_state()
 
-    def handle_task_command(self, chat_id: Union[int, str], slug: Optional[str]) -> None:
-        """Handle /task or /run command to dispatch execution."""
-        if not slug:
+    def handle_task_command(
+        self,
+        chat_id: Union[int, str],
+        slug: Optional[str],
+        *,
+        user_id: Any = None,
+        username: Optional[str] = None,
+        is_run: bool = False,
+    ) -> None:
+        """Handle /task or /run command to dispatch execution or create a Telegram issue."""
+        if not slug or not str(slug).strip():
             self._send_telegram(chat_id, "Error: Missing issue slug. Usage: /task <slug> or /run <slug>")
             return
 
-        clean_slug = slug.strip()
+        actor_id = str(user_id if user_id is not None else chat_id)
+        raw_arg = str(slug).strip()
+        auto_approve_plan = False
+
+        if is_run:
+            tokens = raw_arg.split()
+            filtered: List[str] = []
+            for tok in tokens:
+                if tok == "--auto-approve-plan":
+                    auto_approve_plan = True
+                else:
+                    filtered.append(tok)
+            if len(filtered) != 1:
+                self._send_telegram(chat_id, "Error: Usage: /run <slug> [--auto-approve-plan]")
+                return
+            clean_slug = filtered[0].strip()
+        elif self._legacy_inline_mode:
+            try:
+                req = gateway_actions.parse_task_args(raw_arg)
+            except ValueError as exc:
+                self._send_telegram(chat_id, str(exc))
+                return
+            if req.title is not None:
+                self._send_telegram(chat_id, "Creating issues from Telegram needs the worker pool.")
+                return
+            clean_slug = str(req.slug or "").strip()
+            auto_approve_plan = req.auto_approve_plan
+        else:
+            try:
+                req = gateway_actions.parse_task_args(raw_arg)
+            except ValueError as exc:
+                self._send_telegram(chat_id, str(exc))
+                return
+            auto_approve_plan = req.auto_approve_plan
+            if req.title is not None:
+                today = entities.today_iso()
+                active_slugs = {
+                    str(r.get("slug"))
+                    for r in self.list_runs()
+                    if r.get("status") in ACTIVE_RUN_STATUSES and r.get("slug")
+                }
+
+                def _exists(cand: str) -> bool:
+                    return cand in active_slugs or entities.find_issue_by_slug(self.repo_root, cand) is not None
+
+                new_slug = gateway_actions.derive_remote_slug(
+                    req.title,
+                    exists=_exists,
+                    today=today,
+                    token=uuid.uuid4().hex[:4],
+                )
+                milestone = entities.resolve_in_progress_milestone(self.repo_root)
+                rel_path, content = gateway_actions.render_remote_issue(
+                    title=req.title,
+                    slug=new_slug,
+                    itype=req.itype,
+                    priority=req.priority,
+                    requested_by=actor_id,
+                    today=today,
+                    milestone=milestone,
+                    protocol_version=CURRENT_PROTOCOL_VERSION,
+                )
+                try:
+                    rec = self.enqueue_run(
+                        kind="issue",
+                        slug=new_slug,
+                        chat_id=chat_id,
+                        requested_by=actor_id,
+                        auto_approve_plan=auto_approve_plan,
+                        seed_issue={"path": rel_path, "content": content},
+                        dispatch_now=True,
+                    )
+                    reply = f"Created {req.itype}--{new_slug} and queued run {rec['run_id']}."
+                    if rec.get("worktree"):
+                        reply += f" The issue file lives on branch along/{new_slug}."
+                    self._send_telegram(chat_id, reply)
+                except (RunConflictError, ValueError) as exc:
+                    self.log(f"Rejected remote task creation for '{new_slug}': {exc}", level="WARNING")
+                    self._send_telegram(chat_id, str(exc))
+                return
+
+            clean_slug = str(req.slug or "").strip()
+            if not _SAFE_SLUG_RE.match(clean_slug):
+                self._send_telegram(chat_id, f"Error: Invalid slug '{clean_slug}'. Use only alphanumeric characters, hyphens, and underscores.")
+                return
+            if entities.find_issue_by_slug(self.repo_root, clean_slug) is None:
+                self._send_telegram(
+                    chat_id,
+                    f"No issue '{clean_slug}'. To create one, quote the title: /task \"<title>\"",
+                )
+                return
+
         # Security sanitization on slug: only standard alphanumeric, hyphens, underscores
         if not _SAFE_SLUG_RE.match(clean_slug):
             self._send_telegram(chat_id, f"Error: Invalid slug '{clean_slug}'. Use only alphanumeric characters, hyphens, and underscores.")
@@ -2084,7 +2331,8 @@ class RunnerDaemon:
                     kind="issue",
                     slug=clean_slug,
                     chat_id=chat_id,
-                    requested_by=str(chat_id),
+                    requested_by=actor_id,
+                    auto_approve_plan=auto_approve_plan,
                     dispatch_now=True,
                 )
                 if rec.get("status") == "queued":
@@ -2209,6 +2457,230 @@ class RunnerDaemon:
         except (RunNotFoundError, RunConflictError, ValueError) as exc:
             self._send_telegram(chat_id, str(exc))
 
+    def _answer_callback(self, cq_id: str, text: str, alert: bool) -> None:
+        """Acknowledge a Telegram callback query if the client supports it."""
+        if not cq_id or self.client is None:
+            return
+        fn = getattr(self.client, "answer_callback_query", None)
+        if not callable(fn):
+            return
+        try:
+            fn(cq_id, text=text, show_alert=alert)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.log(f"Failed answering callback query {cq_id}: {exc}", level="WARNING")
+
+    def _decide_escalation(
+        self,
+        req_id: str,
+        *,
+        approve: bool,
+        user_id: Any,
+        username: Optional[str],
+    ) -> Tuple[str, bool]:
+        """Resolve a pending escalation request exclusively via its decision file."""
+        target_rec: Optional[Dict[str, Any]] = None
+        target_dir = ""
+        for rec in self.list_runs(status="running"):
+            rid = str(rec.get("run_id") or "")
+            if not rid:
+                continue
+            try:
+                esc_dir = get_run_escalation_dir(self.repo_root, rid)
+            except ValueError:
+                continue
+            if os.path.isfile(os.path.join(esc_dir, f"{req_id}.request.json")):
+                target_rec = rec
+                target_dir = esc_dir
+                break
+
+        if target_rec is None:
+            return "Request not found or its run has finished.", True
+
+        for item in escalation.list_escalations(target_dir):
+            if str(item.get("req_id") or "") != req_id:
+                continue
+            state = str(item.get("state") or "")
+            if state in ("approved", "rejected"):
+                dec = item.get("decision_record") if isinstance(item.get("decision_record"), Mapping) else {}
+                return f"Decision already recorded by {_format_decision_by(dec)}.", True
+            if state == "expired":
+                return "Request expired; the action was denied.", True
+            if state == "withdrawn":
+                return "Request was withdrawn.", True
+            break
+
+        decision = "approve" if approve else "reject"
+        ok, record = escalation.write_escalation_decision(
+            target_dir,
+            req_id,
+            decision,
+            user_id=str(user_id),
+            username=username,
+        )
+        if not ok:
+            return f"Decision already recorded by {_format_decision_by(record)}.", True
+
+        by = _format_decision_by(record)
+        verdict = "approved" if approve else "rejected"
+        self.log(f"Escalation {req_id} {verdict} by {by} (run {target_rec['run_id']})")
+        self._send_card(target_rec, force=True)
+        return ("Approved." if approve else "Rejected.", False)
+
+    def _apply_question_answer(
+        self,
+        rec: Dict[str, Any],
+        qid: str,
+        answer: str,
+        *,
+        by: str,
+    ) -> str:
+        """Write an answer to a question file and resume the run once no open questions remain."""
+        run_id = str(rec.get("run_id") or "")
+        slug = str(rec.get("slug") or "")
+        ctx_root = self._run_context_root(rec)
+        handoff.answer_question(ctx_root, slug, qid, answer, answered_by=by)
+        remaining = handoff.list_questions(ctx_root, slug, status="open")
+        if remaining:
+            self._send_card(rec, force=True)
+            return f"Answer recorded; {len(remaining)} question(s) left."
+        try:
+            self.resume_run(run_id, dispatch_now=True)
+            return f"Answer recorded; run {run_id} resumed."
+        except (RunNotFoundError, RunConflictError, ValueError) as exc:
+            return f"Answer recorded; resume failed: {exc}"
+
+    def _answer_question_option(
+        self,
+        run_id: str,
+        qid: str,
+        index: int,
+        *,
+        user_id: Any,
+        username: Optional[str],
+    ) -> Tuple[str, bool]:
+        """Answer an open question from a Telegram inline option button callback."""
+        rec = load_run_record(self.repo_root, run_id)
+        if rec is None:
+            return "Run not found.", True
+        status = str(rec.get("status") or "")
+        if status != "needs-input":
+            return f"Run {run_id} is {status}; nothing to answer.", True
+        slug = str(rec.get("slug") or "")
+        if not slug:
+            return "Question not found.", True
+        ctx_root = self._run_context_root(rec)
+        try:
+            q = handoff.load_question(ctx_root, slug, qid)
+        except ValueError:
+            q = None
+        if q is None:
+            return "Question not found.", True
+        if q.get("status") == "answered":
+            return f"Already answered by {q.get('answered_by') or 'operator'}.", True
+        opts = q.get("options") if isinstance(q.get("options"), list) else []
+        if index < 1 or index > len(opts):
+            return "Unknown option.", True
+        clean_user = str(username).lstrip("@") if username else ""
+        label = f"telegram:@{clean_user}" if clean_user else f"telegram:{user_id}"
+        return self._apply_question_answer(rec, qid, str(opts[index - 1]), by=label), False
+
+    def handle_callback_query(self, cq: Mapping[str, Any]) -> None:
+        """Handle an incoming Telegram `callback_query` with strict sender authorization."""
+        cq_id = str(cq.get("id") or "")
+        sender = cq.get("from") if isinstance(cq.get("from"), Mapping) else {}
+        user_id = sender.get("id")
+        username = sender.get("username")
+        msg = cq.get("message") if isinstance(cq.get("message"), Mapping) else {}
+        chat = msg.get("chat") if isinstance(msg.get("chat"), Mapping) else {}
+        chat_id = chat.get("id")
+        data = str(cq.get("data") or "")
+
+        if not is_sender_authorized(self.allowed_chats, chat_id, user_id, operators=self.operators):
+            self.log(
+                f"Unauthorized callback rejected from chat_id={chat_id}, user_id={user_id}",
+                level="WARNING",
+            )
+            self._answer_callback(cq_id, "Access denied: unauthorized sender ID.", True)
+            return
+
+        decoded = gateway_actions.decode_callback(data)
+        if decoded is None:
+            self._answer_callback(cq_id, "Unknown or expired button.", True)
+            return
+
+        action, parts = decoded
+        if action == gateway_actions.ACTION_ESC_APPROVE:
+            text, alert = self._decide_escalation(parts[0], approve=True, user_id=user_id, username=username)
+        elif action == gateway_actions.ACTION_ESC_REJECT:
+            text, alert = self._decide_escalation(parts[0], approve=False, user_id=user_id, username=username)
+        else:
+            text, alert = self._answer_question_option(
+                parts[0],
+                parts[1],
+                int(parts[2]),
+                user_id=user_id,
+                username=username,
+            )
+        self._answer_callback(cq_id, text, alert)
+
+    def handle_answer_command(
+        self,
+        chat_id: Union[int, str],
+        user_id: Any,
+        username: Optional[str],
+        arg: Optional[str],
+    ) -> None:
+        """Handle `/answer <run_id> [<qid>] <text>` via Telegram."""
+        raw = str(arg or "").strip()
+        tokens = raw.split()
+        if len(tokens) < 2:
+            self._send_telegram(chat_id, "Usage: /answer <run_id> [<qid>] <text>")
+            return
+
+        run_id, rest = raw.split(None, 1)
+        rec = load_run_record(self.repo_root, run_id)
+        if rec is None:
+            self._send_telegram(chat_id, "Run not found.")
+            return
+        status = str(rec.get("status") or "")
+        if status != "needs-input":
+            self._send_telegram(chat_id, f"Run {run_id} is {status}; nothing to answer.")
+            return
+        slug = str(rec.get("slug") or "")
+        if not slug:
+            self._send_telegram(chat_id, f"No open question for run {run_id}.")
+            return
+        ctx_root = self._run_context_root(rec)
+
+        if len(tokens) >= 3 and _QUESTION_ID_RE.match(tokens[1]):
+            qid = tokens[1]
+            answer_text = rest.split(None, 1)[1].strip()
+            try:
+                q = handoff.load_question(ctx_root, slug, qid)
+            except ValueError:
+                q = None
+            if q is None:
+                self._send_telegram(chat_id, "Question not found.")
+                return
+            if q.get("status") == "answered":
+                self._send_telegram(chat_id, f"Already answered by {q.get('answered_by') or 'operator'}.")
+                return
+        else:
+            answer_text = rest.strip()
+            open_qs = handoff.list_questions(ctx_root, slug, status="open")
+            if not open_qs:
+                self._send_telegram(chat_id, f"No open question for run {run_id}.")
+                return
+            if len(open_qs) > 1:
+                ids = ", ".join(str(q.get("id")) for q in open_qs)
+                self._send_telegram(chat_id, f"Several open questions ({ids}): /answer {run_id} <qid> <text>")
+                return
+            qid = str(open_qs[0]["id"])
+
+        clean_user = str(username).lstrip("@") if username else ""
+        label = f"telegram:@{clean_user}" if clean_user else f"telegram:{user_id}"
+        self._send_telegram(chat_id, self._apply_question_answer(rec, qid, answer_text, by=label))
+
     def _teardown_worktree(self, chat_id: Union[int, str], slug: str, wt_info: Any) -> None:
         """Remove a clean worktree, keep its branch; keep a dirty worktree whole.
 
@@ -2289,6 +2761,11 @@ class RunnerDaemon:
 
     def process_update(self, update: Dict[str, Any]) -> None:
         """Process a single Telegram update with authorization filtering."""
+        cq = update.get("callback_query")
+        if isinstance(cq, dict):
+            self.handle_callback_query(cq)
+            return
+
         msg = update.get("message")
         if not isinstance(msg, dict):
             return
@@ -2297,6 +2774,7 @@ class RunnerDaemon:
         sender = msg.get("from", {})
         chat_id = chat.get("id")
         user_id = sender.get("id")
+        username = sender.get("username")
         text = msg.get("text", "")
 
         # Authorization filter
@@ -2336,8 +2814,12 @@ class RunnerDaemon:
             self._send_telegram(chat_id, reply_msg)
             return
 
-        if cmd in ("task", "run"):
-            self.handle_task_command(chat_id, arg)
+        if cmd == "task":
+            self.handle_task_command(chat_id, arg, user_id=user_id, username=username, is_run=False)
+        elif cmd == "run":
+            self.handle_task_command(chat_id, arg, user_id=user_id, username=username, is_run=True)
+        elif cmd == "answer":
+            self.handle_answer_command(chat_id, user_id, username, arg)
         elif cmd == "pipeline":
             self.handle_pipeline_command(chat_id, user_id, arg)
         elif cmd == "stop":
@@ -2351,10 +2833,12 @@ class RunnerDaemon:
                 "[Along Runner Daemon]\n"
                 "Available commands:\n"
                 "- /task <slug>     : Dispatch issue execution\n"
+                '- /task "<title>"  : Create an issue and run it (--type, --priority, --auto-approve-plan)\n'
                 "- /run <slug>      : Alias for /task\n"
                 "- /pipeline <name> : Dispatch stages YAML pipeline\n"
                 "- /stop [run_id]   : Cancel a queued or running execution\n"
                 "- /resume <run_id> : Resume a paused needs-input run\n"
+                "- /answer <run_id> [<qid>] <text> : Answer a paused run's question\n"
                 "- /status          : Check runner daemon health and active runs\n"
                 "- /help            : Show this message"
             )

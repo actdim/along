@@ -42,6 +42,8 @@ from .models import GateDecision, GateResult, HookEvent
 DEFAULT_ESCALATION_TIMEOUT: float = 120.0
 ESCALATION_POLL_INTERVAL: float = 0.25
 ESCALATION_RECORD_SCHEMA: int = 1
+ESCALATION_DECISIONS: Tuple[str, ...] = ("approve", "reject")
+_SAFE_REQ_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _RE_ESC_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 _ESC_REDACTOR = Redactor()
 
@@ -427,6 +429,134 @@ def withdraw_escalation(directory: str, req_id: str, reason: str = "cancelled") 
         "withdrawn_at": _utc_iso_after(0.0),
     })
     return path
+
+
+def _parse_esc_iso_utc(raw: Any) -> Optional[datetime]:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def write_escalation_decision(
+    directory: str,
+    req_id: str,
+    decision: str,
+    *,
+    user_id: str,
+    username: Optional[str] = None,
+    option_id: Optional[str] = None,
+) -> Tuple[bool, Dict[str, Any]]:
+    """Exclusively and atomically write `<req_id>.decision.json`.
+
+    Returns `(True, record)` if this call created the decision file, or
+    `(False, existing_record)` if another decision already won the race.
+    """
+    clean_req_id = str(req_id or "")
+    if not _SAFE_REQ_ID_RE.match(clean_req_id) or ".." in clean_req_id:
+        raise ValueError(f"Invalid req_id '{req_id}'")
+    clean_decision = str(decision or "")
+    if clean_decision not in ESCALATION_DECISIONS:
+        raise ValueError(f"Invalid decision '{decision}'; expected one of {ESCALATION_DECISIONS}")
+
+    os.makedirs(directory, exist_ok=True)
+    record: Dict[str, Any] = {
+        "schema": ESCALATION_RECORD_SCHEMA,
+        "req_id": clean_req_id,
+        "decision": clean_decision,
+        "option_id": option_id,
+        "user_id": str(user_id),
+        "username": username,
+        "decided_at": _utc_iso_after(0.0),
+    }
+    final_path = os.path.join(directory, f"{clean_req_id}.decision.json")
+    tmp_path = os.path.join(directory, f"{clean_req_id}.decision.json.{os.getpid()}.tmp")
+    textio.write_text(tmp_path, json.dumps(record, indent=2, ensure_ascii=True) + "\n", newline="\n")
+    try:
+        os.link(tmp_path, final_path)
+        return True, record
+    except FileExistsError:
+        existing: Dict[str, Any] = {}
+        try:
+            data = json.loads(textio.read_text(final_path, strict=False))
+            if isinstance(data, dict):
+                existing = data
+        except (OSError, json.JSONDecodeError, ValueError):
+            existing = {}
+        return False, existing
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
+
+
+def list_escalations(directory: str, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+    """Return every `*.request.json` record in `directory` annotated with its current `state`."""
+    if not directory or not os.path.isdir(directory):
+        return []
+    ref_now = now if now is not None else datetime.now(timezone.utc)
+    if ref_now.tzinfo is None:
+        ref_now = ref_now.replace(tzinfo=timezone.utc)
+    ref_now = ref_now.astimezone(timezone.utc)
+
+    items: List[Dict[str, Any]] = []
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return []
+
+    suffix = ".request.json"
+    for fname in names:
+        if not fname.endswith(suffix):
+            continue
+        req_path = os.path.join(directory, fname)
+        try:
+            data = json.loads(textio.read_text(req_path, strict=False))
+        except (OSError, json.JSONDecodeError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+
+        base = fname[:-len(suffix)]
+        dec_path = os.path.join(directory, f"{base}.decision.json")
+        withdrawn_path = os.path.join(directory, f"{base}.withdrawn.json")
+        if os.path.isfile(dec_path):
+            dec_data: Optional[Dict[str, Any]] = None
+            try:
+                raw_dec = json.loads(textio.read_text(dec_path, strict=False))
+                if isinstance(raw_dec, dict):
+                    dec_data = raw_dec
+            except (OSError, json.JSONDecodeError, ValueError):
+                dec_data = None
+            if dec_data is not None:
+                verdict = str(dec_data.get("decision") or "").strip().lower()
+                data["state"] = "approved" if verdict in ("approve", "allow", "allow_once") else "rejected"
+                data["decision_record"] = dec_data
+                items.append(data)
+                continue
+
+        if os.path.isfile(withdrawn_path):
+            data["state"] = "withdrawn"
+            items.append(data)
+            continue
+
+        exp_dt = _parse_esc_iso_utc(data.get("expires_at"))
+        if exp_dt is not None and exp_dt < ref_now:
+            data["state"] = "expired"
+        else:
+            data["state"] = "pending"
+        items.append(data)
+
+    return items
 
 
 class FileEscalationHandler:

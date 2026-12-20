@@ -3,10 +3,10 @@ protocol: along
 protocol_version: "4.0.1"
 slug: agent-execution-gate-telegram
 type: feat
-status: open
+status: in-progress
 priority: high
 created: 2026-09-23
-updated: 2026-12-07
+updated: 2026-12-21
 agent: antigravity
 tags: [telegram, live-card, execution-gate, permission-hook, fail-safe, human-in-the-loop, task-dispatch, multi-room, mini-app, semi-autonomous]
 milestone: v5.0.0-agent-run-protocol-and-observability
@@ -151,19 +151,19 @@ plan approval from Telegram and the extra dispatch flags are proposed as a follo
 `feat--telegram-gateway-extended` (not created yet); their acceptance criteria below stay open until then.
 
 ## Acceptance Criteria
-- [ ] Bidirectional task initiation supported via `/run <slug>` and `/task <title>`.
-- [ ] Tasks dispatched via Telegram strictly bind to or automatically create `.along/ISSUES/` records.
+- [x] Bidirectional task initiation supported via `/run <slug>` and `/task <title>`.
+- [x] Tasks dispatched via Telegram strictly bind to or automatically create `.along/ISSUES/` records.
 - [ ] Project-specific routing correctly maps Telegram group chats and forum topics to repository paths.
 - [ ] Ambiguous or unmapped chats require explicit project qualification before execution.
 - [ ] Native inline issue search (`@alongbot issue <query>`) and paginated `/issues` card functional.
 - [ ] Telegram Mini App integration connects to local dashboard for graphical issue browsing and dispatch.
-- [ ] Live Status Card updates in-place per run via `editMessageText` without chat spam.
-- [ ] Blocking permission hook halts tool execution until authorized inline callback is received.
+- [x] Live Status Card updates in-place per run via `editMessageText` without chat spam.
+- [x] Blocking permission hook halts tool execution until authorized inline callback is received.
 - [ ] Multi-operator race conditions resolved atomically with user attribution.
-- [ ] Configurable timeout aborts stalled runs safely.
+- [x] Configurable timeout aborts stalled runs safely.
 - [x] Inbound updates are received by a single daemon per bot token via long polling; an HTTP 409 Conflict from `getUpdates` is reported as "another consumer uses this bot token" instead of an endless backoff.
-- [ ] Outbound notifications and status cards are sent directly via Bot API calls, independent of the receiving daemon.
-- [ ] Clear operational boundary maintained: semi-autonomous orchestration in Telegram; deep interactive development directed to full IDE / Antigravity workspace.
+- [x] Outbound notifications and status cards are sent directly via Bot API calls, independent of the receiving daemon.
+- [x] Clear operational boundary maintained: semi-autonomous orchestration in Telegram; deep interactive development directed to full IDE / Antigravity workspace.
 
 ## Coordination with the Runtime Bridge (2026-12-09)
 

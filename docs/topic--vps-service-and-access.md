@@ -6,7 +6,7 @@ type: topic
 category: architecture
 status: active
 created: 2026-12-08
-updated: 2026-12-20
+updated: 2026-12-21
 tags: [architecture, daemon, dashboard, security, telegram, vps, windows, linux]
 ---
 
@@ -84,6 +84,19 @@ When `service_mode=True` (`along serve` / `along daemon --web`):
 - Issue runs acquire exclusive per-issue/branch locks (rejecting duplicate concurrent runs on the same issue with HTTP `409 Conflict` / Telegram notice); ad-hoc pipelines execute in unique ephemeral worktrees (`run-<run_id>`) cleaned up on completion when the tree is clean.
 - On restart, `RunnerDaemon` verifies stored `(pid, process_identity(pid))` records cleanly and marks dead orphaned runs `interrupted` without signaling recycled OS PIDs.
 - Telegram notifications emit secret-redacted Live Status Cards (`Redactor` + bot token masking) updated in place via `editMessageText`, deduplicated by hash, rate-limited to `>= 1.5s` (honoring HTTP `429 retry_after`), and flushed immediately on `needs-input` or terminal completion.
+
+### Telegram control (MVP)
+
+- **Commands** (authorized strictly by numeric operator `user_id`):
+  - `/run <slug> [--auto-approve-plan]`: Queue and run an existing issue.
+  - `/task "<title>" [--type feat|bug|debt|task] [--priority high|medium|low] [--auto-approve-plan]`: Create a non-stub issue (`source: telegram-remote`, `status: in-progress`) and queue a run. A single unquoted token (`/task <slug>`) runs an existing issue.
+  - `/answer <run_id> [<qid>] <text>`: Record a free-text answer in the open question file (never through process stdin) and resume the run once the last open question is answered.
+  - `/resume <run_id> [from_stage]`, `/stop [run_id]`, `/status`: Existing lifecycle controls.
+- **Escalation buttons**: The daemon injects `ALONG_ESCALATION_DIR` (`.along/.daemon/escalations/<run_id>/`) into every worker and renders Approve / Reject inline buttons on the Live Status Card for pending `kind: "tool"` escalation requests. Decisions are written exclusively and atomically by the daemon (`write_escalation_decision`); `ALONG_ESCALATION_TIMEOUT` defaults to `120` s and fails closed (denied) on timeout or expiry.
+- **Question buttons**: When a run pauses in `needs-input` with open question files, the card shows option buttons (up to 8 per question) and the `/answer` hint. Tapping an option or running `/answer` updates the question file via `handoff.answer_question` and resumes the run once no open questions remain.
+- **Worktrees and `/task`**: When worktree isolation is enabled, the daemon writes the seeded issue file into the run's worktree rather than the main checkout, so the issue file lives on branch `along/<slug>`.
+- **Plan approval**: Plan approval from Telegram is not supported in the MVP yet. Pass `--auto-approve-plan` on `/run` or `/task`, or approve on the host with `along plan approve <slug>` (or `along -C <worktree> plan approve <slug>` for worktree runs).
+- **Operational boundary**: Telegram is strictly for semi-autonomous operational control (task dispatch, status cards, approval buttons, question answers). Deep interactive coding, refactoring, and debugging stay in the IDE workspace.
 
 ---
 

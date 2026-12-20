@@ -15,6 +15,7 @@ if __name__ == "__main__":
     )
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -31,6 +32,7 @@ from .telemetry.redactor import Redactor
 
 API_BASE: str = "https://api.telegram.org"
 MAX_MESSAGE_CHARS: int = 4000
+ALLOWED_UPDATES: Tuple[str, ...] = ("message", "callback_query")
 TOKEN_ENV_VARS: Tuple[str, ...] = ("TELEGRAM_BOT_TOKEN", "ALONG_TELEGRAM_BOT_TOKEN")
 CHAT_ENV_VARS: Tuple[str, ...] = ("TELEGRAM_CHAT_ID", "ALONG_TELEGRAM_CHAT_ID")
 
@@ -351,6 +353,63 @@ def edit_message_text(
         return False, f"Network error: {exc}"
 
 
+def answer_callback_query(
+    bot_token: str,
+    callback_query_id: str,
+    text: Optional[str] = None,
+    *,
+    show_alert: bool = False,
+    base_url: str = API_BASE,
+    timeout: float = 10.0,
+) -> Tuple[bool, str]:
+    """Acknowledge a Telegram callback query via `answerCallbackQuery`.
+
+    Never raises; returns `(success, detail)` with the bot token excluded from `detail`.
+    """
+    token = (bot_token or "").strip()
+    cqid = str(callback_query_id or "").strip()
+    if not token or not cqid:
+        return False, "Telegram credentials or callback_query_id missing."
+
+    url = f"{base_url.rstrip('/')}/bot{token}/answerCallbackQuery"
+    payload: Dict[str, Any] = {
+        "callback_query_id": cqid,
+        "show_alert": bool(show_alert),
+    }
+    if text:
+        payload["text"] = str(text)[:200]
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "Along/1.0",
+        },
+    )
+
+    def _safe_detail(msg: str) -> str:
+        return msg.replace(token, "[REDACTED_TOKEN]") if token and token in msg else msg
+
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status == 200:
+                raw = resp.read()
+                parsed = json.loads(raw.decode("utf-8")) if raw else {}
+                if isinstance(parsed, dict) and parsed.get("ok"):
+                    return True, "Callback query answered."
+                return False, "Telegram API returned ok: false"
+            return False, f"Telegram API returned status {resp.status}."
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            return False, "rate limited"
+        return False, f"HTTP {exc.code}"
+    except urllib.error.URLError as exc:
+        return False, _safe_detail(f"Network error: {exc.reason}")
+    except (OSError, ValueError, TypeError, TimeoutError) as exc:
+        return False, _safe_detail(f"Network error: {exc}")
+
+
 class TelegramClient:
     """Standard library HTTP client for Telegram Bot API."""
 
@@ -370,7 +429,7 @@ class TelegramClient:
         params: Dict[str, Any] = {
             "timeout": timeout,
             "limit": limit,
-            "allowed_updates": ["message"],
+            "allowed_updates": json.dumps(list(ALLOWED_UPDATES)),
         }
         if offset is not None:
             params["offset"] = offset
@@ -458,6 +517,23 @@ class TelegramClient:
             timeout=10.0,
         )
 
+    def answer_callback_query(
+        self,
+        callback_query_id: str,
+        text: Optional[str] = None,
+        show_alert: bool = False,
+    ) -> bool:
+        """Acknowledge a callback query and return whether the API call succeeded."""
+        ok, _detail = answer_callback_query(
+            self.bot_token,
+            callback_query_id,
+            text=text,
+            show_alert=show_alert,
+            base_url=self.raw_base_url,
+            timeout=10.0,
+        )
+        return ok
+
 
 # ---------------------------------------------------------------------------
 # Operational Chat Gateway & Live Status Cards
@@ -479,6 +555,21 @@ _STAGE_BADGES: Dict[str, str] = {
 }
 
 
+def _format_utc_clock(value: Any, *, with_seconds: bool = False) -> str:
+    """Format an ISO timestamp as `HH:MM` or `HH:MM:SS` in UTC, or empty string."""
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return ""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    dt_utc = dt.astimezone(timezone.utc)
+    return dt_utc.strftime("%H:%M:%S" if with_seconds else "%H:%M")
+
+
 class OperationalChatGateway:
     """Abstract chat gateway contract for live run cards and operator notifications."""
 
@@ -489,6 +580,7 @@ class OperationalChatGateway:
         *,
         force: bool = False,
         reply_markup: Optional[Mapping[str, Any]] = None,
+        interactions: Optional[Mapping[str, Any]] = None,
     ) -> Optional[Union[int, str]]:
         """Render and send or update a single Live Status Card for `run_record`."""
         raise NotImplementedError
@@ -543,6 +635,8 @@ class TelegramChatGateway(OperationalChatGateway):
         self,
         run_record: Mapping[str, Any],
         events: Optional[Sequence[Mapping[str, Any]]] = None,
+        *,
+        interactions: Optional[Mapping[str, Any]] = None,
     ) -> str:
         """Render a concise ASCII-clean Live Status Card from run record and stage events."""
         run_id = str(run_record.get("run_id") or "")
@@ -595,6 +689,71 @@ class TelegramChatGateway(OperationalChatGateway):
                 suffix = f" ({', '.join(extras)})" if extras else ""
                 lines.append(f"  {badge} {sid}{suffix}")
 
+        esc_history = run_record.get("escalations")
+        if isinstance(esc_history, Sequence) and not isinstance(esc_history, (str, bytes)):
+            history_lines: List[str] = []
+            for item in esc_history:
+                if not isinstance(item, Mapping):
+                    continue
+                op_type = str(item.get("op_type") or item.get("operation") or "operation")
+                tool_name = str(item.get("tool_name") or "").strip()
+                op_label = f"{op_type} ({tool_name})" if tool_name else op_type
+                outcome = str(item.get("outcome") or "").strip().lower()
+                by = str(item.get("by") or "operator").strip()
+                at_hm = _format_utc_clock(item.get("at") or item.get("timestamp"), with_seconds=False)
+                at_part = f" at {at_hm} UTC" if at_hm else ""
+                if outcome == "approved":
+                    history_lines.append(f"  [OK] {op_label} approved by {by}{at_part}")
+                elif outcome == "rejected":
+                    history_lines.append(f"  [NO] {op_label} rejected by {by}{at_part}")
+                elif outcome == "timeout":
+                    history_lines.append(f"  [TIME] {op_label} timed out (denied)")
+                elif outcome == "withdrawn":
+                    history_lines.append(f"  [--] {op_label} withdrawn")
+                elif outcome:
+                    history_lines.append(f"  [{outcome.upper()}] {op_label}{at_part}")
+            if history_lines:
+                lines.append("")
+                lines.append("Escalations:")
+                lines.extend(history_lines)
+
+        pending_esc = list((interactions or {}).get("escalations") or []) if isinstance(interactions, Mapping) else []
+        if pending_esc:
+            esc_lines: List[str] = []
+            for req in pending_esc:
+                if not isinstance(req, Mapping):
+                    continue
+                op_type = str(req.get("op_type") or "operation")
+                detail = str(req.get("redacted_command") or req.get("redacted_detail") or "").strip()[:200]
+                exp_hms = _format_utc_clock(req.get("expires_at"), with_seconds=True)
+                exp_part = f" (expires {exp_hms} UTC)" if exp_hms else ""
+                esc_lines.append(f"  [!] {op_type}: {detail}{exp_part}")
+            if esc_lines:
+                lines.append("")
+                lines.append("Waiting for approval:")
+                lines.extend(esc_lines)
+
+        open_questions = list((interactions or {}).get("questions") or []) if isinstance(interactions, Mapping) else []
+        if open_questions:
+            q_lines: List[str] = []
+            for q in open_questions:
+                if not isinstance(q, Mapping):
+                    continue
+                qid = str(q.get("id") or "q-1")
+                qtext = str(q.get("question") or "").strip()
+                q_lines.append(f"  {qid}: {qtext}")
+                opts = q.get("options") if isinstance(q.get("options"), Sequence) and not isinstance(q.get("options"), (str, bytes)) else []
+                recommended = str(q.get("recommended") or "").strip()
+                for idx, opt in enumerate(opts, start=1):
+                    opt_str = str(opt)
+                    mark = " *" if recommended and opt_str == recommended else ""
+                    q_lines.append(f"    {idx}) {opt_str}{mark}")
+            if q_lines:
+                lines.append("")
+                lines.append("Questions:")
+                lines.extend(q_lines)
+                lines.append(f"Answer: tap an option or send /answer {run_id} <qid> <text>")
+
         if events:
             last_ev = events[-1]
             detail = str(last_ev.get("detail") or "").strip()
@@ -607,7 +766,7 @@ class TelegramChatGateway(OperationalChatGateway):
             lines.append("")
             lines.append(f"Note: {reason}")
 
-        if status == "needs-input":
+        if status == "needs-input" and not open_questions:
             lines.append(f"Resume: /resume {run_id}")
 
         return self.sanitize("\n".join(lines))
@@ -632,6 +791,7 @@ class TelegramChatGateway(OperationalChatGateway):
         *,
         force: bool = False,
         reply_markup: Optional[Mapping[str, Any]] = None,
+        interactions: Optional[Mapping[str, Any]] = None,
     ) -> Optional[int]:
         """Create or update in-place the single Live Status Card for `run_record`."""
         chat_id = run_record.get("chat_id")
@@ -639,7 +799,7 @@ class TelegramChatGateway(OperationalChatGateway):
         if not chat_id or not run_id:
             return None
 
-        text = self.render_run_card(run_record, events=events)
+        text = self.render_run_card(run_record, events=events, interactions=interactions)
         markup_json = json.dumps(reply_markup, sort_keys=True) if reply_markup is not None else ""
         payload_hash = hashlib.sha256((text + "\n" + markup_json).encode("utf-8")).hexdigest()
         key = (run_id, str(chat_id))
@@ -704,6 +864,7 @@ class TelegramChatGateway(OperationalChatGateway):
 
 
 __all__ = [
+    "ALLOWED_UPDATES",
     "API_BASE",
     "CHAT_ENV_VARS",
     "DEFAULT_CARD_MIN_EDIT_INTERVAL",
@@ -716,6 +877,7 @@ __all__ = [
     "TelegramConflictError",
     "TelegramRateLimitError",
     "TelegramSettings",
+    "answer_callback_query",
     "edit_message_text",
     "resolve_settings",
     "send_message",

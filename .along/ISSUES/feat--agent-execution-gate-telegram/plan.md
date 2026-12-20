@@ -401,15 +401,15 @@ criteria stay open in this ticket's list and move with the follow-up.
 | 23a REQ-5 questions as Telegram cards, answers update the file and resume | Steps 4.2-4.4 |
 
 ## Definition of done
-- [ ] AC "Bidirectional task initiation via `/run <slug>` and `/task <title>`": `test_task_title_creates_seed_issue_and_flag`, `test_task_single_token_runs_existing_issue`.
-- [ ] AC "Tasks dispatched via Telegram bind to or create `.along/ISSUES/` records": same tests plus `test_rendered_issue_is_not_a_stub`.
-- [ ] AC "Live Status Card updates in place without chat spam": existing tests in `tests/test_telegram.py` plus `test_event_update_keeps_buttons`.
-- [ ] AC "Blocking permission hook halts tool execution until an authorized inline callback": Steps 2 and 4 tests plus 23's `test_hook_uses_file_handler_when_dir_set`.
-- [ ] AC "Configurable timeout aborts stalled runs safely": `test_expired_request_is_not_decided` plus 23's `test_timeout_rejects_once`.
-- [ ] AC "Outbound notifications and status cards sent directly via Bot API calls": unchanged code, covered by `tests/test_telegram.py`.
-- [ ] AC "Clear operational boundary": Step 5 docs.
-- [ ] Deferred ACs (room routing, unmapped chats, inline search and `/issues`, Mini App, multi-operator races) stay unticked and are listed under "Out of scope".
-- [ ] Commands 1-5 pass.
+- [x] AC "Bidirectional task initiation via `/run <slug>` and `/task <title>`": `test_task_title_creates_seed_issue_and_flag`, `test_task_single_token_runs_existing_issue`.
+- [x] AC "Tasks dispatched via Telegram bind to or create `.along/ISSUES/` records": same tests plus `test_rendered_issue_is_not_a_stub`.
+- [x] AC "Live Status Card updates in place without chat spam": existing tests in `tests/test_telegram.py` plus `test_event_update_keeps_buttons`.
+- [x] AC "Blocking permission hook halts tool execution until an authorized inline callback": Steps 2 and 4 tests plus 23's `test_hook_uses_file_handler_when_dir_set`.
+- [x] AC "Configurable timeout aborts stalled runs safely": `test_expired_request_is_not_decided` plus 23's `test_timeout_rejects_once`.
+- [x] AC "Outbound notifications and status cards sent directly via Bot API calls": unchanged code, covered by `tests/test_telegram.py`.
+- [x] AC "Clear operational boundary": Step 5 docs.
+- [x] Deferred ACs (room routing, unmapped chats, inline search and `/issues`, Mini App, multi-operator races) stay unticked and are listed under "Out of scope".
+- [x] Commands 1-5 pass.
 
 ## Risks & Edge Cases
 - Worktree daemons: the `/task` issue file exists only on the run's branch; approving its plan on the host needs
