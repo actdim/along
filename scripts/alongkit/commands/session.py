@@ -172,7 +172,154 @@ def build_parser() -> argparse.ArgumentParser:
     p_close.add_argument("--dry-run", action="store_true", help="Simulate closeout")
     p_close.add_argument("--push", action="store_true", help="Push after closeout commit")
 
+    p_scope = sub.add_parser("scope", help="Manage session scope across subprojects and paths")
+    scope_sub = p_scope.add_subparsers(dest="scope_action")
+    p_scope_add = scope_sub.add_parser("add", help="Add an issue ref (<ctx>:<key>) or path to session scope")
+    p_scope_add.add_argument("entry", help="Issue ref (<ctx>:<type>--<slug>) or workspace path")
+    p_scope_rm = scope_sub.add_parser("remove", help="Remove an entry from session scope")
+    p_scope_rm.add_argument("entry", help="Issue ref or path to remove")
+    scope_sub.add_parser("show", help="Show the bound issue and session scope entries")
+    scope_sub.add_parser("clear", help="Clear all entries from session scope")
+
     return parser
+
+
+def _print_scope_usage() -> None:
+    print("Usage: along_exec.py session scope add <ctx>:<key> | <path>")
+    print("       along_exec.py session scope remove <entry>")
+    print("       along_exec.py session scope show")
+    print("       along_exec.py session scope clear")
+
+
+def _handle_scope(repo_root: str, sub_args: List[str]) -> int:
+    if not sub_args or sub_args[0] in ("-h", "--help", "help"):
+        _print_scope_usage()
+        return 0 if sub_args else 2
+
+    key = session.current_session_key()
+    if not key:
+        print(
+            "[Error] along session scope needs an agent session id "
+            "(ALONG_SESSION_ID or the runtime's session variable).",
+            file=sys.stderr,
+        )
+        return 2
+
+    action = sub_args[0].lower()
+    action_args = sub_args[1:]
+    broot = session.binding_root(repo_root)
+    bctx, bslug = session.resolve_bound(repo_root, key)
+
+    if action == "add":
+        parser = argparse.ArgumentParser(prog="along session scope add", allow_abbrev=False)
+        parser.add_argument("entry")
+        parsed, extra = parser.parse_known_args(action_args)
+        check_unknown_args(extra, "along session scope add")
+        try:
+            kind, abs_target, rel_posix, normalized = session.classify_scope_entry(repo_root, parsed.entry)
+        except ValueError as exc:
+            print(f"[Error] {exc}", file=sys.stderr)
+            return 2
+        if kind == "issue":
+            issue_key = normalized.rsplit(":", 1)[1]
+            if not os.path.isdir(abs_target) or not repo.is_installed(abs_target):
+                print(
+                    f"[Error] '{rel_posix}' is not an Along context (no .along/ directory).",
+                    file=sys.stderr,
+                )
+                return 2
+            iss = entities.find_issue_by_slug(abs_target, issue_key)
+            if not iss:
+                print(
+                    f"[Error] Issue '{issue_key}' not found in '{rel_posix}/.along/ISSUES/'.",
+                    file=sys.stderr,
+                )
+                return 2
+            if iss.get("done"):
+                print(
+                    f"[Error] Issue '{issue_key}' in '{rel_posix}' is closed "
+                    f"({iss.get('status')}); reopen it first.",
+                    file=sys.stderr,
+                )
+                return 2
+            if iss.get("status") != "in-progress":
+                entities.update_issue_frontmatter(abs_target, iss["slug"], {"status": "in-progress"})
+                entities.sync_issues_board(abs_target)
+        try:
+            session.add_session_scope(repo_root, key, parsed.entry)
+        except ValueError as exc:
+            print(f"[Error] {exc}", file=sys.stderr)
+            return 2
+        if bslug:
+            session.append_trace(bctx, bslug, f"session scope add {normalized}")
+        print(f"-> Added to session scope: {normalized}")
+        return 0
+
+    if action == "remove":
+        parser = argparse.ArgumentParser(prog="along session scope remove", allow_abbrev=False)
+        parser.add_argument("entry")
+        parsed, extra = parser.parse_known_args(action_args)
+        check_unknown_args(extra, "along session scope remove")
+        try:
+            removed = session.remove_session_scope(repo_root, key, parsed.entry)
+        except ValueError as exc:
+            print(f"[Error] {exc}", file=sys.stderr)
+            return 2
+        entry_label = parsed.entry.strip()
+        if removed:
+            if bslug:
+                session.append_trace(bctx, bslug, f"session scope remove {entry_label}")
+            print(f"-> Removed from session scope: {entry_label}")
+        else:
+            print(f"-> Not in session scope: {entry_label}")
+        return 0
+
+    if action == "show":
+        parser = argparse.ArgumentParser(prog="along session scope show", allow_abbrev=False)
+        _parsed, extra = parser.parse_known_args(action_args)
+        check_unknown_args(extra, "along session scope show")
+        if bslug:
+            print(f"bound: {repo.canonical_relpath(bctx, broot)}:{bslug}")
+        else:
+            print("bound: -")
+        scope = session.load_session_scope(repo_root, key)
+        for ref in scope.issues:
+            ctx_rel, issue_key = ref.rsplit(":", 1)
+            ctx_abs = os.path.realpath(os.path.normpath(os.path.join(broot, ctx_rel)))
+            iss = (
+                entities.find_issue_by_slug(ctx_abs, issue_key)
+                if os.path.isdir(ctx_abs) and os.path.isdir(repo.state_dir(ctx_abs))
+                else None
+            )
+            if not iss:
+                state = "missing"
+            elif iss.get("done") or iss.get("status") in entities.CLOSED_ISSUE_STATUSES:
+                state = "closed"
+            elif iss.get("status") == "in-progress":
+                state = "in-progress"
+            else:
+                state = str(iss.get("status") or "open")
+            print(f"issue {ref} {state}")
+        for p in scope.paths:
+            abs_p = os.path.normpath(os.path.join(broot, p))
+            print(f"path {p} {'exists' if os.path.exists(abs_p) else 'missing'}")
+        return 0
+
+    if action == "clear":
+        parser = argparse.ArgumentParser(prog="along session scope clear", allow_abbrev=False)
+        _parsed, extra = parser.parse_known_args(action_args)
+        check_unknown_args(extra, "along session scope clear")
+        count = session.clear_session_scope(repo_root, key)
+        if count and bslug:
+            session.append_trace(bctx, bslug, f"session scope clear ({count})")
+        print(f"-> Cleared {count} session scope entry(s).")
+        return 0
+
+    print(
+        f"[Error] Unknown session scope action '{action}'. Use add, remove, show, or clear.",
+        file=sys.stderr,
+    )
+    return 2
 
 
 def handle_session_command(repo_root: str, args: List[str]):
@@ -184,10 +331,17 @@ def handle_session_command(repo_root: str, args: List[str]):
         print("       along_exec.py session close <slug>... | --ready [--dry-run] [--push]")
         print("                                               Close out finished work: tests once, wrap, commit by attribution,")
         print("                                               push once (needs 'along plan approve --closeout' after the user's yes)")
+        print("       along_exec.py session scope add <ctx>:<key> | <path>")
+        print("       along_exec.py session scope remove <entry>")
+        print("       along_exec.py session scope show")
+        print("       along_exec.py session scope clear")
         return 0
 
     subcmd = args[0].lower()
     sub_args = args[1:]
+
+    if subcmd == "scope":
+        return _handle_scope(repo_root, sub_args)
 
     if subcmd == "bindings":
         parser = argparse.ArgumentParser(prog="along session bindings", allow_abbrev=False)

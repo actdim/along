@@ -16,7 +16,6 @@
 - [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
 - [ ] `(task)` [gate-event-remeasure](ISSUES/task--gate-event-remeasure.md)
 - [ ] `(feat)` [telegram-gateway-extended](ISSUES/feat--telegram-gateway-extended.md)
-- [ ] `(feat)` [multi-subproject-scope](ISSUES/feat--multi-subproject-scope.md) - plan approved
 - [ ] `(task)` [require-python-311](ISSUES/task--require-python-311.md)
 - [ ] `(debt)` [daemon-run-record-retention](ISSUES/debt--daemon-run-record-retention.md)
 - [ ] `(feat)` [unified-along-gitignore](ISSUES/feat--unified-along-gitignore.md) - plan approved
@@ -36,12 +35,13 @@
 - [ ] `(feat)` [cowork-plugin-skill-packaging](ISSUES/feat--cowork-plugin-skill-packaging.md)
 - [ ] `(feat)` [zero-step-state-recovery-and-drift-detection](ISSUES/feat--zero-step-state-recovery-and-drift-detection.md)
 - [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
-<!-- 36 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [doctor-granular-diagnostics](ISSUES/feat--doctor-granular-diagnostics.md)
+<!-- 35 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(feat)` [multi-subproject-scope](ISSUES/done/feat--multi-subproject-scope.md)
 - [x] `(feat)` [agent-interactive-stdin-bridge](ISSUES/done/feat--agent-interactive-stdin-bridge.md)
 - [x] `(feat)` [pi-custom-endpoint-support](ISSUES/done/feat--pi-custom-endpoint-support.md)
 - [x] `(feat)` [interactive-harness-inference-launch](ISSUES/done/feat--interactive-harness-inference-launch.md)
 - [x] `(feat)` [harness-config-only-routing](ISSUES/done/feat--harness-config-only-routing.md)
-- [x] `(debt)` [docker-config-and-env-file](ISSUES/done/debt--docker-config-and-env-file.md)
-<!-- 434 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 435 older completed issue(s) archived in .along/ISSUES/done/ -->

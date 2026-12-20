@@ -348,23 +348,34 @@ def _matches_in_context(rel_target: str, repo_root: str, patterns: List[str]) ->
 
 
 def _bound_scope_covers(repo_root: str, key: Optional[str], rel_target: str) -> bool:
-    """The session's bound issue declares `rel_target` in its `write_scope` / `allowed_roots`.
+    """The session's bound issue declares `rel_target` in its `write_scope` / `allowed_roots`,
+    or the session's own scope covers `rel_target` (a scope path or an in-progress scope
+    issue's context).
 
-    Entries are written by `along start --write-scope/--allow-root` and resolve against the
-    issue's own context. [bug--subproject-model-overdetection] REQ-8
+    Issue entries are written by `along start --write-scope/--allow-root` and resolve against
+    the issue's own context; session scope entries resolve against `session.binding_root`.
+    [bug--subproject-model-overdetection] REQ-8, [feat--multi-subproject-scope] REQ-1
     """
     from . import containment
     ctx, slug = session.resolve_bound(repo_root, key)
-    fm = _issue_frontmatter(ctx, slug) if slug else None
-    if not fm:
-        return False
-    entries = (
-        containment._as_list(fm.get("write_scope"))
-        + containment._as_list(fm.get("read_roots"))
-        + containment._as_list(fm.get("allowed_roots"))
-    )
     target = containment.canonical(os.path.join(repo_root, rel_target))
-    return any(containment.is_within(target, containment.canonical(e, ctx)) for e in entries)
+    fm = _issue_frontmatter(ctx, slug) if slug else None
+    if fm:
+        entries = (
+            containment._as_list(fm.get("write_scope"))
+            + containment._as_list(fm.get("read_roots"))
+            + containment._as_list(fm.get("allowed_roots"))
+        )
+        if any(containment.is_within(target, containment.canonical(e, ctx)) for e in entries):
+            return True
+    broot = session.binding_root(repo_root)
+    scope = session.load_session_scope(repo_root, key)
+    if any(containment.is_within(target, containment.canonical(p, broot)) for p in scope.paths):
+        return True
+    for scope_ctx, _scope_slug in session.scope_issue_contexts(repo_root, key):
+        if containment.is_within(target, containment.canonical(scope_ctx)):
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -2277,7 +2288,9 @@ def _check_active_issue_target(
             f"Mandatory Issue Anchoring Violation [gate: require-active-issue]: this session is bound to "
             f"'{bslug}' in '{where}/.along/', and '{rel_target}' is outside that subproject. Bind an issue "
             f"of this .along/ (or an umbrella issue) with 'along start <slug>', or declare the folder in "
-            f"the bound issue's scope ('along start {bslug} --write-scope <path>')."
+            f"the bound issue's scope ('along start {bslug} --write-scope <path>'). "
+            f"Or add it to this session's scope: 'along session scope add <ctx>:<key>' or "
+            f"'along session scope add <path>'."
         )
     if how == "ambiguous":
         return (
@@ -2820,20 +2833,29 @@ def _children_in_context(repo_root: str, fm: Optional[Dict[str, Any]], context_r
 
 
 def _subproject_issue_ok(context_root: str, repo_root: str, key: Optional[str]) -> bool:
-    """The session works on an issue of `context_root`, or on an umbrella issue whose child
-    (at any depth, ISSUES/ or done/) lives there."""
+    """The session works on an issue of `context_root`, holds an in-progress scope issue
+    there, or works on an umbrella issue whose child (at any depth, ISSUES/ or done/) lives
+    there."""
     slug, _how = session.resolve_active_session(context_root, key)
     if slug:
         fm = _issue_frontmatter(context_root, slug)
         if fm and fm.get("status") == "in-progress":
             return True
-    root_slug = session.get_active_session_slug(repo_root, key)
-    root_fm = _issue_frontmatter(repo_root, root_slug) if root_slug else None
-    if not root_fm:
+    ctx_norm = os.path.normcase(os.path.realpath(context_root))
+    for scope_ctx, _scope_slug in session.scope_issue_contexts(repo_root, key):
+        if os.path.normcase(os.path.realpath(scope_ctx)) == ctx_norm:
+            return True
+    bctx, bslug = session.resolve_bound(repo_root, key)
+    bound_fm = _issue_frontmatter(bctx, bslug) if bslug else None
+    if not bound_fm:
         return False
-    for cslug in _children_in_context(repo_root, root_fm, context_root):
+    for cslug in _children_in_context(bctx, bound_fm, context_root):
         if _issue_frontmatter(context_root, cslug, include_done=True):
             return True
+    if not repo._same_path(bctx, repo_root):
+        for cslug in _children_in_context(repo_root, bound_fm, context_root):
+            if _issue_frontmatter(context_root, cslug, include_done=True):
+                return True
     issues_dir = _issues_dir(context_root)
     for d in (issues_dir, os.path.join(issues_dir, "done")):
         if not os.path.isdir(d):
@@ -2845,7 +2867,7 @@ def _subproject_issue_ok(context_root: str, repo_root: str, key: Optional[str]) 
                 child, _b, _e = frontmatter.try_parse(textio.read_text(os.path.join(d, name), strict=False))
             except (OSError, UnicodeDecodeError, ValueError):
                 continue
-            if child and root_slug in _parent_chain_slugs(context_root, child):
+            if child and bslug in _parent_chain_slugs(context_root, child):
                 return True
     return False
 
@@ -2895,7 +2917,9 @@ def _check_subproject_boundary_target(event: HookEvent, target: str, repo_root: 
                     f"'{sub}', which has its own .along/. Work on it under an issue of '{sub}/.along/' "
                     f"('along start <slug>' from '{sub}'), give a child issue there "
                     f"'parent: <root issue key>' of the umbrella issue this session is bound to, "
-                    f"or list it in the root umbrella issue ('children: [<sub>:<child key>]')."
+                    f"list it in the root umbrella issue ('children: [<sub>:<child key>]'), "
+                    f"or add an in-progress issue of '{sub}' to this session's scope "
+                    f"('along session scope add {sub}:<key>')."
                 )
 
     rel_path = rel

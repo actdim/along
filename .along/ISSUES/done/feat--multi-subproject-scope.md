@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: multi-subproject-scope
 type: feat
-status: open
+status: done
+completed: 2026-12-21
 priority: medium
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-21
 agent: claude-code
 tags: [sessions, subprojects, scope]
 blocked_by: []
@@ -24,7 +25,7 @@ A session holds one active issue binding. Working on a parent task in src/app-co
 - REQ-2: Switching the active issue MUST NOT reset an existing write scope.
 
 ## Acceptance Criteria
-- [ ] Test: parent and nested-subproject edits pass without a gate denial in one session
-- [ ] Test: switching the active issue keeps the write scope
-- [ ] Automated tests passing
-- [ ] Automated tests passing
+- [x] Test: parent and nested-subproject edits pass without a gate denial in one session
+- [x] Test: switching the active issue keeps the write scope
+- [x] Automated tests passing
+- [x] Automated tests passing

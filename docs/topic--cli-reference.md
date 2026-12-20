@@ -303,9 +303,18 @@ Manages session logs in `.along/SESSIONS/` and records engineering provenance.
   - `along session gc [--dry-run]`: Removes bindings older than 72 hours or pointing at a purged blackboard. Also archives (into the session log) and removes unbound blackboards whose issue is already closed; blackboards of missing issues are only reported.
   - `along session list [--json]`: Readiness of every issue in progress, every bound issue and every blackboard: sessions and their last event, attributed files (exclusive / shared with which issues, still uncommitted), last edit vs last test run, acceptance criteria ticked / total, plan recorded, verdict `ready` / `blocked` with reasons; for the repository: uncommitted changes grouped by wrapped issue, truly unattributed and staged paths, a merge / rebase in progress, conflict markers.
   - `along session close <slug>... | --ready [--dry-run] [--push]`: Closes out finished work in one step. Needs the user's approval recorded with `along plan approve --closeout` in this session. Refuses during a merge / rebase / cherry-pick, with conflicts or with staged files. Plans the commits first, runs the tests once (nothing is touched when they fail), wraps each issue, then commits by attribution: one commit per issue (its files, issue move, session log), one combined commit per set of issues sharing files (all refs), the projections last. Files also attributed to an issue not closed now are held back; unattributed changes are never committed. Also supports already wrapped done issues (`along session close <done-slug>`), reading attributed files from their session log (`files:` front matter, or the legacy `### Attributed Files` table) and committing them without re-wrapping. `--push` pushes once at the end. Idempotent: a re-run (`along session close`) resumes from `.along/.session/.closeout.json`. Issues that are not ready are listed and left untouched.
+  - `along session scope add <ctx>:<key> | <path>`: Adds a subproject issue ref (`<ctx>:<type>--<slug>`, relative to `binding_root`) or workspace path to this session's binding scope (requires a session id; exits `2` without one or on invalid/missing/closed refs or paths outside the workspace). For an open issue ref, marks the issue `in-progress` and syncs that context's board without rebinding the session; the bound issue's approved plan continues to govern edits. Recorded in the bound issue's execution trace. Unlike issue `write_scope`, session scope survives switching the active issue with `along start`.
+  - `along session scope remove <entry>`: Removes an issue ref or path from this session's binding scope (normalized the same way as `add`) and records the change in the bound issue's trace.
+  - `along session scope show`: Prints `bound: <ctx>:<slug>` (or `bound: -`) and one status line per scope entry (`issue <ref> in-progress|closed|missing|<status>` or `path <p> exists|missing`).
+  - `along session scope clear`: Clears all entries from this session's binding scope and drops the binding file if nothing else remains in it.
 - **Usage**:
   ```bash
   along session list
+  along session scope add webapp/templates/app:feat--tpl
+  along session scope add webapp/docs
+  along session scope show
+  along session scope remove webapp/docs
+  along session scope clear
   along plan approve --closeout --ready
   along session close --ready --push
   along session create token-refresh --summary "Implementing OAuth token refresh logic"

@@ -130,3 +130,12 @@ rule `along session close` uses to hold files back). `along commit` syncs the `.
 under `--no-verify`, so a board row for another session's untracked ticket never reaches HEAD.
 - **Opting out with `--no-commit`**: When `--no-commit` is passed, `along wrap` leaves changes uncommitted. The wrap purge removes the session's binding but preserves a completion token, so a subsequent manual `along commit -i <slug> --paths ...` passes the plan gate without a new approval and consumes the token.
 - **Parallel closeout**: Several issues finished in parallel are closed in one step with `along session close`; the log of each one then also lists its attributed files in `files:`. See [Parallel Sessions](./topic--parallel-sessions.md).
+
+## 7. Session Scope Across Subprojects
+
+A session bound to one issue can also declare a session-level scope stored in its binding (`.along/.session/bindings/<key>.json` at `session.binding_root`) as `scope: {issues: ["<ctx>:<type>--<slug>"], paths: ["<posix path>"]}`, both relative to `binding_root`:
+
+- **Session scope vs issue `write_scope`**: Issue `write_scope` (set with `along start --write-scope`) lives on one issue's front matter, so switching the active issue with `along start <other>` switches to that issue's scope. Session scope belongs to the agent session itself and survives switching the active issue. Wrapping the bound issue removes its binding file, ending that session scope.
+- **Session scope vs umbrella issues**: An umbrella issue covers children linked by `parent:` or `children:` from any bound context (not only root). Session scope covers unrelated or sibling contexts explicitly via `along session scope add <ctx>:<key>` (marking an open issue `in-progress` without rebinding, keeping it governed by the bound issue's approved plan and trace) or path-only scope via `along session scope add <path>`.
+- **Gate boundaries**: A scope issue covers its own `.along/` context for both `require-active-issue` and `subproject-boundary` only while `in-progress` (closed or missing issues cover nothing). A scope path covers `require-active-issue` only; editing inside a subproject still requires an in-progress issue of that context (bound, scope issue, or umbrella). In containment, session scope extends an already-declared `write_scope` and never narrows an empty one.
+- **Commands**: `along session scope add <ctx>:<key> | <path>`, `remove <entry>`, `show`, and `clear`. See [CLI Reference](./topic--cli-reference.md).

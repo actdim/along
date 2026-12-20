@@ -186,14 +186,14 @@ tests of Step 4 that cover them.
 7. `along sanitize` -> no findings.
 
 ## Definition of done
-- [ ] Ticket "Test: parent and nested-subproject edits pass without a gate denial in one session":
+- [x] Ticket "Test: parent and nested-subproject edits pass without a gate denial in one session":
   `test_parent_and_nested_subproject_edits_pass_in_one_session` and
   `test_umbrella_in_subproject_context_covers_child` pass.
-- [ ] Ticket "Test: switching the active issue keeps the write scope": `test_switching_active_issue_keeps_scope` passes.
-- [ ] Gates not weakened: the three negative tests and `test_session_scope_never_narrows_containment` pass.
-- [ ] `along session scope add|remove|show|clear` works (`tests/test_session_scope_cli.py` passes) and is in `docs/topic--cli-reference.md`.
-- [ ] Ticket "Automated tests passing": every command in "Commands (in order)" passes.
-- [ ] Docs updated, `along kb-sync --check` clean, `along lint` and `along sanitize` clean.
+- [x] Ticket "Test: switching the active issue keeps the write scope": `test_switching_active_issue_keeps_scope` passes.
+- [x] Gates not weakened: the three negative tests and `test_session_scope_never_narrows_containment` pass.
+- [x] `along session scope add|remove|show|clear` works (`tests/test_session_scope_cli.py` passes) and is in `docs/topic--cli-reference.md`.
+- [x] Ticket "Automated tests passing": every command in "Commands (in order)" passes.
+- [x] Docs updated, `along kb-sync --check` clean, `along lint` and `along sanitize` clean.
 
 ## Decisions taken
 - D1 `along session scope add <ctx>:<key>` marks a not-yet-started scope issue `in-progress` itself (same

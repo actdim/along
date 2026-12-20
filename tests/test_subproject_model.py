@@ -260,5 +260,110 @@ class TestWorkspaceRootOf(unittest.TestCase):
         self.assertIsNone(repo.workspace_root_of(member))
 
 
+class TestSessionScope(Workspace):
+    """[feat--multi-subproject-scope] REQ-1, REQ-2: session scope and subproject umbrella."""
+
+    def setUp(self):
+        self.home = hermetic.along_home(self)
+        super().setUp()
+        os.environ["ALONG_HOME"] = self.home
+        self.tpl = os.path.join(self.web, "templates", "app")
+        self.api = os.path.join(self.root, "api")
+        for ctx in (self.tpl, self.api):
+            os.makedirs(os.path.join(ctx, ".along", "ISSUES"))
+            os.makedirs(os.path.join(ctx, ".along", ".session"))
+        _put_issue(self.web, "feat--web-form")
+        _put_issue(self.tpl, "feat--tpl")
+        _put_issue(self.api, "feat--api-part")
+
+    def test_parent_and_nested_subproject_edits_pass_in_one_session(self):
+        self.start(self.web, "feat--web-form")
+        session.add_session_scope(self.root, KEY, "webapp/templates/app:feat--tpl")
+        for rel in ("webapp/src/a.ts", "webapp/templates/app/x.ts"):
+            edit = _write_event(self.root, rel)
+            self.assertIsNone(check_active_issue(edit, self.root), rel)
+            self.assertIsNone(check_subproject_boundary(edit, self.root), rel)
+
+    def test_switching_active_issue_keeps_scope(self):
+        _put_issue(self.web, "feat--web-other")
+        self.start(self.web, "feat--web-form")
+        session.add_session_scope(self.root, KEY, "webapp/templates/app:feat--tpl")
+        session.init_session(self.web, "web-other", execution_mode="direct", total_steps=1)
+        session.bind_session(self.web, "web-other", key=KEY, approved=True)
+        binding = session.load_binding(self.root, KEY)
+        self.assertEqual(binding.get("slug"), "web-other")
+        self.assertEqual(
+            binding.get("scope"),
+            {"issues": ["webapp/templates/app:feat--tpl"], "paths": []},
+        )
+        edit = _write_event(self.root, "webapp/templates/app/x.ts")
+        self.assertIsNone(check_active_issue(edit, self.root))
+        self.assertIsNone(check_subproject_boundary(edit, self.root))
+
+    def test_umbrella_in_subproject_context_covers_child(self):
+        _put_issue(self.web, "feat--web-form", children=["templates/app:feat--tpl"])
+        self.start(self.web, "feat--web-form")
+        edit = _write_event(self.root, "webapp/templates/app/x.ts")
+        self.assertIsNone(check_active_issue(edit, self.root))
+        self.assertIsNone(check_subproject_boundary(edit, self.root))
+
+    def test_unscoped_sibling_subproject_still_denied(self):
+        self.start(self.web, "feat--web-form")
+        edit = _write_event(self.root, "api/src/s.py")
+        self.assertIn("[gate: require-active-issue]", check_active_issue(edit, self.root))
+        self.assertIn("[gate: subproject-boundary]", check_subproject_boundary(edit, self.root))
+
+    def test_closed_scope_issue_covers_nothing(self):
+        _put_issue(self.tpl, "feat--tpl", status="done")
+        self.start(self.web, "feat--web-form")
+        session.add_session_scope(self.root, KEY, "webapp/templates/app:feat--tpl")
+        edit = _write_event(self.root, "webapp/templates/app/x.ts")
+        self.assertIn("[gate: require-active-issue]", check_active_issue(edit, self.root))
+        self.assertIn("[gate: subproject-boundary]", check_subproject_boundary(edit, self.root))
+
+    def test_scope_path_does_not_bypass_subproject_boundary(self):
+        self.start(self.web, "feat--web-form")
+        session.add_session_scope(self.root, KEY, "api/src")
+        edit = _write_event(self.root, "api/src/s.py")
+        self.assertIsNone(check_active_issue(edit, self.root))
+        self.assertIn("[gate: subproject-boundary]", check_subproject_boundary(edit, self.root))
+
+    def test_denial_messages_name_session_scope_command(self):
+        self.start(self.web, "feat--web-form")
+        edit = _write_event(self.root, "api/src/s.py")
+        self.assertIn("along session scope add", check_active_issue(edit, self.root))
+        self.assertIn("along session scope add", check_subproject_boundary(edit, self.root))
+
+    def test_binding_with_only_scope_is_kept(self):
+        self.start(self.web, "feat--web-form")
+        session.add_session_scope(self.root, KEY, "webapp/templates/app:feat--tpl")
+        binding_path = os.path.join(self.root, ".along", ".session", "bindings", f"{KEY}.json")
+        binding = session.load_binding(self.root, KEY)
+        binding["slug"] = None
+        session._save_or_drop_binding(self.root, KEY, binding)
+        self.assertTrue(os.path.isfile(binding_path))
+        self.assertEqual(session.clear_session_scope(self.root, KEY), 1)
+        self.assertFalse(os.path.exists(binding_path))
+
+    def test_session_scope_never_narrows_containment(self):
+        self.start(self.web, "feat--web-form")
+        session.add_session_scope(self.root, KEY, "webapp/templates/app:feat--tpl")
+        session.add_session_scope(self.root, KEY, "webapp/docs")
+        policy = containment.build_policy(self.root, session_key=KEY)
+        self.assertEqual(policy.write_scope, [])
+        self.assertTrue(policy.can_write(os.path.join(self.root, "other", "a.py")))
+
+    def test_session_scope_extends_declared_write_scope(self):
+        _scoped_issue(self.web, "feat--web-form", write_scope=["src"])
+        self.start(self.web, "feat--web-form")
+        session.add_session_scope(self.root, KEY, "api:feat--api-part")
+        session.add_session_scope(self.root, KEY, "shared/util")
+        policy = containment.build_policy(self.root, session_key=KEY)
+        self.assertTrue(policy.can_write(os.path.join(self.web, "src", "a.ts")))
+        self.assertTrue(policy.can_write(os.path.join(self.api, "s.py")))
+        self.assertTrue(policy.can_write(os.path.join(self.root, "shared", "util", "u.py")))
+        self.assertFalse(policy.can_write(os.path.join(self.root, "other", "a.py")))
+
+
 if __name__ == "__main__":
     unittest.main()

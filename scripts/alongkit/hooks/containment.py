@@ -363,27 +363,38 @@ def issue_scope(repo_root: str, session_key: Optional[str] = None) -> Tuple[List
             roots += [canonical(p.strip(), ctx) for p in env_roots.split(os.pathsep) if p.strip()]
 
     issues_dir = os.path.join(repo.state_dir(ctx), "ISSUES")
-    if not os.path.isdir(issues_dir):
-        return roots, scope
-    try:
-        entries = sorted(e for e in os.listdir(issues_dir) if e.endswith(".md"))
-    except OSError:
-        return roots, scope
-    for name in entries:
-        stem = name[:-3]
-        if active and stem != active and stem.split("--", 1)[-1] != active:
-            continue
+    if os.path.isdir(issues_dir):
         try:
-            mapping, _body, _err = frontmatter.try_parse(
-                textio.read_text(os.path.join(issues_dir, name), strict=False))
-        except (OSError, UnicodeDecodeError, ValueError):
-            continue
-        if not mapping or mapping.get("status") != "in-progress":
-            continue
-        roots += [canonical(p, ctx) for p in _as_list(mapping.get("read_roots")) + _as_list(mapping.get("allowed_roots"))]
-        scope += [canonical(p, ctx) for p in _as_list(mapping.get("write_scope"))]
-    if scope and canonical(ctx) != canonical(repo_root):
-        scope.append(canonical(ctx))
+            entries = sorted(e for e in os.listdir(issues_dir) if e.endswith(".md"))
+        except OSError:
+            entries = []
+        for name in entries:
+            stem = name[:-3]
+            if active and stem != active and stem.split("--", 1)[-1] != active:
+                continue
+            try:
+                mapping, _body, _err = frontmatter.try_parse(
+                    textio.read_text(os.path.join(issues_dir, name), strict=False))
+            except (OSError, UnicodeDecodeError, ValueError):
+                continue
+            if not mapping or mapping.get("status") != "in-progress":
+                continue
+            roots += [canonical(p, ctx) for p in _as_list(mapping.get("read_roots")) + _as_list(mapping.get("allowed_roots"))]
+            scope += [canonical(p, ctx) for p in _as_list(mapping.get("write_scope"))]
+    if scope:
+        if canonical(ctx) != canonical(repo_root):
+            scope.append(canonical(ctx))
+        # Extend an already-declared write scope with session scope (never narrow an empty scope).
+        broot = session.binding_root(repo_root)
+        sess_scope = session.load_session_scope(repo_root, session_key)
+        for p in sess_scope.paths:
+            cp = canonical(p, broot)
+            if cp not in scope:
+                scope.append(cp)
+        for scope_ctx, _scope_slug in session.scope_issue_contexts(repo_root, session_key):
+            cp = canonical(scope_ctx)
+            if cp not in scope:
+                scope.append(cp)
     return roots, scope
 
 

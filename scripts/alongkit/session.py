@@ -19,6 +19,7 @@ if __name__ == "__main__":
 
 import copy
 import contextlib
+from dataclasses import dataclass
 import json
 import os
 import re
@@ -426,6 +427,177 @@ def save_binding(repo_root: str, key: str, data: Dict[str, Any]) -> Dict[str, An
     return data
 
 
+# ---------------------------------------------------------------------------
+# Session scope [feat--multi-subproject-scope]
+#
+# Stored on the agent-session binding so it survives switching the active issue via
+# `along start`. Issue refs are `<ctx posix rel to binding_root>:<type>--<slug>` and
+# paths are posix paths relative to `binding_root`.
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class SessionScope:
+    issues: Tuple[str, ...] = ()
+    paths: Tuple[str, ...] = ()
+
+
+def _raw_scope_lists(binding: Optional[Dict[str, Any]]) -> Tuple[List[str], List[str]]:
+    raw = (binding or {}).get("scope") or {}
+    if not isinstance(raw, dict):
+        return [], []
+    issues = [str(v) for v in (raw.get("issues") or []) if isinstance(v, str) and v.strip()]
+    paths = [str(v) for v in (raw.get("paths") or []) if isinstance(v, str) and v.strip()]
+    return issues, paths
+
+
+def classify_scope_entry(repo_root: str, entry: str) -> Tuple[str, str, str, str]:
+    """Classify and normalize a session scope entry relative to `binding_root(repo_root)`.
+
+    Returns `(kind, abs_target, rel_posix, normalized_entry)`:
+    - For `<ctx>:<type>--<slug>` (where the right part parses with a valid issue type):
+      `("issue", ctx_abs, ctx_rel, "<ctx_rel>:<type>--<slug>")`.
+    - Otherwise: `("path", abs_path, rel_posix, rel_posix)`.
+    Raises `ValueError` when empty or outside `binding_root`.
+    """
+    from . import entities
+
+    raw = str(entry or "").strip()
+    if not raw:
+        raise ValueError("scope entry cannot be empty")
+    broot = binding_root(repo_root)
+    real_root = os.path.realpath(os.path.abspath(repo_root))
+
+    if ":" in raw:
+        raw_ctx, raw_key = raw.rsplit(":", 1)
+        itype, slug = entities.parse_key(raw_key)
+        if itype is not None and slug:
+            ctx_token = raw_ctx.strip()
+            if ctx_token in ("", "."):
+                ctx_abs = broot
+            elif os.path.isabs(ctx_token):
+                ctx_abs = os.path.realpath(os.path.normpath(ctx_token))
+            else:
+                cand_repo = os.path.realpath(os.path.normpath(os.path.join(real_root, ctx_token)))
+                cand_broot = os.path.realpath(os.path.normpath(os.path.join(broot, ctx_token)))
+                ctx_abs = cand_repo if (os.path.isdir(cand_repo) or _same_dir(real_root, broot)) else cand_broot
+            if not repo.is_within(ctx_abs, broot):
+                raise ValueError(f"scope path outside the workspace: {entry}")
+            ctx_rel = repo.canonical_relpath(ctx_abs, broot)
+            canon_key = entities.canonical_key(itype, slug)
+            return "issue", ctx_abs, ctx_rel, f"{ctx_rel}:{canon_key}"
+
+    if os.path.isabs(raw):
+        abs_path = os.path.realpath(os.path.normpath(raw))
+    else:
+        abs_path = os.path.realpath(os.path.normpath(os.path.join(real_root, raw)))
+    if not repo.is_within(abs_path, broot):
+        raise ValueError(f"scope path outside the workspace: {entry}")
+    rel_posix = repo.canonical_relpath(abs_path, broot)
+    return "path", abs_path, rel_posix, rel_posix
+
+
+def load_session_scope(repo_root: str, key: Optional[str]) -> SessionScope:
+    """Return the session's declared scope, or an empty `SessionScope` when absent."""
+    if not key:
+        return SessionScope()
+    binding = load_binding(repo_root, key)
+    if not binding:
+        return SessionScope()
+    issues, paths = _raw_scope_lists(binding)
+    return SessionScope(issues=tuple(issues), paths=tuple(paths))
+
+
+def add_session_scope(repo_root: str, key: str, entry: str) -> SessionScope:
+    """Add an issue ref or path to session `key`'s scope (deduplicated, order preserved)."""
+    kind, _abs_target, _rel_posix, normalized = classify_scope_entry(repo_root, entry)
+    binding = load_binding(repo_root, key) or {"created": _utc_now_iso()}
+    issues, paths = _raw_scope_lists(binding)
+    if kind == "issue":
+        if normalized not in issues:
+            issues.append(normalized)
+    else:
+        if normalized not in paths:
+            paths.append(normalized)
+    binding["scope"] = {"issues": issues, "paths": paths}
+    save_binding(repo_root, key, binding)
+    return SessionScope(issues=tuple(issues), paths=tuple(paths))
+
+
+def remove_session_scope(repo_root: str, key: str, entry: str) -> bool:
+    """Remove an entry from session `key`'s scope. Returns True when something was removed."""
+    binding = load_binding(repo_root, key)
+    if not binding:
+        return False
+    issues, paths = _raw_scope_lists(binding)
+    if not issues and not paths:
+        return False
+    raw = str(entry or "").strip()
+    removed = False
+    try:
+        kind, _abs_target, _rel_posix, normalized = classify_scope_entry(repo_root, entry)
+    except ValueError:
+        kind, normalized = "", raw
+    if kind == "issue" and normalized in issues:
+        issues.remove(normalized)
+        removed = True
+    elif kind == "path" and normalized in paths:
+        paths.remove(normalized)
+        removed = True
+    elif raw in issues:
+        issues.remove(raw)
+        removed = True
+    elif raw in paths:
+        paths.remove(raw)
+        removed = True
+    if not removed:
+        return False
+    if issues or paths:
+        binding["scope"] = {"issues": issues, "paths": paths}
+    else:
+        binding.pop("scope", None)
+    _save_or_drop_binding(repo_root, key, binding)
+    return True
+
+
+def clear_session_scope(repo_root: str, key: str) -> int:
+    """Clear all entries from session `key`'s scope. Returns the count removed."""
+    binding = load_binding(repo_root, key)
+    if not binding:
+        return 0
+    issues, paths = _raw_scope_lists(binding)
+    count = len(issues) + len(paths)
+    if count == 0:
+        return 0
+    binding.pop("scope", None)
+    _save_or_drop_binding(repo_root, key, binding)
+    return count
+
+
+def scope_issue_contexts(repo_root: str, key: Optional[str]) -> List[Tuple[str, str]]:
+    """`(abs ctx, slug)` for each scope issue that currently exists and is `in-progress`."""
+    from . import entities
+
+    scope = load_session_scope(repo_root, key)
+    if not scope.issues:
+        return []
+    broot = binding_root(repo_root)
+    out: List[Tuple[str, str]] = []
+    for ref in scope.issues:
+        if ":" not in ref:
+            continue
+        ctx_rel, issue_key = ref.rsplit(":", 1)
+        ctx_abs = os.path.realpath(os.path.normpath(os.path.join(broot, ctx_rel)))
+        if not os.path.isdir(ctx_abs) or not os.path.isdir(repo.state_dir(ctx_abs)):
+            continue
+        _itype, slug = entities.parse_key(issue_key)
+        if not slug:
+            continue
+        iss = entities.find_issue_by_slug(ctx_abs, slug)
+        if iss and not iss.get("done") and iss.get("status") == "in-progress":
+            out.append((ctx_abs, iss["slug"]))
+    return out
+
+
 def bind_session(repo_root: str, slug: str, key: Optional[str] = None,
                  approved: Optional[bool] = None,
                  profile: Optional[str] = None) -> Optional[Dict[str, Any]]:
@@ -816,8 +988,11 @@ def consume_completion_token(repo_root: str, key: Optional[str], slug: str) -> b
 
 
 def _save_or_drop_binding(repo_root: str, key: str, binding: Dict[str, Any]) -> None:
-    """Save `binding`, or remove its file when it holds no slug, token or closeout approval."""
-    if binding.get("slug") or binding.get("completed") or (binding.get("closeout") or {}).get("slugs"):
+    """Save `binding`, or remove its file when it holds no slug, token, closeout approval or scope."""
+    scope_issues, scope_paths = _raw_scope_lists(binding)
+    if (binding.get("slug") or binding.get("completed")
+            or (binding.get("closeout") or {}).get("slugs")
+            or scope_issues or scope_paths):
         save_binding(repo_root, key, binding)
         return
     try:
