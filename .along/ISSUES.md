@@ -9,7 +9,6 @@
 ## Backlog
 - [ ] `(feat)` [shared-checkout-branch-guard](ISSUES/feat--shared-checkout-branch-guard.md) - plan approved
 - [ ] `(feat)` [cli-black-box-contract](ISSUES/feat--cli-black-box-contract.md)
-- [ ] `(docs)` [changelog-backfill-v5-0](ISSUES/docs--changelog-backfill-v5-0.md) - plan approved
 - [ ] `(feat)` [otlp-grpc-transport](ISSUES/feat--otlp-grpc-transport.md) - plan approved
 - [ ] `(feat)` [telegram-approval-callback-and-timeout](ISSUES/feat--telegram-approval-callback-and-timeout.md) - plan approved
 - [ ] `(task)` [release-v5-0-cut](ISSUES/task--release-v5-0-cut.md) - plan approved
@@ -37,12 +36,13 @@
 - [ ] `(feat)` [zero-step-state-recovery-and-drift-detection](ISSUES/feat--zero-step-state-recovery-and-drift-detection.md)
 - [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
 - [ ] `(feat)` [doctor-granular-diagnostics](ISSUES/feat--doctor-granular-diagnostics.md)
-<!-- 34 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [kb-search-hybrid-retrieval](ISSUES/feat--kb-search-hybrid-retrieval.md)
+<!-- 33 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(feat)` [multi-subproject-scope](ISSUES/done/feat--multi-subproject-scope.md)
 - [x] `(feat)` [agent-interactive-stdin-bridge](ISSUES/done/feat--agent-interactive-stdin-bridge.md)
+- [x] `(docs)` [changelog-backfill-v5-0](ISSUES/done/docs--changelog-backfill-v5-0.md)
 - [x] `(feat)` [pi-custom-endpoint-support](ISSUES/done/feat--pi-custom-endpoint-support.md)
 - [x] `(feat)` [interactive-harness-inference-launch](ISSUES/done/feat--interactive-harness-inference-launch.md)
-- [x] `(feat)` [harness-config-only-routing](ISSUES/done/feat--harness-config-only-routing.md)
-<!-- 435 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 436 older completed issue(s) archived in .along/ISSUES/done/ -->

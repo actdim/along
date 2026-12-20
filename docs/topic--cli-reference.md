@@ -6,7 +6,7 @@ title: Along CLI Command Reference
 type: reference
 curated: true
 created: 2026-09-14
-updated: 2026-12-20
+updated: 2026-12-21
 tags: [cli, commands, router, lifecycle, tools, reference, cursor]
 ---
 
@@ -198,6 +198,7 @@ Validates repository compliance with the Along protocol. Audits `.along/` direct
 - **Nested installs**: warns about nested `.along/` contexts that sit in no nested git repository (possibly created per manifest folder by older versions) and lists them. It changes nothing: consolidating them into the root is a manual per-repository task. A deliberate nested context is silenced with `subproject: { intentional: true }` in its `.along/config.yaml`. See ADR `subproject-boundary-is-git-or-explicit-init`.
 - **Sessions**: warns about orphan blackboards (no session bound, issue closed or missing; fix with `along session gc` or `along scratch purge <slug>`), session bindings older than 72 h or without a blackboard (`along session gc`), and issues in progress with no session bound. See [Parallel Sessions](./topic--parallel-sessions.md).
 - **Verification & gates**: prints the test policy line (`Verify: tests: ...`, see `along test`; `tests: none` is a warning, an invalid policy such as a missing `reason` / `tracked_by` an error), active gate strictness profile (`strict`, `standard`, `light`), warns about gates shadowed by repository config and names the most-bypassed gates (see `along gates stats`).
+- **Git subprocess budget**: `handle_doctor_command()` (`scripts/alongkit/commands/doctor.py`) wraps execution in `proc.git_budget(timeout=_doctor_git_timeout())` backed by `GitBudget` (`scripts/alongkit/proc.py`). Each git subprocess defaults to `5.0s` (`DOCTOR_GIT_TIMEOUT`, overridable via `ALONG_DOCTOR_GIT_TIMEOUT`, clamped to `[0.1, 60.0]` seconds). On timeout, `proc.run_capture()` kills the process, waits up to `2.0s` in `communicate()`, falls back to `kill_process_tree(..., grace=0.5)`, and returns code `124`. After `max_timeouts = 3` timeouts, the circuit breaker skips subsequent git calls. `_doctor_git_budget_report()` emits `--- Git subprocesses ---` with `[WARN]` entries for timeouts, dubious ownership (`git config --global --add safe.directory`), and skipped calls.
 - **Options**:
   - `entities`, `--entities`: Performs deep validation of the entity DAG graph, verifying parent/child relationships, `blocked_by` dependencies, and detecting circular references. References resolve against the current `.along/`, every enclosing `.along/` up to the outermost context below home (crossing nested git / submodule boundaries), every nested subproject `.along/` below it, and every sibling `.along/` of the same git repository (nested git repositories and dependency/build dirs are not entered). Schema findings on archived issues (`.along/ISSUES/done/`) are warnings.
   - `entities --fix`, `--entities --fix`: Removes `milestone` fields of issues and session logs that resolve to no milestone, lists the changed files, then validates.

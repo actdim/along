@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: changelog-backfill-v5-0
 type: docs
-status: open
+status: done
+completed: 2026-12-21
 priority: medium
 created: 2026-12-19
-updated: 2026-12-20
+updated: 2026-12-21
 agent: claude-code
 tags: []
 milestone: v5.0.0-agent-run-protocol-and-observability
@@ -29,7 +30,7 @@ plan_status: approved
 - REQ-3: Every `docs/topic--*.md` file changed MUST pass `along kb sync --check`.
 
 ## Acceptance Criteria
-- [ ] CHANGELOG "Unreleased" has an entry for each week's closed feat and bug.
-- [ ] Runtime hooks topic documents the three behaviours in REQ-2.
-- [ ] `along kb sync --check` passes.
-- [ ] Automated tests passing.
+- [x] CHANGELOG "Unreleased" has an entry for each week's closed feat and bug.
+- [x] Runtime hooks topic documents the three behaviours in REQ-2.
+- [x] `along kb sync --check` passes.
+- [x] Automated tests passing.
