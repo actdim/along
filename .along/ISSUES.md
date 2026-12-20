@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-<!-- No active issues -->
+- [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 
 ## Backlog
 - [ ] `(feat)` [shared-checkout-branch-guard](ISSUES/feat--shared-checkout-branch-guard.md) - plan approved
@@ -11,7 +11,6 @@
 - [ ] `(feat)` [telegram-approval-callback-and-timeout](ISSUES/feat--telegram-approval-callback-and-timeout.md) - plan approved
 - [ ] `(task)` [release-v5-0-cut](ISSUES/task--release-v5-0-cut.md) - plan approved
 - [ ] `(debt)` [done-issue-acceptance-criteria-backfill](ISSUES/debt--done-issue-acceptance-criteria-backfill.md) - plan approved
-- [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 - [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
 - [ ] `(task)` [gate-event-remeasure](ISSUES/task--gate-event-remeasure.md)
 - [ ] `(feat)` [telegram-gateway-extended](ISSUES/feat--telegram-gateway-extended.md)
@@ -34,7 +33,8 @@
 - [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
 - [ ] `(docs)` [tiered-model-workflow-guide](ISSUES/docs--tiered-model-workflow-guide.md)
 - [ ] `(feat)` [clean-turn-context-isolation-in-along-team](ISSUES/feat--clean-turn-context-isolation-in-along-team.md)
-<!-- 40 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [cowork-plugin-skill-packaging](ISSUES/feat--cowork-plugin-skill-packaging.md)
+<!-- 39 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(feat)` [pi-custom-endpoint-support](ISSUES/done/feat--pi-custom-endpoint-support.md)

@@ -93,12 +93,12 @@ is covered by a test, not the pipeline-run command built in the same function.
 ## Definition of done
 - [x] AC "hermetic test: hooks/predicates.py handles TimeoutError ..." (REQ-1): already done in `ab55d6d1`; no change.
 - [x] AC "pnpm test, typecheck and full suite pass" (REQ-2 Vitest part): already done in `ab55d6d1`.
-- [ ] REQ-3: `test_pipeline_worker_command_passes_effort` passes next to `test_issue_worker_command_passes_effort`.
+- [x] REQ-3: `test_pipeline_worker_command_passes_effort` passes next to `test_issue_worker_command_passes_effort`.
 - [ ] AC "manual Windows check completed" (REQ-2 manual part): operator result recorded in the wrap summary; on failure
       a new `bug--` issue exists and this ticket stays open (`--keep-open`).
 - [ ] AC "DeepSeek telemetry test passes in the full suite" (REQ-4): recorded as "watch, not reproduced" in the wrap
       summary; if it recurs, the traceback is attached to a new `bug--` issue. This box is ticked only by the operator.
-- [ ] Commands 1-3 green.
+- [x] Commands 1-3 green.
 
 ## Decisions taken
 - D1: Do not close the ticket without the manual Windows check; wrap with `--keep-open` until the operator has run

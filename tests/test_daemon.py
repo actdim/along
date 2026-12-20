@@ -807,6 +807,18 @@ class TestWorkerCommandRunId(unittest.TestCase):
         )
         self.assertEqual(cmd[cmd.index("--effort") + 1], "high")
 
+    def test_pipeline_worker_command_passes_effort(self) -> None:
+        cmd = self._daemon()._build_worker_command(
+            {"kind": "pipeline", "pipeline": "team-loop", "slug": "some-task", "run_id": "run-e2",
+             "overrides": {"effort": "high", "model": "m1"}}
+        )
+        p = cmd.index("pipeline")
+        self.assertEqual(cmd[p + 1], "team-loop")
+        self.assertEqual(cmd[cmd.index("--effort") + 1], "high")
+        self.assertEqual(cmd[cmd.index("--model") + 1], "m1")
+        self.assertGreater(cmd.index("--effort"), p)
+        self.assertEqual(cmd[cmd.index("--issue") + 1], "some-task")
+
 
 class TestResumeRefusal(unittest.TestCase):
     """[bug--orchestration-runner-reliability] REQ-3: no checkpoint, no resume."""
