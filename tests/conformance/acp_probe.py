@@ -611,10 +611,7 @@ def _prepare_probe_inference(
     if inference_spec is None or inference_spec is False:
         return None
     ep_name = None if inference_spec is True or inference_spec == "__default__" else str(inference_spec)
-    ep = along_inference.resolve(ep_name, global_dir=along_home)
-    ep = along_inference.ensure(ep, global_dir=along_home)
-    launch = along_inference.runtime_launch(runtime, ep, global_dir=along_home)
-    return ep, launch
+    return along_inference.prepare_launch(runtime, ep_name, ensure_endpoint=True, global_dir=along_home)
 
 
 def run_probe(runtime: str, repo: Path, scenario: str, *, permission: str = "allow",

@@ -435,6 +435,43 @@ class TestHostInferenceValidation(unittest.TestCase):
         self.assertIn("inference.endpoints.good-ep.ensure", errs)
         self.assertIn("inference.endpoints.good-ep.ensure_timeout", errs)
 
+    def test_health_check_must_be_bool(self) -> None:
+        raw = {
+            "version": 1,
+            "inference": {
+                "endpoints": {
+                    "cloud": {
+                        "base_url": "https://cloud.invalid",
+                        "model": "m",
+                        "context": 8192,
+                        "apis": ["openai-chat"],
+                        "health_check": "false",
+                    }
+                }
+            },
+        }
+        errs = "\n".join(hostconfig.validate_host_config(raw))
+        self.assertIn("inference.endpoints.cloud.health_check must be a boolean.", errs)
+
+    def test_health_check_false_with_ensure_is_error(self) -> None:
+        raw = {
+            "version": 1,
+            "inference": {
+                "endpoints": {
+                    "cloud": {
+                        "base_url": "https://cloud.invalid",
+                        "model": "m",
+                        "context": 8192,
+                        "apis": ["openai-chat"],
+                        "health_check": False,
+                        "ensure": ["start-server"],
+                    }
+                }
+            },
+        }
+        errs = "\n".join(hostconfig.validate_host_config(raw))
+        self.assertIn("inference.endpoints.cloud.health_check: false cannot be combined with ensure.", errs)
+
 
 if __name__ == "__main__":
     unittest.main()

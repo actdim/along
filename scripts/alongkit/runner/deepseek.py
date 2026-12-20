@@ -30,6 +30,7 @@ class DeepSeekHarnessRunner(BaseRunner):
     version_verified: bool = False
     brief_via_stdin: bool = True
     supports_base_url: bool = False
+    SUPPORTED_STAGE_OPTIONS = frozenset({"inference"})
     DEFAULT_TIMEOUT_SECONDS: int = 600
 
     RUNTIME_ENV_ALLOW: Set[str] = {

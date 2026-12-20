@@ -40,7 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ensure.add_argument("--json", action="store_true", help="Output resolved endpoint as JSON")
 
     p_env = sub.add_parser("env", help="Emit runtime environment overrides and CLI args for an endpoint")
-    p_env.add_argument("--runtime", required=True, help="Target runtime (claude, codex, opencode, pi)")
+    p_env.add_argument("--runtime", required=True, help="Target runtime (claude, codex, opencode, pi, dsh)")
     p_env.add_argument("name", nargs="?", default=None, help="Endpoint name (defaults to inference.default)")
     p_env.add_argument(
         "--format",
@@ -59,7 +59,7 @@ def _print_help() -> None:
     print("Subcommands:")
     print("  show    [<name>] [--health] [--json]")
     print("  ensure  [<name>] [--json]")
-    print("  env     --runtime <claude|codex|opencode|pi> [<name>] [--format json|sh|ps1] [--no-ensure]")
+    print("  env     --runtime <claude|codex|opencode|pi|dsh> [<name>] [--format json|sh|ps1] [--no-ensure]")
 
 
 def _subparser_for(name: str) -> argparse.ArgumentParser:
@@ -72,7 +72,7 @@ def _subparser_for(name: str) -> argparse.ArgumentParser:
         p.add_argument("name", nargs="?", default=None, help="Endpoint name (defaults to inference.default)")
         p.add_argument("--json", action="store_true", help="Output resolved endpoint as JSON")
     elif name == "env":
-        p.add_argument("--runtime", required=True, help="Target runtime (claude, codex, opencode, pi)")
+        p.add_argument("--runtime", required=True, help="Target runtime (claude, codex, opencode, pi, dsh)")
         p.add_argument("name", nargs="?", default=None, help="Endpoint name (defaults to inference.default)")
         p.add_argument(
             "--format",
@@ -124,6 +124,7 @@ def _endpoint_payload(
         "api_key": ep.api_key_ref,
         "api_key_status": key_status,
         "health_path": ep.health_path,
+        "health_check": ep.health_check,
         "ensure": list(ep.ensure),
         "ensure_timeout": ep.ensure_timeout,
         "source": ep.source_path or source_fallback,
@@ -164,7 +165,7 @@ def _handle_show(args: List[str]) -> int:
 
     items: List[Dict[str, Any]] = []
     for ep in selected:
-        healthy = inference.health(ep) if parsed.health else None
+        healthy = (inference.health(ep) if ep.health_check else None) if parsed.health else None
         items.append(_endpoint_payload(ep, default_name, env_map, source_label, healthy))
 
     if parsed.json:
@@ -194,11 +195,14 @@ def _handle_show(args: List[str]) -> int:
         print(f"  apis:           {', '.join(item['apis'])}")
         print(f"  api_key:        {item['api_key'] or '(none)'} ({item['api_key_status']})")
         print(f"  health_path:    {item['health_path']}")
+        print(f"  health_check:   {item['health_check']}")
         print(f"  ensure:         {json.dumps(item['ensure'])}")
         print(f"  ensure_timeout: {item['ensure_timeout']}")
         print(f"  source:         {item['source']}")
         if "healthy" in item:
             print(f"  healthy:        {item['healthy']}")
+        elif parsed.health and not item["health_check"]:
+            print("  healthy:        skipped (health_check: false)")
     return 0
 
 
@@ -223,7 +227,13 @@ def _handle_ensure(args: List[str]) -> int:
     env_map = service_config.load_service_env()
     default_name = cfg.inference.get("default") if isinstance(cfg.inference, dict) else None
     source_label = cfg.path or "~/.along/config.yaml"
-    payload = _endpoint_payload(resolved, default_name, env_map, source_label, True)
+    payload = _endpoint_payload(
+        resolved,
+        default_name,
+        env_map,
+        source_label,
+        True if resolved.health_check else None,
+    )
 
     if parsed.json:
         print(json.dumps(payload, indent=2))
@@ -250,34 +260,26 @@ def _handle_env(args: List[str]) -> int:
     if parsed is None:
         return code
 
-    rt_canon = inference.canonical_runtime_name(parsed.runtime)
-    if rt_canon not in inference.RUNTIME_API_MAP:
-        print(
-            f"[Error] runtime '{parsed.runtime}' has no custom endpoint support.",
-            file=sys.stderr,
-        )
-        return 2
-
-    try:
-        cfg = hostconfig.load_host_config()
-        ep = inference.resolve(parsed.name, host=cfg)
-    except (hostconfig.HostConfigError, inference.InferenceNotConfigured) as exc:
-        print(f"[Error] {exc}", file=sys.stderr)
-        return 2
-
-    if not parsed.no_ensure:
-        try:
-            ep = inference.ensure(ep)
-        except inference.InferenceUnavailable as exc:
-            print(f"[Error] {exc}", file=sys.stderr)
-            return 1
-
     env_map = service_config.load_service_env()
     try:
-        launch = inference.runtime_launch(parsed.runtime, ep, env_map=env_map)
-    except inference.InferenceUnsupported as exc:
+        cfg = hostconfig.load_host_config()
+        _ep, launch = inference.prepare_launch(
+            parsed.runtime,
+            parsed.name,
+            ensure_endpoint=not parsed.no_ensure,
+            host=cfg,
+            env_map=env_map,
+        )
+    except (
+        hostconfig.HostConfigError,
+        inference.InferenceNotConfigured,
+        inference.InferenceUnsupported,
+    ) as exc:
         print(f"[Error] {exc}", file=sys.stderr)
         return 2
+    except inference.InferenceUnavailable as exc:
+        print(f"[Error] {exc}", file=sys.stderr)
+        return 1
 
     secrets = launch.secret_values()
     if parsed.fmt == "json":

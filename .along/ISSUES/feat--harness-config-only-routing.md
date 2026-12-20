@@ -3,10 +3,10 @@ protocol: along
 protocol_version: "4.9.1"
 slug: harness-config-only-routing
 type: feat
-status: open
+status: in-progress
 priority: high
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-20
 agent: claude-code
 tags: [inference, runner, docs]
 milestone: v5.0.0-agent-run-protocol-and-observability

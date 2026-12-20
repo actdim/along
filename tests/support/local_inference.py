@@ -30,28 +30,28 @@ def require_local_inference(
         raise unittest.SkipTest("Live local inference tests disabled (set ALONG_LIVE_INFERENCE=1 to run).")
 
     with along_home.use_test_along_home():
-        try:
-            ep = inference.resolve(endpoint_name)
-        except (hostconfig.HostConfigError, inference.InferenceNotConfigured) as exc:
-            raise unittest.SkipTest(f"Local inference not configured: {exc}") from exc
-
         if runtime:
             rt_canon = inference.canonical_runtime_name(runtime)
             if rt_canon not in inference.RUNTIME_API_MAP:
                 raise unittest.SkipTest(f"Runtime '{runtime}' has no custom endpoint support.")
-
-        try:
-            ep = inference.ensure(ep)
-        except inference.InferenceUnavailable as exc:
-            raise unittest.SkipTest(f"Local inference endpoint unavailable: {exc}") from exc
-
-        if runtime:
             try:
-                inference.runtime_launch(runtime, ep)
+                ep, _launch = inference.prepare_launch(runtime, endpoint_name, ensure_endpoint=True)
+            except (hostconfig.HostConfigError, inference.InferenceNotConfigured) as exc:
+                raise unittest.SkipTest(f"Local inference not configured: {exc}") from exc
+            except inference.InferenceUnavailable as exc:
+                raise unittest.SkipTest(f"Local inference endpoint unavailable: {exc}") from exc
             except inference.InferenceUnsupported as exc:
                 raise unittest.SkipTest(f"Local inference unsupported for '{runtime}': {exc}") from exc
+            return ep
 
-        return ep
+        try:
+            ep = inference.resolve(endpoint_name)
+        except (hostconfig.HostConfigError, inference.InferenceNotConfigured) as exc:
+            raise unittest.SkipTest(f"Local inference not configured: {exc}") from exc
+        try:
+            return inference.ensure(ep)
+        except inference.InferenceUnavailable as exc:
+            raise unittest.SkipTest(f"Local inference endpoint unavailable: {exc}") from exc
 
 
 __all__ = ["require_local_inference"]

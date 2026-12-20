@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 import json
 import re
 import time
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple
 import urllib.error
 import urllib.request
 
@@ -35,10 +35,32 @@ DEFAULT_ENSURE_TIMEOUT: float = 300.0
 NON_SECRET_PLACEHOLDER_KEY: str = "local-no-key"
 DEFAULT_CODEX_KEY_ENV: str = "ALONG_LOCAL_INFERENCE_KEY"
 
+ROUTED_RUNTIMES: Tuple[str, ...] = ("claude", "codex", "opencode", "pi", "dsh")
+
+ROUTING_SCRUB_VARS: FrozenSet[str] = frozenset({
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CONFIG_DIR",
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "CODEX_HOME",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OPENROUTER_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "DEEPSEEK_BASE_URL",
+    "DEEPSEEK_MODEL",
+})
+
 RUNTIME_ALIASES: Dict[str, str] = {
     "claude": "claude",
     "claude-code": "claude",
     "codex": "codex",
+    "deepseek": "dsh",
+    "deepseek-harness": "dsh",
+    "dsh": "dsh",
     "opencode": "opencode",
     "open-code": "opencode",
     "pi": "pi",
@@ -48,6 +70,7 @@ RUNTIME_ALIASES: Dict[str, str] = {
 RUNTIME_API_MAP: Dict[str, str] = {
     "claude": "anthropic-messages",
     "codex": "openai-responses",
+    "dsh": "openai-chat",
     "opencode": "openai-chat",
 }
 
@@ -83,6 +106,7 @@ class Endpoint:
     ensure_timeout: float = DEFAULT_ENSURE_TIMEOUT
     source_path: Optional[str] = None
     profile: Optional[str] = None
+    health_check: bool = True
 
 
 @dataclass(frozen=True)
@@ -158,6 +182,8 @@ def _endpoint_from_raw(
     api_key_ref = str(candidate_key).strip() if isinstance(candidate_key, str) and candidate_key.strip() else None
     raw_profile = raw_ep.get("profile")
     profile = str(raw_profile).strip() if isinstance(raw_profile, str) and raw_profile.strip() else None
+    raw_hc = raw_ep.get("health_check")
+    health_check = True if raw_hc is None else bool(raw_hc)
     return Endpoint(
         name=name,
         base_url=str(raw_ep["base_url"]).strip().rstrip("/"),
@@ -170,6 +196,7 @@ def _endpoint_from_raw(
         ensure_timeout=ensure_timeout,
         source_path=source_path,
         profile=profile,
+        health_check=health_check,
     )
 
 
@@ -312,6 +339,8 @@ def ensure(
     poll_interval: float = 2.0,
 ) -> Endpoint:
     """Ensure `endpoint` is healthy, invoking `endpoint.ensure` argv if needed."""
+    if not endpoint.health_check:
+        return endpoint
     if health(endpoint):
         return endpoint
 
@@ -381,6 +410,11 @@ def canonical_runtime_name(runtime: str) -> str:
     return RUNTIME_ALIASES.get(raw, raw)
 
 
+def is_routed(runtime: str) -> bool:
+    """Return True when `runtime` must always route through host inference config."""
+    return canonical_runtime_name(runtime) in ROUTED_RUNTIMES
+
+
 def runtime_launch(
     runtime: str,
     endpoint: Endpoint,
@@ -388,7 +422,23 @@ def runtime_launch(
     *,
     global_dir: Optional[str] = None,
 ) -> Launch:
-    """Build `Launch` env, secret_env, refs, args, and model targeting `endpoint` for `runtime`."""
+    """Build `Launch` env, secret_env, refs, args, and model targeting `endpoint` for `runtime`.
+
+    Verified against installed `dsh` (`0.2.2-rc.5`):
+    - `dsh --profile headless --help` lists `--json`, `--session-id`, `--permission-mode`,
+      `--approval-policy`, and `--add-dir` (no `--model` CLI flag).
+    - `--dump-default-config` and `--dump-config-schema` show `llm-deepseek`
+      (`@deepseek-ai/dsh-llm-deepseek-api-key`, `apiKeyEnv` default `DEEPSEEK_API_KEY`,
+      `baseURL`, `models`), `llm-pi-ai` (`@deepseek-ai/dsh-llm-pi-ai`, custom providers with
+      `api` in `openai-completions`, `openai-responses`, `anthropic-messages`), and
+      `agent-default-model` (`provider: deepseek-official`, `model: deepseek-flash`).
+    - Setting `DEEPSEEK_BASE_URL` and `DEEPSEEK_MODEL` does not change `--dump-config` YAML
+      output; Step B2 live smoke on Windows must verify whether `dsh 0.2.2-rc.5` reads them
+      directly in runtime JS or requires a `--patch` overlay.
+    - Per Decision 5 (REQ-2), `dsh` maps wire API `openai-chat` with `DEEPSEEK_BASE_URL` set
+      to `<base_url>/v1`, `DEEPSEEK_MODEL` set to `<model>`, and `DEEPSEEK_API_KEY` carried
+      via `secret_env`/`secret_refs` (or placeholder in `env` when keyless).
+    """
     rt = canonical_runtime_name(runtime)
     if rt == "pi":
         raise InferenceUnsupported(
@@ -482,6 +532,16 @@ def runtime_launch(
         }
         env["OPENCODE_CONFIG_CONTENT"] = json.dumps(oc_cfg, separators=(",", ":"))
         model = f"along-local/{endpoint.model}"
+    elif rt == "dsh":
+        env = {
+            "DEEPSEEK_BASE_URL": f"{endpoint.base_url}/v1",
+            "DEEPSEEK_MODEL": endpoint.model,
+        }
+        if is_secret:
+            secret_env["DEEPSEEK_API_KEY"] = key_val
+            secret_refs["DEEPSEEK_API_KEY"] = source_var
+        else:
+            env["DEEPSEEK_API_KEY"] = key_val
 
     return Launch(
         env=env,
@@ -492,6 +552,35 @@ def runtime_launch(
         runtime=rt,
         endpoint_name=endpoint.name,
     )
+
+
+def prepare_launch(
+    runtime: str,
+    name: Optional[str] = None,
+    *,
+    ensure_endpoint: bool = True,
+    host: Optional[hostconfig.HostConfig] = None,
+    env_map: Optional[Mapping[str, str]] = None,
+    global_dir: Optional[str] = None,
+    environ: Optional[Mapping[str, str]] = None,
+) -> Tuple[Endpoint, Launch]:
+    """Resolve endpoint, optionally ensure readiness, and build a runtime `Launch`."""
+    cfg = host if host is not None else hostconfig.load_host_config(global_dir=global_dir, environ=environ)
+    if name is None:
+        raw_inf = cfg.inference if isinstance(cfg.inference, Mapping) else {}
+        raw_eps = raw_inf.get("endpoints") if isinstance(raw_inf, Mapping) else None
+        raw_default = raw_inf.get("default") if isinstance(raw_inf, Mapping) else None
+        if not raw_eps or not isinstance(raw_default, str) or not raw_default.strip():
+            raise InferenceNotConfigured(
+                f"runtime '{runtime}' is routed through ~/.along/config.yaml; "
+                "set inference.default or pass --inference <name>"
+            )
+    ep = resolve(name, host=cfg)
+    if ensure_endpoint:
+        ep = ensure(ep, global_dir=global_dir, environ=environ)
+    resolved_env = env_map if env_map is not None else service_config.load_service_env(global_dir=global_dir, environ=environ)
+    launch = runtime_launch(runtime, ep, env_map=resolved_env)
+    return ep, launch
 
 
 __all__ = [
@@ -505,13 +594,17 @@ __all__ = [
     "InferenceUnsupported",
     "Launch",
     "NON_SECRET_PLACEHOLDER_KEY",
+    "ROUTED_RUNTIMES",
+    "ROUTING_SCRUB_VARS",
     "RUNTIME_API_MAP",
     "VALID_APIS",
     "canonical_runtime_name",
     "ensure",
     "generated_key_env_name",
     "health",
+    "is_routed",
     "load_endpoints",
+    "prepare_launch",
     "redact_secrets_in_text",
     "resolve",
     "resolve_endpoint_key",

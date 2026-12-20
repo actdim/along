@@ -31,8 +31,7 @@ class OpenCodeRunner(BaseRunner):
     default_binary: str = "opencode"
     cli_version: str = along_runtime.OPENCODE_MIN_VERSION
     brief_via_stdin: bool = False
-    supports_base_url: bool = True
-    SUPPORTED_STAGE_OPTIONS = frozenset({"base_url", "inference"})
+    SUPPORTED_STAGE_OPTIONS = frozenset({"inference"})
 
     RUNTIME_ENV_ALLOW: Set[str] = {
         "OPENAI_API_KEY",
@@ -56,7 +55,6 @@ class OpenCodeRunner(BaseRunner):
         dry_run: bool = False,
         extra_args: Optional[List[str]] = None,
         env_overrides: Optional[Dict[str, str]] = None,
-        base_url: Optional[str] = None,
         role: Optional[str] = None,
         env_passthrough: Optional[List[str]] = None,
         allow_adhoc: bool = False,
@@ -79,7 +77,6 @@ class OpenCodeRunner(BaseRunner):
             effort=effort,
             inference=inference,
         )
-        self.base_url = base_url or (os.environ.get("OPENAI_BASE_URL") if inference is None else None)
         self._checked_version: Optional[str] = None
         self._prompt_temp_file: Optional[str] = None
 
@@ -220,13 +217,6 @@ class OpenCodeRunner(BaseRunner):
             dry_run=dry_run,
             effort=effort,
         )
-
-    def build_env(self) -> Dict[str, str]:
-        """Construct child environment with local inference base URL."""
-        env = super().build_env()
-        if self.base_url:
-            env["OPENAI_BASE_URL"] = str(self.base_url)
-        return env
 
     def parse_output(self, stdout: str, stderr: str, exit_code: int) -> Dict[str, Any]:
         """Parse structured JSONL output emitted by OpenCode --format json."""

@@ -707,6 +707,8 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
         res = orchestrator.PipelineOrchestrator(pipeline=spec, repo_root=self.repo, dry_run=True).run()
         self.assertEqual(res["status"], "failed")
         self.assertIn("base_url", res["reason"])
+        self.assertIn("was removed", res["reason"])
+        self.assertIn("inference", res["reason"])
         self.assertEqual(res["events"][-1]["event"], "run_finished")
         self.assertEqual(res["events"][-1]["status"], "failed")
 
@@ -1009,6 +1011,24 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
             self.assertIn("VERDICT: PASS", review_txt)
 
     def test_cli_pipeline_dry_run_and_standalone_directory(self) -> None:
+        from alongkit import hostconfig
+        home = hermetic.along_home(self)
+        textio.write_text(
+            os.path.join(home, "config.yaml"),
+            "\n".join([
+                "version: 1",
+                "inference:",
+                "  default: local-a",
+                "  endpoints:",
+                "    local-a:",
+                "      base_url: http://127.0.0.1:9",
+                "      model: m-local",
+                "      context: 8192",
+                "      apis: [anthropic-messages, openai-responses, openai-chat]",
+            ]) + "\n",
+            newline="\n",
+        )
+        hostconfig.clear_cache()
         buf = io.StringIO()
         with redirect_stdout(buf):
             rc = handle_orchestrate_command(
@@ -1173,10 +1193,29 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
                 pipe_file = tf.name
 
             try:
+                from alongkit import hostconfig
+                home = hermetic.along_home(self)
+                textio.write_text(
+                    os.path.join(home, "config.yaml"),
+                    "\n".join([
+                        "version: 1",
+                        "inference:",
+                        "  default: local-a",
+                        "  endpoints:",
+                        "    local-a:",
+                        "      base_url: http://127.0.0.1:9",
+                        "      model: m-local",
+                        "      context: 8192",
+                        "      apis: [anthropic-messages, openai-responses, openai-chat]",
+                    ]) + "\n",
+                    newline="\n",
+                )
+                hostconfig.clear_cache()
                 # 1. Run until step_two pauses with needs-input (CLI exit 3)
-                with mock.patch("alongkit.orchestrator.get_runner", side_effect=lambda runtime, **kw: ScriptedPipelineRunner(
-                    lambda **kw2: {"outcome": "needs-input", "text": "waiting for user"}, **kw
-                )):
+                with mock.patch("alongkit.inference.health", return_value=True), \
+                     mock.patch("alongkit.orchestrator.get_runner", side_effect=lambda runtime, **kw: ScriptedPipelineRunner(
+                         lambda **kw2: {"outcome": "needs-input", "text": "waiting for user"}, **kw
+                     )):
                     with redirect_stdout(buf):
                         rc = handle_orchestrate_command(
                             self.repo,
@@ -1194,9 +1233,10 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
                 # 2. Resume via --checkpoint-file --resume (without repeating --set)
                 seen_prompts: list[str] = []
                 buf_res = io.StringIO()
-                with mock.patch("alongkit.orchestrator.get_runner", side_effect=lambda runtime, **kw: ScriptedPipelineRunner(
-                    lambda brief, **kw2: (seen_prompts.append(brief), {"outcome": "done", "text": "ok"})[1], **kw
-                )):
+                with mock.patch("alongkit.inference.health", return_value=True), \
+                     mock.patch("alongkit.orchestrator.get_runner", side_effect=lambda runtime, **kw: ScriptedPipelineRunner(
+                         lambda brief, **kw2: (seen_prompts.append(brief), {"outcome": "done", "text": "ok"})[1], **kw
+                     )):
                     with redirect_stdout(buf_res):
                         rc_res = handle_orchestrate_command(
                             self.repo,
@@ -1303,7 +1343,28 @@ class TestPipelineAndRunPreflight(unittest.TestCase):
         self.assertEqual(res["stages"][0]["runtime"], "unset")
 
     def test_along_run_preflight_checks_binary_and_honors_override(self) -> None:
-        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch("shutil.which", return_value=None):
+        from alongkit import hostconfig
+        os.makedirs(self.env["ALONG_HOME"], exist_ok=True)
+        textio.write_text(
+            os.path.join(self.env["ALONG_HOME"], "config.yaml"),
+            "\n".join([
+                "version: 1",
+                "inference:",
+                "  default: local-a",
+                "  endpoints:",
+                "    local-a:",
+                "      base_url: http://127.0.0.1:9",
+                "      model: m-local",
+                "      context: 8192",
+                "      apis: [anthropic-messages, openai-responses, openai-chat]",
+            ]) + "\n",
+            newline="\n",
+        )
+        hostconfig.clear_cache()
+        self.addCleanup(hostconfig.clear_cache)
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+             mock.patch("shutil.which", return_value=None), \
+             mock.patch("alongkit.inference.health", return_value=True):
             err_buf = io.StringIO()
             with redirect_stderr(err_buf):
                 rc = handle_run_command(self.repo, ["codex", "--adhoc", "--brief", "hi"])
@@ -1320,7 +1381,9 @@ class TestPipelineAndRunPreflight(unittest.TestCase):
         # --binary pointing to existing executable file passes preflight
         fake_bin = os.path.join(self.iso_home, "fake-codex.cmd")
         textio.write_text(fake_bin, "@echo off\n", newline="\n")
-        with mock.patch("shutil.which", return_value=None):
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+             mock.patch("shutil.which", return_value=None), \
+             mock.patch("alongkit.inference.health", return_value=True):
             with mock.patch("alongkit.runner.codex.CodexRunner.execute_run", return_value={"outcome": "done", "exit_code": 0}):
                 out_buf2 = io.StringIO()
                 with redirect_stdout(out_buf2):

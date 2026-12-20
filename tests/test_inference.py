@@ -21,6 +21,8 @@ if SCRIPTS_DIR not in sys.path:
 from alongkit import bootstrap
 bootstrap.ensure_deps()
 
+from unittest import mock
+
 from alongkit import hostconfig, inference, textio
 
 
@@ -286,6 +288,18 @@ class TestInferenceEnsure(unittest.TestCase):
             )
         self.assertIn("timed out", str(tctx.exception))
 
+    def test_ensure_skips_probe_when_health_check_false(self) -> None:
+        ep = inference.Endpoint(
+            name="cloud",
+            base_url="https://cloud.invalid",
+            model="m-cloud",
+            context=65536,
+            apis=("openai-chat",),
+            health_check=False,
+        )
+        with mock.patch.object(inference, "health", side_effect=AssertionError("must not probe health")):
+            self.assertIs(inference.ensure(ep, environ=self.env), ep)
+
 
 class TestInferenceRuntimeLaunch(unittest.TestCase):
     def _ep(
@@ -355,7 +369,7 @@ class TestInferenceRuntimeLaunch(unittest.TestCase):
 
     def test_refuses_unsupported_runtimes_and_missing_apis(self) -> None:
         full_ep = self._ep()
-        for unsupported in ("pi", "antigravity", "deepseek", "generic", "unknown"):
+        for unsupported in ("pi", "antigravity", "generic", "unknown"):
             with self.assertRaises(inference.InferenceUnsupported):
                 inference.runtime_launch(unsupported, full_ep, {})
 
@@ -404,6 +418,32 @@ class TestInferenceRuntimeLaunch(unittest.TestCase):
             self.assertNotIn(sentinel, oc_content)
             self.assertIn(f"{{env:{expected_var}}}", oc_content)
             self.assertEqual(oc_launch.secret_env, {expected_var: sentinel})
+
+    def test_runtime_launch_dsh_secret_key(self) -> None:
+        ep = self._ep(api_key_ref="${DSH_KEY}")
+        launch = inference.runtime_launch("dsh", ep, {"DSH_KEY": "sk-dsh-1"})
+        self.assertEqual(launch.runtime, "dsh")
+        self.assertEqual(launch.secret_env, {"DEEPSEEK_API_KEY": "sk-dsh-1"})
+        self.assertEqual(launch.secret_refs, {"DEEPSEEK_API_KEY": "DSH_KEY"})
+        self.assertNotIn("DEEPSEEK_API_KEY", launch.env)
+        self.assertNotIn("sk-dsh-1", repr(launch))
+        self.assertEqual(launch.env["DEEPSEEK_BASE_URL"], "http://127.0.0.1:8080/v1")
+        self.assertEqual(launch.env["DEEPSEEK_MODEL"], ep.model)
+
+    def test_runtime_launch_dsh_keyless_placeholder(self) -> None:
+        ep = self._ep(api_key_ref=None)
+        launch = inference.runtime_launch("deepseek", ep, {})
+        self.assertEqual(launch.runtime, "dsh")
+        self.assertEqual(launch.secret_env, {})
+        self.assertEqual(launch.env["DEEPSEEK_API_KEY"], inference.NON_SECRET_PLACEHOLDER_KEY)
+        self.assertEqual(launch.env["DEEPSEEK_BASE_URL"], "http://127.0.0.1:8080/v1")
+        self.assertEqual(launch.env["DEEPSEEK_MODEL"], ep.model)
+
+    def test_runtime_launch_dsh_refuses_without_openai_chat(self) -> None:
+        ep = self._ep(apis=("anthropic-messages",))
+        with self.assertRaises(inference.InferenceUnsupported) as ctx:
+            inference.runtime_launch("dsh", ep, {})
+        self.assertIn("openai-chat", str(ctx.exception))
 
 
 if __name__ == "__main__":

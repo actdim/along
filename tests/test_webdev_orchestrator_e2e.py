@@ -145,6 +145,24 @@ class TestWebDevOrchestratorE2E(unittest.TestCase):
         return rc, json.loads(buf.getvalue())
 
     def test_shipped_templates_cli_list_dry_run_and_alias_parity(self) -> None:
+        from alongkit import hostconfig
+        home = hermetic.along_home(self)
+        textio.write_text(
+            os.path.join(home, "config.yaml"),
+            "\n".join([
+                "version: 1",
+                "inference:",
+                "  default: local-a",
+                "  endpoints:",
+                "    local-a:",
+                "      base_url: http://127.0.0.1:9",
+                "      model: m-local",
+                "      context: 8192",
+                "      apis: [anthropic-messages, openai-responses, openai-chat]",
+            ]) + "\n",
+            newline="\n",
+        )
+        hostconfig.clear_cache()
         list_buf = io.StringIO()
         with redirect_stdout(list_buf):
             rc_list = handle_orchestrate_command(self.repo, ["pipeline", "--list", "--json"])
@@ -289,8 +307,28 @@ class TestWebDevOrchestratorE2E(unittest.TestCase):
         scenario_rel = "testing/ni/scenario.yaml"
         scenario_abs = os.path.join(self.repo, scenario_rel)
 
+        from alongkit import hostconfig
+        home = hermetic.along_home(self)
+        textio.write_text(
+            os.path.join(home, "config.yaml"),
+            "\n".join([
+                "version: 1",
+                "inference:",
+                "  default: local-a",
+                "  endpoints:",
+                "    local-a:",
+                "      base_url: http://127.0.0.1:9",
+                "      model: m-local",
+                "      context: 8192",
+                "      apis: [anthropic-messages, openai-responses, openai-chat]",
+            ]) + "\n",
+            newline="\n",
+        )
+        hostconfig.clear_cache()
+
         # 1. Autonomous profile MUST fail fast without retry when verify_browser hits exit 3
         with mock.patch("shutil.which", return_value="/mock/claude"), \
+             mock.patch("alongkit.inference.health", return_value=True), \
              mock.patch("alongkit.orchestrator.get_runner", side_effect=lambda runtime, **kw: E2EWebDevScriptedRunner(_wait_script, **kw)), \
              mock.patch.dict(os.environ, {"ALONG_WEBDEV_HERMETIC": "1", "ALONG_PROFILE": "autonomous"}, clear=False):
             rc_auto, auto_res = self._run_cli_pipeline([
@@ -311,6 +349,7 @@ class TestWebDevOrchestratorE2E(unittest.TestCase):
         compile_calls = 0
         env_clean = {"ALONG_WEBDEV_HERMETIC": "1", "ALONG_PROFILE": "standard", "ALONG_AUTONOMOUS": ""}
         with mock.patch("shutil.which", return_value="/mock/claude"), \
+             mock.patch("alongkit.inference.health", return_value=True), \
              mock.patch("alongkit.orchestrator.get_runner", side_effect=lambda runtime, **kw: E2EWebDevScriptedRunner(_wait_script, **kw)), \
              mock.patch.dict(os.environ, env_clean, clear=False):
             rc_pause, pause_res = self._run_cli_pipeline([
@@ -352,6 +391,7 @@ class TestWebDevOrchestratorE2E(unittest.TestCase):
             newline="\n",
         )
         with mock.patch("alongkit.orchestrator.shutil.which", return_value=None), \
+             mock.patch("alongkit.inference.health", return_value=True), \
              mock.patch("alongkit.orchestrator.get_runner", side_effect=lambda runtime, **kw: E2EWebDevScriptedRunner(_wait_script, **kw)), \
              mock.patch.dict(os.environ, env_clean, clear=False):
             rc_res, resumed_res = self._run_cli_pipeline([

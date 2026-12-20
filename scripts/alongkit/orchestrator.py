@@ -1532,16 +1532,49 @@ class PipelineOrchestrator:
     def _resolve_stage_inference(self, stage: Dict[str, Any], runtime: str) -> Any:
         from . import inference as inference_mod
         raw_inf = stage.get("inference")
-        ep_arg = None if raw_inf is True else str(raw_inf).strip()
-        ep = inference_mod.resolve(ep_arg)
-        if ep.name in self._ensured_endpoints:
-            ensured_ep = self._ensured_endpoints[ep.name]
-        else:
-            ensured_ep = inference_mod.ensure(ep)
-            self._ensured_endpoints[ep.name] = ensured_ep
+        ep_arg = None if (not raw_inf or raw_inf is True) else str(raw_inf).strip()
         merged_env = dict(service_config.load_service_env(repo_root=self.repo_root))
         merged_env.update(self._env_map)
-        return inference_mod.runtime_launch(runtime, ensured_ep, env_map=merged_env)
+        if self.dry_run:
+            _ep, launch = inference_mod.prepare_launch(
+                runtime,
+                ep_arg,
+                ensure_endpoint=False,
+                env_map=merged_env,
+            )
+            return launch
+        if ep_arg is not None and ep_arg in self._ensured_endpoints:
+            return inference_mod.runtime_launch(
+                runtime,
+                self._ensured_endpoints[ep_arg],
+                env_map=merged_env,
+            )
+        try:
+            ep = inference_mod.resolve(ep_arg)
+        except inference_mod.InferenceNotConfigured:
+            if ep_arg is None:
+                _ep, launch = inference_mod.prepare_launch(
+                    runtime,
+                    None,
+                    ensure_endpoint=False,
+                    env_map=merged_env,
+                )
+                return launch
+            raise
+        if ep.name in self._ensured_endpoints:
+            return inference_mod.runtime_launch(
+                runtime,
+                self._ensured_endpoints[ep.name],
+                env_map=merged_env,
+            )
+        ensured_ep, launch = inference_mod.prepare_launch(
+            runtime,
+            ep.name,
+            ensure_endpoint=True,
+            env_map=merged_env,
+        )
+        self._ensured_endpoints[ep.name] = ensured_ep
+        return launch
 
     def _instantiate_stage_runner(
         self,
@@ -1582,9 +1615,8 @@ class PipelineOrchestrator:
             "env_passthrough": env_passthrough,
             "allow_adhoc": (self.issue_slug is None),
         }
-        if stage.get("base_url"):
-            runner_kwargs["base_url"] = str(stage["base_url"])
-        if stage.get("inference"):
+        from . import inference as inference_mod
+        if stage.get("inference") or (self.runner_factory is None and inference_mod.is_routed(runtime)):
             runner_kwargs["inference"] = self._resolve_stage_inference(stage, runtime)
 
         if not self.runner_factory and runtime in ("antigravity", "agy"):
@@ -1602,11 +1634,17 @@ class PipelineOrchestrator:
         """
         if self.runner_factory:
             return None
+        from . import inference as inference_mod
         from .runner import RUNNER_MAP
         from .runner.antigravity import AntigravityRunner
         for stage in self.config.get("stages") or []:
             if str(stage.get("kind")) != "agent":
                 continue
+            if stage.get("base_url"):
+                return (
+                    f"Stage '{stage.get('id')}': option 'base_url' was removed; "
+                    "declare the endpoint under inference.endpoints and set 'inference: <name>'"
+                )
             raw_rt = stage.get("runtime")
             runtime = str(raw_rt).strip().lower() if raw_rt else ""
             if not runtime:
@@ -1614,16 +1652,19 @@ class PipelineOrchestrator:
             runner_cls = AntigravityRunner if runtime in ("antigravity", "agy") else RUNNER_MAP.get(runtime)
             if runner_cls is None:
                 continue
-            for option in ("base_url", "inference"):
-                if stage.get(option) and option not in runner_cls.SUPPORTED_STAGE_OPTIONS:
-                    return (
-                        f"Stage '{stage.get('id')}': option '{option}' is not supported by runtime "
-                        f"'{runtime}'"
-                    )
-            if stage.get("base_url") and stage.get("inference"):
+            if stage.get("inference") and "inference" not in runner_cls.SUPPORTED_STAGE_OPTIONS:
                 return (
-                    f"Stage '{stage.get('id')}': options 'base_url' and 'inference' are mutually exclusive"
+                    f"Stage '{stage.get('id')}': option 'inference' is not supported by runtime "
+                    f"'{runtime}'"
                 )
+            if not stage.get("inference") and inference_mod.is_routed(runtime):
+                try:
+                    inference_mod.resolve(None)
+                except inference_mod.InferenceNotConfigured:
+                    return (
+                        f"Stage '{stage.get('id')}': runtime '{runtime}' is routed through "
+                        "~/.along/config.yaml; set inference.default or set 'inference: <name>' on the stage"
+                    )
         return None
 
     def _detect_run_needs_input(self, rc: int, out_txt: str, err_txt: str) -> Tuple[bool, str]:

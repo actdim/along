@@ -135,7 +135,7 @@ Each step is one commit (`/along-commit`, refs this issue) and leaves the affect
 | REQ-7 rule written in the docs in the same words, `agy` exception | B1 |
 
 ## Definition of done
-- [ ] AC1 / REQ-2, REQ-3, REQ-5, REQ-6: Steps A1-A6 merged; `tests/test_harness_routing.py` and the updated tests green in the default (hermetic, no network) run.
+- [x] AC1 / REQ-2, REQ-3, REQ-5, REQ-6: Steps A1-A6 merged; `tests/test_harness_routing.py` and the updated tests green in the default (hermetic, no network) run.
 - [ ] AC1 / REQ-1, REQ-4: Order 20 and Order 21 closed (their own Definitions of done).
 - [ ] AC1 / REQ-7: B1 merged, `test_routing_rule_block_identical` green.
 - [ ] AC2: B2 done on Windows with the local endpoint for claude, codex, opencode, pi, dsh; live cloud runs listed as pending until a cloud endpoint with a key exists.

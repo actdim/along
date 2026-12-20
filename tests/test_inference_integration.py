@@ -180,7 +180,7 @@ class TestOpsAndOrchestratorInference(unittest.TestCase):
         self.assertEqual(data["model"], "local")
         self.assertEqual(data["env"]["ANTHROPIC_AUTH_TOKEN"], "<redacted>")
 
-        for refused in ("pi", "deepseek", "antigravity"):
+        for refused in ("pi", "antigravity"):
             bad_rt = proc.run_capture(
                 [sys.executable, ALONG_EXEC, "run", refused, "--inference", "--dry-run"],
                 cwd=self.repo,
@@ -189,14 +189,14 @@ class TestOpsAndOrchestratorInference(unittest.TestCase):
             )
             self.assertEqual(bad_rt.returncode, 2, f"expected 2 for {refused}: {bad_rt.stderr}")
 
-        mut_excl = proc.run_capture(
+        removed_flag = proc.run_capture(
             [sys.executable, ALONG_EXEC, "run", "opencode", "--inference", "--base-url", "http://127.0.0.1:9999", "--dry-run"],
             cwd=self.repo,
             env=self.env,
             timeout=30,
         )
-        self.assertEqual(mut_excl.returncode, 2)
-        self.assertIn("mutually exclusive", mut_excl.stderr.lower())
+        self.assertEqual(removed_flag.returncode, 2)
+        self.assertIn("was removed", removed_flag.stderr.lower())
 
     def test_orchestrator_inference_once_per_endpoint_and_refusal(self) -> None:
         with mock.patch.dict(os.environ, self.env, clear=True):
@@ -210,9 +210,9 @@ class TestOpsAndOrchestratorInference(unittest.TestCase):
             self.assertEqual(res_bad["status"], "failed")
             self.assertIn("inference", res_bad["reason"])
 
-            # Mutually exclusive options rejected fast
-            mut_cfg = {
-                "name": "mut-inf",
+            # Removed stage base_url rejected fast
+            rem_cfg = {
+                "name": "rem-base-url",
                 "stages": [{
                     "id": "s1",
                     "kind": "agent",
@@ -222,14 +222,14 @@ class TestOpsAndOrchestratorInference(unittest.TestCase):
                     "inference": True,
                 }],
             }
-            res_mut = orchestrator.PipelineOrchestrator(mut_cfg, repo_root=self.repo, dry_run=True).run()
-            self.assertEqual(res_mut["status"], "failed")
-            self.assertIn("mutually exclusive", res_mut["reason"])
+            res_rem = orchestrator.PipelineOrchestrator(rem_cfg, repo_root=self.repo, dry_run=True).run()
+            self.assertEqual(res_rem["status"], "failed")
+            self.assertIn("was removed", res_rem["reason"])
 
-            # Multiple stages using the same endpoint only call inference.ensure() once
+            # Dry-run stages never call inference.ensure() (REQ-6)
             ensure_calls = []
 
-            def fake_ensure(ep):
+            def fake_ensure(ep, **_kw):
                 ensure_calls.append(ep.name)
                 return ep
 
@@ -243,6 +243,13 @@ class TestOpsAndOrchestratorInference(unittest.TestCase):
             with mock.patch.object(inference, "ensure", side_effect=fake_ensure):
                 res_ok = orchestrator.PipelineOrchestrator(two_stage, repo_root=self.repo, dry_run=True).run()
             self.assertEqual(res_ok["status"], "dry-run")
+            self.assertEqual(ensure_calls, [])
+
+            # Non-dry-run multi-stage using the same endpoint calls inference.ensure() once
+            with mock.patch.object(inference, "ensure", side_effect=fake_ensure):
+                orch_live = orchestrator.PipelineOrchestrator(two_stage, repo_root=self.repo, dry_run=False)
+                orch_live._resolve_stage_inference(two_stage["stages"][0], "claude")
+                orch_live._resolve_stage_inference(two_stage["stages"][1], "codex")
             self.assertEqual(ensure_calls, ["local"])
 
 

@@ -22,7 +22,7 @@ if not os.environ.get("ALONG_TEST_RUNNER"):
     )
 
 import hermetic
-from alongkit import handoff, proc, session
+from alongkit import handoff, hostconfig, proc, session, textio
 from alongkit.runner import (
     BaseRunner,
     ClaudeCodeRunner,
@@ -375,21 +375,44 @@ class TestCommandLineAndFlagMapping(unittest.TestCase):
         import io
         from contextlib import redirect_stdout, redirect_stderr
 
+        home = hermetic.along_home(self)
+        textio.write_text(
+            os.path.join(home, "config.yaml"),
+            "\n".join([
+                "version: 1",
+                "inference:",
+                "  default: local-a",
+                "  endpoints:",
+                "    local-a:",
+                "      base_url: http://127.0.0.1:9",
+                "      model: m-local",
+                "      context: 8192",
+                "      apis: [anthropic-messages, openai-responses, openai-chat]",
+            ]) + "\n",
+            newline="\n",
+        )
+        hostconfig.clear_cache()
+
         for key in sorted(RUNNER_MAP.keys()):
             buf = io.StringIO()
             err = io.StringIO()
             with redirect_stdout(buf), redirect_stderr(err):
                 code = handle_run_command(self.repo, [key, "--dry-run", "--binary", f"fake-{key}"])
+            if key == "pi":
+                self.assertEqual(code, 2, f"expected exit 2 for pi until Order 20, got {code}: {err.getvalue()}")
+                self.assertIn("no custom endpoint support yet", err.getvalue())
+                continue
             self.assertEqual(code, 0, f"along run {key} --dry-run failed: {err.getvalue()}")
             payload = json.loads(buf.getvalue())
             self.assertTrue(payload.get("dry_run"), f"Expected dry_run payload for {key}")
 
-        # --base-url rejected for adapters that do not support it
+        # --base-url was removed in favor of inference.endpoints
         err_buf = io.StringIO()
         with redirect_stderr(err_buf):
-            code = handle_run_command(self.repo, ["deepseek", "--dry-run", "--base-url", "http://localhost:11434"])
-        self.assertEqual(code, 1)
-        self.assertIn("--base-url is not supported", err_buf.getvalue())
+            code = handle_run_command(self.repo, ["opencode", "--dry-run", "--base-url", "http://localhost:11434"])
+        self.assertEqual(code, 2)
+        self.assertIn("--base-url was removed", err_buf.getvalue())
+        self.assertIn("inference.endpoints", err_buf.getvalue())
 
     def test_deepseek_command_line_and_flags(self) -> None:
         runner = DeepSeekHarnessRunner(
@@ -587,28 +610,26 @@ class TestOpenCodeEnvironmentAndLocalEndpoint(unittest.TestCase):
         shutil.rmtree(self.repo, ignore_errors=True)
 
     def test_opencode_base_url_constructor_parameter(self) -> None:
-        runner = OpenCodeRunner(
-            repo_root=self.repo,
-            issue_slug=self.slug,
-            base_url="http://localhost:11434/v1",
-        )
-        env = runner.build_env()
-        self.assertEqual(env.get("OPENAI_BASE_URL"), "http://localhost:11434/v1")
-        self.assertEqual(env.get("ALONG_ISSUE_SLUG"), self.slug)
-        self.assertEqual(env.get("ALONG_REPO_ROOT"), self.repo)
+        with self.assertRaises(TypeError):
+            OpenCodeRunner(
+                repo_root=self.repo,
+                issue_slug=self.slug,
+                base_url="http://localhost:11434/v1",  # type: ignore[call-arg]
+            )
 
     def test_opencode_base_url_from_environment(self) -> None:
-        original = os.environ.get("OPENAI_BASE_URL")
-        try:
-            os.environ["OPENAI_BASE_URL"] = "http://10.0.0.5:8000/v1"
-            runner = OpenCodeRunner(repo_root=self.repo, issue_slug=self.slug)
+        from alongkit import inference
+        launch = inference.Launch(
+            env={"OPENCODE_CONFIG_CONTENT": "{}"},
+            runtime="opencode",
+            endpoint_name="local-a",
+        )
+        with mock.patch.dict(os.environ, {"OPENAI_BASE_URL": "http://10.0.0.5:8000/v1"}):
+            runner = OpenCodeRunner(repo_root=self.repo, issue_slug=self.slug, inference=launch)
             env = runner.build_env()
-            self.assertEqual(env.get("OPENAI_BASE_URL"), "http://10.0.0.5:8000/v1")
-        finally:
-            if original is not None:
-                os.environ["OPENAI_BASE_URL"] = original
-            else:
-                os.environ.pop("OPENAI_BASE_URL", None)
+        self.assertNotIn("OPENAI_BASE_URL", env)
+        self.assertEqual(env.get("ALONG_ISSUE_SLUG"), self.slug)
+        self.assertEqual(env.get("ALONG_REPO_ROOT"), self.repo)
 
 
 class TestDeepSeekEnvironmentAndBinaryFallback(unittest.TestCase):

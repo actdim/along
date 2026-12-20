@@ -183,6 +183,7 @@
                   "description": "Optional API key expressed as a Docker Compose env reference (for example '${LLAMA_LOCAL_API_KEY}')."
                 },
                 "health_path": { "type": "string", "pattern": "^/" },
+                "health_check": { "type": "boolean" },
                 "ensure": {
                   "type": "array",
                   "minItems": 1,

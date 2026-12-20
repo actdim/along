@@ -306,10 +306,17 @@ class BaseRunner:
         all_allowed_keys = {k.upper() for k in (self.ENV_ALLOW | self.RUNTIME_ENV_ALLOW | set(self.env_passthrough))}
         all_allowed_prefixes = tuple(p.upper() for p in (self.ENV_ALLOW_PREFIXES + self.RUNTIME_ENV_ALLOW_PREFIXES))
 
+        scrub_vars: Set[str] = set()
+        if self.inference is not None:
+            from .. import inference as inference_mod
+            scrub_vars = {k.upper() for k in inference_mod.ROUTING_SCRUB_VARS}
+
         env_source = envcfg.load_env_vars(self.repo_root)
         env: Dict[str, str] = {}
         for k, v in env_source.items():
             ukey = k.upper()
+            if ukey in scrub_vars:
+                continue
             if ukey in all_allowed_keys or any(ukey.startswith(pfx) for pfx in all_allowed_prefixes):
                 env[k] = v
 
@@ -320,7 +327,12 @@ class BaseRunner:
         env["ALONG_OBSERVABILITY_LEVEL"] = "complete"
         env["ALONG_OBSERVABILITY_SOURCES"] = f"{self.runtime}_runner,stdout_stream"
         if self.env_overrides:
-            env.update(self.env_overrides)
+            for k, v in self.env_overrides.items():
+                if k.upper() in scrub_vars:
+                    continue
+                env[k] = v
+        # Apply runner-owned isolated runtime homes (e.g. CODEX_HOME, PI_CODING_AGENT_DIR)
+        # after the login-var scrub on host/caller env and before Launch env overrides.
         if self._runtime_home_env:
             env.update(self._runtime_home_env)
         if self.inference is not None:

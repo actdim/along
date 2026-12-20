@@ -493,6 +493,13 @@ def _validate_inference_endpoint(name: str, ep: Any, errors: List[str]) -> None:
         if not isinstance(hp, str) or not hp.startswith("/"):
             errors.append(f"{prefix}.health_path must be a string starting with '/'.")
 
+    if "health_check" in ep and ep["health_check"] is not None:
+        hc = ep["health_check"]
+        if not isinstance(hc, bool):
+            errors.append(f"{prefix}.health_check must be a boolean.")
+        elif hc is False and ep.get("ensure"):
+            errors.append(f"{prefix}.health_check: false cannot be combined with ensure.")
+
     if "ensure" in ep and ep["ensure"] is not None:
         ens = ep["ensure"]
         if isinstance(ens, (str, bytes)) or not isinstance(ens, Sequence) or len(ens) == 0:

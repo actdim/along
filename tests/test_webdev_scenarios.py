@@ -16,8 +16,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts")))
 
+import hermetic
 import along_webdev
-from alongkit import orchestration_profiles, orchestrator, repochecks
+from alongkit import orchestration_profiles, orchestrator, repochecks, textio
 from alongkit.webdev import evidence, failures, results, runner, schema
 
 
@@ -472,7 +473,25 @@ class TestScenarioValidatorAndTurnkeyFolders(unittest.TestCase):
                 else:
                     os.environ["ALONG_WEBDEV_HERMETIC"] = old_herm
 
-        # Verify pipeline.yaml loads and dry-runs cleanly, omitting -m when ALONG_OPENCODE_MODEL is unset
+        # Verify pipeline.yaml loads with model=None when ALONG_OPENCODE_MODEL is unset and dry-runs routed through inference.default
+        from alongkit import hostconfig
+        home = hermetic.along_home(self)
+        textio.write_text(
+            os.path.join(home, "config.yaml"),
+            "\n".join([
+                "version: 1",
+                "inference:",
+                "  default: local-a",
+                "  endpoints:",
+                "    local-a:",
+                "      base_url: http://127.0.0.1:9",
+                "      model: m-local",
+                "      context: 8192",
+                "      apis: [anthropic-messages, openai-responses, openai-chat]",
+            ]) + "\n",
+            newline="\n",
+        )
+        hostconfig.clear_cache()
         pipe_path = os.path.join(smoke_dir, "pipeline.yaml")
         isolated_pipe = os.path.join(self.temp_repo, "pipeline.yaml")
         shutil.copy2(pipe_path, isolated_pipe)
@@ -489,9 +508,11 @@ class TestScenarioValidatorAndTurnkeyFolders(unittest.TestCase):
                 overrides={"runtime": "opencode"},
                 dry_run=True,
             )
-            self.assertEqual(dry_res["status"], "dry-run")
+            self.assertEqual(dry_res["status"], "dry-run", dry_res)
             self.assertEqual(len(dry_res["stages"]), 2)
-            self.assertNotIn("-m", dry_res["stages"][1]["command"])
+            cmd = dry_res["stages"][1]["command"]
+            self.assertIn("-m", cmd)
+            self.assertEqual(cmd[cmd.index("-m") + 1], "along-local/m-local")
 
 
 if __name__ == "__main__":
