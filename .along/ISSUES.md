@@ -7,10 +7,16 @@
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 
 ## Backlog
-- [ ] `(feat)` [shared-checkout-branch-guard](ISSUES/feat--shared-checkout-branch-guard.md) - plan approved
-- [ ] `(feat)` [cli-black-box-contract](ISSUES/feat--cli-black-box-contract.md)
 - [ ] `(feat)` [otlp-grpc-transport](ISSUES/feat--otlp-grpc-transport.md) - plan approved
 - [ ] `(feat)` [telegram-approval-callback-and-timeout](ISSUES/feat--telegram-approval-callback-and-timeout.md) - plan approved
+- [ ] `(feat)` [agent-run-protocol-and-observability](ISSUES/feat--agent-run-protocol-and-observability.md)
+- [ ] `(feat)` [operational-assets-and-playbooks](ISSUES/feat--operational-assets-and-playbooks.md)
+- [ ] `(feat)` [system-invariants-and-health-probes](ISSUES/feat--system-invariants-and-health-probes.md)
+- [ ] `(feat)` [orchestrator-delegated-subagents](ISSUES/feat--orchestrator-delegated-subagents.md)
+- [ ] `(feat)` [run-telemetry-projection](ISSUES/feat--run-telemetry-projection.md)
+- [ ] `(docs)` [operations-and-autonomous-systems-paradigm](ISSUES/docs--operations-and-autonomous-systems-paradigm.md)
+- [ ] `(feat)` [shared-checkout-branch-guard](ISSUES/feat--shared-checkout-branch-guard.md) - plan approved
+- [ ] `(feat)` [cli-black-box-contract](ISSUES/feat--cli-black-box-contract.md)
 - [ ] `(task)` [release-v5-0-cut](ISSUES/task--release-v5-0-cut.md) - plan approved
 - [ ] `(debt)` [done-issue-acceptance-criteria-backfill](ISSUES/debt--done-issue-acceptance-criteria-backfill.md) - plan approved
 - [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
@@ -19,8 +25,6 @@
 - [ ] `(task)` [require-python-311](ISSUES/task--require-python-311.md)
 - [ ] `(debt)` [daemon-run-record-retention](ISSUES/debt--daemon-run-record-retention.md)
 - [ ] `(feat)` [unified-along-gitignore](ISSUES/feat--unified-along-gitignore.md) - plan approved
-- [ ] `(feat)` [orchestrator-delegated-subagents](ISSUES/feat--orchestrator-delegated-subagents.md)
-- [ ] `(feat)` [run-telemetry-projection](ISSUES/feat--run-telemetry-projection.md)
 - [ ] `(feat)` [along-acp-agent-server](ISSUES/feat--along-acp-agent-server.md)
 - [ ] `(feat)` [subagent-queue-and-session-binding](ISSUES/feat--subagent-queue-and-session-binding.md) - plan approved
 - [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md) - plan: needs approval
@@ -33,10 +37,6 @@
 - [ ] `(docs)` [tiered-model-workflow-guide](ISSUES/docs--tiered-model-workflow-guide.md)
 - [ ] `(feat)` [clean-turn-context-isolation-in-along-team](ISSUES/feat--clean-turn-context-isolation-in-along-team.md)
 - [ ] `(feat)` [cowork-plugin-skill-packaging](ISSUES/feat--cowork-plugin-skill-packaging.md)
-- [ ] `(feat)` [zero-step-state-recovery-and-drift-detection](ISSUES/feat--zero-step-state-recovery-and-drift-detection.md)
-- [ ] `(debt)` [autonomous-non-elevation-invariants](ISSUES/debt--autonomous-non-elevation-invariants.md)
-- [ ] `(feat)` [doctor-granular-diagnostics](ISSUES/feat--doctor-granular-diagnostics.md)
-- [ ] `(feat)` [kb-search-hybrid-retrieval](ISSUES/feat--kb-search-hybrid-retrieval.md)
 <!-- 33 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)

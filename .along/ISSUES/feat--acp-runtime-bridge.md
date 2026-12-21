@@ -6,10 +6,10 @@ type: feat
 status: in-progress
 priority: high
 created: 2026-12-09
-updated: 2026-12-20
+updated: 2026-12-21
 agent: claude-code
 tags: [acp, runtime, bridge, orchestrator, events, antigravity]
-milestone: v5.0.0-agent-run-protocol-and-observability
+milestone: v5.1.0-language-ecosystem-expansion
 blocked_by: [debt--unified-repo-config-yaml, feat--repo-test-along-home, bug--linux-container-acp-hook-gaps, bug--codex-acp-headless-gaps, feat--harness-config-only-routing]
 related: [debt--docker-config-and-env-file, spike--acp-runtime-hook-parity, bug--orchestration-runner-reliability, task--orchestration-runner-reliability-followup, feat--explicit-runtime-config-and-cli, feat--agent-execution-gate-telegram, feat--run-telemetry-projection, feat--orchestrator-delegated-subagents, feat--autonomous-multi-runtime-mvp]
 plan_status: approved

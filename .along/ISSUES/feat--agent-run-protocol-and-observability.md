@@ -6,10 +6,10 @@ type: feat
 status: open
 priority: high
 created: 2026-09-23
-updated: 2026-10-05
+updated: 2026-12-21
 agent: antigravity
 tags: [aep, arp, protocol, observability, runtime, opentelemetry, telegram, epic]
-milestone: v5.0.0-agent-run-protocol-and-observability
+milestone: v5.1.0-language-ecosystem-expansion
 blocked_by: []
 related: [feat--parallel-session-closeout]
 ---

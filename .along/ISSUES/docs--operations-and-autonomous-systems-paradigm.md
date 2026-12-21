@@ -6,10 +6,10 @@ type: docs
 status: open
 priority: medium
 created: 2026-09-23
-updated: 2026-09-23
+updated: 2026-12-21
 agent: antigravity
 tags: [docs, operations, paradigm, domain-model, kb, runbooks]
-milestone: v5.0.0-agent-run-protocol-and-observability
+milestone: v5.1.0-language-ecosystem-expansion
 blocked_by: []
 related: [feat--operational-assets-and-playbooks, feat--system-invariants-and-health-probes]
 parent: feat--agent-run-protocol-and-observability

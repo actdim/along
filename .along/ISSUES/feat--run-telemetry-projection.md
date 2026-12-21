@@ -6,10 +6,10 @@ type: feat
 status: open
 priority: medium
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-21
 agent: claude-code
 tags: [telemetry, otel, ledger, observability]
-milestone: v5.0.0-agent-run-protocol-and-observability
+milestone: v5.1.0-language-ecosystem-expansion
 blocked_by: []
 related: [feat--acp-runtime-bridge, feat--agent-run-protocol-and-observability]
 parent: feat--agent-run-protocol-and-observability

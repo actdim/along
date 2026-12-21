@@ -6,10 +6,10 @@ type: feat
 status: open
 priority: high
 created: 2026-09-23
-updated: 2026-09-23
+updated: 2026-12-21
 agent: antigravity
 tags: [operations, verification, probes, health-checks, gates, invariants]
-milestone: v5.0.0-agent-run-protocol-and-observability
+milestone: v5.1.0-language-ecosystem-expansion
 blocked_by: [feat--operational-assets-and-playbooks]
 related: [feat--agent-execution-gate-telegram]
 parent: feat--agent-run-protocol-and-observability

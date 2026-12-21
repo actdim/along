@@ -6,10 +6,10 @@ type: feat
 status: open
 priority: medium
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-21
 agent: claude-code
 tags: [orchestrator, subagent, delegation, hooks]
-milestone: v5.0.0-agent-run-protocol-and-observability
+milestone: v5.1.0-language-ecosystem-expansion
 blocked_by: [feat--acp-runtime-bridge, feat--subagent-queue-and-session-binding]
 related: [feat--team-typed-handoff-mailbox, feat--team-worktree-lifecycle, feat--clean-turn-context-isolation-in-along-team]
 ---

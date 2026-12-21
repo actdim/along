@@ -749,10 +749,7 @@ _Generated from typed lines of .along/HISTORY.md; 322 earlier lines without a ty
 
 #### Features
 
-- 2026-12-21 `feat--autonomous-multi-runtime-mvp` Completed Steps 1-4 of autonomous-multi-runtime-mvp: daemon default and git identity env vars (G3, G4), local image build via --build-context (G5), pinned @openai/codex 0.176.1 in docker/Dockerfile (G6), and VPS quick-start docs; Step 5 live VPS acceptance and Step 6 epic closure remain open.
-- 2026-12-21 `feat--agent-execution-gate-telegram` Implemented Telegram gateway MVP: JSON allowed_updates, answerCallbackQuery, card interactions and escalation history, exclusive escalation decision writer and listing helpers, gateway_actions codec/keyboard/task parsing/issue rendering, daemon ALONG_ESCALATION_DIR wiring, callback/answer/task-title handlers, unit tests, and docs. Deferred non-MVP ACs remain unticked for feat--telegram-gateway-extended.
 - 2026-12-21 `feat--agent-interactive-stdin-bridge` Add along question CLI, brief operator-question contract, --auto-approve-plan, and interactive TTY prompt-and-resume loop in orchestrate.
-- 2026-12-20 `feat--acp-runtime-bridge` Implement ACP runtime bridge, schema 2 run events, FileEscalationHandler, unified runtime registry, --transport selection, and conformance replay tests; host opencode/agy live smoke checks pending operator.
 - 2026-12-20 `feat--harness-config-only-routing` Completed Phase B: normative routing-rule parity across runtime docs, fixed dsh 0.2.2-rc.5 Cordis --patch routing and output parsing, verified all 5 headless harnesses live against local qwen35-9b, passed ALONG_LIVE_INFERENCE=1 integration tests and bounded interactive launch smoke.
 - 2026-12-19 `feat--repo-test-along-home` Add repo-tracked tests/along-home config, isolated test/probe helpers, firewall host:port egress with along-allow-port ipset, compose extra_hosts validation, opt-in Docker test class, and docs
 
@@ -773,6 +770,14 @@ _Generated from typed lines of .along/HISTORY.md; 322 earlier lines without a ty
 #### Tasks
 
 - 2026-12-17 `spike--acp-runtime-hook-parity` Probe codex-local, pi ACP check, Linux containers, and write bridge verdict
+
+### v5.1.0-language-ecosystem-expansion
+
+#### Features
+
+- 2026-12-21 `feat--autonomous-multi-runtime-mvp` Completed Steps 1-4 of autonomous-multi-runtime-mvp: daemon default and git identity env vars (G3, G4), local image build via --build-context (G5), pinned @openai/codex 0.176.1 in docker/Dockerfile (G6), and VPS quick-start docs; Step 5 live VPS acceptance and Step 6 epic closure remain open.
+- 2026-12-21 `feat--agent-execution-gate-telegram` Implemented Telegram gateway MVP: JSON allowed_updates, answerCallbackQuery, card interactions and escalation history, exclusive escalation decision writer and listing helpers, gateway_actions codec/keyboard/task parsing/issue rendering, daemon ALONG_ESCALATION_DIR wiring, callback/answer/task-title handlers, unit tests, and docs. Deferred non-MVP ACs remain unticked for feat--telegram-gateway-extended.
+- 2026-12-20 `feat--acp-runtime-bridge` Implement ACP runtime bridge, schema 2 run events, FileEscalationHandler, unified runtime registry, --transport selection, and conformance replay tests; host opencode/agy live smoke checks pending operator.
 
 ### No milestone
 

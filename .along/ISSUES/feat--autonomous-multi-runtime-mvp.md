@@ -9,7 +9,7 @@ created: 2026-10-17
 updated: 2026-12-21
 agent: claude-code
 tags: [epic, vps, multi-runtime, autonomous, mvp]
-milestone: v5.0.0-agent-run-protocol-and-observability
+milestone: v5.1.0-language-ecosystem-expansion
 blocked_by: [bug--linux-container-acp-hook-gaps, debt--docker-config-and-env-file, bug--codex-acp-headless-gaps, feat--harness-config-only-routing, feat--acp-runtime-bridge, feat--agent-interactive-stdin-bridge, feat--agent-execution-gate-telegram]
 related: [feat--agent-run-protocol-and-observability, feat--byoc-kubernetes-operator-and-private-sandboxes]
 plan_status: approved

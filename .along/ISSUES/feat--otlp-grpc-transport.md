@@ -6,10 +6,10 @@ type: feat
 status: open
 priority: high
 created: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-21
 agent: claude-code
 tags: []
-milestone: v5.0.0-agent-run-protocol-and-observability
+milestone: v5.1.0-language-ecosystem-expansion
 blocked_by: []
 related: []
 plan_status: approved

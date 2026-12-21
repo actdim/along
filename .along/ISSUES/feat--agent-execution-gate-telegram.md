@@ -9,7 +9,7 @@ created: 2026-09-23
 updated: 2026-12-21
 agent: antigravity
 tags: [telegram, live-card, execution-gate, permission-hook, fail-safe, human-in-the-loop, task-dispatch, multi-room, mini-app, semi-autonomous]
-milestone: v5.0.0-agent-run-protocol-and-observability
+milestone: v5.1.0-language-ecosystem-expansion
 blocked_by: [feat--acp-runtime-bridge, feat--agent-interactive-stdin-bridge]
 related: [feat--agent-runtime-runner-antigravity, feat--agent-chat-adapters-discord-slack-mattermost-matrix, feat--autonomous-gate-profile, feat--cross-runtime-handoff-entities, feat--acp-runtime-bridge, bug--orchestration-runner-reliability]
 parent: feat--autonomous-multi-runtime-mvp

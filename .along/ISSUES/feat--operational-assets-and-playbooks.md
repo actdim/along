@@ -6,10 +6,10 @@ type: feat
 status: open
 priority: high
 created: 2026-09-23
-updated: 2026-09-23
+updated: 2026-12-21
 agent: antigravity
 tags: [operations, assets, playbooks, topology, runbooks, schemas]
-milestone: v5.0.0-agent-run-protocol-and-observability
+milestone: v5.1.0-language-ecosystem-expansion
 blocked_by: [feat--agent-run-protocol-core]
 related: [feat--system-invariants-and-health-probes, docs--operations-and-autonomous-systems-paradigm]
 parent: feat--agent-run-protocol-and-observability
