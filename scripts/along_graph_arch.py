@@ -165,7 +165,7 @@ def analyze_architecture(
                 [uvx_bin, package_spec, "status", "--repo", repo_root],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=5.0,
                 check=False,
             )
@@ -189,7 +189,7 @@ def analyze_architecture(
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=timeout,
                 check=False,
             )
@@ -202,7 +202,7 @@ def analyze_architecture(
                     [uvx_bin, package_spec, "large-functions", "--repo", repo_root],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
-                    text=True,
+                    text=True, encoding="utf-8", errors="replace",
                     timeout=timeout,
                     check=False,
                 )

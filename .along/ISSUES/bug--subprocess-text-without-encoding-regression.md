@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: subprocess-text-without-encoding-regression
 type: bug
-status: open
+status: in-progress
 priority: medium
 created: 2026-12-22
 updated: 2026-12-22
@@ -25,6 +25,6 @@ plan_status: approved
 - REQ-2: A test MUST fail when a new `text=True` call without `encoding=` appears in `scripts/`.
 
 ## Acceptance Criteria
-- [ ] Grep over `scripts/` shows zero `subprocess.run`/`Popen`/`check_output` with `text=True` and no `encoding=`.
-- [ ] A guard test enforces REQ-2.
-- [ ] Automated tests passing
+- [x] Grep over `scripts/` shows zero `subprocess.run`/`Popen`/`check_output` with `text=True` and no `encoding=`. Evidence: 16 calls in 8 files now pass `encoding="utf-8", errors="replace"`; the remaining `text=True` hits (`orchestrator.py:1410`, `runner/base.py:581`, `lifecycle.py:350`) already set `encoding=`; `tests/conformance/acp_probe.py:802` was already correct.
+- [x] A guard test enforces REQ-2. Evidence: `tests/test_alongkit.py::TestSubprocessConventions::test_no_text_subprocess_call_without_encoding_in_scripts` (AST scan of `scripts/**/*.py`) plus a self-test; with the fix reverted it fails and lists `file:line`.
+- [x] Automated tests passing. Evidence: `python .along/scripts/test.py -q`: 2853 passed, 24 skipped.

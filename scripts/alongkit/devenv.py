@@ -63,7 +63,7 @@ def setup_dev_environment(repo_root: str, reinstall: bool = False, quiet: bool =
             cmd = [uv_bin, "venv", "--quiet", "--python", sys.executable, venv_dir]
         else:
             cmd = [sys.executable, "-m", "venv", venv_dir]
-        res = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True)
+        res = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if res.returncode != 0:
             return False, f"Failed to create virtual environment: {res.stderr.strip() or res.stdout.strip()}"
 
@@ -80,12 +80,12 @@ def setup_dev_environment(repo_root: str, reinstall: bool = False, quiet: bool =
     install_ok = True
     if uv_bin:
         cmd_install = [uv_bin, "pip", "install", "--quiet", "--python", py_exec, *install_targets]
-        res_inst = subprocess.run(cmd_install, cwd=repo_root, capture_output=True, text=True)
+        res_inst = subprocess.run(cmd_install, cwd=repo_root, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if res_inst.returncode != 0:
             install_ok = False
     else:
         cmd_install = [py_exec, "-m", "pip", "install", "--quiet", *install_targets]
-        res_inst = subprocess.run(cmd_install, cwd=repo_root, capture_output=True, text=True)
+        res_inst = subprocess.run(cmd_install, cwd=repo_root, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if res_inst.returncode != 0:
             install_ok = False
 

@@ -572,7 +572,7 @@ def process_identity(pid: int) -> Optional[str]:
             return None
     try:
         res = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)],
-                             capture_output=True, text=True, timeout=5, check=False)
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
     out = (res.stdout or "").strip()

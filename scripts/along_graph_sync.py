@@ -240,7 +240,7 @@ def run_graph_sync(
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=timeout,
             check=False,
         )
@@ -264,7 +264,7 @@ def run_graph_sync(
         stats: Dict[str, Any] = {}
         if not status_only:
             stat_cmd = [uvx_bin, package_spec, "status", "--repo", repo_root]
-            stat_res = subprocess.run(stat_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+            stat_res = subprocess.run(stat_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", check=False)
             if stat_res.returncode == 0 and stat_res.stdout:
                 stats = parse_graph_status(stat_res.stdout)
         else:

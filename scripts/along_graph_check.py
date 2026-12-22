@@ -42,7 +42,7 @@ def probe_mcp_server(package_spec: str, timeout: float = 7.0) -> Tuple[bool, int
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=timeout,
             check=False,
         )
@@ -116,7 +116,7 @@ def run_graph_check(repo_root: Optional[str] = None, timeout: float = 7.0) -> Di
                 [uvx_bin, package_spec, "status", "--repo", repo_root],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=timeout,
                 check=False,
             )

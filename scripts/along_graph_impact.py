@@ -51,7 +51,7 @@ def get_git_changed_files(repo_root: str, base: str = "HEAD~1") -> List[str]:
             cwd=repo_root,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=5.0,
             check=False,
         )
@@ -71,7 +71,7 @@ def get_git_changed_files(repo_root: str, base: str = "HEAD~1") -> List[str]:
                 cwd=repo_root,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=5.0,
                 check=False,
             )
@@ -212,7 +212,7 @@ def query_crg_cli(
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=timeout,
             check=False,
         )

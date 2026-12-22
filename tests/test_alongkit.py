@@ -357,6 +357,52 @@ class TestSubprocessConventions(unittest.TestCase):
         self.assertFalse(res.ok)
         self.assertIn("timed out", res.stderr)
 
+    SUBPROCESS_CALLS = ("run", "Popen", "check_output", "check_call")
+
+    @classmethod
+    def _text_calls_without_encoding(cls, source, label):
+        """Return `label:line` for each subprocess call that decodes text without `encoding=`."""
+        offenders = []
+        for node in ast.walk(ast.parse(source)):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "subprocess"
+                    and node.func.attr in cls.SUBPROCESS_CALLS):
+                continue
+            keywords = {kw.arg: kw.value for kw in node.keywords if kw.arg}
+            decodes_text = any(
+                isinstance(keywords.get(name), ast.Constant) and keywords[name].value is True
+                for name in ("text", "universal_newlines"))
+            if decodes_text and "encoding" not in keywords:
+                offenders.append(f"{label}:{node.lineno}")
+        return offenders
+
+    def test_guard_detects_a_text_call_without_encoding(self):
+        bad = "import subprocess\nsubprocess.run(['x'], capture_output=True, text=True)\n"
+        good = ("import subprocess\n"
+                "subprocess.run(['x'], text=True, encoding='utf-8', errors='replace')\n")
+        self.assertEqual(self._text_calls_without_encoding(bad, "bad.py"), ["bad.py:2"])
+        self.assertEqual(self._text_calls_without_encoding(good, "good.py"), [])
+
+    def test_no_text_subprocess_call_without_encoding_in_scripts(self):
+        """
+        `text=True` without `encoding=` decodes child output with the locale code page
+        (cp1251/cp1252 on Windows). Capture through `proc.run_capture`, or pass
+        `encoding="utf-8", errors="replace"` explicitly.
+        """
+        offenders = []
+        for root, dirs, files in os.walk(SCRIPTS_DIR):
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for name in sorted(files):
+                if not name.endswith(".py"):
+                    continue
+                path = os.path.join(root, name)
+                with io.open(path, "r", encoding="utf-8") as handle:
+                    source = handle.read()
+                label = os.path.relpath(path, REPO_ROOT).replace(os.sep, "/")
+                offenders.extend(self._text_calls_without_encoding(source, label))
+        self.assertEqual(offenders, [], "subprocess text calls without encoding=: "
+                         + ", ".join(offenders))
 
     def test_git_self_healing_on_truncated_index(self):
         with tempfile.TemporaryDirectory() as tmp:
