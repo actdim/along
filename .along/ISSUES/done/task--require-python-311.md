@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: require-python-311
 type: task
-status: in-progress
+status: done
+completed: 2026-12-22
 priority: medium
 created: 2026-12-15
 updated: 2026-12-22
