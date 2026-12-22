@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.8.1"
 slug: doctor-detect-protocol-leak
 type: feat
-status: in-progress
+status: done
+completed: 2026-12-22
 priority: low
 created: 2026-11-13
 updated: 2026-12-22

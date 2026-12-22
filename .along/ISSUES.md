@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(feat)` [doctor-detect-protocol-leak](ISSUES/feat--doctor-detect-protocol-leak.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -39,7 +39,7 @@
 ## Done (recent)
 - [x] `(task)` [require-python-311](ISSUES/done/task--require-python-311.md)
 - [x] `(feat)` [shared-checkout-branch-guard](ISSUES/done/feat--shared-checkout-branch-guard.md)
+- [x] `(feat)` [doctor-detect-protocol-leak](ISSUES/done/feat--doctor-detect-protocol-leak.md)
 - [x] `(debt)` [session-create-flag-standardization](ISSUES/done/debt--session-create-flag-standardization.md)
 - [x] `(debt)` [done-issue-acceptance-criteria-backfill](ISSUES/done/debt--done-issue-acceptance-criteria-backfill.md)
-- [x] `(bug)` [subprocess-text-without-encoding-regression](ISSUES/done/bug--subprocess-text-without-encoding-regression.md)
-<!-- 444 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 445 older completed issue(s) archived in .along/ISSUES/done/ -->
