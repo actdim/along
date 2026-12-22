@@ -1782,7 +1782,7 @@ def handle_accept_drift(repo_root: str, accept_drift_args: List[str], reviewed: 
 
     try:
         topic_rel, accepted = provenance.accept(repo_root, topic_spec, sources)
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         print(f"[Error] {exc}", file=sys.stderr)
         return 1
 

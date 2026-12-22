@@ -165,6 +165,20 @@ def resolve_topic_path(repo_root: str, topic_spec: str) -> Optional[str]:
     return None
 
 
+def _normalize_source_request(requested: str) -> str:
+    """A requested source name with `/` separators and no leading `./`."""
+    req = requested.replace("\\", "/")
+    while req.startswith("./"):
+        req = req[2:]
+    return req
+
+
+def _source_matches(tracked: str, requested: str) -> bool:
+    """True when `requested` is the tracked path or a suffix of it on a `/` boundary."""
+    tracked = _normalize_source_request(tracked)
+    return tracked == requested or tracked.endswith("/" + requested)
+
+
 def accept(
     repo_root: str,
     topic_spec: str,
@@ -196,7 +210,24 @@ def accept(
 
     ctx_dir = os.path.dirname(os.path.dirname(topic_full))
 
-    target_sources = {s.replace("\\", "/") for s in sources} if sources else None
+    selected: Optional[set] = None
+    if sources:
+        tracked = [
+            item["path"].replace("\\", "/")
+            for item in sources_data
+            if isinstance(item, dict) and item.get("path")
+        ]
+        selected = set()
+        for requested in sources:
+            req = _normalize_source_request(requested)
+            matches = sorted({p for p in tracked if _source_matches(p, req)})
+            if len(matches) > 1:
+                raise ValueError(
+                    f"'{requested}' matches {len(matches)} sources of '{topic_rel}': "
+                    f"{', '.join(matches)}. Name the one you reviewed by its full path."
+                )
+            selected.update(matches)
+
     accepted: List[Tuple[str, Optional[str], str]] = []
 
     for item in sources_data:
@@ -207,14 +238,8 @@ def accept(
             continue
 
         raw_norm = raw_path.replace("\\", "/")
-        if target_sources:
-            match = (
-                raw_norm in target_sources
-                or os.path.basename(raw_norm) in target_sources
-                or any(raw_norm.endswith(t) for t in target_sources)
-            )
-            if not match:
-                continue
+        if selected is not None and raw_norm not in selected:
+            continue
 
         src_full = os.path.normpath(os.path.join(ctx_dir, raw_path))
         if not os.path.isfile(src_full):

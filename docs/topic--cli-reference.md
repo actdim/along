@@ -522,7 +522,7 @@ Idempotent compiler and integrity gate for the living LLM-Wiki in `docs/`.
 - Validates SHA-256 provenance against source files, recompiles `docs/INDEX.md`, updates `llms.txt` and `llms-full.txt`, rewrites legacy `.along/KB/` links, and enforces link integrity.
 - **Options**:
   - `--strict`: Fails with non-zero exit code on broken relative links or missing targets.
-  - `--accept-drift <topic> [<source>...]`: Accepts current LF-normalized SHA-256 content hashes for drifted sources in a topic. Requires `--reviewed` or `--no-doc-impact "<reason>"`.
+  - `--accept-drift <topic> [<source>...]`: Accepts current LF-normalized SHA-256 content hashes for drifted sources in a topic. A `<source>` matches a tracked path exactly or as a suffix on a `/` boundary; one matching several tracked sources is refused (exit 1) with the candidates listed. Requires `--reviewed` or `--no-doc-impact "<reason>"`.
   - `--reviewed`: Confirms topic text was verified against the source code changes.
   - `--no-doc-impact "<reason>"`: Specifies why source changes do not require documentation revisions.
   - `--drift-diff <topic>`: Shows the git diff of drifted sources from the last commit whose topic front-matter recorded the expected hash.

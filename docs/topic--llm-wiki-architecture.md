@@ -12,7 +12,7 @@ sources:
   - path: skills/along-kb-sync/SKILL.md
     hash: "de21b4bfb49f9c19ee803123814309bf476f64272aca45dd790e76b13b8407c3"
   - path: scripts/along_kb_sync.py
-    hash: "dc66d78f0a0e5ae529d2ab17cd17796103e58f7d88d35eaafeb766ba94dc082a"
+    hash: "3b14f20ce810a51436444d63092172dbc468ecf29155e084863e219bee7d9361"
 ---
 
 # Topic-Based Knowledge Base Architecture & Paradigm
@@ -231,6 +231,7 @@ Along enforces in-place provenance for all synthesized Knowledge Base articles:
    - `along kb-sync --drift-diff <topic>` queries git log for the last commit recording the expected hash (`git log -1 -S <hash> -- <topic>`) and prints `git diff <commit> -- <source>` to inspect what changed in the source file since the documentation was authored.
 5. **Settling Drift (`--accept-drift`)**:
    - `along kb-sync --accept-drift <topic> [<source>...]` updates only the `hash` entries in the topic front-matter with current LF-normalized SHA-256 hashes, preserving comments, key order, and body byte-identically.
+   - A `<source>` matches a tracked path exactly or as a suffix on a `/` boundary (`notes.md` matches `a/notes.md`, `a/notes.md` does not match `xa/notes.md`). A name that matches more than one tracked source is refused with the candidates listed, and nothing is written; name the reviewed source by its full path.
    - Requires an explicit review intent flag: `--reviewed` (topic was verified against source edits) or `--no-doc-impact "<reason>"` (source change does not affect documentation).
    - Emits `Doc-Provenance: <topic>; <source>; reviewed|no-doc-impact: <reason>` lines to document the review in the commit record.
 6. **Commit-Time & CI Provenance Gate (`provenance_drift`)**:

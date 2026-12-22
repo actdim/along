@@ -3,15 +3,16 @@ protocol: along
 protocol_version: "4.9.1"
 slug: provenance-accept-basename-ambiguity
 type: bug
-status: open
+status: in-progress
 priority: low
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 agent: claude-code
 tags: []
 milestone: v5.1.0-language-ecosystem-expansion
 blocked_by: []
 related: [debt--backfill-test-gaps]
+plan_status: approved
 ---
 
 # kb-sync --accept-drift with a bare basename or a short suffix accepts every matching source
@@ -24,6 +25,6 @@ related: [debt--backfill-test-gaps]
 - REQ-2: Suffix matching MUST respect a `/` boundary.
 
 ## Acceptance Criteria
-- [ ] `--accept-drift <topic> notes.md` with two `notes.md` sources fails and names both; the test above is updated.
-- [ ] `a/notes.md` no longer matches `xa/notes.md`; a test covers it.
-- [ ] Automated tests passing
+- [x] `--accept-drift <topic> notes.md` with two `notes.md` sources fails and names both; the test above is updated.
+- [x] `a/notes.md` no longer matches `xa/notes.md`; a test covers it.
+- [x] Automated tests passing

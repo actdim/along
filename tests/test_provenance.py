@@ -113,11 +113,43 @@ class TestProvenanceBasenameCollision(unittest.TestCase):
         self.assertEqual(recorded["a/notes.md"], provenance.compute_content_hash("alpha v2\n"))
         self.assertEqual(recorded["b/notes.md"], ZERO_HASH)
 
-    def test_accept_by_bare_basename_reports_every_match(self):
-        # Current behaviour: a bare basename matches both sources. The return value names
-        # both, so the caller sees it; the ambiguity itself is bug--provenance-accept-basename-ambiguity.
-        _, accepted = provenance.accept(self.tmp, "topic--sample.md", ["notes.md"])
-        self.assertEqual(sorted(src for src, _, _ in accepted), ["a/notes.md", "b/notes.md"])
+    def test_accept_by_ambiguous_basename_refuses_and_names_candidates(self):
+        # [bug--provenance-accept-basename-ambiguity]: the user reviewed one source, not both.
+        with self.assertRaises(ValueError) as ctx:
+            provenance.accept(self.tmp, "topic--sample.md", ["notes.md"])
+        self.assertIn("a/notes.md", str(ctx.exception))
+        self.assertIn("b/notes.md", str(ctx.exception))
+        recorded = self._recorded()
+        self.assertEqual(recorded["a/notes.md"], ZERO_HASH)
+        self.assertEqual(recorded["b/notes.md"], ZERO_HASH)
+
+
+class TestProvenanceSuffixBoundary(unittest.TestCase):
+    """Suffix matching stops at a `/` [bug--provenance-accept-basename-ambiguity]."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="along-prov-suffix-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        for folder, name in (("xa", "notes.md"), ("a", "only.md")):
+            os.makedirs(os.path.join(self.tmp, folder), exist_ok=True)
+            textio.write_text(os.path.join(self.tmp, folder, name), f"{folder} v2\n")
+        os.makedirs(os.path.join(self.tmp, "docs"))
+        textio.write_text(os.path.join(self.tmp, "docs", "topic--sample.md"), (
+            "---\n"
+            "title: Sample Topic\n"
+            "sources:\n"
+            f"  - path: xa/notes.md\n    hash: \"{ZERO_HASH}\"\n"
+            f"  - path: a/only.md\n    hash: \"{ZERO_HASH}\"\n"
+            "---\n\n# Sample\n"
+        ))
+
+    def test_suffix_without_slash_boundary_does_not_match(self):
+        _, accepted = provenance.accept(self.tmp, "topic--sample.md", ["a/notes.md"])
+        self.assertEqual(accepted, [])
+
+    def test_unique_bare_basename_still_accepts(self):
+        _, accepted = provenance.accept(self.tmp, "topic--sample.md", ["only.md"])
+        self.assertEqual([src for src, _, _ in accepted], ["a/only.md"])
 
 
 class TestProvenanceGitGates(unittest.TestCase):
