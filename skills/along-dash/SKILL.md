@@ -27,7 +27,7 @@ When `/along-dash` is invoked (or the user asks for the dashboard), agents MUST:
    ```
 
 2. **Execute CLI Summary**:
-   Run `along dash . --cli` (or fallback: `python scripts/along_dash.py . --cli`).
+   Run `along dash . --cli` (or fallback: `python ~/.along/bin/along_exec.py dash . --cli`).
    This parses entities on the fly and prints clean summary tables without polluting git status.
 
 3. **Present Executive Summary & Active Issues in Chat**:

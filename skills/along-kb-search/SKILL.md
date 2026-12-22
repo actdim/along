@@ -24,7 +24,6 @@ Fallback when `along` is not in system PATH:
 ```bash
 python ~/.along/bin/along_exec.py kb-search "<query>" [--archive|-a]
 ```
-*(Or in repository root: `python scripts/along_exec.py kb-search "<query>" [--archive|-a]`)*
 
 ### Default Scope & Archive Filtering
 By default (`--category all`), search targets current, active knowledge:

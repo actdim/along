@@ -12,7 +12,7 @@ sources:
   - path: dashboard/app.py
     hash: "3cf2c6b387646edf1f2260a3defb6f44acc4c60be4df48362ce68c376ac24a2b"
   - path: skills/along-dash/SKILL.md
-    hash: "bc4e3facc23c5db30bff64974643c48d380e9e1bc77c8101cd1f21090fb9a3c0"
+    hash: "44a321ec73621cbe06d81d0376b0d301bc1eee64e8e07c51b1e196c1a1903da1"
 ---
 
 # System Architecture & Flow

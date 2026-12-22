@@ -25,3 +25,8 @@ Static check green; every collected subcommand prints help from the flat copy; f
 ## 4. Risks
 - Some subcommands may not support `--help` cleanly (earlier finding: `python .along/scripts/test.py --help` starts a run). The test calls `along_exec.py`, not lifecycle scripts; any subcommand that still misbehaves on `--help` is reported as a separate bug, not hidden in the allow-list.
 - Run time: one process per subcommand (about 40). Keep each call short (`--help` only), so the module stays within a few seconds.
+
+## Revision 2 (2026-12-22, during implementation)
+- The flat copy also needs `dashboard/`: the installers copy it next to the engines (`install.ps1` "dashboard" step, `~/.along/bin/dashboard`), and `along dash` fails with `No module named 'dashboard'` without it. Not a bug.
+- `along kb --help` exits 0 but runs an empty search instead of printing help. Filed `bug--kb-help-runs-search`; the test keeps it in `KNOWN_HELP_BUGS` keyed to that issue and asserts it still misbehaves, so the fix forces the entry out.
+- 37 documented subcommands; calls run in a thread pool, the module takes about 5 s.

@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: skill-docs-engine-path-fallbacks
 type: debt
-status: open
+status: in-progress
 priority: low
 created: 2026-12-22
 updated: 2026-12-22
@@ -25,6 +25,6 @@ Left over from `bug--skill-commands-reference-missing-script-paths`. Three SKILL
 - REQ-2: A hermetic test MUST run each documented skill command (help or dry-run form) from a temp repo against an installed copy.
 
 ## Acceptance Criteria
-- [ ] Grep of `skills/*/SKILL.md` finds no `scripts/along_*.py` command.
-- [ ] REQ-2 test exists and passes.
-- [ ] Automated tests passing
+- [x] Grep of `skills/*/SKILL.md` finds no `scripts/along_*.py` command. Evidence: `along-dash` and `along-team` fallbacks now `python ~/.along/bin/along_exec.py ...`; the repo-root kb-search line removed (the installed fallback above it stays); `tests/test_skill_commands.py::TestSkillDocsUseInstalledCommands::test_no_skill_names_a_repo_relative_engine`.
+- [x] REQ-2 test exists and passes. Evidence: `tests/test_skill_commands.py::TestDocumentedCommandsAnswerHelp` runs `along_exec.py <cmd> --help` for all 37 subcommands named in SKILL.md code, from a flat install-shaped copy in a temp consumer repo with an isolated `ALONG_HOME`; exit 0 and a usage line, consumer repo unchanged. `kb` is a known help bug tracked by `bug--kb-help-runs-search`.
+- [x] Automated tests passing. Evidence: `python .along/scripts/test.py -q`: 2866 passed, 24 skipped.

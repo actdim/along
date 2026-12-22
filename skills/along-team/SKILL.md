@@ -288,6 +288,6 @@ Agents executing in any role (Supervisor, Scout, Implementer, Reviewer) must **n
 Instead of inline shell probing, agents must strictly employ:
 - **Static File Tools**: Use `view_file` and `grep_search` to inspect module symbols, function signatures, classes, and docstrings directly.
 - **AST Analysis Tools**: Use `along graph-impact`, `along graph-arch`, or `along graph-sync` to inspect callers, callees, and symbol relationships.
-- **Official CLI Subcommands**: Run `along <command> --help` or `python scripts/along_exec.py <command> --help` to inspect supported arguments, subcommands, and flags.
+- **Official CLI Subcommands**: Run `along <command> --help` or `python ~/.along/bin/along_exec.py <command> --help` to inspect supported arguments, subcommands, and flags.
 - **Dedicated Hermetic Tests**: Write or run isolated test fixtures under `tests/` using the project test runner (`python .along/scripts/test.py` or `along test`).
 
