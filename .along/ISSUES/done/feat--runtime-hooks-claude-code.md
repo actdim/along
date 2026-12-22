@@ -43,3 +43,6 @@ Implement the runtime adapter and configuration generator for Anthropic Claude C
 
 4. **Verification**:
    - Hermetic unit tests in `tests/test_hooks_claude.py`.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 6932396c (feat: implement declarative gate engine and protocol traceability matrix; adds along_hook.py), b6c8374b (feat(runtime): worktree workspace isolation, runtime hooks; adds tests/test_hooks_claude.py).

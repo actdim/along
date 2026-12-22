@@ -3,10 +3,10 @@ protocol: along
 protocol_version: "4.9.1"
 slug: acp-runtime-bridge
 type: feat
-status: in-progress
+status: open
 priority: high
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-22
 agent: claude-code
 tags: [acp, runtime, bridge, orchestrator, events, antigravity]
 milestone: v5.1.0-language-ecosystem-expansion

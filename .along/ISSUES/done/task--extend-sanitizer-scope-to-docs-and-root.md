@@ -20,3 +20,6 @@ related: []
 
 Step 5 of migrate_protocol.py extended to cover docs/ and AGENTS.md/README.md.
 Three behavioral tests added. All 27 migration tests pass.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 7b132cd3 (fix(migration): extend Step 5 typography scope to docs/ and AGENTS.md/README.md).

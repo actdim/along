@@ -69,6 +69,6 @@ There are no user-facing skills or slash commands that expose code intelligence 
   - Graceful degradation when `code-review-graph` is offline.
 
 ## Acceptance Criteria
-- Developers can run `/along-graph-impact` and `/along-graph-arch` directly from agent chat.
-- `along-team` and `along-wrap` systematically use the code graph for blast radius analysis.
-- All tests pass with zero regressions under `python .along/scripts/test.py`.
+- [x] Developers can run `/along-graph-impact` and `/along-graph-arch` directly from agent chat. (evidence: skills/along-graph-impact/SKILL.md, skills/along-graph-arch/SKILL.md; scripts/along_exec.py `graph-impact`/`graph-arch` routes; tests/test_graph_skills.py::TestGraphSkillsContracts::test_01_skill_manifests_validity and ::test_02_along_exec_tool_mappings; commit 4cc69582)
+- [x] `along-team` and `along-wrap` systematically use the code graph for blast radius analysis. (evidence: skills/along-team/SKILL.md Architect and Review steps run `/along-graph-impact`; skills/along-wrap/SKILL.md code review step "Mandatorily evaluate systemic blast radius by running `/along-graph-impact`")
+- [x] All tests pass with zero regressions under `python .along/scripts/test.py`. (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

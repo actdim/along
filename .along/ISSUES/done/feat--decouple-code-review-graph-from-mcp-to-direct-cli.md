@@ -57,3 +57,6 @@ Meanwhile, the Python engine itself (`code_review_graph` via `uvx`) performs qui
 - [x] No modal prompts when running graph impact or sync.
 - [x] Documentation clearly explains that `code-review-graph` is powered by Python/Tree-sitter/uvx directly via CLI.
 - [x] Full regression suite passes with 0 failures.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 75cf0970 (feat(governance): add doc taxonomy write policy...; adds the decouple ADR and CLI graph path).

@@ -16,8 +16,10 @@ related: []
 
 # Self-Diagnostics and Multi-Transport Feedback Engine
 
-Describe the feature, requirements, and background context here.
+A global self-diagnostics store in `~/.along/diagnostics/` with secret/PII redaction, plus the `/along-feedback` skill and `scripts/along_feedback.py`, which sends incident reports over Telegram, Webhook or local File transports. Added in 39fe3c94.
 
 ## Acceptance Criteria
-- [ ] Task requirement 1
-- [ ] Automated tests passing
+- [x] Incidents are recorded and listed with secrets and paths redacted (evidence: scripts/alongkit/diagnostics.py; tests/test_feedback.py::test_01_sanitizer_redacts_secrets_and_paths, ::test_02_record_and_list_incidents)
+- [x] Feedback is sent over Telegram, Webhook and File transports (evidence: scripts/along_feedback.py TelegramTransport; tests/test_feedback.py::test_03_file_transport_export, ::test_04_telegram_transport_mock, ::test_05_webhook_transport_mock)
+- [x] `/along-feedback` skill ships (evidence: skills/along-feedback/SKILL.md, added in 39fe3c94)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

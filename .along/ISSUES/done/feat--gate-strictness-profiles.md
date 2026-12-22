@@ -32,7 +32,7 @@ Along applies one fixed level of procedural control to every model. Strong model
 
 ## Acceptance Criteria
 
-- [ ] Profiles defined, documented in `docs/topic--runtime-hooks-and-gates.md`, default is behavior-preserving
-- [ ] Hermetic tests: same violation blocks in `strict`, warns in `light` for procedural gates; state-layer gates block in all profiles
-- [ ] Session-level override verified
-- [ ] Automated tests passing
+- [x] Profiles defined, documented in `docs/topic--runtime-hooks-and-gates.md`, default is behavior-preserving (evidence: scripts/alongkit/profiles.py; docs/topic--runtime-hooks-and-gates.md section 6; tests/test_profiles.py::test_default_resolution_is_standard)
+- [x] Hermetic tests: same violation blocks in `strict`, warns in `light` for procedural gates; state-layer gates block in all profiles (evidence: tests/test_gate_profiles.py::test_procedural_gate_adapts_to_profile, tests/test_gate_profiles.py::test_state_layer_gate_enforces_in_all_profiles)
+- [x] Session-level override verified (evidence: tests/test_gate_profiles.py::test_load_config_session_override, tests/test_profiles.py::test_session_binding_overrides_env_and_config, tests/test_profiles.py::test_along_start_with_profile_flag)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

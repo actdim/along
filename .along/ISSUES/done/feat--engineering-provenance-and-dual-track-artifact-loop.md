@@ -33,3 +33,6 @@ Following the Google Antigravity Loop specification ("The Antigravity Loop: From
 - **REQ-4 (Documentation & Skill Mirroring)**: Update `skills/along-wrap/SKILL.md`, `docs/topic--skills-reference.md`, and global skill mirror in `~/.gemini/config/skills/along-team/SKILL.md`.
 - **REQ-5 (ADR & Verification)**: Record an ADR in `.along/DECISIONS.md` and add automated regression test in `tests/test_skills_and_scripts.py`.
 
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 3ad5ba6c (feat(orchestration): provider-agnostic team, engineering provenance).
+

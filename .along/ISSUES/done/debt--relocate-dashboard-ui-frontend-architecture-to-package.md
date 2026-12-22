@@ -22,3 +22,6 @@ duplicate_of:
 ## Goal
 
 Extract internal Dynstruct, MsgMesh, and NSwag architecture rules from the global Knowledge Base (`docs/topic--frontend-frameworks.md`) into `packages/dashboard-ui/` (`README.md` and `AGENTS.md`). Ensure the global protocol documentation and `mkdocs.yml` do not misrepresent internal dashboard constraints as universal frontend requirements for consumer repositories.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in c683dd1a (refactor(dashboard): relocate dashboard ui architecture to standalone package).

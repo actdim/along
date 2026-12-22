@@ -23,3 +23,6 @@ Reconstructed from Git commits `20f5d78`, `fdd1957`, `2663434`, `2e25970`, `0f6f
 - Performed versioning audit and hardened protocol documentation across releases v1.3.1, v1.3.2, and v1.3.3.
 - Replaced non-English text strings in skill markdown documentation.
 - Configured explicit MCP tool references across all skill definitions.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 26634349 (feat(tools): add scripts/bump-version.py helper script), 20f5d786 (bump(version): v1.3.1 release), fdd19570 (fix(docs): ensure clean v1.3.1 versioning audit).

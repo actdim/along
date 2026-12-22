@@ -55,6 +55,9 @@ This occurs because:
   - Correct error message formatting.
 
 ## Acceptance Criteria
-- `python scripts/along_hook.py verify --strict` passes with 100% anchored gates.
-- All declarative gate unit tests pass cleanly.
-- Full test suite passes without regressions under `python .along/scripts/test.py`.
+- [x] Gate and skill hardening delivered. (evidence: commit 8f08b798)
+- [x] The gate was later removed on purpose and its absence is tested. (evidence: ADR-2026-10-17 gates-judge-results-not-commands; tests/test_declarative_gates.py::test_default_gates_drop_prediction_gates)
+- Superseded by ADR-2026-10-17 (the `fast_retrieval` gate no longer exists; these held at 8f08b798 and are not re-checkable today):
+  - `python scripts/along_hook.py verify --strict` passes with 100% anchored gates.
+  - All declarative gate unit tests pass cleanly.
+  - Full test suite passes without regressions under `python .along/scripts/test.py`.

@@ -26,3 +26,6 @@ Implement a one-liner skill (`/along-update`) and cross-platform update engine (
 - Support dev-repo safe mode when executed inside the development repository.
 - Ensure strict clean ASCII compliance.
 
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 1dff3835 (bump(version): v1.5.4; adds scripts/update_agents.py), 6e58aa19 (feat(update-agents): recursive in-place discovery and update).
+

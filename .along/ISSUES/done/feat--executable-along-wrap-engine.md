@@ -65,3 +65,6 @@ Cognitive steps (critical diff review and drafting the markdown session log in `
 - [x] `ISSUES.md` and Knowledge Base projections recompiled automatically.
 - [x] Ephemeral session scratch directory purged.
 - [x] Behavioral tests cover successful wrap and failure rollback.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 1b71eddb (feat: implement executable along wrap CLI engine).

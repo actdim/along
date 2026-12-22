@@ -26,3 +26,6 @@ Implement a provider-agnostic scanner and skill `along-scan-deps` (`/along-scan-
 4. **Installer Integration**: Updated `install.ps1`, `install.sh`, and `install.bat` to package `along_scan_deps.py` for OpenCode and other providers.
 5. **Automated Testing**: Created and passed unit test suite in `tests/test_scan_deps.py`.
 
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in dd28aa79 (feat(deps): add along-scan-deps skill and fix dashboard drawer scroll).
+

@@ -90,10 +90,10 @@ therefore fails if it is ever taken. It also invokes `uv` unconditionally, raisi
 
 ## Acceptance Criteria
 
-- [ ] `python -m unittest discover tests -q` passes on a cp1251 (or other non-UTF8) locale.
-- [ ] Grep shows zero `subprocess.run` with `text=True` and no `encoding=`.
-- [ ] `test_06` failure mode, if any, reports the real cause rather than a `NoneType` error.
-- [ ] Regression test covers non-ASCII child output.
+- [x] `python -m unittest discover tests -q` passes on a cp1251 (or other non-UTF8) locale. (evidence: Resolution below, verified on cp1251 host; full suite green 2026-12-22 at 95be4290, 2851 passed, on a host whose locale.getpreferredencoding() is cp1252 with UTF-8 mode off)
+- Regressed (AC backfill 2026-12-22: newer runner, devenv and graph code calls `subprocess.run(text=True)` without `encoding=`), moved to `bug--subprocess-text-without-encoding-regression`: Grep shows zero `subprocess.run` with `text=True` and no `encoding=`.
+- [x] `test_06` failure mode, if any, reports the real cause rather than a `NoneType` error. (evidence: tests/test_skills_and_scripts.py::run_engine routes through the shared capture helper; test_06_along_dash_cli_execution asserts returncode with stderr before reading stdout)
+- [x] Regression test covers non-ASCII child output. (evidence: tests/test_alongkit.py::TestSubprocessConventions::test_non_ascii_child_output_decodes_on_any_host_locale)
 
 ## Resolution (2026-09-01)
 

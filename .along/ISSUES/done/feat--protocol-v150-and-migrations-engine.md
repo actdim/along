@@ -24,3 +24,6 @@ Implemented in commits `aa44ba7` and `044cb40` by `pavel.borodaev` and `antigrav
 - Created Language Rule Packs in `rules/` (C#, TypeScript, JavaScript, Python, Rust).
 - Built `/along-sync-history` skill and `analyze_git_history.py` for automated Git reconciliation.
 - Added ADR #004 in `.along/DECISIONS.md` and migration guide in `docs/MIGRATIONS.md`.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in aa44ba70 (feat(release): v1.5.1 - Protocol upgrade, migration engine, Language Rule Packs), 044cb407 (fix(skills): populate sync-history SKILL.md and analyze_git_history.py).

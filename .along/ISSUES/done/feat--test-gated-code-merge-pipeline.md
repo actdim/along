@@ -70,8 +70,8 @@ This issue implements a test-gated source code conflict resolution and rollback 
 - Test conflict check detection between synthetic divergent branches.
 
 ## Acceptance Criteria
-- [ ] `along resolve --code` merges non-overlapping code hunks and imports cleanly.
-- [ ] Auto-merge process is strictly blocked from completing if `along test` fails.
-- [ ] `FileTransaction` reliably restores conflict markers upon test failure.
-- [ ] `along conflict-check` accurately identifies overlapping symbols between divergent Git branches.
-- [ ] Hermetic unit tests in `tests/test_along_resolve_code.py` pass cleanly.
+- [x] `along resolve --code` merges non-overlapping code hunks and imports cleanly. (evidence: tests/test_along_resolve_code.py::test_reconcile_python_imports_disjoint, test_reconcile_disjoint_python_functions, test_successful_resolution_commits_and_stages, test_along_resolve_cli_code_flag)
+- [x] Auto-merge process is strictly blocked from completing if `along test` fails. (evidence: tests/test_along_resolve_code.py::test_test_failure_triggers_atomic_rollback)
+- [x] `FileTransaction` reliably restores conflict markers upon test failure. (evidence: scripts/alongkit/resolve_code.py wraps resolution in transaction.FileTransaction and calls tx.rollback(); tests/test_along_resolve_code.py::test_test_failure_triggers_atomic_rollback asserts byte-equal conflict markers)
+- [x] `along conflict-check` accurately identifies overlapping symbols between divergent Git branches. (evidence: scripts/alongkit/conflict_check.py::predict_conflicts; tests/test_along_resolve_code.py::test_predict_conflicts_with_divergent_branches)
+- [x] Hermetic unit tests in `tests/test_along_resolve_code.py` pass cleanly. (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed, includes tests/test_along_resolve_code.py)

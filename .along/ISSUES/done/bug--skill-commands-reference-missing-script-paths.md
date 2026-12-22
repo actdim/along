@@ -106,7 +106,7 @@ protocol exists to prevent. This is the single largest functional gap found in t
 
 ## Acceptance Criteria
 
-- [ ] Fresh temporary repository + global install: every documented skill command runs.
-- [ ] Zero `SKILL.md` references to `scripts/<engine>.py` as a user-facing command.
-- [ ] `pyproject.toml` present; `along --help` works after install.
-- [ ] Regression test proves consumer-repository execution.
+- Not delivered, moved to `debt--skill-docs-engine-path-fallbacks`: Fresh temporary repository + global install: every documented skill command runs.
+- Not delivered (3 fallback references remain), moved to `debt--skill-docs-engine-path-fallbacks`: Zero `SKILL.md` references to `scripts/<engine>.py` as a user-facing command.
+- [x] `pyproject.toml` present; `along --help` works after install. (evidence: pyproject.toml [project.scripts] along = "alongkit.cli:main"; installed `along --help` from ~/.along/bin exits 0 on 2026-12-22)
+- [x] Regression test proves consumer-repository execution. (evidence: tests/test_alongkit.py::test_an_engine_runs_from_a_flat_directory_copy runs along_exec.py status in a temp consumer repo without scripts/)

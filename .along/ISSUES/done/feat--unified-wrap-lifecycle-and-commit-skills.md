@@ -34,3 +34,6 @@ Consolidate redundant session/stage wrap skills into a single **`/along-wrap`** 
 5. **ADR #010**:
    - Architectural decision logged in `.along/DECISIONS.md`.
 
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 78366ad7 (feat(skills): unify along-wrap, add along-commit, and deploy lifecycle suite).
+

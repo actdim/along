@@ -38,6 +38,6 @@ The current `README.md` mentions the LLM-Wiki and `along-kb-search` briefly, but
 
 ## Acceptance Criteria
 
-- [ ] `README.md` updated with Dual-Tier Memory Architecture and Zero-Vector Unified Retrieval.
-- [ ] No links from `README.md` into `.along/` (Stable Entry Point Rule preserved).
-- [ ] Typography check passes with zero violations via `along sanitize`.
+- [x] `README.md` updated with Dual-Tier Memory Architecture and Zero-Vector Unified Retrieval. (evidence: README.md "### Dual-Tier Memory Architecture: Evergreen Wiki vs. Living Governance" and "Zero-Vector In-Repo Intelligence" row; commit 5677f7cf)
+- [x] No links from `README.md` into `.along/` (Stable Entry Point Rule preserved). (evidence: no Markdown link target under `.along/` in README.md as of 95be4290; `along_kb_sync.py --check` doc-routing-compliance gate clean)
+- [x] Typography check passes with zero violations via `along sanitize`. (evidence: `along sanitize README.md` -> "no banned characters" on 2026-12-22)

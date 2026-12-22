@@ -40,5 +40,5 @@ The persisted shell cwd decides the outcome, not the file being written.
 - REQ-3: cwd has no influence on the decision.
 
 ## Acceptance Criteria
-- [ ] The same edit gives the same result for any cwd (hermetic test, several cwds)
-- [ ] Automated tests passing
+- [x] The same edit gives the same result for any cwd (hermetic test, several cwds) (evidence: tests/test_subproject_and_team_gates.py::TestSubprojectBoundary::test_root_umbrella_edit_is_independent_of_cwd; scripts/alongkit/hooks/predicates.py::check_subproject_boundary)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

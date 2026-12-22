@@ -40,3 +40,6 @@ The repository suffers from severe version duplication (Shotgun Surgery), requir
    - Update `.along/.protocol-version` immediately to `2.2.27`.
 6. **Enforce Consistency in Tests**:
    - Add assertion in `tests/test_skills_and_scripts.py` verifying `.along/.protocol-version` matches `CURRENT_PROTOCOL_VERSION`.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 4e09101f (feat: programmatic integrity gates, AST patcher, and git guard; adds the .protocol-version test).

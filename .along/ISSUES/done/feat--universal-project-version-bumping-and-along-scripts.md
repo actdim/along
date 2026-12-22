@@ -32,3 +32,6 @@ Transform `/along-bump-version` into a universal, multi-stack release engine tha
    - Updated `skills/along-bump-version/SKILL.md` with multi-stack usage.
    - Documented architectural decision in `.along/DECISIONS.md`.
 
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 16579506 (release: v2.0.3; adds scripts/along_bump_version.py), cd7d1871 (fix(scripts): ensure clean migrate_protocol.py and universal bump version engine).
+

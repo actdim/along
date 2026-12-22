@@ -59,9 +59,9 @@ Second defect (self-parent): with `ws/.along/ISSUES/task--x.md` and
 - REQ-5: Sync output and the dashboard show the context where the reference was found.
 
 ## Acceptance Criteria
-- [ ] Parent in root, child in sub: sync, commit and wrap pass
-- [ ] Parent in the same sub: passes
-- [ ] Parent missing everywhere: dangling error
-- [ ] Child key equal to parent key: self-parent error, or resolution to root (chosen variant)
-- [ ] Three levels of nesting (ws/sub/subsub) resolve through all levels
-- [ ] Hermetic tests on tempfile fixtures; automated tests passing
+- [x] Parent in root, child in sub: sync, commit and wrap pass (evidence: tests/test_entity_reference_integrity.py::TestCrossContextParent::test_parent_in_root_resolves_from_a_nested_repository, test_commit_snapshot_check_sees_the_enclosing_workspace, test_issue_sync_passes_and_names_the_context; commit e563883d)
+- [x] Parent in the same sub: passes (evidence: tests/test_entity_reference_integrity.py::TestCrossContextParent::test_parent_in_the_same_context_passes)
+- [x] Parent missing everywhere: dangling error (evidence: tests/test_entity_reference_integrity.py::TestCrossContextParent::test_parent_missing_everywhere_dangles)
+- [x] Child key equal to parent key: self-parent error, or resolution to root (chosen variant) (evidence: tests/test_entity_reference_integrity.py::TestCrossContextParent::test_self_parent_resolves_to_the_enclosing_context_only)
+- [x] Three levels of nesting (ws/sub/subsub) resolve through all levels (evidence: tests/test_entity_reference_integrity.py::TestCrossContextParent::test_three_levels_resolve_through_every_context)
+- [x] Hermetic tests on tempfile fixtures; automated tests passing (evidence: tests/test_entity_reference_integrity.py::TestCrossContextParent on temp repos; full suite green 2026-12-22 at 95be4290, 2851 passed)

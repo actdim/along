@@ -31,5 +31,5 @@ The protocol requires every session to read `AGENTS.md`, `.along/ISSUES.md` and 
 
 ## Acceptance Criteria
 
-- [ ] Mandatory session-start reads on this repo are under 3k tokens as reported by `along context-budget`
-- [ ] Automated tests passing
+- Not met (AC backfill 2026-12-22: `along context-budget` reports ~8,139 tokens), moved to `debt--session-start-token-target`: Mandatory session-start reads on this repo are under 3k tokens as reported by `along context-budget`
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed; tests/test_context_budget.py::TestContextBudgetCLI::test_cli_check_mode_exit_codes)

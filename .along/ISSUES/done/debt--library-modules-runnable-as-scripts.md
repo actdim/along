@@ -88,8 +88,8 @@ if __name__ == "__main__":
 
 ## Acceptance Criteria
 
-- [ ] `python scripts/alongkit/<any library module>.py` exits non-zero with an actionable message.
-- [ ] No library module exits 0 in silence.
-- [ ] `python -m alongkit --version` works.
-- [ ] Engines remain directly runnable and their tests unchanged.
-- [ ] Guard coverage and the `-m` entry point are both asserted by tests.
+- [x] `python scripts/alongkit/<any library module>.py` exits non-zero with an actionable message. (evidence: tests/test_rules.py::test_alongkit_modules_execution_guards walks scripts/alongkit/*.py; tests/test_cli_argparse.py::test_commands_library_modules_execution_guards covers scripts/alongkit/commands/*.py, including the "Run:" hint)
+- [x] No library module exits 0 in silence. (evidence: tests/test_rules.py::test_alongkit_modules_execution_guards asserts a non-zero exit for every top-level module; grep 2026-12-22 found the guard in every scripts/alongkit/*.py except cli.py and dunder files)
+- [x] `python -m alongkit --version` works. (evidence: scripts/alongkit/__main__.py forwards to cli.main(); run 2026-12-22 from scripts/ printed "along 4.9.5 (protocol v4.9.1)" with exit 0)
+- [x] Engines remain directly runnable and their tests unchanged. (evidence: commit ac5a7787 touches no file under tests/; no scripts/along_*.py, migrate_protocol.py or sanitize_typography.py carries the guard; tests/test_alongkit.py::TestFlatInstallInvocation::test_an_engine_runs_from_a_flat_directory_copy)
+- Partly delivered (guard coverage is tested; `python -m alongkit --version` works but has no test), test moved to `debt--backfill-test-gaps`: Guard coverage and the `-m` entry point are both asserted by tests.

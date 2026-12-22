@@ -42,7 +42,7 @@ This causes:
 - Reject creation with a descriptive error if the proposed version collides with an existing active milestone.
 
 ## Acceptance Criteria
-- [ ] `validate_entities` reports SemVer collisions when duplicate milestone versions are detected.
-- [ ] Active milestones sharing `(major, minor)` are blocked with clear actionable messages.
-- [ ] Legacy completed milestones do not cause false positives.
-- [ ] Hermetic tests verify collision detection and clean reporting.
+- [x] `validate_entities` reports SemVer collisions when duplicate milestone versions are detected. (evidence: scripts/alongkit/entities/validation.py exact SemVer collision check; tests/test_along_exec.py::test_validate_entities_catches_collision_in_doctor)
+- [x] Active milestones sharing `(major, minor)` are blocked with clear actionable messages. (evidence: scripts/alongkit/entities/query.py::check_milestone_version_collision; tests/test_along_exec.py::test_milestone_create_and_collision_rejection)
+- [x] Legacy completed milestones do not cause false positives. (evidence: scripts/alongkit/entities/validation.py skips the minor check for status completed and reports exact collisions only when a group has a non-completed member)
+- [x] Hermetic tests verify collision detection and clean reporting. (evidence: tests/test_along_exec.py::test_milestone_create_and_collision_rejection, tests/test_along_exec.py::test_validate_entities_catches_collision_in_doctor)

@@ -137,10 +137,13 @@ To make decisions first-class citizens of the public documentation site:
 
 ## 5. Acceptance Criteria
 
-- [ ] All 36 ADRs migrated to `.along/DECISIONS/ADR-YYYY-MM-DD--<slug>.md`.
-- [ ] `.along/DECISIONS.md` functions as a compiled projection under 6 KB.
-- [ ] `along decision create <slug>` creates individual files and updates projections.
-- [ ] `along decision sync` and `along kb sync` compile `docs/decisions/` and pass MkDocs build.
-- [ ] Cross-references in `docs/topic--architecture.md` point to local `docs/decisions/*.md` files.
-- [ ] `along doctor --entities` reports 0 errors across modular decisions.
-- [ ] Full automated test suite passes with 0 failures.
+- [x] All 36 ADRs migrated to `.along/DECISIONS/ADR-YYYY-MM-DD--<slug>.md`. (evidence: .along/DECISIONS/ holds 36 ADR files dated up to 2026-09-11, 69 in total; tests/test_modular_decisions.py::test_scan_decisions_modular)
+- [x] `.along/DECISIONS.md` functions as a compiled projection under 6 KB. (evidence: .along/DECISIONS.md is 5093 B on 2026-12-22; tests/test_modular_decisions.py::test_compile_decisions_board, ::test_live_repo_projection_size_budget)
+- [x] `along decision create <slug>` creates individual files and updates projections. (evidence: tests/test_modular_decisions.py::test_cli_decision_create_and_sync, ::test_create_decision_file)
+- [x] `along decision sync` and `along kb sync` compile `docs/decisions/` and pass MkDocs build. (evidence: scripts/along_kb_sync.py::sync_decisions_to_docs; 2026-12-22 `mkdocs build` with the pages.yml plugin set (mkdocs-material, mkdocs-minify-plugin) exit 0, 70 decision pages rendered)
+- [x] Cross-references in `docs/topic--architecture.md` point to local `docs/decisions/*.md` files. (evidence: docs/topic--architecture.md lines 97, 192-193 link decisions/ADR-*.md)
+- [x] `along doctor --entities` reports 0 errors across modular decisions. (evidence: `along doctor --entities` 2026-12-22: "0 errors, 0 warnings"; tests/test_modular_decisions.py::test_validate_entities_passes_clean_decisions)
+- [x] Full automated test suite passes with 0 failures. (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 6932396c (feat: implement declarative gate engine...; adds the 36 .along/DECISIONS/ files and tests/test_modular_decisions.py).

@@ -67,8 +67,9 @@ All agent execution events map to OpenTelemetry Spans and Span Events using stan
   - **Seq / .NET Aspire Dashboard**: Zero-configuration developer dashboards for local debugging.
 
 ## Acceptance Criteria
-- [ ] Universal AEP/ARP schema defined and documented with OpenInference and OTel GenAI mappings.
-- [ ] OTLP exporter module implemented supporting buffered batch transmission.
-- [ ] Automated secret redaction pipeline tested against common token patterns (`Bearer`, `ghp_`, API keys).
-- [ ] Heavy artifact offloader storing large stdout/diff blobs outside span attributes.
-- [ ] End-to-end trace emission verified against OpenObserve and Aspire Dashboard.
+- [x] Universal AEP/ARP schema defined and documented with OpenInference and OTel GenAI mappings. (evidence: docs/topic--agent-run-protocol.md; scripts/alongkit/telemetry/conventions.py, models.py; commit d5829a9f)
+- [x] OTLP exporter module implemented supporting buffered batch transmission. (evidence: scripts/alongkit/telemetry/otlp.py, tracer.py buffered_spans, spool.py WAL; tests/test_telemetry_otlp.py::TestOTLPExporter::test_successful_export_200 and ::test_flush_spool_success_clears_wal)
+- [x] Automated secret redaction pipeline tested against common token patterns (`Bearer`, `ghp_`, API keys). (evidence: tests/test_telemetry_redactor_offloader.py::TestRedactorTokensAndKeys::test_bearer_token_redaction, ::test_github_token_redaction, ::test_openai_api_key_redaction)
+- [x] Heavy artifact offloader storing large stdout/diff blobs outside span attributes. (evidence: scripts/alongkit/telemetry/offloader.py; tests/test_telemetry_redactor_offloader.py::TestArtifactOffloader::test_large_bytes_payload_offload and ::test_large_lines_payload_offload)
+- [x] End-to-end trace emission verified against OpenObserve (HTTP OTLP). (evidence: 2026-12-21 probe span found in local OpenObserve after fab80a91; tests/test_telemetry_otlp.py::TestOtlpEndpointEnvResolution)
+- Not verified, moved to `feat--otlp-grpc-transport`: the same check against Aspire Dashboard (gRPC OTLP).

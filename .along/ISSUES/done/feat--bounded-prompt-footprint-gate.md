@@ -45,7 +45,7 @@ As proven in SKILL.state (arXiv:2608.26263, Complexity Analysis), scaling proced
 
 ## Acceptance Criteria
 
-- [ ] `BoundedPromptGate` implemented in declarative gate engine and covered by `along hook verify`.
-- [ ] Subagent prompt synthesis in `along-team` validates against the bounded prompt budget.
-- [ ] Hermetic tests verify that oversized prompts trigger gate failures while compliant prompts pass.
-- [ ] Clean ASCII formatting with zero forbidden typography characters.
+- [x] `BoundedPromptGate` implemented in declarative gate engine and covered by `along hook verify`. (evidence: scripts/alongkit/hooks/default_gates.yaml `bounded_prompt_gate`; scripts/alongkit/hooks/predicates.py::check_bounded_prompt_footprint; `along hook verify` lists bounded_prompt_gate, verdict PASSED on 2026-12-22; commit ebe3c54e)
+- [x] Subagent prompt synthesis in `along-team` validates against the bounded prompt budget. (evidence: skills/along-team/SKILL.md step loop "[gate: bounded-prompt-gate] (32 KB hard ceiling, 16 KB soft warning)"; gate tools include Task/spawn_subagent; tests/test_bounded_prompt_gate.py::TestBoundedPromptGatePredicate::test_task_tool_extraction)
+- [x] Hermetic tests verify that oversized prompts trigger gate failures while compliant prompts pass. (evidence: tests/test_bounded_prompt_gate.py::TestBoundedPromptGatePredicate::test_oversized_payload_denies_execution and ::test_compliant_invoke_subagent_passes)
+- [x] Clean ASCII formatting with zero forbidden typography characters. (evidence: `along sanitize` -> "no banned characters" on predicates.py, skills/along-team/SKILL.md, tests/test_bounded_prompt_gate.py on 2026-12-22)

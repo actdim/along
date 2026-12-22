@@ -57,3 +57,6 @@ Implement a cross-runtime mechanical gate intercepting `PreToolUse` events befor
 - [x] Whitelist internal session files and memory artifacts while protecting repository source code.
 - [x] Add hermetic unit tests in `tests/test_hooks_core.py` or new dedicated test module.
 - [x] Reconcile documentation and ensure `along hook verify` passes with zero drift.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 67029252 (fix: fix CLI wrap flag collision and add dev script UV bootstrap; adds check_mutation_authorization).

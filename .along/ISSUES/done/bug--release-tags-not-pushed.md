@@ -41,7 +41,7 @@ was pushed by hand (`git push origin v4.4.5`).
   step, `along doctor` / wrap check for untagged `release:` commits)?
 
 ## Acceptance Criteria
-- [ ] Root cause of the unpushed release tags confirmed
+- Not confirmed (AC backfill 2026-12-22: the Facts section names only a likely path; session logs record the fix, not the cause). No follow-up: the prevention item below makes the cause moot. Root cause of the unpushed release tags confirmed
 - [x] `v4.4.5` pushed to `origin` (2026-10-05)
-- [ ] Protocol/tooling change so an untagged or unpushed release is detected or impossible
-- [ ] Automated tests passing
+- [x] Protocol/tooling change so an untagged or unpushed release is detected or impossible (evidence: scripts/alongkit/merge.py desired config sets push.followTags=true for `along git setup`; scripts/alongkit/commands/doctor.py warns on missing push.followTags and untagged release commits; tests/test_diagnostics_untracked.py::test_doctor_checks_push_follow_tags, test_doctor_warns_on_untagged_release_commit; commit 582aa979)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

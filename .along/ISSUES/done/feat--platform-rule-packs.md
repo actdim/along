@@ -30,3 +30,6 @@ Expand `rules/` beyond programming languages into platform archetypes (Web, Desk
 - [x] Update `rules/INDEX.md` with auto-detection mappings.
 - [x] Update `install.sh` and `install.ps1`.
 - [x] Verify typography and installation.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 16143f6d (bump(version): v1.5.5 - Platform Rule Packs, Central Package Management).

@@ -31,3 +31,6 @@ related: []
 3. Support `.well-known/` in `along_dep_scan.py` and `along_version_bump.py`.
 4. Add hermetic test suite covering all cases.
 
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in cb9b845b (fix: resolve quality defects in rules engine and execution guards; adds .well-known/ support).
+

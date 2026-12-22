@@ -148,16 +148,17 @@ an existing article against the source it claims to be grounded in.
 
 ## Acceptance Criteria
 
-- [ ] Compiled articles declare their sources with a verifiable hash.
-- [ ] `.archive/` mirrors the original source paths without collisions.
-- [ ] `--check` reports missing sources and stale articles.
-- [ ] The archive contract is documented in the protocol and in `.archive/README.md`.
-- [ ] A KB can be recompiled from `.archive/` with a documented command.
-- [ ] Tests cover: provenance round-trip, basename collision, stale-source detection.
-- [ ] Zero `.archive/` creation or usage in `along_kb_sync.py`.
-- [ ] `sources` schema supported in front-matter with SHA-256 hashes.
-- [ ] `[DRIFT]` flagged when source file changes.
-- [ ] Large article shrinkage halts with exit 2 unless `--prune-intent` is passed.
-- [ ] `llms.txt` non-destructively synced with `docs/topic--*.md`.
-- [ ] All 8 existing `docs/topic--*.md` articles audited and populated with `sources`.
-- [ ] Test suite is 100% green via `python .along/scripts/test.py -q`.
+- [x] Compiled articles declare their sources with a verifiable hash. (evidence: scripts/alongkit/provenance.py; tests/test_provenance.py::test_accept_round_trip; tests/test_skills_and_scripts.py::test_22_sources_provenance_and_drift_detection)
+- Superseded by the approved plan ("Zero Relocation", no `.archive/`): `.archive/` mirrors the original source paths without collisions.
+- [x] `--check` reports missing sources and stale articles. (evidence: scripts/along_kb_sync.py::_kb_ingest_articles runs in check_only mode and prints [ORPHANED SOURCE] / [DRIFT]; tests/test_skills_and_scripts.py::test_22_sources_provenance_and_drift_detection)
+- Superseded by the approved plan ("Zero Relocation", no `.archive/`): The archive contract is documented in the protocol and in `.archive/README.md`.
+- Superseded by the approved plan ("Zero Relocation", no `.archive/`): A KB can be recompiled from `.archive/` with a documented command.
+- [x] Tests cover provenance round-trip and stale-source detection. (evidence: tests/test_provenance.py; tests/test_skills_and_scripts.py::test_22_sources_provenance_and_drift_detection)
+- Not delivered, moved to `debt--backfill-test-gaps`: a basename-collision test.
+- [x] Zero `.archive/` creation or usage in `along_kb_sync.py`. (evidence: scripts/along_kb_sync.py has no `.archive` path usage, only comments at lines 126 and 179 stating ingestion runs WITHOUT .archive/)
+- [x] `sources` schema supported in front-matter with SHA-256 hashes. (evidence: scripts/alongkit/provenance.py; tests/test_provenance.py::test_compute_content_hash_normalizes_crlf; tests/test_skills_and_scripts.py::test_22_sources_provenance_and_drift_detection)
+- [x] `[DRIFT]` flagged when source file changes. (evidence: tests/test_skills_and_scripts.py::test_22_sources_provenance_and_drift_detection; tests/test_provenance.py::test_ci_range_detects_drift)
+- [x] Large article shrinkage halts with exit 2 unless `--prune-intent` is passed. (evidence: scripts/along_kb_sync.py::_kb_check_shrunk_articles; tests/test_skills_and_scripts.py::test_23_content_reduction_intent_gate)
+- [x] `llms.txt` non-destructively synced with `docs/topic--*.md`. (evidence: scripts/along_kb_sync.py::sync_llms_txt; tests/test_skills_and_scripts.py::test_24_smart_llms_txt_sync)
+- [x] All 8 existing `docs/topic--*.md` articles audited and populated with `sources`. (evidence: at commit 86c6a5d8 (2026-09-04) all 8 docs/topic--*.md files carry a `sources:` front-matter block)
+- [x] Test suite is 100% green via `python .along/scripts/test.py -q`. (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

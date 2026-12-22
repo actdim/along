@@ -39,5 +39,5 @@ Unbacked numbers and absolute claims reduce trust with exactly the skeptical eng
 
 ## Acceptance Criteria
 
-- [ ] Every numeric claim in README links to a reproducible measurement
-- [ ] Automated tests passing
+- [x] Every numeric claim in README links to a reproducible measurement (evidence: "sub-50ms" and "85-95%" removed from README.md; snippet bound links scripts/bench_kb_search.py, tested by tests/test_bench_kb_search.py::test_benchmark_search_latency_and_token_stats and tests/test_docs.py::TestDocumentationRules::test_snippet_window_unit_is_words; gate and skill counts derived-checked by tests/test_docs.py::TestDocumentationRules::test_documented_gate_counts_match_catalogue and ::test_documented_skill_counts_match_skills_dir)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

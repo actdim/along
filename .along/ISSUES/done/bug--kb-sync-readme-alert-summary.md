@@ -28,3 +28,6 @@ In `scripts/along_kb_sync.py`, `_extract_project_meta()` extracts project summar
 - [x] Support regular prose paragraphs if no clean blockquote is found, formatting the resulting summary as a clean single-line or blockquote summary.
 - [x] Add comprehensive automated tests in `tests/test_skills_and_scripts.py` covering alert skipping, badge skipping, multi-line blockquotes, and prose paragraphs.
 - [x] Verify test suite passes without regressions.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in cb896ee5 (chore(protocol): untrack dashboard artifacts, formalize projection policy; carries the along_kb_sync.py change and tests).

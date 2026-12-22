@@ -25,3 +25,6 @@ are explicitly provided.
 ## Requirements
 - Ensure both `.code-review-graph-ignore` and `.code-review-graphignore` are synchronized with `*node_modules*`.
 - Rebuild graph from scratch and verify 0 node_modules files are indexed.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 6ceffac4 (feat: entity lifecycle orchestration...; adds .code-review-graphignore and along_graph_sync.py changes).

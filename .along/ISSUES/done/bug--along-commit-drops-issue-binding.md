@@ -29,5 +29,5 @@ commit `f088cab` was created without a binding and had to be amended.
   `[<type>--<slug>]` for the bound issue.
 
 ## Acceptance Criteria
-- [ ] Message naming the slug in prose still gets `(refs #<slug>)`
-- [ ] Automated tests passing
+- [x] Message naming the slug in prose still gets `(refs #<slug>)` (evidence: tests/test_commit.py::test_09_slug_in_prose_still_gets_binding)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

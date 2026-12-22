@@ -25,3 +25,6 @@ Integrate Knowledge Base (docs/topic--*.md) articles, cross-links (outgoing_link
 - [x] Update packages/dashboard-ui/src/components/DAGGraphView.tsx with styles, filters, and legend.
 - [x] Add automated unit tests in tests/test_skills_and_scripts.py.
 - [x] Verify test suite and frontend build.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 8f3a7c0e (feat(dashboard): integrate knowledge base and ADR decisions into graph visualization).

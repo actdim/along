@@ -3,10 +3,10 @@ protocol: along
 protocol_version: "4.0.1"
 slug: agent-execution-gate-telegram
 type: feat
-status: in-progress
+status: open
 priority: high
 created: 2026-09-23
-updated: 2026-12-21
+updated: 2026-12-22
 agent: antigravity
 tags: [telegram, live-card, execution-gate, permission-hook, fail-safe, human-in-the-loop, task-dispatch, multi-room, mini-app, semi-autonomous]
 milestone: v5.1.0-language-ecosystem-expansion

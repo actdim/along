@@ -51,8 +51,8 @@ In monorepo environments, subprojects and applications (e.g. `apps/webapp`) cons
 - Never write directly to `.along/CONSTRAINTS.md`, respecting the ADR projection model and context limits.
 
 ## Acceptance Criteria
-- [ ] Internal workspace dependencies are distinguished from external dependencies.
-- [ ] Subproject-scoped dependency scans generate clean, localized `topic--dependencies.md` with valid relative links.
-- [ ] Root `docs/topic--dependencies.md` reflects internal dependency graph.
-- [ ] `--link` flag updates managed block in `AGENTS.md` safely without touching unmanaged sections.
-- [ ] Unit tests in `tests/test_scan_deps.py` verify internal DAG resolution, subproject scoping, and relative link computation.
+- [x] Internal workspace dependencies are distinguished from external dependencies. (evidence: tests/test_scan_deps.py::test_07_internal_monorepo_dag_and_subproject_scoped_kb asserts internal_dependencies holds only @actdim/dynstruct while zod stays external)
+- [x] Subproject-scoped dependency scans generate clean, localized `topic--dependencies.md` with valid relative links. (evidence: tests/test_scan_deps.py::test_07_internal_monorepo_dag_and_subproject_scoped_kb, tests/test_scan_deps.py::test_09_subproject_boundary_preservation)
+- [x] Root `docs/topic--dependencies.md` reflects internal dependency graph. (evidence: tests/test_scan_deps.py::test_07_internal_monorepo_dag_and_subproject_scoped_kb asserts the "Internal Monorepo Dependency Graph" section)
+- [x] `--link` flag updates managed block in `AGENTS.md` safely without touching unmanaged sections. (evidence: tests/test_scan_deps.py::test_08_subproject_linking_flag)
+- [x] Unit tests in `tests/test_scan_deps.py` verify internal DAG resolution, subproject scoping, and relative link computation. (evidence: tests/test_scan_deps.py::test_07_internal_monorepo_dag_and_subproject_scoped_kb, test_08_subproject_linking_flag, test_09_subproject_boundary_preservation)

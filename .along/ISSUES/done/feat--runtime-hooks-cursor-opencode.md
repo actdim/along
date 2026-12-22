@@ -32,3 +32,6 @@ Implement runtime adapters, interceptors, and configuration generators for Curso
 
 3. **Verification**:
    - Hermetic unit tests in `tests/test_hooks_generic.py`.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 499611df (feat(hooks): Cursor and OpenCode runtime hook adapters, GenericCliAdapter).

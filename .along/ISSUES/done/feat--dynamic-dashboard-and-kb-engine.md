@@ -29,3 +29,6 @@ related: []
 3. **Elimination of Static Pollution**:
    - Removed mandatory generation of `.along/DASHBOARD.md` and `.along/dashboard.html` during regular dashboard runs.
 
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 3dbb3a03 (release: v2.0.9 - upgrade ActDim packages, NSwag client integration, dynamic dashboard).
+

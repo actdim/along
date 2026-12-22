@@ -25,3 +25,6 @@ The repository and protocol are published under `actdim-along`, but documentatio
 3. Update version bump regexes in scripts/along_version_bump.py to support ActDim Along.
 4. Update automated test assertions in tests/test_skills_and_scripts.py.
 5. Recompile docs/INDEX.md and llms-full.txt.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 5c82728d (feat(graph): add along-graph-sync engine...; carries the "ActDim Along" bump regex and kb-sync title changes), 71a50ca6 (docs(actdim-along-full-branding): close issue, move to done).

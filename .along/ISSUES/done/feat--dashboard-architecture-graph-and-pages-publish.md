@@ -40,3 +40,6 @@ Currently, the Along Dashboard (`packages/dashboard-ui` and `dashboard/app.py`):
    - Update `scripts/along_dash.py --export` to write `data.json` and copy UI assets into the destination directory.
    - Update `.github/workflows/pages.yml` to build the UI with pnpm, export `site/dashboard/`, and upload it as part of GitHub Pages.
    - Add navigation link in `mkdocs.yml` pointing to `https://actdim.github.io/along/dashboard/`.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in d1a67f03 (feat(dashboard): add architecture graph and automated GitHub Pages deployment).

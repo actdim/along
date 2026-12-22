@@ -37,5 +37,5 @@ is written to a file.
   stdout or into a pipe (including `->` inside quoted strings).
 
 ## Acceptance Criteria
-- [ ] Table-driven test with 15-20 command lines and expected true/false
-- [ ] Automated tests passing
+- [x] Table-driven test with 15-20 command lines and expected true/false (evidence: tests/test_cli_safety_patterns.py::TestEchoWriterTable::test_table, ECHO_WRITER_TABLE with 21 rows)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

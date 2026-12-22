@@ -31,5 +31,5 @@ related: [bug--claude-hook-manifest-flat-schema]
 - REQ-4: Git commit messages passed via heredoc stay allowed only through `along commit`.
 
 ## Acceptance Criteria
-- [ ] Test matrix covers the delimiter variants and PowerShell writers
-- [ ] Automated tests passing
+- [x] Test matrix covers the delimiter variants and PowerShell writers (evidence: tests/test_cli_safety_patterns.py::TestCliSafetyMatrix::test_blocked and test_allowed - BLOCKED/ALLOWED tables cover <<EOF, <<'PY', <<-"END", here-strings @'..'@ / @".."@, Set-Content, Add-Content, WriteAllText, New-Item, bash <<< allowed)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

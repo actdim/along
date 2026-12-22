@@ -45,7 +45,10 @@ Furthermore, `.along/diagnostics/` is currently not listed in the repository `.g
 
 ## 4. Acceptance Criteria
 
-- [ ] Issue registered for milestone `v4.5.0` with `status: open`.
-- [ ] Passing unit tests verifying redaction of simulated API keys in hook audit logs.
-- [ ] No unredacted tokens written to `.along/diagnostics/hooks_audit.jsonl`.
-- [ ] Clean ASCII typography verification via `along sanitize`.
+- [x] Issue registered for milestone `v4.5.0` with `status: open`. (evidence: front matter `milestone: v4.5.0-multi-user-merge-automation`, created 2026-09-27; closed later in e9fa1b4d)
+- [x] Passing unit tests verifying redaction of simulated API keys in hook audit logs. (evidence: tests/test_hooks_audit_scrubbing.py::test_record_audit_entry_scrubs_secrets_in_reason, ::test_sanitize_text_redacts_tokens)
+- [x] No unredacted tokens written to `.along/diagnostics/hooks_audit.jsonl`. (evidence: scripts/alongkit/hooks/config.py record_audit_entry runs entries through the Redactor (_get_audit_redactor); tests/test_hooks_audit_scrubbing.py::test_record_audit_entry_scrubs_tool_name)
+- [x] Clean ASCII typography verification via `along sanitize`. (evidence: `along sanitize --check` 2026-12-22: 1754 files scanned, no banned characters)
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in e9fa1b4d (feat(security): scrub secrets in hooks audit logs and isolate diagnostics).

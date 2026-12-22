@@ -41,8 +41,8 @@ Currently, Along CLI lacks commands to modify existing issues, synchronize miles
 - Comprehensive hermetic tests in `tests/test_entity_lifecycle_cli.py`.
 
 ## Acceptance Criteria
-- [ ] `along issue update` updates frontmatter cleanly using `ruamel.yaml` without dropping comments.
-- [ ] Milestone fuzzy resolution correctly maps shorthand queries (`4.0`, `v4.0`) to canonical slugs.
-- [ ] `along milestone sync` updates `target_issues`, `progress_pct`, and `status` accurately.
-- [ ] `along start <slug>` marks issue in-progress and initializes session blackboard.
-- [ ] All automated tests pass: `python .along/scripts/test.py`.
+- [x] `along issue update` updates frontmatter cleanly using `ruamel.yaml` without dropping comments. (evidence: tests/test_entity_lifecycle_cli.py::TestEntityLifecycleCli::test_issue_update_cli; scripts/alongkit/entities/mutation.py uses frontmatter.update; tests/test_alongkit.py::TestFrontmatterWriting::test_editing_one_key_preserves_everything_else)
+- [x] Milestone fuzzy resolution correctly maps shorthand queries (`4.0`, `v4.0`) to canonical slugs. (evidence: tests/test_entity_lifecycle_cli.py::TestEntityLifecycleCli::test_fuzzy_milestone_resolution)
+- [x] `along milestone sync` updates `target_issues`, `progress_pct`, and `status` accurately. (evidence: tests/test_entity_lifecycle_cli.py::TestEntityLifecycleCli::test_milestone_sync_and_progress_recalculation)
+- [x] `along start <slug>` marks issue in-progress and initializes session blackboard. (evidence: tests/test_entity_lifecycle_cli.py::TestEntityLifecycleCli::test_along_start_orchestrator)
+- [x] All automated tests pass: `python .along/scripts/test.py`. (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

@@ -33,16 +33,16 @@ During the audit of skill parameters, CLI command aliases, and direct script exe
 
 ## Acceptance Criteria
 
-- [ ] **Align Wrap Short Flags**:
+- [x] **Align Wrap Short Flags**: (evidence: scripts/along_wrap.py binds `--status`/`-s` with choices and `--summary`/`-m`; tests/test_lifecycle_wrap.py::test_10_short_flag_status_and_summary_parity, test_11_session_wrap_short_flag_parity; commit 67029252)
   - In `scripts/along_wrap.py`, reserve `-s` exclusively for `--status` (`choices=["done", "superseded", "cancelled", "duplicate"]`).
   - Retain `-m` for `--summary` (matching `git commit -m` convention and `along session wrap`). Remove `-s` from `--summary`.
   - Ensure flag parity between `along wrap` and `along session wrap`.
-- [ ] **Standardize Session Creation Flags**:
+- Not delivered (AC backfill 2026-12-22: `session create` still maps `-s`/`-m` to summary/milestone), moved to `debt--session-create-flag-standardization`: **Standardize Session Creation Flags**:
   - Unify summary and status flags across all `along session` commands so `-m` is summary and `-s` is status wherever both appear.
-- [ ] **Lifecycle Dev Script Self-Bootstrap**:
+- [x] **Lifecycle Dev Script Self-Bootstrap**: (evidence: .along/scripts/dev.py catches ImportError and re-enters via `uv run ... --no-uv-reentry`, else prints an actionable error, then calls bootstrap.ensure_deps(); commit 67029252)
   - Add transparent `uv run` re-entry / `ensure_deps` handling to `.along/scripts/dev.py` (analogous to `along_dash.py`) so direct invocation via `python .along/scripts/dev.py` does not fail with unhandled `ModuleNotFoundError`.
-- [ ] **Documentation and Skills Reconciliation**:
+- [x] **Documentation and Skills Reconciliation**: (evidence: skills/along-wrap/SKILL.md documents `-s`, `--status <done|superseded|cancelled|duplicate>` and `-m`, `--summary`)
   - Update `skills/along-wrap/SKILL.md` and related docs to document the corrected `-s` (`--status`) and `-m` (`--summary`) flags.
-- [ ] **Automated Tests**:
+- [x] **Automated Tests**: (evidence: tests/test_lifecycle_wrap.py::test_10_short_flag_status_and_summary_parity, test_11_session_wrap_short_flag_parity, test_12_invalid_status_flag_rejected; full suite green 2026-12-22 at 95be4290, 2851 passed)
   - Add unit tests in `tests/` verifying argument parsing parity between `along_wrap.py` and `along_exec.py session wrap`, and verifying error handling on invalid status.
   - Zero test failures across repository test suite (`python .along/scripts/test.py`).

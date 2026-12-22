@@ -64,9 +64,9 @@ exit 0. `along test` reports "exited 0 but executed no tests: nothing is verifie
   `llms*.txt` and the `version` field of `package.json` skips tests with an explicit note.
 
 ## Acceptance Criteria
-- [ ] Fixture A + `tests: none` + `tracked_by` + `checks: [build]`: commit passes without `--no-verify`, build runs
-- [ ] Fixture A without a declared policy: hook misconfiguration error with a hint about `tests: none`
-- [ ] Fixture B (`--silent`): tests are counted, gate passes
-- [ ] `tests: none` without `reason` or `tracked_by`: error
-- [ ] `tests: required` and the runner executed 0 tests: "executed no tests" error
-- [ ] Automated tests passing
+- [x] Fixture A + `tests: none` + `tracked_by` + `checks: [build]`: commit passes without `--no-verify`, build runs (evidence: tests/test_verify_policy.py::TestCommitUnderPolicy::test_fixture_a_with_policy_none_commits_without_no_verify)
+- [x] Fixture A without a declared policy: hook misconfiguration error with a hint about `tests: none` (evidence: tests/test_verify_policy.py::TestCommitUnderPolicy::test_fixture_a_without_policy_names_the_misconfiguration)
+- [x] Fixture B (`--silent`): tests are counted, gate passes (evidence: tests/test_verify_policy.py::TestPolicyRequired::test_coloured_silent_vitest_summary_is_counted)
+- [x] `tests: none` without `reason` or `tracked_by`: error (evidence: tests/test_verify_policy.py::TestPolicyNone::test_none_without_reason_or_tracking_issue_is_invalid)
+- [x] `tests: required` and the runner executed 0 tests: "executed no tests" error (evidence: tests/test_verify_policy.py::TestPolicyRequired::test_zero_executed_tests_fail)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

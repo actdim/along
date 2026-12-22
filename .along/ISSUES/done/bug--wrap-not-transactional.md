@@ -40,6 +40,6 @@ Fixture: any workspace with an invalid entity graph (e.g. the fixture of
 - REQ-3: `--force-reason` also covers the graph gate; the reason is written to the session log.
 
 ## Acceptance Criteria
-- [ ] After a failed wrap, `git status --porcelain` is identical to the state before the run (hermetic test)
-- [ ] `--force-reason` passes the graph gate and is recorded in the session log
-- [ ] Automated tests passing
+- [x] After a failed wrap, `git status --porcelain` is identical to the state before the run (hermetic test) (evidence: tests/test_lifecycle_wrap.py::TestLifecycleWrap::test_07b_graph_failure_changes_nothing_on_disk compares a full file-content snapshot of the fixture before and after the failed wrap)
+- [x] `--force-reason` passes the graph gate and is recorded in the session log (evidence: tests/test_lifecycle_wrap.py::TestLifecycleWrap::test_07c_force_reason_passes_the_graph_gate_and_is_logged)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

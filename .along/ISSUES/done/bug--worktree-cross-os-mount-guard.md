@@ -30,5 +30,5 @@ related: [feat--cowork-runtime-support]
 
 ## Acceptance Criteria
 
-- [ ] Running `along worktree create` from a Linux VM on a Windows-mounted repo does not modify `.git/worktrees`
-- [ ] Automated tests passing
+- [x] Running `along worktree create` from a Linux VM on a Windows-mounted repo does not modify `.git/worktrees` (evidence: tests/test_worktree.py::TestWorktreeIsolation::test_10_cross_os_mount_rejection_and_force_flag simulates a POSIX host with core.symlinks=false and asserts .git/worktrees is not created; scripts/alongkit/runtime.py::is_cross_os_mount; commit ff78ed71)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

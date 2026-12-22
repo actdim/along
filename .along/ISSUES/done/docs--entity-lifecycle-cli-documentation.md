@@ -46,7 +46,7 @@ The core documentation suite (`docs/`, `README.md`) does not document the new CL
   - Verify link integrity and update source hashes via `along kb-sync`.
 
 ## Acceptance Criteria
-- [ ] `docs/topic--cli-reference.md` documents `along start`, `along issue update`, `along issue show`, and `along milestone [sync|list|show]`.
-- [ ] `docs/topic--domain-model.md` and `docs/topic--setup-and-workflow.md` accurately reflect atomic task start and automated milestone synchronization.
-- [ ] `README.md` includes new subcommands.
-- [ ] `python scripts/along_kb_sync.py --check` passes cleanly.
+- [x] `docs/topic--cli-reference.md` documents `along start`, `along issue update`, `along issue show`, and `along milestone [sync|list|show]`. (evidence: docs/topic--cli-reference.md `along issue update`, `along issue show`, `along milestone sync|list|show`; commit 04c3ec01)
+- [x] `docs/topic--domain-model.md` and `docs/topic--setup-and-workflow.md` accurately reflect atomic task start and automated milestone synchronization. (evidence: docs/topic--domain-model.md "Initiated atomically via `along start`" and "Milestone Synchronization & Progress Engine"; docs/topic--setup-and-workflow.md `along start <slug> [--worktree]`, `along milestone list|show`)
+- [x] `README.md` includes new subcommands. (evidence: README.md command table rows `along start`, `along issue`, `along milestone`)
+- [x] `python scripts/along_kb_sync.py --check` passes cleanly. (evidence: `python scripts/along_kb_sync.py --check` exit 0 on 2026-12-22 at 95be4290)

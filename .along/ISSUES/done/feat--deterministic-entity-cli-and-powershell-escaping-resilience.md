@@ -16,8 +16,9 @@ related: []
 
 # Deterministic Entity CLI and PowerShell Escaping Resilience
 
-Describe the feature, requirements, and background context here.
+Agents created and edited entities through inline PowerShell/Python snippets that broke on shell escaping. 48eb750d added native entity and scratchpad subcommands to `scripts/along_exec.py` so these operations go through the CLI instead.
 
 ## Acceptance Criteria
-- [ ] Task requirement 1
-- [ ] Automated tests passing
+- [x] `along_exec.py` exposes native entity and scratchpad subcommands (evidence: scripts/along_exec.py command table `issue`, `milestone`, `decision`, `scratch` handlers; added in 48eb750d)
+- [x] Entity management through the CLI is covered by tests (evidence: tests/test_skills_and_scripts.py::test_12_along_exec_entity_management, tests/test_session_blackboard.py::test_scratch_cli_lifecycle)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

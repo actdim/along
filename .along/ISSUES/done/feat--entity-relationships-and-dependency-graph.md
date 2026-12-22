@@ -25,3 +25,6 @@ Introduce standardized metadata fields (`blocked_by`, `related`, `parent`) acros
 - Enhance `migrate_protocol.py` with validation and extraction helpers (detecting dangling references and cyclic dependencies in `blocked_by`).
 - Ensure full ASCII compliance (no typographic Unicode).
 
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 1dff3835 (bump(version): v1.5.4 - entity relationships, dependency graph, and update-agents).
+

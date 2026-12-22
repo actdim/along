@@ -23,3 +23,6 @@ Reconstructed from Git commits `29c2965`, `1d363dd`, and `4983e5b` by `pavel.bor
 - Added support for Google Antigravity IDE configuration (`~/.gemini/config/skills/`).
 - Introduced stage definition workflows and wrap-stage capabilities.
 - Updated project roadmap, plans, and documentation.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 29c29651 (update (tasks->issues) + antigravity support), 1d363dda (Self-applied, planned new features), 4983e5b5 (added stage definition, readme updated, plans updated).

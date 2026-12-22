@@ -35,6 +35,6 @@ exceed the limit, and the user cannot fix the managed part.
 - REQ-2: The FAIL message says which part is over budget and what the user can do.
 
 ## Acceptance Criteria
-- [ ] ADR recorded
-- [ ] Budget check implements the chosen option
-- [ ] Automated tests passing
+- [x] ADR recorded (evidence: .along/DECISIONS/ADR-2026-10-11--gate-friction-fixes.md, decision item 4 "AGENTS.md budget")
+- [x] Budget check implements the chosen option (evidence: scripts/alongkit/budget.py::project_specifics_bytes and measure_context; tests/test_context_budget.py::TestProjectSpecificsBudget::test_specifics_count_apart_and_only_warn, test_limits_are_configurable)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

@@ -104,9 +104,9 @@ bookkeeping context can exceed the code context.
 
 ## Acceptance Criteria
 
-- [ ] `context-budget` tool implemented with JSON output.
-- [ ] Budget tests in place and green.
+- [x] `context-budget` tool implemented with JSON output. (evidence: scripts/alongkit/budget.py::measure_context; scripts/along_exec.py `context-budget` -> handle_budget_command; tests/test_context_budget.py::TestContextBudgetCLI::test_cli_json_output)
+- [x] Budget tests in place and green. (evidence: tests/test_context_budget.py::TestContextBudgetEngine::test_live_repo_budget_compliance, test_agents_md_hard_size_limit; full suite green 2026-12-22 at 95be4290, 2851 passed)
 - [x] Rule packs attached per detected stack, not loaded globally for all projects.
-- [ ] Mandatory session reads bounded and non-growing with history.
-- [ ] Published efficiency claims backed by measurement or removed.
-- [ ] ADR recorded for the decision-log restructuring.
+- [x] Mandatory session reads bounded and non-growing with history. (evidence: scripts/alongkit/budget.py DEFAULT_BUDGET_LIMITS mandatory_session_bytes / issues_md_bytes / constraints_md_bytes enforced by tests/test_context_budget.py::TestContextBudgetEngine::test_live_repo_budget_compliance; board capped per tests/test_context_budget.py::TestBacklogBoardWindow; active-only .along/CONSTRAINTS.md replaces DECISIONS.md as the session read, commit 8f94c4f9)
+- [x] Published efficiency claims backed by measurement or removed. (evidence: README.md no longer carries "95-98% token reduction" or "Zero Bookkeeping Overhead"; remaining figure in docs/topic--llm-wiki-architecture.md "Measured Performance" is produced by scripts/bench_kb_search.py)
+- [x] ADR recorded for the decision-log restructuring. (evidence: .along/DECISIONS/ADR-2026-09-07--bounded-context-budget-and-active-projections.md, superseding ADR-2026-08-15--single-file-append-only-decisions)

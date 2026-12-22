@@ -30,3 +30,6 @@ Meanwhile, `scripts/along_update.py` (`update_global_from_git`) already caches a
 - Harmonize cache paths and behavior with `scripts/along_update.py`.
 - Add hermetic automated tests in `tests/test_installers.py`.
 - Update Quickstart documentation in `README.md` and `docs/topic--setup-and-workflow.md`.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 49d2dd59 (feat(installer): cross-platform one-liner installer and CLI resolution).

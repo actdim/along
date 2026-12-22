@@ -287,28 +287,31 @@ Testing must be split into three distinct levels to ensure speed, determinism, a
 
 ## 7. Implementation Phases & Deliverables
 
-- [ ] **Phase 1: Core Hook Framework (`alongkit.hooks`)**:
+- [x] **Phase 1: Core Hook Framework (`alongkit.hooks`)**: (evidence: scripts/alongkit/hooks/models.py, config.py (enforce/shadow modes), adapters/ (antigravity, claude, codex), engine.py; framework added in 6932396c; turn state later moved to turnstate.py instead of a state.py)
   - Implement `alongkit/hooks/models.py` (canonical event data class).
   - Implement `alongkit/hooks/state.py` (thread-safe `.along/.hook_state.json` tracker).
   - Implement `alongkit/hooks/config.py` (dual-mode governance: shadow vs enforce).
   - Implement `alongkit/hooks/adapters.py` (Antigravity JSON vs Claude/Codex exit code adapters).
-- [ ] **Phase 2: Gate Implementations (`alongkit.hooks.gates`)**:
+- [x] **Phase 2: Gate Implementations (`alongkit.hooks.gates`)**: (evidence: scripts/alongkit/hooks/gates.py (TypographyGate, ProjectionProtectionGate, CliSafetyGate) and default_gates.yaml ids require_active_issue, projection_protection, typography, cli_safety, commit_issue_binding, commit_no_conflict_markers, projection_sync_before_stop, wrap_before_stop)
   - Implement `issue_anchor.py`, `projection_protection.py`, `inquiry_read_only.py`, `typography.py`, `cli_safety.py`, `commit_guard.py` (with conflict marker scanner), `projection_sync.py`, `stop_guard.py`.
-- [ ] **Phase 3: CLI Driver (`scripts/along_hook.py`)**:
+- Partly delivered (`--runtime`/`--event`/`--mode` and `hooks_audit.jsonl` exist; `--transcript` stream does not), rest moved to `feat--hook-transcript-stream`: **Phase 3: CLI Driver (`scripts/along_hook.py`)**:
   - Entry point accepting `--runtime`, `--event`, and `--mode` flags.
   - Comprehensive audit logging in `.along/diagnostics/hooks_audit.jsonl`.
   - Opt-in `--transcript` flag: streams sanitized tool-call JSONL to gitignored `.along/diagnostics/transcripts/<slug>.jsonl`.
-- [ ] **Phase 4: Installer & Config Generators**:
+- Partly delivered (`along hook install` and config generation exist; `along transcript view|stats` does not), rest moved to `feat--hook-transcript-stream`: **Phase 4: Installer & Config Generators**:
   - Add `along hook install` command and integrate into `along-init` and `along-update`.
   - Automatically generate `.agents/hooks.json`, `.claude/settings.json`, `.codex/hooks.json`.
   - Add `along transcript view <slug>` and `along transcript stats <slug>` CLI subcommands for offline inspection.
-- [ ] **Phase 5: Automated Test Suite**:
+- Partly delivered (hermetic `tests/test_hooks_*.py` exist under other names; no E2E runner), rest moved to `feat--hook-transcript-stream`: **Phase 5: Automated Test Suite**:
   - Level 1 & 2: `tests/test_hooks.py` and `tests/test_hooks_install.py` (hermetic, fast, zero-dependency).
   - Level 3: `scripts/along_test_runtime_e2e.py` (isolated E2E runner supporting Ollama backends).
-- [ ] **Phase 6: Documentation & Knowledge Base**:
+- Partly delivered (`docs/topic--runtime-hooks-and-gates.md` exists with rationale; no trade-offs section), rest moved to `feat--hook-transcript-stream`: **Phase 6: Documentation & Knowledge Base**:
   - Create `docs/topic--runtime-hooks-and-gates.md`, explicitly detailing:
     - Architectural Rationale: Why standard lifecycle hooks (and not in-process monkey-patching) are sufficient for deterministic protocol governance.
     - Trade-offs Analysis: Pros and cons of external lifecycle gates vs in-process runtime injection.
     - Clear Separation of Concerns: Explicit boundary of responsibility between the Agent Harness and Along.
     - Gate reference and remediation guides for all mechanical gates.
   - Update `docs/INDEX.md`, `README.md`, and `AGENTS.md`.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 6932396c (feat: implement declarative gate engine and protocol traceability matrix; adds alongkit.hooks and along_hook.py), cb7eb6f3 (docs: record runtime hook rationale and reject monkey patching), 1500ee67 (feat: implement programmatic rule pack attachment and pruning).

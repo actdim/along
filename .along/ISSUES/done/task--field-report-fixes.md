@@ -34,5 +34,5 @@ gate-friction principles agreed with the user in the same session. Child issues 
 - feat--gate-friction-and-bypass-accountability
 
 ## Acceptance Criteria
-- [ ] All children done
-- [ ] Automated tests passing
+- [x] All children done (evidence: all 9 children listed above are in .along/ISSUES/done/ with `status: done`; commit e563883d)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed; child tests include tests/test_subproject_and_team_gates.py::test_root_umbrella_edit_is_independent_of_cwd and tests/test_gate_friction.py)

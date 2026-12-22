@@ -25,3 +25,6 @@ The opening header and value proposition of `README.md` are descriptive but dry,
 2. Rewrite the top-of-file section with compelling, marketing-grade positioning, punchy problem-versus-solution framing, and comprehensive coverage of recent architectural pillars.
 3. Provide a dedicated, ready-to-copy blurb for external repositories powered by Along.
 4. Ensure 100% compliance with protocol version assertions and link integrity gates.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 72a8c464 (docs(drift): resolve protocol documentation drift and update readme).

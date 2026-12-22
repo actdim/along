@@ -257,9 +257,9 @@ Carried over from the verification of `debt--test-suite-paper-compliance-cleanup
 
 ## Acceptance Criteria
 
-- [ ] A real OpenCode 2.3.2 session produces at least one `Stop` (or idle) audit entry with
+- Not verified live, moved to `task--opencode-live-run-verification`: A real OpenCode 2.3.2 session produces at least one `Stop` (or idle) audit entry with
   the real `ses_...` id, not `ses-1`. (Node contract test verified with `ses_real_123`; live model call not run in sandbox.)
-- [ ] `along run opencode --dry-run` produces a command line that `opencode run` accepts on
+- Not verified live, moved to `task--opencode-live-run-verification`: `along run opencode --dry-run` produces a command line that `opencode run` accepts on
   2.3.2, and the run completes a trivial prompt. (`--dry-run` verified against 2.3.2; live model call not run in sandbox.)
 - [x] `along run dsh --dry-run` and `along run deepseek --dry-run` reach
   `DeepSeekHarnessRunner`, not the command proxy.

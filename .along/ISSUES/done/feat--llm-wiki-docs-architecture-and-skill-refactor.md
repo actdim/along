@@ -18,3 +18,6 @@ related: []
 
 ## Goal
 Integrate the nvk/llm-wiki engine directly as the foundational MCP server, CLI engine, and agent protocol for documentation compilation and search. Migrate active Knowledge Base articles to top-level docs/, archive processed source documents into .archive/, mandate agent querying via along-kb-search / wiki_query, and standardize all skill names to the Singular Domain-First format (along-<entity>-<action>).
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in a58fe117 (release: v2.1.1 - LLM-Wiki Knowledge Base architecture, docs migration).

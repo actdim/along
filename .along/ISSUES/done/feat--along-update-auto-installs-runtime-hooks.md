@@ -31,3 +31,6 @@ When developers or agents executed `/along-update` (or `along update`), the prot
 4. **Non-Destructive Merge**: Preserve existing user preferences and third-party hooks in `.claude/settings.json` and `.codex/hooks.json`.
 5. **Documentation & Skills**: Update `skills/along-update/SKILL.md`, `skills/along-init/SKILL.md`, `docs/topic--skills-reference.md`, and `docs/topic--cli-reference.md`.
 6. **Hermetic Test Coverage**: Verify automatic hook installation, dry-run safety, and `--no-hooks` opt-out in `tests/test_skills_and_scripts.py`.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in b6c8374b (feat(runtime): worktree workspace isolation, runtime hooks, and automated lifecycle gates; adds --no-hooks).

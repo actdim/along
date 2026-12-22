@@ -35,3 +35,6 @@ However, the installers (`install.ps1` and `install.sh`) continued invoking `con
 - [x] `install.sh` runs `configure_mcp.py --clean` by default.
 - [x] Installer artifact parity tests in `tests/test_skills_and_scripts.py` pass.
 - [x] Full automated test suite passes.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in a818ce14 (fix(install): purge default MCP auto-registration from installers).

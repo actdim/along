@@ -37,3 +37,6 @@ On Windows:
    - If `script_path` contains whitespace, resolve its 8.3 short path (`GetShortPathNameW`) so quotes are not needed.
 2. Synchronize the fix to `~/.along/bin/alongkit/hooks/config.py`.
 3. Update tests in `tests/test_update_and_hooks_hardening.py` to verify quote safety on Windows.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in b1846ca9 (fix(hooks): omit quotes on windows hook commands).

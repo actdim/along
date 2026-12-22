@@ -3,10 +3,10 @@ protocol: along
 protocol_version: "4.4.16"
 slug: autonomous-multi-runtime-mvp
 type: feat
-status: in-progress
+status: open
 priority: high
 created: 2026-10-17
-updated: 2026-12-21
+updated: 2026-12-22
 agent: claude-code
 tags: [epic, vps, multi-runtime, autonomous, mvp]
 milestone: v5.1.0-language-ecosystem-expansion

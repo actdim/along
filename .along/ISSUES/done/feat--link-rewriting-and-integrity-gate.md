@@ -29,3 +29,6 @@ Add automated Inbound Link Rewriting and Global Link Integrity Gate across the e
 - [x] Update `skills/along-kb-sync/SKILL.md`, `skills/along-wrap/SKILL.md`, and `skills/along-update/SKILL.md`.
 - [x] Verify test suite and repository link integrity.
 
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in a5962369 (feat(kb): add inbound link rewriting, link integrity gate, header dedup).
+

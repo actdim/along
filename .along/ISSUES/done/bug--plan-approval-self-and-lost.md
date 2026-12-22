@@ -63,7 +63,7 @@ decisions" section) is not implemented: it was marked nice-to-have and stays ope
 follow-up issue.
 
 ## Acceptance Criteria
-- [ ] Approve rejected when the plan is newer than the last user message, accepted when older
-- [ ] Approval survives `along start`
-- [ ] Hint text updated
-- [ ] Automated tests passing
+- [x] Approve rejected when the plan is newer than the last user message, accepted when older (evidence: tests/test_session_bindings.py::test_plan_newer_than_the_last_user_message_is_refused, test_plan_older_than_the_last_user_message_is_accepted; tests/test_issue_plans.py::test_plan_newer_than_the_users_last_message_is_refused)
+- [x] Approval survives `along start` (evidence: tests/test_session_bindings.py::test_exit_plan_mode_approval_survives_along_start_until_the_next_user_message)
+- [x] Hint text updated (evidence: scripts/alongkit/commands/lifecycle.py start hint "show that path, then run 'along plan approve' after the user's explicit yes (or EnterPlanMode / ExitPlanMode)"; scripts/alongkit/hooks/predicates.py::_GENERIC_PLAN_APPROVE_TEXT; tests/test_inquiry_gate.py::test_hint_follows_plan_state)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

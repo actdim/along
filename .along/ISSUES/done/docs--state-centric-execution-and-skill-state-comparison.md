@@ -50,6 +50,6 @@ Documenting why Along adopts clean-turn worker loops while rejecting the "Suffic
 
 ## Acceptance Criteria
 
-- [ ] `docs/topic--system-comparisons.md` contains Paradigm 7 and updated comparative matrix.
-- [ ] Conforms to `write_policy: manual` governance standards with clear engineering rationale.
-- [ ] Clean ASCII formatting with zero forbidden typography characters.
+- [x] `docs/topic--system-comparisons.md` contains Paradigm 7 and updated comparative matrix. (evidence: docs/topic--system-comparisons.md "## 8. Paradigm 7" and "## 9. Master Architectural Advantage Matrix" row "Execution History & Memory Model"; commit 6560c18e)
+- [x] Conforms to `write_policy: manual` governance standards with clear engineering rationale. (evidence: docs/topic--system-comparisons.md front matter `write_policy: manual`, changed under this `docs--` issue in commit 6560c18e)
+- [x] Clean ASCII formatting with zero forbidden typography characters. (evidence: `along sanitize docs/topic--system-comparisons.md` -> "no banned characters" on 2026-12-22)

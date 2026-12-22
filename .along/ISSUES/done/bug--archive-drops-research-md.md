@@ -40,6 +40,6 @@ would be.
 - REQ-3: Same path for `along wrap`, `along scratch purge`, `along issue done`, `along session close`.
 
 ## Acceptance Criteria
-- [ ] Hermetic test: blackboard with edited research.md -> purge -> session log contains it
-- [ ] Unknown non-scaffold file blocks the purge with a clear message
-- [ ] Automated tests passing
+- [x] Hermetic test: blackboard with edited research.md -> purge -> session log contains it (evidence: tests/test_session_records.py::test_edited_research_is_preserved_in_session_log, tests/test_lifecycle_wrap.py::test_01b_wrap_preserves_edited_research_in_session_log)
+- [x] Unknown non-scaffold file blocks the purge with a clear message (evidence: scripts/alongkit/session.py::unrecorded_files; tests/test_session_records.py::test_unknown_non_scaffold_file_blocks_scratch_purge, ::test_unknown_non_scaffold_file_blocks_issue_done)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

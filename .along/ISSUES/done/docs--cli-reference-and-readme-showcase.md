@@ -40,3 +40,6 @@ Along provides a canonical developer CLI (`along <command>` routed via `scripts/
    - Verify zero forbidden typography via `along sanitize`.
    - Verify gate traceability via `along hook verify --strict`.
    - Run hermetic test suite via `along test`.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in b6c8374b (feat(runtime): worktree workspace isolation, runtime hooks; adds docs/topic--cli-reference.md).

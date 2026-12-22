@@ -115,11 +115,11 @@ failure is silent.
 
 ## Acceptance Criteria
 
-- [ ] Block-style `tags:` list survives `kb-sync` untouched.
-- [ ] Titles containing colons produce valid, re-parseable YAML.
-- [ ] Documented `CHECKLISTS` schema is representable and round-trips.
-- [ ] Only one front-matter implementation exists in the codebase.
-- [ ] ADR recorded on the dependency decision.
+- [x] Block-style `tags:` list survives `kb-sync` untouched. (evidence: scripts/along_kb_sync.py reads via frontmatter.parse_tolerant and writes via alongkit.frontmatter; tests/test_alongkit.py::TestFrontmatterReading::test_block_sequence_is_read_not_dropped, TestFrontmatterWriting::test_editing_one_key_preserves_everything_else, test_a_noop_edit_is_byte_identical; commit d48fec2f)
+- [x] Titles containing colons produce valid, re-parseable YAML. (evidence: tests/test_alongkit.py::TestFrontmatterWriting::test_quoting_is_applied_where_yaml_requires_it)
+- [x] Documented `CHECKLISTS` schema is representable and round-trips. (evidence: tests/test_alongkit.py::TestFrontmatterReading::test_documented_checklist_schema_is_representable)
+- [x] Only one front-matter implementation exists in the codebase. (evidence: scripts/alongkit/frontmatter.py; along_kb_sync, along_kb_search, migrate_protocol and dashboard/core/collector.py import it, no other parser found by grep)
+- [x] ADR recorded on the dependency decision. (evidence: .along/DECISIONS/ADR-2026-09-01--frontmatter-on-ruamel-yaml.md)
 
 ## Resolution (2026-09-01)
 

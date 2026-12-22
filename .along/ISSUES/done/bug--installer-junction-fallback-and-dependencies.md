@@ -23,3 +23,6 @@ Reconstructed from Git commits `b4d2be4`, `aef901a`, and `aa701bb` by `pavel.bor
 - Introduced `.mise.toml` configuration and `uv` dependency checking.
 - Added `-InstallDeps` flag to cross-platform installer scripts.
 - Added one-liner install and Git clone instructions to `README.md` and Knowledge Base.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in aa701bb0 (feat(installer): add Windows Junction fallback for non-admin symlinks), aef901a4 (feat(deps): add .mise.toml, uv dependency check, and -InstallDeps).

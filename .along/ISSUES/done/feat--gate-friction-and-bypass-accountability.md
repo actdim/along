@@ -56,7 +56,8 @@ gate stats) deferred. The live hooks run from the installed copy (`~/.along/bin`
 fixes reach running sessions only after a reinstall.
 
 ## Acceptance Criteria
-- [ ] Hermetic tests for REQ-1..REQ-5
-- [ ] ADR recorded (tiers and bypass authorization)
-- [ ] Docs: topic--runtime-hooks-and-gates updated
-- [ ] Automated tests passing
+- [x] Hermetic tests for REQ-2..REQ-5 (evidence: tests/test_gate_friction.py, tests/test_projection_autosync.py, tests/test_workspace_containment.py)
+- Superseded by `debt--gate-simplification` (348766f8, ADR "gates judge results, not commands"): REQ-1 read-only command classification and its tests, shipped in e563883d, were removed on purpose.
+- [x] ADR recorded (tiers and bypass authorization) (evidence: .along/DECISIONS/ADR-2026-10-11--gate-friction-fixes.md decision 2 "Gate tiers and bypass")
+- [x] Docs: topic--runtime-hooks-and-gates updated (evidence: docs/topic--runtime-hooks-and-gates.md section 2.10 "Gate tiers", "Bypass accountability", "Gate stats"; commit e563883d)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed; tests/test_gate_friction.py, tests/test_projection_autosync.py)

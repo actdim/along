@@ -31,6 +31,6 @@ git, so every session dirties the tree and branches conflict on them.
 - REQ-3: `.along/diagnostics/` runtime files are untracked (`.gitignore`, `git rm --cached`).
 
 ## Acceptance Criteria
-- [ ] Edit in session A does not block Stop in session B
-- [ ] Diagnostics no longer appear in `git status` after a session
-- [ ] Automated tests passing
+- [x] Edit in session A does not block Stop in session B (evidence: scripts/alongkit/hooks/predicates.py::get_activity_trace_path writes .along/diagnostics/activity/<key>.json per session and check_test_before_stop loads only event_session_key(event)'s trace; tests/test_gates_traceability.py::test_stop_counts_only_this_sessions_writes)
+- [x] Diagnostics no longer appear in `git status` after a session (evidence: .gitignore ignores .along/diagnostics/, `git ls-files .along/diagnostics` is empty; tests/test_diagnostics_untracked.py::test_untracking_diagnostics_passes)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

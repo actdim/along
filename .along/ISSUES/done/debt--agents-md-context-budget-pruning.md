@@ -45,3 +45,6 @@ The issue was prematurely marked `status: done` on 2026-09-07 without reducing `
 - [x] Canonical template `skills/along-init/protocol.md` stays synchronized under 14 KB (measured: 8,593 B).
 - [x] No normative rules (issue anchoring, test-first lifecycle, clean typography, ASCII safety) are lost.
 - [x] Regression test enforces the 14 KB budget ceiling on every test suite execution.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 21efbc0d (refactor: prune AGENTS.md context budget and reconcile v3 DoD).

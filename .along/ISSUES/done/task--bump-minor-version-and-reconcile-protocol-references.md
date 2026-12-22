@@ -24,3 +24,6 @@ related: []
 - Bump protocol and repository minor version to v2.6.0 using Along version-bump pipeline.
 - Ensure all quality gates (tests, typography, kb sync) pass.
 - Commit and push changes.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 863d15a6 (chore: bump minor version to v2.6.0 and deploy MkDocs with AI discovery).

@@ -17,8 +17,8 @@ milestone: v1.3.0-knowledge-base-and-graph
 
 # Fix GitHub Pages workflow dependencies and uv runner setup
 
-Describe the feature, requirements, and background context here.
+The GitHub Pages workflow ran the dashboard export with plain `python`, so the runner lacked the engine dependencies. Fixed in 2d0e748c: the workflow installs uv and runs the export through `uv run`.
 
 ## Acceptance Criteria
-- [ ] Task requirement 1
-- [ ] Automated tests passing
+- [x] Pages workflow installs uv (evidence: .github/workflows/pages.yml lines 36-37 `astral-sh/setup-uv@v5`, added in 2d0e748c)
+- [x] Dashboard export step runs through `uv run` instead of bare `python` (evidence: commit 2d0e748c, .github/workflows/pages.yml)

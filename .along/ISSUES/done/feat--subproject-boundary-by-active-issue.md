@@ -30,6 +30,6 @@ issue.
   umbrella issue that lists a child in S; decided from the edited path, not the process cwd.
 
 ## Acceptance Criteria
-- [ ] Edit in a subproject without a matching issue is denied
-- [ ] Umbrella issue with a child in that subproject allows it
-- [ ] Automated tests passing
+- [x] Edit in a subproject without a matching issue is denied (evidence: tests/test_subproject_and_team_gates.py::TestSubprojectBoundary::test_root_issue_does_not_cover_subproject_files)
+- [x] Umbrella issue with a child in that subproject allows it (evidence: tests/test_subproject_and_team_gates.py::TestSubprojectBoundary::test_umbrella_with_child_in_subproject, tests/test_subproject_and_team_gates.py::test_root_umbrella_edit_is_independent_of_cwd)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

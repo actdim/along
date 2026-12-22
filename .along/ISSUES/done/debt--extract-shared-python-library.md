@@ -96,13 +96,13 @@ one file at a time multiplies the work and guarantees future divergence.
 
 ## Acceptance Criteria
 
-- [ ] One definition each of `find_repo_root`, front-matter I/O, subprocess capture, ADR
-      parsing, typography table.
-- [ ] All engines import from the shared package.
-- [ ] `pyproject.toml` present; package installable; direct-script invocation still works.
-- [ ] Unit tests per module.
-- [ ] Duplicate-definition guard test in place.
-- [ ] ADR recorded.
+- [x] One definition each of `find_repo_root`, front-matter I/O, subprocess capture, ADR
+      parsing, typography table. (evidence: scripts/alongkit/repo.py::find_repo_root, scripts/alongkit/frontmatter.py, scripts/alongkit/proc.py::run_capture, scripts/alongkit/entities/decisions.py, scripts/alongkit/typography.py; engine-side front-matter helpers in along_kb_sync.py / migrate_protocol.py only delegate to alongkit.frontmatter; commit d48fec2f)
+- [x] All engines import from the shared package. (evidence: every scripts/along_*.py, scripts/migrate_protocol.py and dashboard/core/collector.py references alongkit, checked by grep 2026-12-22)
+- [x] `pyproject.toml` present; package installable; direct-script invocation still works. (evidence: pyproject.toml [project.scripts] along = "alongkit.cli:main"; tests/test_alongkit.py::TestPackagingContract, TestInstallersCarryThePackage, TestFlatInstallInvocation)
+- [x] Unit tests per module. (evidence: tests/test_alongkit.py classes TestFrontmatterReading, TestFrontmatterWriting, TestRepositoryPaths, TestSubprocessConventions, TestTextIO, TestEntities, TestMarkdown, TestTypography, TestSemver)
+- [x] Duplicate-definition guard test in place. (evidence: tests/test_alongkit.py::TestNoDuplicateHelpers::test_no_name_is_defined_in_two_engines, test_no_engine_redefines_a_shared_helper)
+- [x] ADR recorded. (evidence: .along/DECISIONS/ADR-2026-09-01--shared-engine-package.md, .along/DECISIONS/ADR-2026-09-01--frontmatter-on-ruamel-yaml.md)
 
 ## Resolution (2026-09-01)
 

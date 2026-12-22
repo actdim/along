@@ -36,3 +36,6 @@ Following the consolidation of version declarations into a single Python SSOT:
 4. **Update Consistency Tests**:
    - In `tests/test_skills_and_scripts.py`, update `test_04d` to verify that `protocol: along` is present across all `docs/*.md` and that articles are decoupled from version bump churn.
    - In `tests/test_migration.py`, add regression test verifying Step 10 execution on fixture repos.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 4e09101f (feat: programmatic integrity gates, AST patcher, and git guard; adds migration Step 10).

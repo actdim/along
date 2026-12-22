@@ -27,3 +27,6 @@ related: [bug--update-hooks-and-monorepo-sync-hardening]
 2. Update tests in `tests/test_update_and_hooks_hardening.py` to assert that agent directories are preserved.
 3. Update `docs/topic--setup-and-workflow.md` line 168 to `v3.9.1`.
 4. Update `scripts/along_version_bump.py` to include `docs/topic--setup-and-workflow.md` in `bump_along_dev_repo`.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in c74a10b3 (fix: preserve agent runtime dirs on hook purge and sync doc versions).

@@ -24,3 +24,6 @@ When Along is installed via `install.ps1`, `install.bat`, or `install.sh`, the C
 2. Update `install.sh` to check `$PATH` and display export instructions for user shell profiles.
 3. Update `scripts/along_exec.py` `doctor` command to diagnose `along` availability on `PATH`.
 4. Update skills (`skills/along-team/SKILL.md`) with explicit CLI fallback guidance.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 49d2dd59 (feat(installer): cross-platform one-liner installer and CLI resolution).

@@ -68,8 +68,8 @@ sessions.
   Stop gate and the doc test scope.
 
 ## Acceptance Criteria
-- [ ] Stop gate accepts a green run on the same tree hash (hermetic tests: edit, run, edit back, stop passes; edit after run, stop blocks)
-- [ ] Doc-only edits with `count_docs: true` need only the declared doc tests
-- [ ] Slowest-test report available; parallel execution evaluated
-- [ ] Docs updated
-- [ ] Automated tests passing
+- [x] Stop gate accepts a green run on the same tree hash (hermetic tests: edit, run, edit back, stop passes; edit after run, stop blocks) (evidence: tests/test_lifecycle_test_evidence.py::TestTreeHashReuse::test_tree_hash_green_run_reused_and_reverted_edit)
+- [x] Doc-only edits with `count_docs: true` need only the declared doc tests (evidence: tests/test_lifecycle_test_evidence.py::test_doc_only_edit_satisfied_by_doc_scoped_test, tests/test_lifecycle_test_evidence.py::test_doc_scoped_test_does_not_satisfy_source_edit)
+- [x] Slowest-test report available; parallel execution evaluated (evidence: .along/scripts/test.py records per-test durations and prints the slowest (--slowest=N) and supports parallel runs via pytest-xdist `-n <count|auto>` with a hermeticity check after the parallel run)
+- [x] Docs updated (evidence: docs/topic--runtime-hooks-and-gates.md "Activity trace" and "Test reuse & baseline" entries describe doc_tests and tree-hash reuse; commit d1c8c7cb)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

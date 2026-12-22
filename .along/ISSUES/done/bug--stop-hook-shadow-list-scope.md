@@ -33,5 +33,5 @@ all N issues ("attributed files remain uncommitted: a, b, c, ...").
   "N other sessions have uncommitted attributed files (`along session list`)".
 
 ## Acceptance Criteria
-- [ ] Hermetic test: current-session issues listed, others summarized in one line
-- [ ] Automated tests passing
+- [x] Hermetic test: current-session issues listed, others summarized in one line (evidence: tests/test_session_records.py::TestWrapBeforeStop::test_uncommitted_wrap_before_stop_warns; scripts/alongkit/hooks/predicates.py::check_uncommitted_wrap_before_stop)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

@@ -41,7 +41,7 @@ missing. `along wrap file-v4-5-fixes-update --summary "..."` appended it correct
 - REQ-4: Backfill the missing `release-v4-4-7` HISTORY line.
 
 ## Acceptance Criteria
-- [ ] Wrap without `--summary` still yields exactly one HISTORY line (hermetic test)
-- [ ] Protocol checklist updated
-- [ ] release-v4-4-7 line backfilled
-- [ ] Automated tests passing
+- [x] Wrap without `--summary` still yields exactly one HISTORY line (hermetic test) (evidence: tests/test_lifecycle_wrap.py::test_02b_wrap_without_summary_uses_issue_title_and_is_idempotent; commit ee01c2b2)
+- [x] Protocol checklist updated (evidence: .along/PROTOCOL.md completion checklist step 6 says wrap appends to HISTORY.md with --summary or issue-title fallback, step 8 names `along history append`; commit ee01c2b2 touched skills/along-init/protocol.md)
+- [x] release-v4-4-7 line backfilled (evidence: .along/HISTORY.md line "2026-10-07 - release-v4-4-7 - ..." added in commit ee01c2b2)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

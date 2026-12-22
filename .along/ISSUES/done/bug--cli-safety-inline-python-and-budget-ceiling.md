@@ -28,3 +28,6 @@ related: []
 1. Update `DANGEROUS_CLI_PATTERNS` in `scripts/alongkit/hooks/predicates.py` to catch ad-hoc inline Python invocations probing internal Along modules (`alongkit`, `along_exec`) and multi-statement inline Python invocations, returning an actionable error message directing the agent to use Along CLI tools or `scratch/`.
 2. Calibrate `DEFAULT_BUDGET_LIMITS["issues_md_bytes"]` in `scripts/alongkit/budget.py` from 4096 to 6144 bytes (6 KB) while keeping `mandatory_session_bytes` at 32768 bytes, ensuring live repository context budget compliance.
 3. Verify all related tests pass with zero regressions.
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 75cf0970 (feat(governance): add doc taxonomy write policy, milestone collision gate, and cli safety).

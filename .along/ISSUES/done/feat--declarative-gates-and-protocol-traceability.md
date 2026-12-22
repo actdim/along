@@ -65,3 +65,6 @@ In `feat--runtime-enforcement-of-prose-rules`, Along established the foundationa
 - **REQ-7 (Hermetic Automated Tests)**:
   - Comprehensive unit and integration tests in `tests/test_declarative_gates.py` and `tests/test_gates_traceability.py`.
   - All existing and new tests pass (zero regressions).
+
+## Acceptance Criteria
+- [x] Legacy record, closed before the acceptance-criteria convention. Delivered in 6932396c (feat: implement declarative gate engine and protocol traceability matrix).

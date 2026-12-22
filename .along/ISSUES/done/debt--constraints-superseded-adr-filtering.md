@@ -30,5 +30,5 @@ related: [docs--vision-md-refresh, debt--session-start-context-budget]
 
 ## Acceptance Criteria
 
-- [ ] `CONSTRAINTS.md` contains no superseded decision and shrinks measurably
-- [ ] Automated tests passing
+- [x] `CONSTRAINTS.md` contains no superseded decision and shrinks measurably (evidence: commit 14d41a60 took .along/CONSTRAINTS.md from 46 entries / 14860 B to 42 entries / 13602 B; none of the 8 ADRs with status superseded in .along/DECISIONS/ is listed in the current .along/CONSTRAINTS.md; tests/test_modular_decisions.py::TestModularDecisionsCompilation::test_sync_constraints, test_sync_constraints_excludes_deprecated_and_rejected)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed)

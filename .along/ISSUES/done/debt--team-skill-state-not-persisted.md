@@ -92,8 +92,8 @@ multi-step development, agent optimization):
 
 ## Acceptance Criteria
 
-- [ ] `along-team` writes and reads a durable blackboard for plan, state, and verdicts.
-- [ ] An interrupted run resumes at the correct step with retry counters intact.
-- [ ] Failed runs leave a diagnosable blackboard referenced from the session log.
-- [ ] CLI support for state updates exists and is covered by tests.
-- [ ] ADR recorded.
+- [x] `along-team` writes and reads a durable blackboard for plan, state, and verdicts. (evidence: skills/along-team/SKILL.md "Blackboard Persistence" (state.json, research.md, reviews/step-<N>.md); scripts/alongkit/session.py; tests/test_session_blackboard.py::TestSessionBlackboard::test_scratch_cli_patch_and_show)
+- [x] An interrupted run resumes at the correct step with retry counters intact. (evidence: tests/test_session_blackboard.py::TestSessionBlackboard::test_init_session_is_idempotent_unless_force_restart)
+- [x] Failed runs leave a diagnosable blackboard referenced from the session log. (evidence: tests/test_session_records.py::TestWrapRecord::test_failed_wrap_keeps_the_blackboard; tests/test_session_records.py::TestArchiveAndPurge::test_forced_purge_records_the_reason; scripts/alongkit/lifecycle.py "## Blackboard Record")
+- [x] CLI support for state updates exists and is covered by tests. (evidence: tests/test_session_blackboard.py::TestSessionBlackboard::test_scratch_cli_lifecycle)
+- [x] ADR recorded. (evidence: .along/DECISIONS/ADR-2026-09-07--durable-session-blackboard-and-canonical-cli.md)

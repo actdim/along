@@ -84,12 +84,12 @@ To avoid breaking the transactional nature of issues and workflow history:
 
 ## Acceptance Criteria
 
-- [ ] `along kb-search --toc` returns a compact hierarchical knowledge catalog (< 200 tokens).
-- [ ] `along kb-search` output includes bounded snippets and line-number anchors for native slicing.
-- [ ] Issue schema and `alongkit.issues` validate mandatory section contracts (`Problem`, `Requirements`, `Acceptance Criteria`).
-- [ ] Issue frontmatter parser supports `requires` field (decisions, docs) and displays links in `along issue show <slug>`.
-- [ ] `along issue export --compact` (or equivalent flag in `along issue list`) outputs a high-density, low-token backlog digest.
-- [ ] AST symbol verification and mutating auto-crosslinking remain strictly scoped to `docs/` and never touch `.along/ISSUES/` or `.along/SESSIONS/`.
-- [ ] Projections in `CONSTRAINTS.md` remain compact and bullet-aligned.
-- [ ] Hermetic unit tests cover `--toc`, `requires` parsing, and issue section linting in `tests/test_kb_search.py` and `tests/test_alongkit.py`.
-- [ ] Typography verification passes clean via `along sanitize`.
+- [x] `along kb-search --toc` returns a compact hierarchical knowledge catalog (< 200 tokens). (evidence: scripts/along_kb_search.py::generate_knowledge_catalog and the --toc/--catalog flag; tests/test_progressive_disclosure.py::test_generate_knowledge_catalog)
+- [x] `along kb-search` output includes bounded snippets and line-number anchors for native slicing. (evidence: scripts/along_kb_search.py::extract_passage_location_and_snippet; tests/test_progressive_disclosure.py::test_search_knowledge_base_line_anchors)
+- [x] Issue schema and `alongkit.issues` validate mandatory section contracts (`Problem`, `Requirements`, `Acceptance Criteria`). (evidence: alongkit.entities.lint_issue_sections; tests/test_progressive_disclosure.py::test_lint_issue_sections)
+- [x] Issue frontmatter parser supports `requires` field (decisions, docs) and displays links in `along issue show <slug>`. (evidence: scripts/alongkit/commands/issue.py prints the Requires line in issue show; tests/test_progressive_disclosure.py::test_requires_frontmatter_in_summary)
+- [x] `along issue export --compact` (or equivalent flag in `along issue list`) outputs a high-density, low-token backlog digest. (evidence: scripts/alongkit/commands/issue.py::_issue_list --compact prints the Active Backlog Digest)
+- [x] AST symbol verification and mutating auto-crosslinking remain strictly scoped to `docs/` and never touch `.along/ISSUES/` or `.along/SESSIONS/`. (evidence: kb.apply_crosslinks and kb.verify_grounded_symbols are called only from scripts/along_kb_sync.py over files listed from docs_dir)
+- [x] Projections in `CONSTRAINTS.md` remain compact and bullet-aligned. (evidence: .along/CONSTRAINTS.md renders one truncated bullet per ADR; tests/test_modular_decisions.py::test_sync_constraints)
+- [x] Hermetic unit tests cover `--toc`, `requires` parsing, and issue section linting in `tests/test_kb_search.py` and `tests/test_alongkit.py`. (evidence: the tests live in tests/test_progressive_disclosure.py instead: test_generate_knowledge_catalog, test_requires_frontmatter_in_summary, test_lint_issue_sections)
+- [x] Typography verification passes clean via `along sanitize`. (evidence: `along sanitize --check -q` on 2026-12-22: 1754 files scanned, no banned characters)

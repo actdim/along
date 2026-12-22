@@ -29,5 +29,5 @@ related: [debt--constraints-superseded-adr-filtering, debt--along-core-extras-sp
 
 ## Acceptance Criteria
 
-- [ ] No reference to `.along/KB/`, `CONTEXT.md` or pre-v2 skill names remains
-- [ ] Automated tests passing
+- [x] No reference to `.along/KB/`, `CONTEXT.md` or pre-v2 skill names remains (evidence: tests/test_vision.py::TestVisionIntegrity::test_no_banned_stale_names; commit 301707f1)
+- [x] Automated tests passing (evidence: full suite green 2026-12-22 at 95be4290, 2851 passed; tests/test_vision.py::TestVisionIntegrity)
