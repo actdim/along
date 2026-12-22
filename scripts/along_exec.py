@@ -100,6 +100,12 @@ TOOL_MAPPINGS = {
 LIFECYCLE_ACTIONS = {"build", "test", "dev", "debug"}
 HELP_FLAGS = ("-h", "--help")
 
+KB_GROUP_USAGE = """Usage: along kb [sync] [<kb-sync options>]
+                                     Synchronize and compile the Knowledge Base in docs/ (default)
+       along kb search <query> [<kb-search options>]
+                                     Search the Knowledge Base and project memory
+Run 'along kb sync --help' or 'along kb search --help' for the options of each."""
+
 _BOARD_COMMANDS = frozenset({
     "issue", "milestone", "milestones", "start", "begin", "session", "plan", "decision",
     "scratch", "worktree", "wrap", "commit", "brief", "orchestrate", "question", "team", "daemon", "serve",
@@ -381,6 +387,9 @@ def main():
 
     if cmd == "kb":
         sub = extra_args[0].lower() if extra_args else "sync"
+        if sub in HELP_FLAGS:
+            print(KB_GROUP_USAGE)
+            sys.exit(0)
         mapped = "along_kb_sync.py" if sub == "sync" else "along_kb_search.py"
         script_path = resolve_tool_script(mapped, repo_root)
         if script_path:

@@ -3,15 +3,16 @@ protocol: along
 protocol_version: "4.9.1"
 slug: kb-help-runs-search
 type: bug
-status: open
+status: in-progress
 priority: low
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 agent: claude-code
 tags: []
 milestone: v5.1.0-language-ecosystem-expansion
 blocked_by: []
 related: [debt--skill-docs-engine-path-fallbacks]
+plan_status: approved
 ---
 
 # along kb --help runs a search instead of printing help

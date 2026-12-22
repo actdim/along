@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-<!-- No active issues -->
+- [ ] `(bug)` [kb-help-runs-search](ISSUES/bug--kb-help-runs-search.md) - plan approved
 
 ## Backlog
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -9,7 +9,6 @@
 - [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved
 - [ ] `(debt)` [session-start-token-target](ISSUES/debt--session-start-token-target.md)
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
-- [ ] `(bug)` [kb-help-runs-search](ISSUES/bug--kb-help-runs-search.md)
 - [ ] `(bug)` [provenance-accept-basename-ambiguity](ISSUES/bug--provenance-accept-basename-ambiguity.md)
 - [ ] `(feat)` [hook-transcript-stream](ISSUES/feat--hook-transcript-stream.md)
 - [ ] `(task)` [opencode-live-run-verification](ISSUES/task--opencode-live-run-verification.md)
@@ -34,7 +33,8 @@
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
-<!-- 38 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
+<!-- 37 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(task)` [require-python-311](ISSUES/done/task--require-python-311.md)

@@ -37,9 +37,7 @@ REPO_ENGINE_RE = re.compile(r"python3? (?:\./)?scripts/along_\w+\.py")
 
 #: Subcommands whose `--help` is known to misbehave, each tracked by an open issue.
 #: The test asserts they still misbehave, so a fix shows up as a failure to clean up here.
-KNOWN_HELP_BUGS = {
-    "kb": "bug--kb-help-runs-search",
-}
+KNOWN_HELP_BUGS: dict = {}
 
 
 def documented_commands() -> dict:
@@ -125,6 +123,20 @@ class TestDocumentedCommandsAnswerHelp(unittest.TestCase):
                 output = (self.results[command].stdout + self.results[command].stderr).lower()
                 self.assertNotIn("usage", output,
                                  f"`along {command} --help` works now: close {issue} and drop the entry")
+
+    def test_kb_group_help_runs_no_search(self):
+        # [bug--kb-help-runs-search]: `--help` in the sub position used to be dropped,
+        # and an empty search ran instead.
+        short = proc.run_capture(
+            [sys.executable, os.path.join(self.bin_dir, "along_exec.py"), "kb", "-h"],
+            cwd=self.consumer, env=self.env, timeout=180,
+        )
+        for flag, res in (("--help", self.results["kb"]), ("-h", short)):
+            with self.subTest(flag=flag):
+                output = res.stdout + res.stderr
+                self.assertEqual(res.returncode, 0, output[-800:])
+                self.assertIn("along kb search", output)
+                self.assertNotIn("Knowledge Search", output)
 
     def test_help_leaves_the_consumer_repo_unchanged(self):
         self.assertEqual(sorted(os.listdir(self.consumer)), [".along", "AGENTS.md"])
