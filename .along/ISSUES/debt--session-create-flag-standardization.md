@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: session-create-flag-standardization
 type: debt
-status: open
+status: in-progress
 priority: low
 created: 2026-12-22
 updated: 2026-12-22
@@ -25,5 +25,5 @@ plan_status: approved
 - REQ-2: The change MUST keep the long flags working and document any short-flag change in CHANGELOG.
 
 ## Acceptance Criteria
-- [ ] `session create` and `session wrap` share the short-flag mapping; a test asserts it.
-- [ ] Automated tests passing
+- [x] `session create` and `session wrap` share the short-flag mapping; a test asserts it. Evidence: plan option A; `-s` removed from `--summary` in both `session create` parsers (`session.py:142,415`), so `-s` is `--status` everywhere; tests `tests/test_session_create.py::TestSessionShortFlags` (create rejects `-s`, `--summary` and `-m` milestone still work, every `"-s"` in `session.py` is `--status`); `test_11_session_wrap_short_flag_parity` unchanged and green. CHANGELOG Breaking entry and a short-flags note in `docs/topic--cli-reference.md` (REQ-2).
+- [x] Automated tests passing. Evidence: `python .along/scripts/test.py -q`: 2856 passed, 24 skipped.

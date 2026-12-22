@@ -139,7 +139,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_create = sub.add_parser("create", help="Create a session log")
     p_create.add_argument("slug", help="Session slug")
-    p_create.add_argument("--summary", "-s", default="Work session", help="Summary text")
+    p_create.add_argument("--summary", default="Work session", help="Summary text")
     p_create.add_argument("--issues", "-i", default=None, help="Comma-separated issue slugs")
     p_create.add_argument("--decisions", "-d", default=None, help="Comma-separated ADR slugs")
     p_create.add_argument("--agent", "-a", default=None, help="Agent identity")
@@ -412,7 +412,7 @@ def handle_session_command(repo_root: str, args: List[str]):
 
         parser = argparse.ArgumentParser(prog="along session create", allow_abbrev=False)
         parser.add_argument("slug")
-        parser.add_argument("--summary", "-s", default="Work session")
+        parser.add_argument("--summary", default="Work session")
         parser.add_argument("--commit", default=None)
         parser.add_argument("--issues", "-i", default=None)
         parser.add_argument("--decisions", "-d", default=None)

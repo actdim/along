@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-<!-- No active issues -->
+- [ ] `(debt)` [session-create-flag-standardization](ISSUES/debt--session-create-flag-standardization.md) - plan approved
 
 ## Backlog
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -10,7 +10,6 @@
 - [ ] `(debt)` [session-start-token-target](ISSUES/debt--session-start-token-target.md)
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 - [ ] `(debt)` [backfill-test-gaps](ISSUES/debt--backfill-test-gaps.md) - plan approved
-- [ ] `(debt)` [session-create-flag-standardization](ISSUES/debt--session-create-flag-standardization.md) - plan approved
 - [ ] `(debt)` [skill-docs-engine-path-fallbacks](ISSUES/debt--skill-docs-engine-path-fallbacks.md) - plan approved
 - [ ] `(feat)` [hook-transcript-stream](ISSUES/feat--hook-transcript-stream.md)
 - [ ] `(task)` [opencode-live-run-verification](ISSUES/task--opencode-live-run-verification.md)
@@ -34,7 +33,8 @@
 - [ ] `(feat)` [subagent-queue-and-session-binding](ISSUES/feat--subagent-queue-and-session-binding.md) - plan approved
 - [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md) - plan: needs approval
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
-<!-- 40 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
+<!-- 39 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(task)` [require-python-311](ISSUES/done/task--require-python-311.md)
