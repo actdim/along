@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(bug)` [root-pnpm-lockfile-from-build](ISSUES/bug--root-pnpm-lockfile-from-build.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -39,7 +39,7 @@
 ## Done (recent)
 - [x] `(feat)` [shared-checkout-branch-guard](ISSUES/done/feat--shared-checkout-branch-guard.md)
 - [x] `(debt)` [done-issue-acceptance-criteria-backfill](ISSUES/done/debt--done-issue-acceptance-criteria-backfill.md)
+- [x] `(bug)` [root-pnpm-lockfile-from-build](ISSUES/done/bug--root-pnpm-lockfile-from-build.md)
 - [x] `(bug)` [otlp-endpoint-env-resolution](ISSUES/done/bug--otlp-endpoint-env-resolution.md)
 - [x] `(bug)` [doctor-git-budget-test-timing](ISSUES/done/bug--doctor-git-budget-test-timing.md)
-- [x] `(feat)` [multi-subproject-scope](ISSUES/done/feat--multi-subproject-scope.md)
-<!-- 440 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 441 older completed issue(s) archived in .along/ISSUES/done/ -->
