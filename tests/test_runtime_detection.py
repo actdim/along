@@ -156,7 +156,8 @@ class TestEnforcementLevel(unittest.TestCase):
             shutil.rmtree(root, ignore_errors=True)
 
     def test_python_floor(self):
-        self.assertTrue(runtime.python_supported((3, 10, 0)))
+        self.assertTrue(runtime.python_supported((3, 11, 0)))
+        self.assertFalse(runtime.python_supported((3, 10, 14)))
         self.assertFalse(runtime.python_supported((3, 9, 18)))
 
 

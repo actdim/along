@@ -7,7 +7,7 @@ name = "actdim-along"
 dynamic = ["version"]
 description = "Provider-agnostic agent-context protocol and skills suite: in-repo memory, entity lifecycle, and LLM-Wiki knowledge base for Claude Code, Codex, OpenCode, and Antigravity."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { file = "LICENSE" }
 authors = [{ name = "actdim" }]
 keywords = ["along", "ai-agent", "llms", "rules", "agents", "protocol"]

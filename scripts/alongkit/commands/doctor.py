@@ -214,9 +214,9 @@ def _doctor_runtime_checks(repo_root: str, errors: int, warnings: int, *, fix: b
             warnings += 1
 
     if report["python_supported"]:
-        print(f"[OK] Python {report['python']} is supported (>= 3.10).")
+        print(f"[OK] Python {report['python']} is supported (>= 3.11).")
     else:
-        print(f"[FAIL] Python {report['python']} is below the supported minimum 3.10.")
+        print(f"[FAIL] Python {report['python']} is below the supported minimum 3.11.")
         errors += 1
 
     if report["stale_index_lock"]:

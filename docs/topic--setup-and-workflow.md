@@ -8,7 +8,7 @@ updated: 2026-11-25
 tags: [setup-workflow, installation, lifecycle, runners, developer-workflow, testing, cursor, pi]
 sources:
   - path: README.md
-    hash: "a3ea3f4a6b6d1d8b6ff09609071ef3fd87b82f95c9bd80d8ea94a2b21f7e6728"
+    hash: "cc03083eef0724031a19f5f8ba81ea0b9a01bd2f4f404b78916ae21d69528ed9"
   - path: AGENTS.md
     hash: "8f66a794cef85dd56b2189e6f8caed68daa59f38c965bd8bf6898204f141b952"
 ---
@@ -492,7 +492,7 @@ if __name__ == "__main__":
 
 | Job | What it checks |
 | :--- | :--- |
-| `python` | Syntax gate (`compileall`) and `python .along/scripts/test.py -q` on Python 3.10, 3.11, 3.12, 3.13 x `ubuntu-latest`, `windows-latest`. |
+| `python` | Syntax gate (`compileall`) and `python .along/scripts/test.py -q` on Python 3.11, 3.12, 3.13 x `ubuntu-latest`, `windows-latest`. |
 | `gates` | Typography gate (`sanitize_typography.py --check`, blocking) and the Markdown link report (`along_kb_sync.py --check --strict`, report-only until the links into `node_modules` in `docs/topic--dependencies.md` are fixed). |
 | `dashboard-ui` | `pnpm install --frozen-lockfile` and `typecheck` for `packages/dashboard-ui`. |
 

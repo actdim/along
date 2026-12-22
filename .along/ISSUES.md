@@ -1,14 +1,13 @@
 # Active Issues
 
 ## Active
-<!-- No active issues -->
+- [ ] `(task)` [require-python-311](ISSUES/task--require-python-311.md) - plan approved
 
 ## Backlog
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
 - [ ] `(feat)` [autonomous-multi-runtime-mvp](ISSUES/feat--autonomous-multi-runtime-mvp.md) - plan approved
 - [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved
 - [ ] `(debt)` [session-start-token-target](ISSUES/debt--session-start-token-target.md)
-- [ ] `(task)` [require-python-311](ISSUES/task--require-python-311.md) - plan approved
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 - [ ] `(debt)` [backfill-test-gaps](ISSUES/debt--backfill-test-gaps.md) - plan approved
 - [ ] `(debt)` [session-create-flag-standardization](ISSUES/debt--session-create-flag-standardization.md) - plan approved
@@ -34,7 +33,8 @@
 - [ ] `(feat)` [along-acp-agent-server](ISSUES/feat--along-acp-agent-server.md)
 - [ ] `(feat)` [subagent-queue-and-session-binding](ISSUES/feat--subagent-queue-and-session-binding.md) - plan approved
 - [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md) - plan: needs approval
-<!-- 41 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
+<!-- 40 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(feat)` [shared-checkout-branch-guard](ISSUES/done/feat--shared-checkout-branch-guard.md)

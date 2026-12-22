@@ -1,6 +1,6 @@
 # ActDim Along (v4.9.5)
 
-[![Tests](https://github.com/actdim/along/actions/workflows/tests.yml/badge.svg)](https://github.com/actdim/along/actions/workflows/tests.yml) - Python 3.10-3.13 on Linux and Windows.
+[![Tests](https://github.com/actdim/along/actions/workflows/tests.yml/badge.svg)](https://github.com/actdim/along/actions/workflows/tests.yml) - Python 3.11-3.13 on Linux and Windows.
 
 ActDim Along is a provider-agnostic context and memory protocol for AI coding agents (`ALONG-PROTOCOL v4.9.1`) that provides persistent in-repo task tracking, an evergreen architecture wiki, and quality gates across Claude Code, Google Antigravity, OpenAI Codex, OpenCode, DeepSeek Harness, Cursor, and Pi Coding Agent.
 

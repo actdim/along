@@ -154,20 +154,17 @@ def _harness_write_roots(runtime: Optional[str], home_dir: str) -> List[str]:
     elif rt in ("codex", "openaicodex", "openai-codex", "openai"):
         config_path = os.path.join(home_dir, ".codex", "config.toml")
         if os.path.isfile(config_path):
+            import tomllib  # stdlib since Python 3.11, the supported minimum
+
             try:
-                import tomllib
-            except ImportError:
-                tomllib = None  # Python 3.10 fallback until task--require-python-311 lands
-            if tomllib is not None:
-                try:
-                    with open(config_path, "rb") as fh:
-                        data = tomllib.load(fh)
-                    if isinstance(data, dict):
-                        sww = data.get("sandbox_workspace_write")
-                        if isinstance(sww, dict):
-                            raw_dirs.extend(_as_list(sww.get("writable_roots")))
-                except (OSError, ValueError, TypeError):
-                    pass
+                with open(config_path, "rb") as fh:
+                    data = tomllib.load(fh)
+                if isinstance(data, dict):
+                    sww = data.get("sandbox_workspace_write")
+                    if isinstance(sww, dict):
+                        raw_dirs.extend(_as_list(sww.get("writable_roots")))
+            except (OSError, ValueError, TypeError):
+                pass
     out: List[str] = []
     for item in raw_dirs:
         s = item.strip()

@@ -479,7 +479,7 @@ def enforcement_level(runtime: str, repo_root: Optional[str] = None) -> Tuple[st
 
 
 def python_supported(version_info: Tuple[int, ...] = tuple(sys.version_info)) -> bool:
-    return tuple(version_info[:2]) >= (3, 10)
+    return tuple(version_info[:2]) >= (3, 11)
 
 
 def stale_index_lock(repo_root: str) -> bool:

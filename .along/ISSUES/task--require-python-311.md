@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: require-python-311
 type: task
-status: open
+status: in-progress
 priority: medium
 created: 2026-12-15
 updated: 2026-12-22
@@ -30,7 +30,7 @@ Python 3.10 reached End-Of-Life in October 2026, yet Along still declares `requi
 
 ## Acceptance Criteria
 
-- [ ] `pyproject.toml`, `scripts/along_dash.py`, and `.github/workflows/tests.yml` updated to Python 3.11+.
-- [ ] `along doctor` reports Python 3.11 as the minimum supported version and its tests pass.
-- [ ] `README.md` and `docs/topic--*.md` updated cleanly (`along kb-sync` and `along sanitize` pass).
-- [ ] Full automated test suite passes (`python .along/scripts/test.py -q`).
+- [x] `pyproject.toml`, `scripts/along_dash.py`, and `.github/workflows/tests.yml` updated to Python 3.11+. Evidence: also `.along/scripts/dev.py` PEP 723 header, both `schema.jsonld`, `uv.lock` (`uv lock`: only `requires-python`, `exceptiongroup`/`tomli` and cp310 wheels removed, no version moves); `containment.py` imports `tomllib` directly.
+- [x] `along doctor` reports Python 3.11 as the minimum supported version and its tests pass. Evidence: `python scripts/along_exec.py doctor` prints "Python 3.12.16 is supported (>= 3.11)"; `runtime.python_supported` floor (3, 11); `tests/test_runtime_detection.py::test_python_floor` asserts 3.10 unsupported.
+- [x] `README.md` and `docs/topic--*.md` updated cleanly (`along kb-sync` and `along sanitize` pass). Evidence: README badge text and the five topic articles; `along kb sync` (852 links OK, `llms-full.txt` regenerated); `along sanitize`: no banned characters. CHANGELOG Breaking entry under Unreleased.
+- [x] Full automated test suite passes (`python .along/scripts/test.py -q`). Evidence: 2853 passed, 24 skipped.

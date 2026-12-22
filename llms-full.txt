@@ -1,6 +1,6 @@
 # ActDim Along (v4.9.5) - Full Documentation Context
 
-> [![Tests](https://github.com/actdim/along/actions/workflows/tests.yml/badge.svg)](https://github.com/actdim/along/actions/workflows/tests.yml) - Python 3.10-3.13 on Linux and Windows.
+> [![Tests](https://github.com/actdim/along/actions/workflows/tests.yml/badge.svg)](https://github.com/actdim/along/actions/workflows/tests.yml) - Python 3.11-3.13 on Linux and Windows.
 
 ---
 
@@ -8,7 +8,7 @@
 
 # ActDim Along (v4.9.5)
 
-[![Tests](https://github.com/actdim/along/actions/workflows/tests.yml/badge.svg)](https://github.com/actdim/along/actions/workflows/tests.yml) - Python 3.10-3.13 on Linux and Windows.
+[![Tests](https://github.com/actdim/along/actions/workflows/tests.yml/badge.svg)](https://github.com/actdim/along/actions/workflows/tests.yml) - Python 3.11-3.13 on Linux and Windows.
 
 ActDim Along is a provider-agnostic context and memory protocol for AI coding agents (`ALONG-PROTOCOL v4.9.1`) that provides persistent in-repo task tracking, an evergreen architecture wiki, and quality gates across Claude Code, Google Antigravity, OpenAI Codex, OpenCode, DeepSeek Harness, Cursor, and Pi Coding Agent.
 
@@ -1699,7 +1699,7 @@ Selection order: stage `inference:` or `--inference <name>` -> `inference.defaul
 Validates repository compliance with the Along protocol. Audits `.along/` directory layout, `.gitattributes` merge drivers, and ADR header formatting.
 - **Host configuration section**: validates `~/.along/config.yaml` against `config/along-host-config.schema.json` (triggering lazy migration if only `config.json` is present), fails on YAML syntax errors, schema violations, or literal secrets (printing key paths only, never values), and warns on stale `config.json` alongside `config.yaml`, leftover `service.yaml|yml|json`, unknown top-level keys, or unmapped `legacy:` keys.
 - **Repository configuration section**: validates `.along/config.yaml` against `config/along-repo-config.schema.json`, fails on forbidden host-only security keys (`REPO_FORBIDDEN_SECURITY_KEYS`, `write_roots`, `profile: autonomous`), literal secrets, schema errors, or tracked/unignored `.along/.env`, and warns on unmigrated or stale legacy repo config files, unmapped `legacy:` keys, or `${VAR}` references defined only in root `<repo>/.env` (Along no longer reads root `.env`). Passing `--fix` runs `along config migrate --scope repo` inside an Along-initialized repository; plain `along doctor` never writes.
-- **Runtime section**: names the runtime (`claude-code`, `cowork`, `antigravity`, `codex`, `cursor`, `dsh`, `opencode`, ...), the gate enforcement level (`mechanical` only when Along hooks are registered for that runtime, otherwise `advisory`), hook script path validation (failing with `[FAIL]` and exit code 1 when any project or global hook entry or DSH `configPath` points to a missing script, or when a consumer repo references relative `scripts/along_hook.py`), installed hook manifest coverage audits and explicit runtime narrowings (such as `RUNTIME_HOOK_NARROWINGS['cursor']`), the Python floor (3.10), a stale `.git/index.lock`, and a cross-OS or VM-mounted repository (worktrees unsafe). See the capability matrix in [Runtime Lifecycle Hooks & Mechanical Gates](./topic--runtime-hooks-and-gates.md).
+- **Runtime section**: names the runtime (`claude-code`, `cowork`, `antigravity`, `codex`, `cursor`, `dsh`, `opencode`, ...), the gate enforcement level (`mechanical` only when Along hooks are registered for that runtime, otherwise `advisory`), hook script path validation (failing with `[FAIL]` and exit code 1 when any project or global hook entry or DSH `configPath` points to a missing script, or when a consumer repo references relative `scripts/along_hook.py`), installed hook manifest coverage audits and explicit runtime narrowings (such as `RUNTIME_HOOK_NARROWINGS['cursor']`), the Python floor (3.11), a stale `.git/index.lock`, and a cross-OS or VM-mounted repository (worktrees unsafe). See the capability matrix in [Runtime Lifecycle Hooks & Mechanical Gates](./topic--runtime-hooks-and-gates.md).
 - **Execution runtime section**: reports the resolved execution `runtime`, `model`, `effort` with provenance and CLI binary availability; emits `[WARN]` with an `along config set` hint when unset or when the binary is missing on `PATH` (read-only repos remain green with exit code `0`).
 - **Vision & root notes**: warns about a root `VISION.md` next to `.along/`, an unresolved `along:imported-vision needs-restructure` section in `.along/VISION.md`, and root notes (`ROADMAP.md`, `ARCHITECTURE.md`, `SPEC.md`, `TODO.md`, `DESIGN.md`) that the agent must route into the Knowledge Base.
 - **Tracked diagnostics**: warns when files under any `.along/diagnostics/` are still tracked in git (committed before the directory ignored itself) and names `along migrate --apply` (or `git rm --cached`) as the fix.
@@ -4864,7 +4864,7 @@ Cowork runs the agent in a cloud container plus a Linux VM on the user's machine
 
 1. Connect the repository folder in the Claude desktop app.
 2. Grant delete permission for the folder before any git write. Without it the mount allows create and rename but not unlink, so `git status`, `git add`, and `git commit` leave a stale `.git/index.lock` and `along wrap` cannot move an issue into `done/`. `along doctor` warns when the lock exists.
-3. Run the CLI with a supported interpreter, for example `uv run --python 3.12 --with ruamel.yaml python scripts/along_exec.py <command>` (Python 3.10 is supported from v4.3.0; see `bug--py310-fstring-syntax-error`).
+3. Run the CLI with a supported interpreter, for example `uv run --python 3.12 --with ruamel.yaml python scripts/along_exec.py <command>` (Python 3.11+ is required from v5.0.0; see `task--require-python-311`).
 4. Do not run `along worktree` from the VM: the repository is on the host filesystem (`core.symlinks=false`), so worktree metadata would record VM paths. `along doctor` warns on a cross-OS mount.
 5. Pass `--agent cowork` only when detection reports `unknown`.
 
@@ -5523,7 +5523,7 @@ if __name__ == "__main__":
 
 | Job | What it checks |
 | :--- | :--- |
-| `python` | Syntax gate (`compileall`) and `python .along/scripts/test.py -q` on Python 3.10, 3.11, 3.12, 3.13 x `ubuntu-latest`, `windows-latest`. |
+| `python` | Syntax gate (`compileall`) and `python .along/scripts/test.py -q` on Python 3.11, 3.12, 3.13 x `ubuntu-latest`, `windows-latest`. |
 | `gates` | Typography gate (`sanitize_typography.py --check`, blocking) and the Markdown link report (`along_kb_sync.py --check --strict`, report-only until the links into `node_modules` in `docs/topic--dependencies.md` are fixed). |
 | `dashboard-ui` | `pnpm install --frozen-lockfile` and `typecheck` for `packages/dashboard-ui`. |
 
@@ -6087,7 +6087,7 @@ The following table evaluates these tools and paradigms objectively, detailing t
 | **Beads / Kiro specs** | Task DAG dependency tracking (Beads) and structured constraint specifications (Kiro) | CLI or file status tracking; DAG edge resolution; advisory prompt injection | Local file or database storage; file-level versioning | Explicit task dependency graphs; structured blocker tracking; programmatic task progression | Task graph management only without architectural LLM-Wiki (`docs/`), ADR governance, or code AST validation; lacks agent lifecycle hook interception and multi-provider context protocol management |
 | **Native static instructions (`CLAUDE.md` / `AGENTS.md`)** | Baseline agent instructions, repository conventions, and command definitions | Advisory system prompt injection by agent harnesses at startup | Single static file tracked in Git | Zero runtime dependencies; native static loading by major agent harnesses (Claude Code via `CLAUDE.md`, Codex and Antigravity via `AGENTS.md`); simple to author and maintain | Subject to soft prompt decay and context displacement as conversation length grows; static files cannot dynamically track task progression, session state, or multi-agent worktrees; risks token bloat when instructions or project guidelines grow large |
 | **Cursor rules (`.cursorrules` / `.cursor/rules/`)** | Editor-scoped guidelines and pattern-matched rules for Cursor IDE | Advisory context injection scoped to file globs within the editor | File-level versioning in repository | Tailored developer experience within Cursor; glob pattern scoping to target specific file types or subdirectories; low barrier to entry | Tied to a specific editor environment; advisory prompt augmentation without tool-level mechanical execution interception or git-level enforcement; lacks persistent session provenance, ADR compilation, or provider-agnostic CLI tooling |
-| **ActDim Along** | Provider-agnostic agent-context protocol, dual-tier memory (evergreen wiki + living governance), mechanical gates, and execution skills | Multi-layer enforcement: mechanical tool-level interception (`PreToolUse`, `Stop`) where hooks are supported, backed by opt-in git hooks and CI quality gates | Git worktree workspace isolation, atomic issue files, and Git union merge drivers (`merge=union`) for append-only logs | Provider-agnostic across Claude Code, Antigravity, Codex, OpenCode; mechanical quality gates; dual-tier memory with bounded snippet search (<= 150 words) avoiding full-file ingestion; full engineering provenance in session logs | Higher initial conceptual complexity and larger repository footprint than single static instruction files; requires Python 3.10+ and standard toolchain for CLI engines; runtime tool interception requires agent environments that expose lifecycle hooks (advisory elsewhere) |
+| **ActDim Along** | Provider-agnostic agent-context protocol, dual-tier memory (evergreen wiki + living governance), mechanical gates, and execution skills | Multi-layer enforcement: mechanical tool-level interception (`PreToolUse`, `Stop`) where hooks are supported, backed by opt-in git hooks and CI quality gates | Git worktree workspace isolation, atomic issue files, and Git union merge drivers (`merge=union`) for append-only logs | Provider-agnostic across Claude Code, Antigravity, Codex, OpenCode; mechanical quality gates; dual-tier memory with bounded snippet search (<= 150 words) avoiding full-file ingestion; full engineering provenance in session logs | Higher initial conceptual complexity and larger repository footprint than single static instruction files; requires Python 3.11+ and standard toolchain for CLI engines; runtime tool interception requires agent environments that expose lifecycle hooks (advisory elsewhere) |
 
 ---
 
@@ -6309,7 +6309,7 @@ Along is architected as a lightweight, provider-agnostic protocol and agent tool
 - **PEP 723 Inline Dependency Isolation**: Individual scripts declare their external dependencies inline using PEP 723 metadata blocks:
   ```python
   # /// script
-  # requires-python = ">=3.10"
+  # requires-python = ">=3.11"
   # dependencies = [
   #     "ruamel.yaml>=0.18.0",
   # ]

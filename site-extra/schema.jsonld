@@ -7,7 +7,7 @@
   "url": "https://actdim.github.io/along/",
   "codeRepository": "https://github.com/actdim/along",
   "programmingLanguage": ["Python", "TypeScript"],
-  "runtimePlatform": "Python 3.10+",
+  "runtimePlatform": "Python 3.11+",
   "license": "https://opensource.org/licenses/MIT",
   "author": {
     "@type": "Organization",

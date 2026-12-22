@@ -23,7 +23,7 @@ Along is architected as a lightweight, provider-agnostic protocol and agent tool
 - **PEP 723 Inline Dependency Isolation**: Individual scripts declare their external dependencies inline using PEP 723 metadata blocks:
   ```python
   # /// script
-  # requires-python = ">=3.10"
+  # requires-python = ">=3.11"
   # dependencies = [
   #     "ruamel.yaml>=0.18.0",
   # ]
