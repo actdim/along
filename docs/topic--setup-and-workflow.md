@@ -8,9 +8,9 @@ updated: 2026-11-25
 tags: [setup-workflow, installation, lifecycle, runners, developer-workflow, testing, cursor, pi]
 sources:
   - path: README.md
-    hash: "2a5039b10952911eb481d7f47c477ead4cc655009fe3148b3df908235ea378e4"
+    hash: "a3ea3f4a6b6d1d8b6ff09609071ef3fd87b82f95c9bd80d8ea94a2b21f7e6728"
   - path: AGENTS.md
-    hash: "a1347cc67b1ab55864214e119ac6526c364b61689b3498926e8f5cc1636faec1"
+    hash: "8f66a794cef85dd56b2189e6f8caed68daa59f38c965bd8bf6898204f141b952"
 ---
 
 # Setup & Developer Workflow

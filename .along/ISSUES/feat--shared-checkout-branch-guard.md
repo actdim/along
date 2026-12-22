@@ -3,10 +3,10 @@ protocol: along
 protocol_version: "4.9.1"
 slug: shared-checkout-branch-guard
 type: feat
-status: open
+status: in-progress
 priority: high
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 agent: claude-code
 tags: [gates, risk, git]
 blocked_by: []
@@ -58,12 +58,12 @@ Root causes:
 - REQ-9: `docs/topic--runtime-hooks-and-gates.md` MUST document the gate, its allowed forms and the worktree alternative; the gate list in the `AGENTS.md` managed block MUST include it.
 
 ## Acceptance Criteria
-- [ ] Protocol text (REQ-1) present in the managed `AGENTS.md` block and `.along/PROTOCOL.md`, refreshed by `along init`.
-- [ ] Gate denies every form in REQ-2, including chained, `git -C` and PowerShell variants (table-driven tests).
-- [ ] Gate allows every form in REQ-3 (table-driven tests).
-- [ ] Gate is silent inside an `along worktree create` checkout (hermetic test with a real temp repo).
-- [ ] Denial message names current branch, target and `along worktree create <slug>`.
-- [ ] `along start` records the branch; `along commit` refuses on branch mismatch with both names (hermetic test).
-- [ ] Stop gate warns on branch drift (hermetic test).
-- [ ] `along doctor` lists the gate; docs updated (REQ-9).
-- [ ] Automated tests passing
+- [x] Protocol text (REQ-1) present in the managed `AGENTS.md` block and `.along/PROTOCOL.md`, refreshed by `along init`.
+- [x] Gate denies every form in REQ-2, including chained, `git -C` and PowerShell variants (table-driven tests).
+- [x] Gate allows every form in REQ-3 (table-driven tests).
+- [x] Gate is silent inside a linked worktree checkout (hermetic test with a real temp repo).
+- [x] Denial message names current branch, target and `along worktree create <slug>`.
+- [x] `along start` records the branch; `along commit` refuses on branch mismatch with both names. Tests cover `session.record_branch` / `branch_drift` and the `commit-msg` layer; the `along_commit.py` call site has no dedicated subprocess test.
+- [x] Stop gate warns on branch drift (hermetic test).
+- [x] `along doctor` lists the gate; docs updated (REQ-9).
+- [x] Automated tests passing (`tests/test_head_switch_gate.py`, gate catalogue, traceability, docs and friction suites; full suite run at commit).

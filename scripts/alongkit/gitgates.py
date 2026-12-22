@@ -1106,7 +1106,30 @@ def check_commit_msg(repo_root: str, message_file: str) -> List[Violation]:
     from . import textio
     if not os.path.isfile(message_file):
         return []
-    return check_message(textio.read_text(message_file, strict=False), repo_root, "git")
+    text = textio.read_text(message_file, strict=False)
+    return check_message(text, repo_root, "git") + check_branch_drift(text, repo_root)
+
+
+_MESSAGE_SLUG_RE = re.compile(r"\(refs #([a-z0-9-]+)\)|\[[a-z]+--([a-z0-9-]+)\]")
+
+
+def check_branch_drift(message: str, repo_root: str) -> List[Violation]:
+    """A commit whose issue started on another branch than the one checked out (local git
+    layer only: CI has no session state). [feat--shared-checkout-branch-guard] REQ-6"""
+    from . import session
+    if "head_switch_drift" not in _definitions("git"):
+        return []
+    violations: List[Violation] = []
+    for match in _MESSAGE_SLUG_RE.finditer(_message_body(message)):
+        slug = match.group(1) or match.group(2)
+        drift = session.branch_drift(repo_root, slug)
+        if drift:
+            recorded, current = drift
+            violations.append(Violation(
+                "head_switch_drift", "message",
+                f"issue '{slug}' started on '{recorded}', the checkout is now on '{current}': switch back, "
+                f"or run 'along start {slug}' to accept '{current}'"))
+    return violations
 
 
 def default_ci_range() -> Optional[str]:

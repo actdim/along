@@ -1392,6 +1392,44 @@ def check_destructive_command(event: HookEvent, repo_root: str, **kwargs: Any) -
                       exit_code=2 if decision == GateDecision.DENY else 0)
 
 
+def check_head_switch(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[Any]:
+    """Hold a command that moves HEAD of a checkout other agents may share.
+
+    ASK in interactive sessions, DENY in autonomous ones. See `alongkit.hooks.headswitch`.
+    [feat--shared-checkout-branch-guard]
+    """
+    cmd = _extract_command(event)
+    if not cmd or not repo_root:
+        return None
+    from . import containment, headswitch
+    reason = headswitch.find_problem(cmd, _command_base_cwd(event, repo_root), repo_root)
+    if not reason:
+        return None
+    decision = GateDecision.DENY if containment.is_autonomous(event) else GateDecision.ASK
+    return GateResult(decision=decision, reason=reason, gate_name="head_switch_protection",
+                      exit_code=2 if decision == GateDecision.DENY else 0)
+
+
+def check_head_switch_drift(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
+    """Warn at Stop when the bound issue started on another branch than the one checked out.
+
+    [feat--shared-checkout-branch-guard] REQ-7
+    """
+    if not repo_root:
+        return None
+    sid = event_session_key(event) if event else session.current_session_key()
+    binding = session.load_binding(repo_root, sid) if sid else None
+    slug = str((binding or {}).get("slug") or "")
+    if not slug:
+        return None
+    drift = session.branch_drift(repo_root, slug)
+    if not drift:
+        return None
+    recorded, current = drift
+    return (f"Branch drift [gate: head-switch-drift]: issue '{slug}' started on '{recorded}', the checkout is "
+            f"now on '{current}'. Switch back, or run 'along start {slug}' to accept the new branch.")
+
+
 def check_cli_safety(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
     """Check command line for dangerous shell patterns and destructive commands."""
     entity_err = check_entity_deletion_protection(event, repo_root, **kwargs)

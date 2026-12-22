@@ -290,6 +290,10 @@ def handle_start_command(repo_root: str, args: List[str]):
                                    slug=issue["slug"], plan_approved=approved)
     print(f"-> Initialized session blackboard: {sdir} "
           f"(phase: {st.get('phase')}, plan_approved: {str(bool(st.get('plan_approved'))).lower()})")
+    # Commits refuse when the checkout later sits on another branch. [feat--shared-checkout-branch-guard]
+    start_branch = session.record_branch(repo_root, issue["slug"])
+    if start_branch:
+        print(f"-> Work starts on branch '{start_branch}'; commits for '{issue['slug']}' are refused on another branch.")
     if binding:
         print(f"-> Bound agent session {binding['key']} to '{issue['slug']}'.")
     else:

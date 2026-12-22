@@ -8,7 +8,7 @@ updated: 2026-12-08
 tags: [architecture, boundaries, multi-agent, blackboard, concurrency, ast, flow, cursor]
 sources:
   - path: README.md
-    hash: "2a5039b10952911eb481d7f47c477ead4cc655009fe3148b3df908235ea378e4"
+    hash: "a3ea3f4a6b6d1d8b6ff09609071ef3fd87b82f95c9bd80d8ea94a2b21f7e6728"
   - path: dashboard/app.py
     hash: "3cf2c6b387646edf1f2260a3defb6f44acc4c60be4df48362ce68c376ac24a2b"
   - path: skills/along-dash/SKILL.md

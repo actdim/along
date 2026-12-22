@@ -104,7 +104,7 @@ The Along Runtime Hook and Gate System establishes deterministic, programmatic i
    - Enforced across runtime hooks, git `pre-commit`, `--ci`, `along kb sync`, and `along doctor`.
 
 ### 2.3 Declarative Extension & Traceability Matrix
-Beyond hardcoded Python gates, Along provides an extensible, declarative YAML gate catalogue (`default_gates.yaml` and `.along/rules/gates.yaml`) enforcing 35 canonical gates. Twelve of them are git/CI-only commit-time checks (typography, anti-stub, AI co-author trailers, code fences, links, entry point, filenames, exports, issue lifecycle, session records, provenance drift, and secrets; run on demand by `along lint`). The remaining 23 gates enforce runtime lifecycle hooks (some also enforced in git/CI), including `require_plan_approval` (file-tool target path before the write, `git status` at turn end), `destructive_command`, `worktree_env_readiness`, and `workspace_containment`, which keeps file, search and shell-cwd paths inside the workspace; see [Declarative Gates](./topic--declarative-gates-and-traceability.md). The catalogue is verified bi-directionally against prose badges (`[gate: <id>]`) via `along hook verify`.
+Beyond hardcoded Python gates, Along provides an extensible, declarative YAML gate catalogue (`default_gates.yaml` and `.along/rules/gates.yaml`) enforcing 37 canonical gates. Twelve of them are git/CI-only commit-time checks (typography, anti-stub, AI co-author trailers, code fences, links, entry point, filenames, exports, issue lifecycle, session records, provenance drift, and secrets; run on demand by `along lint`). The remaining 25 gates enforce runtime lifecycle hooks (some also enforced in git/CI), including `require_plan_approval` (file-tool target path before the write, `git status` at turn end), `destructive_command`, `head_switch_protection` and `head_switch_drift` (see 2.11a), `worktree_env_readiness`, and `workspace_containment`, which keeps file, search and shell-cwd paths inside the workspace; see [Declarative Gates](./topic--declarative-gates-and-traceability.md). The catalogue is verified bi-directionally against prose badges (`[gate: <id>]`) via `along hook verify`.
 For full specification and architecture, see [Declarative Gate Engine & Traceability Matrix](./topic--declarative-gates-and-traceability.md).
 
 
@@ -215,6 +215,22 @@ When it holds:
 - `git reset --hard` when tracked files are modified; `git clean -f` when its dry run (`git clean -n`) would remove something; `git push --force` always.
 
 The message reads `DESTRUCTIVE [gate: destructive-command]: '<segment>': <why>. Fix: <fix>.` Decision: ASK in interactive sessions, DENY in autonomous ones (`ALONG_AUTONOMOUS=1` or Claude Code `bypassPermissions`). Everything else passes; scripts and other tools are out of reach by design (the container covers them, see `debt--gate-simplification`).
+
+### 2.11a Shared-Checkout Branch Guard (`alongkit.hooks.headswitch`)
+Several agents can work in one checkout, and a branch switch by one of them moves all of them: their commits land on the new branch without notice. Two gates cover this (`feat--shared-checkout-branch-guard`).
+
+`head_switch_protection` (`predicates.check_head_switch`, `PreToolUse` on shell tools) holds a command that moves HEAD of a checkout inside the workspace, segment by segment, following `cd` / `Set-Location`, `git -C <dir>` and `bash -c` / `pwsh -Command` / `cmd /c` wrappers:
+- Held: `git switch` (except to the current branch), `git checkout -b|-B|--orphan`, `git checkout --detach`, `git checkout -`, `git checkout <ref>` when `<ref>` resolves to a commit (`git rev-parse --verify <ref>^{commit}`), no pathspec follows and it is not the current branch or `HEAD`; `git branch -m|-M` of the current branch; `git bisect start`; `gh pr checkout`. A segment that cannot be parsed is held when it names one of these.
+- Passed: file restores (`git checkout [<ref>] -- <paths>`, `git checkout <ref> <path>...`, `git checkout -p`, `git restore`), `git checkout <name>` that is no commit (a path), read-only `git branch` forms, `git branch <name>` (creates without switching), `git worktree add`, any command inside a linked worktree (`git rev-parse --git-dir` differs from `--git-common-dir`), and checkouts outside the workspace.
+
+The message reads `HEAD SWITCH [gate: head-switch-protection]: '<segment>' moves the checkout <top> from '<current>' to <target>. ...` and points to `along worktree create <slug>`. Decision: ASK in interactive sessions, DENY in autonomous ones, as for `destructive_command`.
+
+`head_switch_drift` covers runtimes without hooks and switches made outside any hook. `along start <slug>` records the checked-out branch in `.along/.session/<slug>/state.json` (`session.record_branch`). `session.branch_drift` compares it with the current branch:
+- `along commit` refuses a commit for that issue on another branch with exit code 2; `-n` does not skip it.
+- The `commit-msg` hook (`gitgates.check_branch_drift`) refuses a raw `git commit` whose message names that issue. CI has no session state and does not run it.
+- The Stop hook warns (advisory) for the bound session.
+
+Re-running `along start <slug>` records the new branch and clears the drift. Nothing is recorded for a detached HEAD, and older sessions without a recorded branch pass.
 
 ### 2.12 Workspace Containment: Package Caches & Runtime Inventory
 `workspace_containment` (`alongkit.hooks.containment`, `predicates.check_workspace_containment`) treats third-party package-manager caches and runtime shims as non-readable and non-writable, alongside credential stores:
@@ -350,6 +366,7 @@ Since `debt--agents-md-core-slimming` the managed block is a core of at most 6 K
 | Environment isolation (no global installs) | a | `cli_safety` (warning) | runtime |
 | Workspace containment | a | `workspace_containment` | runtime |
 | Explicit recursive deletes and history rewrites (`rm -rf`, `git reset --hard`, `git clean -f`, `git push --force`) on unrecoverable targets | a | `destructive_command` (ASK interactive, DENY autonomous) | runtime |
+| Branches in a shared checkout: commit on the checked-out branch, switch only when the user asks | a | `head_switch_protection` (ASK interactive, DENY autonomous); `head_switch_drift` (`along commit` and `commit-msg` refuse, Stop warns) | runtime, git |
 | Anti-deletion, anchored edits | c | - | - |
 | No stubs or skeletons | a | `anti_stub_injection`, `along lint` | git, ci |
 | Clean ASCII (incl. BOM) | a | `typography`, `along sanitize`, `along lint` | git, ci |
@@ -409,7 +426,7 @@ Complex procedural ceremonies and rigid review checklists impose significant tok
 | Profile | Target Tier | Behavior |
 | :--- | :--- | :--- |
 | `strict` | Standard & Junior models | Full procedural ceremony, mandatory plan approval for all mutations, low complexity escalation thresholds, full 9-step completion checklist. |
-| `standard` | Default baseline | Preserves default Along behavior: all 35 catalogue gates at their default severity, role-based escalation for multi-file/cross-system tasks. |
+| `standard` | Default baseline | Preserves default Along behavior: all 37 catalogue gates at their default severity, role-based escalation for multi-file/cross-system tasks. |
 | `light` | Frontier / Strong models | Streamlines procedural ceremony: warns rather than blocks on procedural gates (`require_plan_approval`, `code_fence_language`, `team_step_active`), compacts the Stage Completion Checklist to 5 core invariants, and allows direct execution with user alignment. |
 
 Profile-specific prose is declared in the protocol sources, not patched in by code: a line `<!-- profile: light -->` (or `<!-- profile: !light -->`, or a comma list) opens a section that only the named profiles keep (or that every other profile keeps), and `<!-- /profile -->` closes it. `alongkit.scaffold.render_profile_sections` resolves the sections and strips the markers for both the `AGENTS.md` core and `.along/PROTOCOL.md`. `along init` and `along update` both render for the resolved active profile.

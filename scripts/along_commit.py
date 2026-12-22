@@ -221,6 +221,18 @@ def main(argv=None):
     for warn in warnings:
         print(f"[Warning] {warn}", file=sys.stderr)
 
+    # The branch must still be the one the issue's work started on; a switch made by another
+    # agent in a shared checkout would land this commit elsewhere. Not skipped by -n: it is no
+    # quality gate. [feat--shared-checkout-branch-guard] REQ-6
+    if active_issue and active_issue.get("slug"):
+        drift = session.branch_drift(repo_root, active_issue["slug"])
+        if drift:
+            recorded, current = drift
+            print(f"[Error] Branch drift [gate: head-switch-drift]: issue '{active_issue['slug']}' started on "
+                  f"'{recorded}', the checkout is now on '{current}'. Switch back to '{recorded}', or run "
+                  f"'along start {active_issue['slug']}' to accept '{current}'.", file=sys.stderr)
+            sys.exit(2)
+
     if active_issue and active_issue.get("slug"):
         from alongkit import worktree
         wt_path = worktree.get_worktree_path(repo_root, active_issue["slug"])

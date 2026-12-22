@@ -28,7 +28,7 @@ import sys
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
-from . import repo, textio
+from . import proc, repo, textio
 
 DEFAULT_RETRY_LIMIT: int = 2
 STEP_STATUSES: tuple = ("pending", "in-progress", "passed", "failed")
@@ -219,6 +219,47 @@ def save_state(repo_root: str, slug: str, state: Dict[str, Any]) -> None:
     state["updated"] = _utc_now_iso()
     raw = json.dumps(state, indent=2) + "\n"
     textio.write_text(os.path.join(session_dir, "state.json"), raw, newline="\n")
+
+
+def current_branch(repo_root: str) -> Optional[str]:
+    """Branch checked out in `repo_root`, None when HEAD is detached or git is unavailable."""
+    try:
+        result = proc.run_capture(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=repo_root, check=False)
+    except (OSError, ValueError):
+        return None
+    branch = (result.stdout or "").strip() if result.ok else ""
+    return branch or None
+
+
+def record_branch(repo_root: str, slug: str) -> Optional[str]:
+    """Record the branch an issue's work starts on (`along start`). [feat--shared-checkout-branch-guard]"""
+    branch = current_branch(repo_root)
+    with state_lock(repo_root, slug):
+        st = load_state(repo_root, slug)
+        if st is None:
+            return branch
+        if branch:
+            st["branch"] = branch
+        else:
+            st.pop("branch", None)
+        save_state(repo_root, slug, st)
+    return branch
+
+
+def branch_drift(repo_root: str, slug: str) -> Optional[Tuple[str, str]]:
+    """(recorded, current) when `slug` started on another branch than the one checked out.
+
+    None when no branch was recorded (older sessions, detached HEAD at start), when HEAD is
+    detached now, or when they match. [feat--shared-checkout-branch-guard] REQ-6
+    """
+    st = load_state(repo_root, slug) or {}
+    recorded = str(st.get("branch") or "")
+    if not recorded:
+        return None
+    current = current_branch(repo_root)
+    if not current or current == recorded:
+        return None
+    return recorded, current
 
 
 def load_blackboard(repo_root: str, slug: str) -> Optional[Dict[str, Any]]:

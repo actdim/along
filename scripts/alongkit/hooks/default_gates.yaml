@@ -101,6 +101,38 @@ gates:
       handler: alongkit.hooks.predicates.check_destructive_command
       error: "Command held by [gate: destructive-command]."
 
+  - id: head_switch_protection
+    profiles:
+      strict: block
+      standard: block
+      light: block
+    enforcement: [runtime]
+    title: "Shared Checkout Head Switch Protection"
+    description: "Asks (interactive) or denies (autonomous) git checkout/switch, branch renames, bisect start and gh pr checkout that move HEAD of a shared checkout; file restores, linked worktrees and checkouts outside the workspace pass"
+    event: PreToolUse
+    tools: [run_command, execute_command, bash, shell]
+    rule:
+      type: predicate
+      handler: alongkit.hooks.predicates.check_head_switch
+      error: "Command held by [gate: head-switch-protection]."
+
+  - id: head_switch_drift
+    tier: advisory
+    profiles:
+      strict: warn
+      standard: warn
+      light: warn
+    # runtime: Stop warns for the bound session. git: the commit-msg hook and `along commit`
+    # refuse a commit whose issue started on another branch (alongkit.session.branch_drift).
+    enforcement: [runtime, git]
+    title: "Branch Drift Warning"
+    description: "Warns at Stop, and refuses at commit time, when an issue started on another branch than the one now checked out"
+    event: Stop
+    rule:
+      type: predicate
+      handler: alongkit.hooks.predicates.check_head_switch_drift
+      error: "Branch drift [gate: head-switch-drift]."
+
   - id: projection_protection
     tier: invariant
     profiles:

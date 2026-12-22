@@ -3,8 +3,20 @@
 Issue: `feat--shared-checkout-branch-guard` (priority high, tags gates, risk, git).
 Status: draft, awaiting operator approval.
 
-Execution Mode: Role-Based (`along-team`). The change crosses hooks, session state, the
-commit engine, git hooks and the protocol text (more than 3 files, several subsystems).
+Execution Mode: Direct (revised at start, 2026-12-21). The change crosses hooks, session
+state, the commit engine, git hooks and the protocol text, but every step depends on the
+previous one (gate -> drift check -> protocol -> docs), so one agent ran them in sequence
+with the full suite as the review gate.
+
+Implementation notes (revised): linked worktrees are detected with `git rev-parse
+--git-dir --git-common-dir` (they differ in a linked worktree) instead of
+`containment._worktree_main_checkout`, which needs the worktree toplevel first. The core
+`protocol.md` trim removed duplicates only (the bypass clause repeated in "Stay in scope",
+"provider-agnostically", "no stubs", the doubled `along issue find`).
+`head_switch_protection` is tier `process` (like `destructive_command`), not `invariant`:
+an invariant cannot be shadowed per repo or bypassed with the user's consent, and a
+single-agent repo may legitimately turn the gate off. `head_switch_drift` is `advisory`
+for the Stop warning; the commit-time refusal does not depend on the tier.
 
 ## 1. Current state (verified in code, 2026-12-20)
 

@@ -39,6 +39,8 @@ Also, when relevant: `.along/VISION.md`, `.along/GLOSSARY.md`. These reflect the
 - **Untracked Exports** [gate: untracked-exports]: `.along/dashboard.html`, `.along/DASHBOARD.md` and per-machine `.along/diagnostics/` stay out of Git.
 - **Context Isolation**: Context is localized to the target issue file, session-scoped blackboard (`.along/.session/<slug>/`), and completed session logs.
 - **Parallel Closeout**: `along session list`; on the user's yes `along plan approve --closeout --ready`, then `along session close --ready`.
+- **Branches in a Shared Checkout** [gate: head-switch-protection]: Other agents may work in the same checkout, and a branch switch moves all of them. Commit on the branch that is checked out. Never create-and-switch (`git checkout -b`, `git switch -c`) or switch (`git checkout <ref>`, `git switch`, `gh pr checkout`, `git bisect start`) a branch, or rename the current one, unless the user asks in chat. This overrides generic runtime advice such as "branch first on the default branch". Branch work goes to its own checkout: `along worktree create <slug>` or `along start <slug> --worktree`. File restores (`git checkout -- <paths>`, `git restore`) are not switches. The gate asks the user in interactive sessions and denies in autonomous ones.
+- **Branch Drift** [gate: head-switch-drift]: `along start <slug>` records the branch the work starts on. `along commit` and the `commit-msg` hook refuse a commit for that issue once the checkout sits on another branch (`-n` does not skip this); the Stop hook warns. Switch back, or re-run `along start <slug>` to accept the new branch.
 
 ## Issue Anchoring & Commits
 
