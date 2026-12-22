@@ -6,11 +6,13 @@ type: feat
 status: open
 priority: low
 created: 2026-11-13
-updated: 2026-11-13
+updated: 2026-12-22
 agent: claude-code
 tags: [doctor, docs, kb-sync, leak]
 blocked_by: []
 related: [bug--protocol-leaks-into-docs]
+milestone: v5.0.0-agent-run-protocol-and-observability
+plan_status: approved
 ---
 
 # along doctor detects Along protocol leaked into consumer docs

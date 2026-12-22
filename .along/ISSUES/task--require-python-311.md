@@ -6,11 +6,13 @@ type: task
 status: open
 priority: medium
 created: 2026-12-15
-updated: 2026-12-15
+updated: 2026-12-22
 agent: antigravity
 tags: [python, tooling, ci]
 blocked_by: []
 related: [feat--multi-root-workspace-and-containment]
+milestone: v5.0.0-agent-run-protocol-and-observability
+plan_status: approved
 ---
 
 # Require Python 3.11+ and drop Python 3.10 support

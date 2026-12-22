@@ -9,9 +9,10 @@ created: 2026-12-22
 updated: 2026-12-22
 agent: claude-code
 tags: []
-milestone: v5.1.0-language-ecosystem-expansion
+milestone: v5.0.0-agent-run-protocol-and-observability
 blocked_by: []
 related: []
+plan_status: approved
 ---
 
 # Missing tests found by the AC backfill: python -m alongkit, provenance basename collision, write_policy graph-impact skip

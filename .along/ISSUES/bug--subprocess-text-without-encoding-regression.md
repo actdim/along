@@ -9,9 +9,10 @@ created: 2026-12-22
 updated: 2026-12-22
 agent: claude-code
 tags: []
-milestone: v5.1.0-language-ecosystem-expansion
+milestone: v5.0.0-agent-run-protocol-and-observability
 blocked_by: []
 related: []
+plan_status: approved
 ---
 
 # Raw subprocess.run(text=True) without encoding= is back in runner, devenv and graph code
