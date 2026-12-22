@@ -112,6 +112,27 @@ class TestGraphSkillsContracts(unittest.TestCase):
         docs = along_graph_impact.find_affected_docs_static(REPO_ROOT, "along-team")
         self.assertTrue(any("skills-reference" in d for d in docs))
 
+    def test_07_impact_docs_skip_manual_write_policy(self):
+        """Docs with `write_policy: manual` (or `locked: true`) are left out of the blast radius
+        [debt--backfill-test-gaps]."""
+        import along_graph_impact
+
+        with tempfile.TemporaryDirectory(prefix="along-impact-policy-") as tmp:
+            docs = os.path.join(tmp, "docs")
+            os.makedirs(docs)
+            mention = "The `billing_engine` module computes invoices.\n"
+            articles = {
+                "topic--auto.md": "---\ntitle: Auto\n---\n\n# Auto\n\n" + mention,
+                "topic--manual.md": "---\ntitle: Manual\nwrite_policy: manual\n---\n\n# Manual\n\n" + mention,
+                "topic--locked.md": "---\ntitle: Locked\nlocked: true\n---\n\n# Locked\n\n" + mention,
+            }
+            for name, text in articles.items():
+                with open(os.path.join(docs, name), "w", encoding="utf-8", newline="\n") as fh:
+                    fh.write(text)
+
+            found = along_graph_impact.find_affected_docs_static(tmp, "billing_engine")
+            self.assertEqual(found, ["docs/topic--auto.md"])
+
 
 if __name__ == "__main__":
     unittest.main()

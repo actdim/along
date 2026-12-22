@@ -145,6 +145,14 @@ class TestRulesEngine(unittest.TestCase):
         self.assertEqual(res.returncode, 0)
         self.assertIn("along ", res.stdout)
 
+    def test_alongkit_module_entry_point(self):
+        """`python -m alongkit` goes through `alongkit/__main__.py` [debt--backfill-test-gaps]."""
+        res = subprocess.run([sys.executable, "-m", "alongkit", "--version"],
+                             cwd=os.path.join(REPO_ROOT, "scripts"), capture_output=True,
+                             text=True, encoding="utf-8", errors="replace")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("along ", res.stdout)
+
     def test_rule_header_and_hashing(self):
         content = "# My Standards\nSome guidelines here.\n"
         h = rules.compute_rule_hash(content)

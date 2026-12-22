@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-<!-- No active issues -->
+- [ ] `(debt)` [backfill-test-gaps](ISSUES/debt--backfill-test-gaps.md) - plan approved
 
 ## Backlog
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -10,7 +10,7 @@
 - [ ] `(debt)` [session-start-token-target](ISSUES/debt--session-start-token-target.md)
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 - [ ] `(bug)` [kb-help-runs-search](ISSUES/bug--kb-help-runs-search.md)
-- [ ] `(debt)` [backfill-test-gaps](ISSUES/debt--backfill-test-gaps.md) - plan approved
+- [ ] `(bug)` [provenance-accept-basename-ambiguity](ISSUES/bug--provenance-accept-basename-ambiguity.md)
 - [ ] `(feat)` [hook-transcript-stream](ISSUES/feat--hook-transcript-stream.md)
 - [ ] `(task)` [opencode-live-run-verification](ISSUES/task--opencode-live-run-verification.md)
 - [ ] `(feat)` [otlp-grpc-transport](ISSUES/feat--otlp-grpc-transport.md) - plan approved

@@ -73,6 +73,53 @@ class TestProvenanceCore(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+ZERO_HASH = "0" * 64
+
+
+class TestProvenanceBasenameCollision(unittest.TestCase):
+    """Two tracked sources share a basename in different folders [debt--backfill-test-gaps]."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="along-prov-collision-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        for folder, text in (("a", "alpha v2\n"), ("b", "beta v2\n")):
+            os.makedirs(os.path.join(self.tmp, folder))
+            textio.write_text(os.path.join(self.tmp, folder, "notes.md"), text)
+        os.makedirs(os.path.join(self.tmp, "docs"))
+        self.topic = os.path.join(self.tmp, "docs", "topic--sample.md")
+        textio.write_text(self.topic, (
+            "---\n"
+            "title: Sample Topic\n"
+            "sources:\n"
+            f"  - path: a/notes.md\n    hash: \"{ZERO_HASH}\"\n"
+            f"  - path: b/notes.md\n    hash: \"{ZERO_HASH}\"\n"
+            "---\n\n# Sample\n"
+        ))
+
+    def _recorded(self):
+        mapping = provenance.topic_sources(self.tmp)
+        return {src: dict(entries)["docs/topic--sample.md"] for src, entries in mapping.items()}
+
+    def test_drift_reports_each_source_separately(self):
+        drifted = provenance.drift_for(self.tmp, ["a/notes.md", "b/notes.md"])
+        self.assertEqual(sorted(src for _, src, _, _ in drifted), ["a/notes.md", "b/notes.md"])
+        hashes = {src: actual for _, src, _, actual in drifted}
+        self.assertNotEqual(hashes["a/notes.md"], hashes["b/notes.md"])
+
+    def test_accept_by_full_path_updates_only_that_source(self):
+        _, accepted = provenance.accept(self.tmp, "topic--sample.md", ["a/notes.md"])
+        self.assertEqual([src for src, _, _ in accepted], ["a/notes.md"])
+        recorded = self._recorded()
+        self.assertEqual(recorded["a/notes.md"], provenance.compute_content_hash("alpha v2\n"))
+        self.assertEqual(recorded["b/notes.md"], ZERO_HASH)
+
+    def test_accept_by_bare_basename_reports_every_match(self):
+        # Current behaviour: a bare basename matches both sources. The return value names
+        # both, so the caller sees it; the ambiguity itself is bug--provenance-accept-basename-ambiguity.
+        _, accepted = provenance.accept(self.tmp, "topic--sample.md", ["notes.md"])
+        self.assertEqual(sorted(src for src, _, _ in accepted), ["a/notes.md", "b/notes.md"])
+
+
 class TestProvenanceGitGates(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="along-prov-git-")
