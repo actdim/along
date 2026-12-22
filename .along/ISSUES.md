@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(debt)` [backfill-test-gaps](ISSUES/debt--backfill-test-gaps.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -42,4 +42,4 @@
 - [x] `(feat)` [doctor-detect-protocol-leak](ISSUES/done/feat--doctor-detect-protocol-leak.md)
 - [x] `(debt)` [skill-docs-engine-path-fallbacks](ISSUES/done/debt--skill-docs-engine-path-fallbacks.md)
 - [x] `(debt)` [session-create-flag-standardization](ISSUES/done/debt--session-create-flag-standardization.md)
-<!-- 446 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 447 older completed issue(s) archived in .along/ISSUES/done/ -->

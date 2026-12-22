@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: backfill-test-gaps
 type: debt
-status: in-progress
+status: done
+completed: 2026-12-22
 priority: low
 created: 2026-12-22
 updated: 2026-12-22
@@ -27,7 +28,7 @@ The 2026-12-22 AC backfill found working behaviour with no test:
 - REQ-1: Each behaviour above MUST have a hermetic test.
 
 ## Acceptance Criteria
-- [x] Test for `python -m alongkit --version`. Evidence: `tests/test_rules.py::TestRules::test_alongkit_module_entry_point` (runs `-m alongkit` from `scripts/`, through `__main__.py`).
+- [x] Test for `python -m alongkit --version`. Evidence: `tests/test_rules.py::TestRulesEngine::test_alongkit_module_entry_point` (runs `-m alongkit` from `scripts/`, through `__main__.py`).
 - [x] Test for two sources with the same basename in different folders. Evidence: `tests/test_provenance.py::TestProvenanceBasenameCollision` (drift reported per source, full-path accept touches one source, bare basename accept reports both). The bare-basename and unbounded-suffix ambiguity is filed as `bug--provenance-accept-basename-ambiguity`, not fixed here.
 - [x] Test that graph-impact skips `write_policy: manual` docs. Evidence: `tests/test_graph_skills.py::test_07_impact_docs_skip_manual_write_policy` (manual and `locked: true` docs left out, auto doc found).
 - [x] Automated tests passing. Evidence: `python .along/scripts/test.py -q`: 2871 passed, 24 skipped.
