@@ -443,7 +443,8 @@ class TestUpdateAndHooksHardening(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as empty_dir:
             cmd = [sys.executable, hook_script, "--runtime", "antigravity", "--event", "PreToolUse"]
-            res = subprocess.run(cmd, cwd=empty_dir, input="", capture_output=True, text=True, timeout=5)
+            # Hang guard only (the assertion is the exit code): a loaded CI machine can take seconds to start.
+            res = subprocess.run(cmd, cwd=empty_dir, input="", capture_output=True, text=True, timeout=60)
             self.assertEqual(res.returncode, 0, f"Must fail open with 0: {res.stderr}")
 
     def test_sync_constraints_empty_decisions(self):

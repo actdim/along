@@ -146,19 +146,40 @@ class DoctorGitBudgetTests(unittest.TestCase):
                 elapsed = time.monotonic() - started
 
         self.assertEqual(res.returncode, 124)
-        self.assertLess(elapsed, 5.0)
+        # Hang guard, not a speed check: the fake git sleeps 30 s, so a missing timeout still fails,
+        # while process start-up and tree kill on a loaded CI machine fit well inside 20 s.
+        self.assertLess(elapsed, 20.0)
         self.assertEqual(len(budget.failures), 1)
         self.assertEqual(budget.failures[0]["kind"], "timeout")
 
-    def test_budget_circuit_breaker(self):
-        with mock.patch.dict(os.environ, self._fake_git_env("sleep"), clear=False):
-            with proc.git_budget(timeout=0.2, max_timeouts=3) as budget:
-                for _ in range(3):
-                    res = proc.run_capture(["git", "status"], cwd=self.repo)
-                    self.assertEqual(res.returncode, 124)
-                fourth = proc.run_capture(["git", "status"], cwd=self.repo)
+    def _fake_git_spawns(self, popen_mock: mock.MagicMock) -> int:
+        """Count Popen calls that started the fake git shim (taskkill and other helpers are ignored)."""
+        shim_dir = os.path.normcase(os.path.abspath(self.bin_dir))
+        count = 0
+        for call in popen_mock.call_args_list:
+            argv = call.args[0] if call.args else call.kwargs.get("args")
+            if isinstance(argv, (list, tuple)) and argv:
+                exe = os.path.normcase(os.path.abspath(str(argv[0])))
+                if os.path.dirname(exe) == shim_dir:
+                    count += 1
+        return count
 
-        self.assertEqual(len(self._marker_lines()), 3)
+    def test_budget_circuit_breaker(self):
+        # Asserts on the spawn calls and the budget's own record, not on lines the fake git writes
+        # after interpreter start-up: under load the 0.2 s budget can kill it before it writes anything.
+        with mock.patch.dict(os.environ, self._fake_git_env("sleep"), clear=False):
+            with mock.patch.object(subprocess, "Popen", wraps=subprocess.Popen) as popen_mock:
+                with proc.git_budget(timeout=0.2, max_timeouts=3) as budget:
+                    for _ in range(3):
+                        res = proc.run_capture(["git", "status"], cwd=self.repo)
+                        self.assertEqual(res.returncode, 124)
+                    spawns_before_fourth = self._fake_git_spawns(popen_mock)
+                    fourth = proc.run_capture(["git", "status"], cwd=self.repo)
+                    spawns_after_fourth = self._fake_git_spawns(popen_mock)
+
+        self.assertEqual(spawns_before_fourth, 3)
+        self.assertEqual(spawns_after_fourth, 3, "the fourth call must be skipped without spawning git")
+        self.assertEqual([f["kind"] for f in budget.failures[:3]], ["timeout"] * 3)
         self.assertEqual(fourth.returncode, 124)
         self.assertEqual(fourth.stderr, "skipped: doctor git budget exhausted")
         self.assertEqual(budget.timeouts, 3)

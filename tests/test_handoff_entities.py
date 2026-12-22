@@ -166,7 +166,9 @@ class TestRunTranscripts(unittest.TestCase):
         self.assertIn("err-line", body)
 
     def test_execute_run_timeout_persists_captured_output(self):
-        runner = _ScriptRunner(repo_root=self.repo, issue_slug=self.slug, timeout=2)
+        # 15 s leaves room for Python start-up and the print on a loaded machine; the child sleeps 60 s,
+        # so the run still ends in a timeout.
+        runner = _ScriptRunner(repo_root=self.repo, issue_slug=self.slug, timeout=15)
         runner.code = "import sys,time; print('partial-output', flush=True); time.sleep(60)"
         record = runner.execute_run("brief", run_id="run-t5")
         self.assertEqual(record["outcome"], "timeout")

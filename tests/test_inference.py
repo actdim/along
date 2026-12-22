@@ -120,8 +120,9 @@ class TestInferenceConfigAndHealth(unittest.TestCase):
                 context=4096,
                 apis=("openai-chat",),
             )
-            self.assertTrue(inference.health(ep, timeout=2.0))
-            self.assertFalse(inference.health(ep, timeout=2.0))
+            # The local server answers at once; 15 s only covers a loaded machine scheduling its thread late.
+            self.assertTrue(inference.health(ep, timeout=15.0))
+            self.assertFalse(inference.health(ep, timeout=15.0))
         finally:
             srv.shutdown()
             srv.server_close()

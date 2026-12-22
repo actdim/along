@@ -94,7 +94,7 @@ Along addresses these challenges through a dual-tier structure: an evergreen arc
 | **Zero-Conflict Git Concurrency** | Single Source of Truth (SSOT) atomic files vs compiled projections (`ISSUES.md`, `INDEX.md`), union merges (`merge=union`), and decentralized date-slug ADRs that avoid collisions in parallel branches. |
 | **Engineering Provenance & Dual-Track UI** | Living plans, fix loops, and verification gates are permanently recorded in session logs while projecting interactive visual review cards in IDEs (Antigravity). |
 | **Strict Data Safety & Verification Gates** | Hermetic engines (`alongkit`) with transactional byte-exact rollbacks, strict front-matter preservation (`ruamel.yaml`), and zero-unintended-deletions invariant. |
-| **Declarative Runtime Gates & Traceability** | Mechanical agent lifecycle interception (`PreToolUse`, `Stop`) enforcing declarative runtime gates in `default_gates.yaml` (35 protocol invariants enforced across runtime hooks, git hooks, and CI), backed by machine-checked bi-directional traceability (`along hook verify`). In runtimes with Along hooks installed, violations trigger immediate tool-level interception; git and CI gates provide universal baseline enforcement everywhere. |
+| **Declarative Runtime Gates & Traceability** | Mechanical agent lifecycle interception (`PreToolUse`, `Stop`) enforcing declarative runtime gates in `default_gates.yaml` (37 protocol invariants enforced across runtime hooks, git hooks, and CI), backed by machine-checked bi-directional traceability (`along hook verify`). In runtimes with Along hooks installed, violations trigger immediate tool-level interception; git and CI gates provide universal baseline enforcement everywhere. |
 | **Nearest Context Boundary** | Monorepos, microservices, and Git submodules maintain isolated localized memory, preventing root workspace pollution. |
 
 ---
@@ -259,14 +259,14 @@ MIT License. See [LICENSE](./LICENSE) for details.
 <!-- BEGIN ALONG-PROTOCOL root (managed by along-init - do not edit by hand) -->
 # ALONG-PROTOCOL v4.9.1
 
-This repo carries its own agent context, provider-agnostically. Follow it every session, whatever tool you are. This is the core; procedures (completion checklist, doc routing, merges, along-team, tool-use rules) live in `.along/PROTOCOL.md` - pull the section you need via `/along-kb-search`. A gate's error message carries its detail.
+This repo carries its own agent context. Follow it every session, whatever tool you are. This is the core; procedures (completion checklist, doc routing, merges, along-team, tool-use rules) live in `.along/PROTOCOL.md` - pull the section you need via `/along-kb-search`. A gate's error message carries its detail.
 
 ## Where state lives
 - **Nearest wins**: any folder may carry `AGENTS.md` + `.along/`; use NEAREST for your working area: nearest `.along/` > parent `.along/` > global config. A nested `.git` or `along init` makes a subproject.
 - **Read at session start** (not auto-loaded): `.along/ISSUES.md`, `.along/CONSTRAINTS.md`, your issue `.along/ISSUES/<type>--<slug>.md`; when relevant `.along/VISION.md`, `.along/GLOSSARY.md`. They may be stale: verify named files/APIs/flags against the code.
 - **Entities**: issues (`feat|bug|debt|task|docs|spike`), ADRs (`.along/DECISIONS/`, never edited - superseded), milestones, sessions. Keys `<type>--<slug>`, referenced by key, never by path; schemas in `docs/topic--domain-model.md`. Create them from intent unprompted (build/fix -> issue, blocked -> issue tagged `risk`, compare -> `spike` issue, release -> milestone).
 - **Projections** (`ISSUES.md`, `DECISIONS.md`, `CONSTRAINTS.md`, `docs/INDEX.md`) are compiled: on conflict take either side and re-run the sync.
-- **Authority & Discovery**: Entity location and plan approval come from the CLI (`along issue find <slug>`, `along plan status`) or issue front matter (`plan_status`). Projections may lag or omit subproject details: run `along issue find <slug>` before reporting an entity as missing.
+- **Authority**: entity location and plan approval come from the CLI (`along issue find <slug>`, `along plan status`) or front matter (`plan_status`). Projections may lag or omit subprojects: ask the CLI before reporting an entity as missing.
 
 ## Anchor work to an issue
 1. Find or create the issue with `status: in-progress`; `along start <slug>` binds this session.
@@ -281,12 +281,13 @@ Runtime hooks enforce these where installed; elsewhere (`along doctor` shows the
 - [gate: workspace-containment] - read/write inside the workspace (plus temp); other roots need `allowed_roots`; never credential stores.
 - [gate: projection-protection] - never hand-edit or hand-merge projections.
 - [gate: commit-issue-binding] - every commit names the active issue.
+- [gate: head-switch-protection] [gate: head-switch-drift] - switch branches only if the user asks; branch work: `along worktree create`.
 - [gate: issue-lifecycle] [gate: entity-reference-integrity] [gate: entity-deletion-protection] - close via `along wrap` / `along issue done`; rename or supersede, never delete a referenced entity.
 - [gate: doc-manual-lock] - `write_policy: manual` docs change only under a `docs--<slug>` issue.
 - [gate: rule-pack-protection] - never edit `.along/rules/**/*.md` (`along rules attach` owns them).
 - [gate: doc-routing-compliance] - ADR vs `README.md` vs `docs/topic--*.md` routing tree.
 - [gate: untracked-exports] - dashboards and `.along/diagnostics/` stay out of Git.
-- [gate: cli_safety] - file content via file tools, never heredocs or `python -c`; no global installs; one state-changing `along` command per call (see Auto Mode in `.along/PROTOCOL.md`).
+- [gate: cli_safety] - file content via file tools, never heredocs or `python -c`; no global installs; one state-changing `along` command per call (Auto Mode: `.along/PROTOCOL.md`).
 - [gate: team-step-active] [gate: team-reviews-before-stop] - an `along-team` blackboard holds you to its step loop.
 - [gate: test_before_stop] [gate: wrap_before_stop] [gate: projection_sync_before_stop] - before stopping: tests (per the approved verify policy) run after your last edit, session wrapped, projections synced.
 - [gate: unresolved_gate_denial] - a denied tool call is redone within the gate's rules or told to the user (`along gates ack`), never dropped silently; closing waits for their reply.
@@ -296,8 +297,8 @@ Runtime hooks enforce these where installed; elsewhere (`along doctor` shows the
 ## Judgment rules
 - Ground facts in code, `README.md` and `docs/`; no generic placeholders. Query `/along-kb-search` before reading whole docs; update affected `docs/topic--*.md` after non-trivial changes.
 - Use `/along-test`, `/along-build`, `/along-dev` before raw commands, with quiet flags. Review your diff and blast radius (`along graph-impact`).
-- Never delete or truncate docs, comments or code unless told; no stubs; check `git diff --stat` after batch edits. Verify written files parse. Tests stay hermetic.
-- Stay in scope: failures your issue did not cause (red at HEAD, untouched code) are reported and filed as an issue, never fixed under this one; never edit tests or fixtures to make them pass unless the issue is about them; bypass (`-n --reason`) only after the user's reply.
+- Never delete or truncate docs, comments or code unless told; check `git diff --stat` after batch edits. Verify written files parse. Tests stay hermetic.
+- Stay in scope: failures your issue did not cause (red at HEAD, untouched code) are reported and filed as an issue, never fixed under this one; never edit tests or fixtures to make them pass unless the issue is about them.
 - Scope > 3 files, crossing subsystems or refactoring core engines: route to `along-team`; plans MUST declare `Execution Mode: Direct` or `Role-Based`.
 - Treat the `along` CLI as a black box (`along <cmd> --help`, no engine source outside the Along repo); report its errors verbatim.
 <!-- END ALONG-PROTOCOL -->
@@ -529,9 +530,9 @@ along telemetry status [--json] [--endpoint <url>]
 ```
 
 Parameters and behavior:
-- `--json`: Emits structured machine-readable JSON containing `wal_count`, `total_bytes`, `endpoint`, `connected`, `endpoint_status`, and `wal_files`.
-- `--endpoint <url>`: Overrides the target OTLP endpoint to test (defaults to `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `ALONG_TELEMETRY_ENDPOINT`, `OTEL_EXPORTER_OTLP_ENDPOINT`, or `http://localhost:4318/v1/traces`).
-- Connectivity Probe: Sends an empty OTLP test payload with a fast 1.5s timeout. Reports connection status without blocking.
+- `--json`: Emits structured machine-readable JSON containing `wal_count`, `total_bytes`, `endpoint`, `connected`, `auth_ok`, `endpoint_status`, and `wal_files`.
+- `--endpoint <url>`: Overrides the target OTLP endpoint to test. Otherwise: `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` (verbatim), `ALONG_TELEMETRY_ENDPOINT`, then the exporter's own resolution: `OTEL_EXPORTER_OTLP_ENDPOINT` as a base URL plus `/v1/traces`, `ALONG_OPENOBSERVE_ENDPOINT`, the repo `telemetry:` config, or `http://localhost:4318/v1/traces`. Variables are read from the shell, then `.along/.env`, then `~/.along/.env`.
+- Connectivity Probe: Sends an empty OTLP test payload with the resolved headers (`OTEL_EXPORTER_OTLP_HEADERS`, OpenObserve credentials) and a fast 1.5s timeout. HTTP 401/403 is shown as `authentication rejected` and `auth_ok: false`; other HTTP answers count as connected.
 
 Terminal output example:
 ```text
@@ -552,6 +553,7 @@ JSON output example:
   "total_bytes": 4820,
   "endpoint": "http://localhost:4318/v1/traces",
   "connected": false,
+  "auth_ok": false,
   "endpoint_status": "timed out",
   "spool_dir": "/path/to/repo/.along/telemetry/spool",
   "wal_files": [
@@ -2587,7 +2589,7 @@ Gates are declared in YAML format with standard schema fields:
 - `remediation`: Explicit remediation message returned to the agent on violation.
 - `enforcement`: Layers that enforce the gate, any of `runtime` (agent hooks, the default), `git` (opt-in `along hooks install --git`), `ci` (`along gates check --ci`). An unknown layer is a schema error. `alongkit.gitgates` reads its patterns (issue binding, anti-stub) from the same entries, so the layers cannot disagree. `along hook verify` prints the resulting matrix.
 
-The catalogue defines 35 gates (12 git/CI-only commit-time checks and 23 runtime-enforced gates, some also checked in git/CI); the ones below are described here (the team, doc-lock, entity-deletion, session-record, provenance-drift, and bounded-prompt gates are covered in [Runtime Hooks & Gates](./topic--runtime-hooks-and-gates.md)). Commit-time content checks (`typography`, `anti_stub_injection`, `commit_no_ai_coauthor`, `session_record_append_only`, `provenance_drift`, plus 17-23) run at pre-commit / commit-msg / CI and on demand through `along lint` (alias of `along gates check`):
+The catalogue defines 37 gates (12 git/CI-only commit-time checks and 25 runtime-enforced gates, some also checked in git/CI); the ones below are described here (the team, doc-lock, entity-deletion, session-record, provenance-drift, bounded-prompt and shared-checkout branch gates are covered in [Runtime Hooks & Gates](./topic--runtime-hooks-and-gates.md)). Commit-time content checks (`typography`, `anti_stub_injection`, `commit_no_ai_coauthor`, `session_record_append_only`, `provenance_drift`, plus 17-23) run at pre-commit / commit-msg / CI and on demand through `along lint` (alias of `along gates check`):
 1. `commit_issue_binding`: Intercepts `git commit` to require issue binding: `[<type>--<slug>]` or `(refs #<slug>)`, the form `/along-commit` appends. In git/CI mode, subjects starting with `release: `, `Merge `, `Revert "`, `fixup! `, `squash! ` are exempt.
 2. `commit_no_conflict_markers`: Intercepts `git commit` and inspects the lines the commit would add (`git diff --cached`, or `git diff HEAD` for `commit -a`) for unresolved merge conflict markers at line start (`<<<<<<< `, `=======`, `>>>>>>> `). The commit message itself is not inspected, so a Markdown rule of `=======` in a message is allowed. No file class is exempt: `merge=union` files never receive markers from git, so a marker there is a real conflict too.
 3. `anti_stub_injection` (`enforcement: [git, ci]`): Forbids stub markers and lazy truncation skeletons on added lines at commit time.
@@ -2604,6 +2606,8 @@ The catalogue defines 35 gates (12 git/CI-only commit-time checks and 23 runtime
 14. `require_plan_approval` (`event: [PreToolUse, Stop]`): Without an approved plan, holds a file-tool write to a repository file (not a planning or session artifact) before it runs, and at `Stop` the files the turn changed according to `git status` (baseline taken at the user's message, `alongkit.hooks.turnstate`), outside Along state and planning artifacts. Shell commands are never checked before they run; commits are not held.
 15. `commit_no_ai_coauthor` (`enforcement: [git, ci]`): Rejects at commit time (commit-msg hook, CI, `along lint`) a message carrying a `Co-Authored-By:` trailer that names an AI agent. Human co-authors pass. Opt-out: `.along/config.yaml` `commits.allow_ai_coauthor: true`. See [Runtime Hooks & Gates](./topic--runtime-hooks-and-gates.md).
 16. `workspace_containment`: Keeps file, search and shell `Cwd` paths inside the workspace (`alongkit.hooks.containment`). Paths are canonicalized with `os.path.realpath`, so `..` and symlinks cannot escape. Writes are allowed in the workspace (limited to `write_scope` plus `.along/` when declared), the system temp dir, the runtime brain dir of the current conversation, `~/.claude/projects/`, `~/.claude/plans/`, and trusted external `write_roots`. External `write_roots` are operator/harness-only to prevent agent self-escalation: `~/.along/config.yaml` (`repos.<exact_canonical_path>.containment.write_roots`, matched strictly by exact canonical path), `HookEvent.workspace_roots` (attached IDE/harness folders), `ALONG_WRITE_ROOTS`, session `write_roots`, and runtime-scoped user-level configs (`~/.claude/settings.json` `permissions.additionalDirectories` for Claude; `~/.codex/config.toml` `sandbox_workspace_write.writable_roots` for Codex). Repo-tracked files (`.along/rules/gates.yaml`, issue frontmatter, repo-local `.claude/` or `.codex/`) never grant `write_roots`. Reads are also allowed in declared `read_roots` (canonical; `allowed_roots` accepted as a backwards-compatible alias across host `~/.along/config.yaml` `containment.read_roots`, per-repo `repos.<exact_path>.containment.read_roots`, `.along/rules/gates.yaml`, issue frontmatter, and `along start`/`along issue update --read-root`), a worktree's main checkout, and the read-only global dirs `~/.gemini`, `~/.claude`, `~/.codex`, `~/.cursor`, `~/.along`. Global provider dirs remain read-only outside their explicit artifact subdirs, and `home`, its ancestors, and filesystem roots are rejected from `write_roots`. Credential stores (`~/.ssh`, `~/.aws`, ...) are never accessible. Set `inherit_host: false` in `repos.<exact_path>.containment` or `.along/rules/gates.yaml` to opt a repo out of host-global `containment.read_roots`. A write outside scope is denied. A read outside scope returns `ask` in interactive mode and `deny` in autonomous mode (Claude Code `bypassPermissions`, `ALONG_AUTONOMOUS=1`, or `on_violation: deny`). Multi-root workspaces resolve the Along context across all attached folders (`project_dir`, `cwd`, `workspace_roots`, and enclosing `target_path` for disjoint Along repos) while keeping nested-subproject precedence inside a single repo (`repo.find_hook_root`).
+
+The shared-checkout branch gates `head_switch_protection` (`alongkit.hooks.headswitch`: ASK or DENY a command that moves HEAD of a checkout other agents may share) and `head_switch_drift` (`along commit`, the `commit-msg` hook and Stop compare the branch with the one recorded by `along start`) are described in [Runtime Hooks & Gates](./topic--runtime-hooks-and-gates.md) section 2.11a.
 
 Repository-state gates (17-23) declare `enforcement: [git, ci]` and no runtime layer, so the runtime pipeline skips them. `along gates check` runs their `alongkit.repochecks` handlers over the staged blobs (pre-commit) or every tracked file (`--ci`). A line containing `along: allow-<gate-id>` is exempt (for fixtures), and `exclude_paths` (fnmatch globs) exempts whole files:
 
@@ -4160,10 +4164,13 @@ telemetry:
   timeout: 3.0
 ```
 
-Environment variables supported:
-- `OTEL_EXPORTER_OTLP_ENDPOINT`: Full traces endpoint URL (e.g. `http://localhost:5080/api/default/v1/traces`).
+Environment variables supported (read from the shell first, then `.along/.env`, then `~/.along/.env`; see `alongkit.telemetry.otlp.resolve_telemetry_config`):
+- `OTEL_EXPORTER_OTLP_ENDPOINT`: Base URL per the OpenTelemetry spec; Along appends `/v1/traces` (e.g. `http://localhost:5080/api/default` -> `http://localhost:5080/api/default/v1/traces`). A value that already ends with `/v1/traces` is used as is.
+- `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`: Full traces URL, used verbatim; wins over `OTEL_EXPORTER_OTLP_ENDPOINT`.
 - `OTEL_EXPORTER_OTLP_HEADERS`: Comma-separated or key-value headers (e.g. `Authorization=Basic YWRtaW46cGFzc3dvcmQ=`).
 - `OTEL_SERVICE_NAME`: Logical service identifier (defaults to `actdim-along`).
+
+`along telemetry status` resolves the endpoint the same way and probes it with these headers; HTTP 401/403 is reported as `authentication rejected`, not as connected.
 
 ### 5.2 Span Hierarchy and Semantic Conventions
 
@@ -4550,7 +4557,7 @@ The Along Runtime Hook and Gate System establishes deterministic, programmatic i
    - Enforced across runtime hooks, git `pre-commit`, `--ci`, `along kb sync`, and `along doctor`.
 
 ### 2.3 Declarative Extension & Traceability Matrix
-Beyond hardcoded Python gates, Along provides an extensible, declarative YAML gate catalogue (`default_gates.yaml` and `.along/rules/gates.yaml`) enforcing 35 canonical gates. Twelve of them are git/CI-only commit-time checks (typography, anti-stub, AI co-author trailers, code fences, links, entry point, filenames, exports, issue lifecycle, session records, provenance drift, and secrets; run on demand by `along lint`). The remaining 23 gates enforce runtime lifecycle hooks (some also enforced in git/CI), including `require_plan_approval` (file-tool target path before the write, `git status` at turn end), `destructive_command`, `worktree_env_readiness`, and `workspace_containment`, which keeps file, search and shell-cwd paths inside the workspace; see [Declarative Gates](./topic--declarative-gates-and-traceability.md). The catalogue is verified bi-directionally against prose badges (`[gate: <id>]`) via `along hook verify`.
+Beyond hardcoded Python gates, Along provides an extensible, declarative YAML gate catalogue (`default_gates.yaml` and `.along/rules/gates.yaml`) enforcing 37 canonical gates. Twelve of them are git/CI-only commit-time checks (typography, anti-stub, AI co-author trailers, code fences, links, entry point, filenames, exports, issue lifecycle, session records, provenance drift, and secrets; run on demand by `along lint`). The remaining 25 gates enforce runtime lifecycle hooks (some also enforced in git/CI), including `require_plan_approval` (file-tool target path before the write, `git status` at turn end), `destructive_command`, `head_switch_protection` and `head_switch_drift` (see 2.11a), `worktree_env_readiness`, and `workspace_containment`, which keeps file, search and shell-cwd paths inside the workspace; see [Declarative Gates](./topic--declarative-gates-and-traceability.md). The catalogue is verified bi-directionally against prose badges (`[gate: <id>]`) via `along hook verify`.
 For full specification and architecture, see [Declarative Gate Engine & Traceability Matrix](./topic--declarative-gates-and-traceability.md).
 
 
@@ -4661,6 +4668,22 @@ When it holds:
 - `git reset --hard` when tracked files are modified; `git clean -f` when its dry run (`git clean -n`) would remove something; `git push --force` always.
 
 The message reads `DESTRUCTIVE [gate: destructive-command]: '<segment>': <why>. Fix: <fix>.` Decision: ASK in interactive sessions, DENY in autonomous ones (`ALONG_AUTONOMOUS=1` or Claude Code `bypassPermissions`). Everything else passes; scripts and other tools are out of reach by design (the container covers them, see `debt--gate-simplification`).
+
+### 2.11a Shared-Checkout Branch Guard (`alongkit.hooks.headswitch`)
+Several agents can work in one checkout, and a branch switch by one of them moves all of them: their commits land on the new branch without notice. Two gates cover this (`feat--shared-checkout-branch-guard`).
+
+`head_switch_protection` (`predicates.check_head_switch`, `PreToolUse` on shell tools) holds a command that moves HEAD of a checkout inside the workspace, segment by segment, following `cd` / `Set-Location`, `git -C <dir>` and `bash -c` / `pwsh -Command` / `cmd /c` wrappers:
+- Held: `git switch` (except to the current branch), `git checkout -b|-B|--orphan`, `git checkout --detach`, `git checkout -`, `git checkout <ref>` when `<ref>` resolves to a commit (`git rev-parse --verify <ref>^{commit}`), no pathspec follows and it is not the current branch or `HEAD`; `git branch -m|-M` of the current branch; `git bisect start`; `gh pr checkout`. A segment that cannot be parsed is held when it names one of these.
+- Passed: file restores (`git checkout [<ref>] -- <paths>`, `git checkout <ref> <path>...`, `git checkout -p`, `git restore`), `git checkout <name>` that is no commit (a path), read-only `git branch` forms, `git branch <name>` (creates without switching), `git worktree add`, any command inside a linked worktree (`git rev-parse --git-dir` differs from `--git-common-dir`), and checkouts outside the workspace.
+
+The message reads `HEAD SWITCH [gate: head-switch-protection]: '<segment>' moves the checkout <top> from '<current>' to <target>. ...` and points to `along worktree create <slug>`. Decision: ASK in interactive sessions, DENY in autonomous ones, as for `destructive_command`.
+
+`head_switch_drift` covers runtimes without hooks and switches made outside any hook. `along start <slug>` records the checked-out branch in `.along/.session/<slug>/state.json` (`session.record_branch`). `session.branch_drift` compares it with the current branch:
+- `along commit` refuses a commit for that issue on another branch with exit code 2; `-n` does not skip it.
+- The `commit-msg` hook (`gitgates.check_branch_drift`) refuses a raw `git commit` whose message names that issue. CI has no session state and does not run it.
+- The Stop hook warns (advisory) for the bound session.
+
+Re-running `along start <slug>` records the new branch and clears the drift. Nothing is recorded for a detached HEAD, and older sessions without a recorded branch pass.
 
 ### 2.12 Workspace Containment: Package Caches & Runtime Inventory
 `workspace_containment` (`alongkit.hooks.containment`, `predicates.check_workspace_containment`) treats third-party package-manager caches and runtime shims as non-readable and non-writable, alongside credential stores:
@@ -4796,6 +4819,7 @@ Since `debt--agents-md-core-slimming` the managed block is a core of at most 6 K
 | Environment isolation (no global installs) | a | `cli_safety` (warning) | runtime |
 | Workspace containment | a | `workspace_containment` | runtime |
 | Explicit recursive deletes and history rewrites (`rm -rf`, `git reset --hard`, `git clean -f`, `git push --force`) on unrecoverable targets | a | `destructive_command` (ASK interactive, DENY autonomous) | runtime |
+| Branches in a shared checkout: commit on the checked-out branch, switch only when the user asks | a | `head_switch_protection` (ASK interactive, DENY autonomous); `head_switch_drift` (`along commit` and `commit-msg` refuse, Stop warns) | runtime, git |
 | Anti-deletion, anchored edits | c | - | - |
 | No stubs or skeletons | a | `anti_stub_injection`, `along lint` | git, ci |
 | Clean ASCII (incl. BOM) | a | `typography`, `along sanitize`, `along lint` | git, ci |
@@ -4855,7 +4879,7 @@ Complex procedural ceremonies and rigid review checklists impose significant tok
 | Profile | Target Tier | Behavior |
 | :--- | :--- | :--- |
 | `strict` | Standard & Junior models | Full procedural ceremony, mandatory plan approval for all mutations, low complexity escalation thresholds, full 9-step completion checklist. |
-| `standard` | Default baseline | Preserves default Along behavior: all 35 catalogue gates at their default severity, role-based escalation for multi-file/cross-system tasks. |
+| `standard` | Default baseline | Preserves default Along behavior: all 37 catalogue gates at their default severity, role-based escalation for multi-file/cross-system tasks. |
 | `light` | Frontier / Strong models | Streamlines procedural ceremony: warns rather than blocks on procedural gates (`require_plan_approval`, `code_fence_language`, `team_step_active`), compacts the Stage Completion Checklist to 5 core invariants, and allows direct execution with user alignment. |
 
 Profile-specific prose is declared in the protocol sources, not patched in by code: a line `<!-- profile: light -->` (or `<!-- profile: !light -->`, or a comma list) opens a section that only the named profiles keep (or that every other profile keeps), and `<!-- /profile -->` closes it. `alongkit.scaffold.render_profile_sections` resolves the sections and strips the markers for both the `AGENTS.md` core and `.along/PROTOCOL.md`. `along init` and `along update` both render for the resolved active profile.

@@ -127,7 +127,8 @@ class TestAcpStdioClient(unittest.TestCase):
                 cli.start()
                 with self.assertRaises(TimeoutError):
                     cli.request("initialize", {"protocolVersion": 1})
-                self.assertLess(time.monotonic() - t0, 2.5)
+                # Hang guard: the fake agent never answers, so only a missing timeout gets anywhere near 15 s.
+                self.assertLess(time.monotonic() - t0, 15.0)
             finally:
                 cli.close()
 
