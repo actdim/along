@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(debt)` [skill-docs-engine-path-fallbacks](ISSUES/debt--skill-docs-engine-path-fallbacks.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -40,6 +40,6 @@
 - [x] `(task)` [require-python-311](ISSUES/done/task--require-python-311.md)
 - [x] `(feat)` [shared-checkout-branch-guard](ISSUES/done/feat--shared-checkout-branch-guard.md)
 - [x] `(feat)` [doctor-detect-protocol-leak](ISSUES/done/feat--doctor-detect-protocol-leak.md)
+- [x] `(debt)` [skill-docs-engine-path-fallbacks](ISSUES/done/debt--skill-docs-engine-path-fallbacks.md)
 - [x] `(debt)` [session-create-flag-standardization](ISSUES/done/debt--session-create-flag-standardization.md)
-- [x] `(debt)` [done-issue-acceptance-criteria-backfill](ISSUES/done/debt--done-issue-acceptance-criteria-backfill.md)
-<!-- 445 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 446 older completed issue(s) archived in .along/ISSUES/done/ -->
