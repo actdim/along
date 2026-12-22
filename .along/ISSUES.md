@@ -1,7 +1,6 @@
 # Active Issues
 
 ## Active
-- [ ] `(bug)` [doctor-git-budget-test-timing](ISSUES/bug--doctor-git-budget-test-timing.md) - plan approved
 - [ ] `(bug)` [otlp-endpoint-env-resolution](ISSUES/bug--otlp-endpoint-env-resolution.md) - plan approved
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
 - [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved
@@ -43,9 +42,9 @@
 <!-- 32 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(bug)` [doctor-git-budget-test-timing](ISSUES/done/bug--doctor-git-budget-test-timing.md)
 - [x] `(feat)` [multi-subproject-scope](ISSUES/done/feat--multi-subproject-scope.md)
 - [x] `(feat)` [agent-interactive-stdin-bridge](ISSUES/done/feat--agent-interactive-stdin-bridge.md)
 - [x] `(docs)` [changelog-backfill-v5-0](ISSUES/done/docs--changelog-backfill-v5-0.md)
 - [x] `(feat)` [pi-custom-endpoint-support](ISSUES/done/feat--pi-custom-endpoint-support.md)
-- [x] `(feat)` [interactive-harness-inference-launch](ISSUES/done/feat--interactive-harness-inference-launch.md)
-<!-- 436 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 437 older completed issue(s) archived in .along/ISSUES/done/ -->
