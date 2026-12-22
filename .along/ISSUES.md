@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(debt)` [done-issue-acceptance-criteria-backfill](ISSUES/debt--done-issue-acceptance-criteria-backfill.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -38,8 +38,8 @@
 
 ## Done (recent)
 - [x] `(feat)` [shared-checkout-branch-guard](ISSUES/done/feat--shared-checkout-branch-guard.md)
+- [x] `(debt)` [done-issue-acceptance-criteria-backfill](ISSUES/done/debt--done-issue-acceptance-criteria-backfill.md)
 - [x] `(bug)` [otlp-endpoint-env-resolution](ISSUES/done/bug--otlp-endpoint-env-resolution.md)
 - [x] `(bug)` [doctor-git-budget-test-timing](ISSUES/done/bug--doctor-git-budget-test-timing.md)
 - [x] `(feat)` [multi-subproject-scope](ISSUES/done/feat--multi-subproject-scope.md)
-- [x] `(feat)` [agent-interactive-stdin-bridge](ISSUES/done/feat--agent-interactive-stdin-bridge.md)
-<!-- 439 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 440 older completed issue(s) archived in .along/ISSUES/done/ -->
