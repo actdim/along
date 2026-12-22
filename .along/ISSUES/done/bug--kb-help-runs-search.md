@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: kb-help-runs-search
 type: bug
-status: in-progress
+status: done
+completed: 2026-12-23
 priority: low
 created: 2026-12-22
 updated: 2026-12-23
@@ -24,6 +25,6 @@ plan_status: approved
 - REQ-1: `along kb --help` / `-h` MUST print usage for the `kb` group (`sync`, `search`) and exit 0 without running a search.
 
 ## Acceptance Criteria
-- [ ] `along kb --help` prints a usage line and runs no search.
-- [ ] `kb` removed from `KNOWN_HELP_BUGS` in `tests/test_skill_commands.py`.
-- [ ] Automated tests passing
+- [x] `along kb --help` prints a usage line and runs no search.
+- [x] `kb` removed from `KNOWN_HELP_BUGS` in `tests/test_skill_commands.py`.
+- [x] Automated tests passing
