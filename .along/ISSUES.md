@@ -4,7 +4,6 @@
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
 - [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved
 - [ ] `(feat)` [autonomous-multi-runtime-mvp](ISSUES/feat--autonomous-multi-runtime-mvp.md) - plan approved
-- [ ] `(feat)` [shared-checkout-branch-guard](ISSUES/feat--shared-checkout-branch-guard.md) - plan approved
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
 
 ## Backlog
@@ -41,9 +40,9 @@
 <!-- 32 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(feat)` [shared-checkout-branch-guard](ISSUES/done/feat--shared-checkout-branch-guard.md)
 - [x] `(bug)` [otlp-endpoint-env-resolution](ISSUES/done/bug--otlp-endpoint-env-resolution.md)
 - [x] `(bug)` [doctor-git-budget-test-timing](ISSUES/done/bug--doctor-git-budget-test-timing.md)
 - [x] `(feat)` [multi-subproject-scope](ISSUES/done/feat--multi-subproject-scope.md)
 - [x] `(feat)` [agent-interactive-stdin-bridge](ISSUES/done/feat--agent-interactive-stdin-bridge.md)
-- [x] `(docs)` [changelog-backfill-v5-0](ISSUES/done/docs--changelog-backfill-v5-0.md)
-<!-- 438 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 439 older completed issue(s) archived in .along/ISSUES/done/ -->

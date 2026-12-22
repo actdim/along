@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: shared-checkout-branch-guard
 type: feat
-status: in-progress
+status: done
+completed: 2026-12-22
 priority: high
 created: 2026-12-20
-updated: 2026-12-21
+updated: 2026-12-22
 agent: claude-code
 tags: [gates, risk, git]
 blocked_by: []
