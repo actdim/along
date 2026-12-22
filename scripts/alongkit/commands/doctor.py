@@ -536,6 +536,66 @@ def _doctor_zombie_docs_checks(repo_root: str, warnings: int) -> Tuple[int, List
     return warnings, zombies
 
 
+#: Legacy location of the protocol reference, moved to `.along/PROTOCOL.md` [bug--protocol-leaks-into-docs].
+PROTOCOL_LEAK_DOC = "topic--along-protocol.md"
+#: Compiled indexes that list or inline Knowledge Base articles.
+PROTOCOL_LEAK_INDEXES = ("llms.txt", "llms-full.txt")
+#: An index leaks the reference when it links to it or inlines it as a document; a prose
+#: mention of the slug (for example in a migration guide) is not a leak.
+PROTOCOL_LEAK_INDEX_RE = re.compile(
+    r"\]\((?:\./)?(?:docs/)?topic--along-protocol\.md\)"
+    r"|^## Document: docs/topic--along-protocol\.md"
+    r"|\[Along Protocol Reference\]\(",
+    re.MULTILINE,
+)
+PROTOCOL_LEAK_FIX = "Fix: run `along update` (prunes the managed file), then `along kb-sync` (recompiles the indexes)."
+
+
+def _doctor_protocol_leak_checks(repo_root: str, warnings: int) -> Tuple[int, List[dict]]:
+    """Report the Along protocol reference leaked into consumer docs [feat--doctor-detect-protocol-leak]."""
+    from .. import scaffold
+
+    findings: List[dict] = []
+    ignored = set(repo.IGNORED_DIRS) | set(repo.PROVIDER_DIRS)
+
+    for root, dirs, files in os.walk(repo_root):
+        dirs[:] = sorted(d for d in dirs if d not in ignored)
+        in_docs = os.path.basename(root) == "docs"
+        for name in sorted(files):
+            fpath = os.path.join(root, name)
+            rel = repo.safe_relpath(fpath, repo_root).replace("\\", "/")
+            if in_docs and name == PROTOCOL_LEAK_DOC:
+                try:
+                    managed = scaffold.is_managed_reference(textio.read_text(fpath, strict=False))
+                except (OSError, UnicodeDecodeError):
+                    continue
+                findings.append({"path": rel, "kind": "managed-doc" if managed else "unmarked-doc"})
+            elif (in_docs and name == "INDEX.md") or name in PROTOCOL_LEAK_INDEXES:
+                try:
+                    text = textio.read_text(fpath, strict=False)
+                except (OSError, UnicodeDecodeError):
+                    continue
+                if PROTOCOL_LEAK_INDEX_RE.search(text):
+                    findings.append({"path": rel, "kind": "index-entry"})
+
+    if not findings:
+        print("[OK] No Along protocol reference leaked into docs/ or the compiled indexes.")
+        return warnings, findings
+
+    print(f"\n[WARN: protocol-leak] Found {len(findings)} Along protocol reference leak(s) in documentation:")
+    for item in findings:
+        if item["kind"] == "managed-doc":
+            print(f"  - {item['path']}: legacy protocol reference (managed by Along).")
+        elif item["kind"] == "unmarked-doc":
+            print(f"  - {item['path']}: protocol reference without the Along managed marker; "
+                  "not managed by Along, review it by hand.")
+        else:
+            print(f"  - {item['path']}: lists or inlines the protocol reference.")
+    if any(item["kind"] != "unmarked-doc" for item in findings):
+        print(f"  {PROTOCOL_LEAK_FIX}")
+    return warnings + len(findings), findings
+
+
 def audit_subproject_protocol_versions(repo_root: str) -> List[dict]:
     """Audit .protocol-version across all subproject contexts under repo_root."""
     from .. import migration, version
@@ -736,7 +796,8 @@ def _doctor_main(repo_root: str, args: List[str]):
     if check_docs:
         print("=== Along Knowledge Base Quality Validation (Doctor) ===")
         warns, zombies = _doctor_zombie_docs_checks(repo_root, 0)
-        print(f"\nDocs Doctor Summary: 0 errors, {len(zombies)} warning(s).")
+        warns, leaks = _doctor_protocol_leak_checks(repo_root, warns)
+        print(f"\nDocs Doctor Summary: 0 errors, {len(zombies) + len(leaks)} warning(s).")
         return 0
 
     check_issues = "--issues" in args or (bool(args) and args[0].lower() == "issues")
@@ -1194,6 +1255,7 @@ def _doctor_main(repo_root: str, args: List[str]):
         print("[OK] Documentation Routing Tree: README.md overview boundaries and AGENTS.md references clean.")
 
     warnings, _ = _doctor_zombie_docs_checks(repo_root, warnings)
+    warnings, _ = _doctor_protocol_leak_checks(repo_root, warnings)
     warnings, _ = _doctor_stub_issues_checks(repo_root, warnings)
     warnings = _doctor_webdev_checks(repo_root, warnings)
 

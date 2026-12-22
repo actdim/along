@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.8.1"
 slug: doctor-detect-protocol-leak
 type: feat
-status: open
+status: in-progress
 priority: low
 created: 2026-11-13
 updated: 2026-12-22
@@ -28,10 +28,10 @@ plan_status: approved
 - REQ-4: A clean repo MUST print an `[OK]` line for this check.
 
 ## Acceptance Criteria
-- [ ] Doctor warns on a temp repo with a managed legacy file and a leaked index entry, and prints the fix commands.
-- [ ] Doctor reports an unmarked `docs/topic--along-protocol.md` without suggesting deletion.
-- [ ] Doctor prints `[OK]` on a clean temp repo.
-- [ ] `python .along/scripts/test.py` passes.
+- [x] Doctor warns on a temp repo with a managed legacy file and a leaked index entry, and prints the fix commands. Evidence: `doctor._doctor_protocol_leak_checks` (full run and `--docs`); `tests/test_doctor_protocol_leak.py::test_managed_doc_and_index_entry_warn_with_fix` and `::test_index_only_leak_in_a_subproject`.
+- [x] Doctor reports an unmarked `docs/topic--along-protocol.md` without suggesting deletion. Evidence: `::test_unmarked_doc_is_reported_without_delete_advice` (no `along update`, no "delete" in the output).
+- [x] Doctor prints `[OK]` on a clean temp repo. Evidence: `::test_clean_repo_prints_ok` (prose mentions in `llms-full.txt` are not a leak); `python scripts/along_exec.py doctor` on this repo prints the `[OK]` line. Documented in `docs/topic--cli-reference.md` (`along doctor`).
+- [x] `python .along/scripts/test.py` passes. Evidence: 2861 passed, 24 skipped.
 
 ## Plan
 

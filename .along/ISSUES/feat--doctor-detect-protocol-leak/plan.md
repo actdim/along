@@ -25,3 +25,6 @@ The four tests above, `along doctor` output on this repo, full suite green.
 ## 4. Risks
 - Walking large trees: reuse the zombie-docs pruning so the cost stays the same as that check.
 - This repo's own `docs/` is the source of the protocol docs: the check must look only for `topic--along-protocol*` and index references to it, not for other protocol articles such as `topic--agent-run-protocol.md`.
+
+## Revision 2 (2026-12-22, during implementation)
+A plain substring match on `topic--along-protocol` / "Along Protocol Reference" would flag this repository's own `llms-full.txt`, which inlines the migration and protocol docs that mention the slug in prose. An index counts as leaking only when it links to the article (`](docs/topic--along-protocol.md)`, `](./topic--along-protocol.md)`, `[Along Protocol Reference](`) or inlines it (`## Document: docs/topic--along-protocol.md`). The doc file match is the exact name `topic--along-protocol.md`. Doctor has no JSON output for the full run, so step 2's JSON part does not apply; the check also runs under `along doctor --docs`. A fifth test covers ignored and provider directories.

@@ -203,7 +203,8 @@ Validates repository compliance with the Along protocol. Audits `.along/` direct
   - `entities`, `--entities`: Performs deep validation of the entity DAG graph, verifying parent/child relationships, `blocked_by` dependencies, and detecting circular references. References resolve against the current `.along/`, every enclosing `.along/` up to the outermost context below home (crossing nested git / submodule boundaries), every nested subproject `.along/` below it, and every sibling `.along/` of the same git repository (nested git repositories and dependency/build dirs are not entered). Schema findings on archived issues (`.along/ISSUES/done/`) are warnings.
   - `entities --fix`, `--entities --fix`: Removes `milestone` fields of issues and session logs that resolve to no milestone, lists the changed files, then validates.
   - `issues`, `--issues`: Validates issue entity quality across `.along/ISSUES/`, detecting boilerplate placeholders, unfilled scaffold stubs, and incomplete criteria.
-  - `docs`, `--docs`: Validates documentation quality across `docs/` and detects abandoned zombie stubs.
+  - `docs`, `--docs`: Validates documentation quality across `docs/` and detects abandoned zombie stubs and protocol leaks (below).
+- **Protocol leak** (full run and `--docs`): warns `[WARN: protocol-leak]` for every legacy `docs/topic--along-protocol.md` in the repository or its subprojects, saying whether it carries the Along managed marker, and for every `docs/INDEX.md`, `llms.txt` or `llms-full.txt` that links to it or inlines it (a prose mention of the slug is not counted). The fix line is `along update` (prunes the managed file) then `along kb-sync` (recompiles the indexes); a file without the marker is reported for review by hand and never suggested for deletion. A clean repository prints `[OK]`.
 - **Usage**:
   ```bash
   along doctor
