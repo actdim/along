@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(bug)` [provenance-accept-basename-ambiguity](ISSUES/bug--provenance-accept-basename-ambiguity.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -37,9 +37,9 @@
 <!-- 36 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(bug)` [provenance-accept-basename-ambiguity](ISSUES/done/bug--provenance-accept-basename-ambiguity.md)
 - [x] `(bug)` [kb-help-runs-search](ISSUES/done/bug--kb-help-runs-search.md)
 - [x] `(task)` [require-python-311](ISSUES/done/task--require-python-311.md)
 - [x] `(feat)` [shared-checkout-branch-guard](ISSUES/done/feat--shared-checkout-branch-guard.md)
 - [x] `(feat)` [doctor-detect-protocol-leak](ISSUES/done/feat--doctor-detect-protocol-leak.md)
-- [x] `(debt)` [skill-docs-engine-path-fallbacks](ISSUES/done/debt--skill-docs-engine-path-fallbacks.md)
-<!-- 448 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 449 older completed issue(s) archived in .along/ISSUES/done/ -->
