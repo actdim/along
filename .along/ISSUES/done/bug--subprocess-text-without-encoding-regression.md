@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: subprocess-text-without-encoding-regression
 type: bug
-status: in-progress
+status: done
+completed: 2026-12-22
 priority: medium
 created: 2026-12-22
 updated: 2026-12-22
