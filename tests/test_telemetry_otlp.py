@@ -556,6 +556,8 @@ class TestOpenObserveHeaderResolution(unittest.TestCase):
                 "ALONG_OPENOBSERVE_ENDPOINT": "http://localhost:5080/api/default/v1/traces",
                 "ALONG_OPENOBSERVE_USER": "root@example.com",
                 "ALONG_OPENOBSERVE_PASSWORD": "Password123",
+                # clear=True drops ALONG_HOME: pin an empty home so the host ~/.along/.env is never read.
+                "ALONG_HOME": tempfile.mkdtemp(prefix="along-otlp-home-"),
             },
             clear=True,
         ):
@@ -583,11 +585,148 @@ class TestOpenObserveHeaderResolution(unittest.TestCase):
                     "    organization: default\n"
                 )
 
-            with patch.dict(os.environ, {}, clear=True):
+            empty_home = os.path.join(tmpdir, "home")
+            os.makedirs(empty_home, exist_ok=True)
+            with patch.dict(os.environ, {"ALONG_HOME": empty_home}, clear=True):
                 resolved = resolve_telemetry_config(repo_root=tmpdir)
                 self.assertEqual(resolved["endpoint"], "http://oo.internal:5080/api/default/v1/traces")
                 self.assertTrue(resolved["headers"].get("Authorization", "").startswith("Basic "))
                 self.assertEqual(resolved["headers"].get("openobserve-organization"), "default")
+
+
+class TestOtlpEndpointEnvResolution(unittest.TestCase):
+    """bug--otlp-endpoint-env-resolution: spec base URL, `.env` chain, status probe with headers."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory(prefix="along-otlp-env-")
+        self.addCleanup(self.tmp.cleanup)
+        self.home = os.path.join(self.tmp.name, "home")
+        self.repo = os.path.join(self.tmp.name, "repo")
+        os.makedirs(self.home)
+        os.makedirs(os.path.join(self.repo, ".along"))
+
+    def _write_env(self, directory: str, lines: list[str]) -> None:
+        with open(os.path.join(directory, ".env"), "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+
+    def test_base_url_gets_traces_path(self) -> None:
+        from alongkit.telemetry.otlp import traces_endpoint_from_env
+
+        self.assertEqual(
+            traces_endpoint_from_env({"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:5080/api/default"}),
+            "http://127.0.0.1:5080/api/default/v1/traces",
+        )
+        self.assertEqual(
+            traces_endpoint_from_env({"OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector:4318/"}),
+            "http://collector:4318/v1/traces",
+        )
+
+    def test_full_url_and_traces_endpoint_kept_verbatim(self) -> None:
+        from alongkit.telemetry.otlp import traces_endpoint_from_env
+
+        self.assertEqual(
+            traces_endpoint_from_env({"OTEL_EXPORTER_OTLP_ENDPOINT": "http://oo:5080/api/default/v1/traces"}),
+            "http://oo:5080/api/default/v1/traces",
+        )
+        self.assertEqual(
+            traces_endpoint_from_env({
+                "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://traces:9999/custom",
+                "OTEL_EXPORTER_OTLP_ENDPOINT": "http://base:4318",
+            }),
+            "http://traces:9999/custom",
+        )
+        self.assertIsNone(traces_endpoint_from_env({}))
+
+    def test_host_env_file_is_read(self) -> None:
+        from alongkit.telemetry.otlp import resolve_telemetry_config
+
+        self._write_env(self.home, [
+            "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:5080/api/default",
+            "OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic%20aG9zdDpwdw==",
+            "OTEL_SERVICE_NAME=host-service",
+        ])
+        with patch.dict(os.environ, {"ALONG_HOME": self.home}, clear=True):
+            cfg = resolve_telemetry_config(repo_root=self.repo)
+        self.assertEqual(cfg["endpoint"], "http://127.0.0.1:5080/api/default/v1/traces")
+        self.assertEqual(cfg["headers"].get("Authorization"), "Basic aG9zdDpwdw==")
+        self.assertEqual(cfg["service_name"], "host-service")
+
+    def test_precedence_environ_over_repo_env_over_host_env(self) -> None:
+        from alongkit.telemetry.otlp import resolve_telemetry_config
+
+        self._write_env(self.home, [
+            "OTEL_EXPORTER_OTLP_ENDPOINT=http://host:4318",
+            "OTEL_SERVICE_NAME=host-service",
+            "OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic%20aG9zdA==",
+        ])
+        self._write_env(os.path.join(self.repo, ".along"), [
+            "OTEL_EXPORTER_OTLP_ENDPOINT=http://repo:4318",
+            "OTEL_SERVICE_NAME=repo-service",
+        ])
+        with patch.dict(
+            os.environ, {"ALONG_HOME": self.home, "OTEL_EXPORTER_OTLP_ENDPOINT": "http://shell:4318"}, clear=True
+        ):
+            cfg = resolve_telemetry_config(repo_root=self.repo)
+        self.assertEqual(cfg["endpoint"], "http://shell:4318/v1/traces")
+        self.assertEqual(cfg["service_name"], "repo-service")
+        self.assertEqual(cfg["headers"].get("Authorization"), "Basic aG9zdA==")
+
+    def _start_auth_server(self, expected_auth: str) -> tuple[str, list[str]]:
+        import http.server
+        import threading
+
+        seen: list[str] = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802 - http.server API
+                length = int(self.headers.get("Content-Length") or 0)
+                self.rfile.read(length)
+                auth = self.headers.get("Authorization") or ""
+                seen.append(auth)
+                self.send_response(200 if auth == expected_auth else 401)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *_args: object) -> None:
+                return
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_address[1]}", seen
+
+    def _status_output(self, base_url: str, auth_header: str) -> str:
+        import contextlib
+        import io
+
+        from alongkit.commands import telemetry as telemetry_cmd
+
+        self._write_env(self.home, [
+            f"OTEL_EXPORTER_OTLP_ENDPOINT={base_url}",
+            f"OTEL_EXPORTER_OTLP_HEADERS=Authorization={auth_header}",
+        ])
+        buf = io.StringIO()
+        # Keep the rest of the environment: Windows sockets need SYSTEMROOT, which clear=True would drop.
+        with patch.dict(os.environ, {"ALONG_HOME": self.home}), contextlib.redirect_stdout(buf):
+            for key in [k for k in os.environ if k.startswith(("OTEL_", "ALONG_OPENOBSERVE_", "ALONG_TELEMETRY_"))]:
+                del os.environ[key]
+            telemetry_cmd._telemetry_status(self.repo, [])
+        return buf.getvalue()
+
+    def test_status_probe_sends_configured_headers(self) -> None:
+        base_url, seen = self._start_auth_server("Basic Z29vZA==")
+        out = self._status_output(base_url, "Basic%20Z29vZA==")
+        self.assertIn(f"{base_url}/v1/traces [connected (HTTP 200)]", out)
+        self.assertEqual(seen, ["Basic Z29vZA=="])
+
+    def test_status_reports_rejected_auth(self) -> None:
+        base_url, seen = self._start_auth_server("Basic Z29vZA==")
+        out = self._status_output(base_url, "Basic%20YmFk")
+        self.assertIn("authentication rejected (HTTP 401)", out)
+        self.assertNotIn("[connected", out)
+        self.assertEqual(seen, ["Basic YmFk"])
 
 
 if __name__ == "__main__":

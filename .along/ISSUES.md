@@ -1,6 +1,7 @@
 # Active Issues
 
 ## Active
+- [ ] `(bug)` [otlp-endpoint-env-resolution](ISSUES/bug--otlp-endpoint-env-resolution.md) - plan approved
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
 - [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved
 - [ ] `(feat)` [autonomous-multi-runtime-mvp](ISSUES/feat--autonomous-multi-runtime-mvp.md) - plan approved

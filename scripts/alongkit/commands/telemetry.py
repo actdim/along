@@ -22,32 +22,48 @@ from alongkit.exceptions import CommandError
 from .. import repo
 
 
-def _get_active_telemetry_endpoint(explicit_endpoint: Optional[str] = None) -> str:
+def _get_active_telemetry_endpoint(explicit_endpoint: Optional[str] = None, repo_root: Optional[str] = None) -> str:
+    """Endpoint for `along telemetry status|flush`.
+
+    Order: `--endpoint`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `ALONG_TELEMETRY_ENDPOINT`, then the
+    exporter's own resolution (`OTEL_EXPORTER_OTLP_ENDPOINT` + `/v1/traces`, `ALONG_OPENOBSERVE_ENDPOINT`,
+    repo `telemetry:` config, default). Variables come from os.environ, `.along/.env`, `~/.along/.env`.
+    """
+    from alongkit.telemetry.otlp import resolve_telemetry_config, telemetry_env
+
     if explicit_endpoint:
         return explicit_endpoint
-    env_traces = os.environ.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+    env = telemetry_env(repo_root)
+    env_traces = (env.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") or "").strip()
     if env_traces:
         return env_traces
-    along_ep = os.environ.get("ALONG_TELEMETRY_ENDPOINT")
+    along_ep = (env.get("ALONG_TELEMETRY_ENDPOINT") or "").strip()
     if along_ep:
         return along_ep
-    env_otlp = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
-    if env_otlp:
-        return f"{env_otlp.rstrip('/')}/v1/traces"
-    return "http://localhost:4318/v1/traces"
+    return str(resolve_telemetry_config(repo_root=repo_root)["endpoint"])
 
 
-def _test_endpoint_connectivity(endpoint: str, timeout: float = 1.5) -> Tuple[bool, str]:
+def _test_endpoint_connectivity(
+    endpoint: str,
+    timeout: float = 1.5,
+    headers: Optional[Dict[str, str]] = None,
+) -> Tuple[bool, str]:
+    """Probe the endpoint with an empty OTLP payload and the configured headers.
+
+    Returns (reachable, detail). HTTP 401/403 is reachable but reported as an authentication failure.
+    """
     import urllib.error
     import urllib.request
     from alongkit.telemetry.otlp import build_otlp_payload
 
     payload = build_otlp_payload(service_name="actdim-along", resource_attrs={}, spans=[])
     data = json.dumps(payload, ensure_ascii=True).encode("utf-8")
+    req_headers = dict(headers or {})
+    req_headers["Content-Type"] = "application/json"
     req = urllib.request.Request(
         url=endpoint,
         data=data,
-        headers={"Content-Type": "application/json"},
+        headers=req_headers,
         method="POST",
     )
     try:
@@ -61,6 +77,9 @@ def _test_endpoint_connectivity(endpoint: str, timeout: float = 1.5) -> Tuple[bo
         return False, str(reason)
 
 
+_AUTH_REJECTED_CODES = ("HTTP 401", "HTTP 403")
+
+
 def _telemetry_status(repo_root: str, args: List[str]):
     as_json = "--json" in args
     explicit_endpoint = None
@@ -72,7 +91,10 @@ def _telemetry_status(repo_root: str, args: List[str]):
         else:
             idx += 1
 
-    endpoint = _get_active_telemetry_endpoint(explicit_endpoint)
+    from alongkit.telemetry.otlp import resolve_telemetry_config
+
+    endpoint = _get_active_telemetry_endpoint(explicit_endpoint, repo_root=repo_root)
+    probe_headers = resolve_telemetry_config(repo_root=repo_root)["headers"]
     spool_dir = os.path.join(repo_root, ".along", "telemetry", "spool")
 
     wal_files: List[Tuple[str, int]] = []
@@ -87,7 +109,8 @@ def _telemetry_status(repo_root: str, args: List[str]):
         except OSError:
             pass
 
-    connected, conn_detail = _test_endpoint_connectivity(endpoint, timeout=1.5)
+    connected, conn_detail = _test_endpoint_connectivity(endpoint, timeout=1.5, headers=probe_headers)
+    auth_ok = connected and conn_detail not in _AUTH_REJECTED_CODES
 
     if as_json:
         result = {
@@ -95,13 +118,19 @@ def _telemetry_status(repo_root: str, args: List[str]):
             "total_bytes": total_bytes,
             "endpoint": endpoint,
             "connected": connected,
+            "auth_ok": auth_ok,
             "endpoint_status": conn_detail,
             "spool_dir": spool_dir,
             "wal_files": [{"name": name, "size_bytes": sz} for name, sz in wal_files],
         }
         print(json.dumps(result, indent=2))
     else:
-        conn_str = f"connected ({conn_detail})" if connected else f"unreachable ({conn_detail})"
+        if not connected:
+            conn_str = f"unreachable ({conn_detail})"
+        elif not auth_ok:
+            conn_str = f"authentication rejected ({conn_detail}): check OTEL_EXPORTER_OTLP_HEADERS"
+        else:
+            conn_str = f"connected ({conn_detail})"
         print("Along Telemetry Status:")
         print(f"  Endpoint:      {endpoint} [{conn_str}]")
         print(f"  Spool Dir:     {spool_dir}")
@@ -124,7 +153,7 @@ def _telemetry_flush(repo_root: str, args: List[str]):
         else:
             idx += 1
 
-    endpoint = _get_active_telemetry_endpoint(explicit_endpoint)
+    endpoint = _get_active_telemetry_endpoint(explicit_endpoint, repo_root=repo_root)
     spool_dir = os.path.join(repo_root, ".along", "telemetry", "spool")
 
     wal_paths: List[str] = []
@@ -171,7 +200,7 @@ def _telemetry_flush(repo_root: str, args: List[str]):
         print("No pending telemetry spans in spool.")
         return 0
 
-    exporter = OTLPExporter(endpoint=endpoint, timeout=5.0)
+    exporter = OTLPExporter(endpoint=endpoint, timeout=5.0, repo_root=repo_root)
     success = exporter.export(all_spans, spool_on_failure=False)
     if success:
         for p in valid_wal_paths:

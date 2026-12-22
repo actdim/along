@@ -296,10 +296,13 @@ telemetry:
   timeout: 3.0
 ```
 
-Environment variables supported:
-- `OTEL_EXPORTER_OTLP_ENDPOINT`: Full traces endpoint URL (e.g. `http://localhost:5080/api/default/v1/traces`).
+Environment variables supported (read from the shell first, then `.along/.env`, then `~/.along/.env`; see `alongkit.telemetry.otlp.resolve_telemetry_config`):
+- `OTEL_EXPORTER_OTLP_ENDPOINT`: Base URL per the OpenTelemetry spec; Along appends `/v1/traces` (e.g. `http://localhost:5080/api/default` -> `http://localhost:5080/api/default/v1/traces`). A value that already ends with `/v1/traces` is used as is.
+- `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`: Full traces URL, used verbatim; wins over `OTEL_EXPORTER_OTLP_ENDPOINT`.
 - `OTEL_EXPORTER_OTLP_HEADERS`: Comma-separated or key-value headers (e.g. `Authorization=Basic YWRtaW46cGFzc3dvcmQ=`).
 - `OTEL_SERVICE_NAME`: Logical service identifier (defaults to `actdim-along`).
+
+`along telemetry status` resolves the endpoint the same way and probes it with these headers; HTTP 401/403 is reported as `authentication rejected`, not as connected.
 
 ### 5.2 Span Hierarchy and Semantic Conventions
 

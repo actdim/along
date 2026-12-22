@@ -222,9 +222,9 @@ along telemetry status [--json] [--endpoint <url>]
 ```
 
 Parameters and behavior:
-- `--json`: Emits structured machine-readable JSON containing `wal_count`, `total_bytes`, `endpoint`, `connected`, `endpoint_status`, and `wal_files`.
-- `--endpoint <url>`: Overrides the target OTLP endpoint to test (defaults to `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `ALONG_TELEMETRY_ENDPOINT`, `OTEL_EXPORTER_OTLP_ENDPOINT`, or `http://localhost:4318/v1/traces`).
-- Connectivity Probe: Sends an empty OTLP test payload with a fast 1.5s timeout. Reports connection status without blocking.
+- `--json`: Emits structured machine-readable JSON containing `wal_count`, `total_bytes`, `endpoint`, `connected`, `auth_ok`, `endpoint_status`, and `wal_files`.
+- `--endpoint <url>`: Overrides the target OTLP endpoint to test. Otherwise: `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` (verbatim), `ALONG_TELEMETRY_ENDPOINT`, then the exporter's own resolution: `OTEL_EXPORTER_OTLP_ENDPOINT` as a base URL plus `/v1/traces`, `ALONG_OPENOBSERVE_ENDPOINT`, the repo `telemetry:` config, or `http://localhost:4318/v1/traces`. Variables are read from the shell, then `.along/.env`, then `~/.along/.env`.
+- Connectivity Probe: Sends an empty OTLP test payload with the resolved headers (`OTEL_EXPORTER_OTLP_HEADERS`, OpenObserve credentials) and a fast 1.5s timeout. HTTP 401/403 is shown as `authentication rejected` and `auth_ok: false`; other HTTP answers count as connected.
 
 Terminal output example:
 ```text
@@ -245,6 +245,7 @@ JSON output example:
   "total_bytes": 4820,
   "endpoint": "http://localhost:4318/v1/traces",
   "connected": false,
+  "auth_ok": false,
   "endpoint_status": "timed out",
   "spool_dir": "/path/to/repo/.along/telemetry/spool",
   "wal_files": [

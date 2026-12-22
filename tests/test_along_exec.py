@@ -175,24 +175,29 @@ class TestAlongTelemetryCli(unittest.TestCase):
             self.assertEqual(len(lines), 1)
 
     def test_endpoint_resolution_precedence(self):
+        # clear=True drops ALONG_HOME; pin it to an empty temp home so the host ~/.along/.env is never read.
+        home = {"ALONG_HOME": hermetic.temp_dir(self, "telemetry-home")}
+
         # 1. Default
-        with patch.dict(os.environ, {}, clear=True):
-            ep = along_exec._get_active_telemetry_endpoint()
+        with patch.dict(os.environ, dict(home), clear=True):
+            ep = along_exec._get_active_telemetry_endpoint(repo_root=self.repo)
             self.assertEqual(ep, "http://localhost:4318/v1/traces")
 
         # 2. OTEL_EXPORTER_OTLP_ENDPOINT
-        with patch.dict(os.environ, {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector:4318"}, clear=True):
-            ep = along_exec._get_active_telemetry_endpoint()
+        with patch.dict(os.environ, {**home, "OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector:4318"}, clear=True):
+            ep = along_exec._get_active_telemetry_endpoint(repo_root=self.repo)
             self.assertEqual(ep, "http://collector:4318/v1/traces")
 
         # 3. ALONG_TELEMETRY_ENDPOINT
-        with patch.dict(os.environ, {"ALONG_TELEMETRY_ENDPOINT": "http://along-ep:5000"}, clear=True):
-            ep = along_exec._get_active_telemetry_endpoint()
+        with patch.dict(os.environ, {**home, "ALONG_TELEMETRY_ENDPOINT": "http://along-ep:5000"}, clear=True):
+            ep = along_exec._get_active_telemetry_endpoint(repo_root=self.repo)
             self.assertEqual(ep, "http://along-ep:5000")
 
         # 4. OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-        with patch.dict(os.environ, {"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://otel-traces:4318/v1/traces"}, clear=True):
-            ep = along_exec._get_active_telemetry_endpoint()
+        with patch.dict(
+            os.environ, {**home, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://otel-traces:4318/v1/traces"}, clear=True
+        ):
+            ep = along_exec._get_active_telemetry_endpoint(repo_root=self.repo)
             self.assertEqual(ep, "http://otel-traces:4318/v1/traces")
 
         # 5. Explicit CLI argument overrides all

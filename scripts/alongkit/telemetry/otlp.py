@@ -15,7 +15,7 @@ if __name__ == "__main__":
 import base64
 import json
 import os
-from typing import Any, Dict, List, Optional, Sequence, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -65,41 +65,79 @@ def _read_repo_telemetry_section(repo_root: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+OTLP_TRACES_PATH = "/v1/traces"
+
+
+def traces_endpoint_from_env(env: Mapping[str, str]) -> Optional[str]:
+    """Return the OTLP/HTTP traces URL named by the standard OpenTelemetry variables, or None.
+
+    `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is used verbatim. `OTEL_EXPORTER_OTLP_ENDPOINT` is a base
+    URL per the OpenTelemetry spec, so `/v1/traces` is appended; a value that already ends with
+    `/v1/traces` (configs written per older Along docs) is kept as is.
+    """
+    traces = (env.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") or "").strip()
+    if traces:
+        return traces
+    base = (env.get("OTEL_EXPORTER_OTLP_ENDPOINT") or "").strip()
+    if not base:
+        return None
+    trimmed = base.rstrip("/")
+    if trimmed.endswith(OTLP_TRACES_PATH):
+        return trimmed
+    return trimmed + OTLP_TRACES_PATH
+
+
+def _find_root(repo_root: Optional[str]) -> Optional[str]:
+    if repo_root:
+        return repo_root
+    try:
+        from .. import repo
+        return repo.find_repo_root()
+    except (ValueError, OSError):
+        return None
+
+
+def telemetry_env(repo_root: Optional[str] = None) -> Dict[str, str]:
+    """Environment for telemetry settings: os.environ > `.along/.env` > `~/.along/.env` (envcfg chain)."""
+    from .. import envcfg
+
+    root = _find_root(repo_root)
+    try:
+        return envcfg.load_env_vars(repo_root=root if root and os.path.isdir(root) else None)
+    except (OSError, ValueError):
+        return dict(os.environ)
+
+
 def resolve_telemetry_config(repo_root: Optional[str] = None) -> Dict[str, Any]:
     """
     Resolves OTLP and OpenObserve telemetry configuration from environment variables and repository config.
     Priority:
-    1. Environment variables (OTEL_EXPORTER_OTLP_*, ALONG_OPENOBSERVE_*)
+    1. Environment variables (OTEL_EXPORTER_OTLP_*, ALONG_OPENOBSERVE_*), read from os.environ,
+       then `.along/.env`, then `~/.along/.env`
     2. Repository configuration (.along/config.yaml)
     3. Defaults (http://localhost:4318/v1/traces, actdim-along)
     """
-    endpoint = os.environ.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") or os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
-    raw_headers = os.environ.get("OTEL_EXPORTER_OTLP_HEADERS")
-    service_name = os.environ.get("OTEL_SERVICE_NAME")
+    root = _find_root(repo_root)
+    env = telemetry_env(root)
+    endpoint = traces_endpoint_from_env(env)
+    raw_headers = env.get("OTEL_EXPORTER_OTLP_HEADERS")
+    service_name = env.get("OTEL_SERVICE_NAME")
     headers = parse_otlp_headers(raw_headers)
     timeout: Optional[float] = None
 
     # Check for direct OpenObserve environment variables
-    oo_endpoint = os.environ.get("ALONG_OPENOBSERVE_ENDPOINT")
+    oo_endpoint = env.get("ALONG_OPENOBSERVE_ENDPOINT")
     if oo_endpoint and not endpoint:
         endpoint = oo_endpoint
-    oo_user = os.environ.get("ALONG_OPENOBSERVE_USER")
-    oo_pass = os.environ.get("ALONG_OPENOBSERVE_PASSWORD")
+    oo_user = env.get("ALONG_OPENOBSERVE_USER")
+    oo_pass = env.get("ALONG_OPENOBSERVE_PASSWORD")
     if oo_user is not None and oo_pass is not None and "Authorization" not in headers:
         headers["Authorization"] = build_basic_auth_header(oo_user, oo_pass)
-    oo_auth = os.environ.get("ALONG_OPENOBSERVE_AUTH") or os.environ.get("ALONG_OPENOBSERVE_TOKEN")
+    oo_auth = env.get("ALONG_OPENOBSERVE_AUTH") or env.get("ALONG_OPENOBSERVE_TOKEN")
     if oo_auth and "Authorization" not in headers:
         headers["Authorization"] = oo_auth if oo_auth.startswith("Basic ") else f"Basic {oo_auth}"
 
     # Fallback to repo config
-    root = repo_root
-    if not root:
-        try:
-            from .. import repo
-            root = repo.find_repo_root()
-        except (ValueError, OSError):
-            root = None
-
     if root and os.path.isdir(root):
         cfg = _read_repo_telemetry_section(root)
         if cfg:
