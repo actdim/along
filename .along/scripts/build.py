@@ -19,7 +19,7 @@ def main():
         pnpm = shutil.which("pnpm")
         if pnpm:
             print("-> Building dashboard UI via pnpm...")
-            res = subprocess.run([pnpm, "--filter", "@along/dashboard-ui", "build"], cwd=repo_root)
+            res = subprocess.run([pnpm, "-C", ui_dir, "run", "build"], cwd=repo_root)
             if res.returncode != 0:
                 sys.exit(res.returncode)
     
