@@ -4,7 +4,7 @@ slug: INDEX
 title: ActDim Along - Knowledge Base Topic Index
 type: index
 created: 2026-09-10
-updated: 2026-12-21
+updated: 2026-12-23
 tags: [index, kb, topics, map]
 ---
 
@@ -122,7 +122,7 @@ flowchart TD
 - **[Multi-Runtime Orchestration, Named Profiles & OpenObserve Observability](./topic--multi-runtime-orchestration.md)** (architecture) `orchestration`, `profiles`, `pipeline`, `opencode`, `antigravity`, `claude`, `codex`, `deepseek`, `pi`, `envcfg`, `caching`, `openobserve`, `telemetry`, `worktree`
 - **[Parallel Sessions & Closeout Guide](./topic--parallel-sessions.md)** (guide) `session`, `parallel`, `closeout`, `attribution`, `ledger`, `commit`, `readiness`, `approval`
 - **[Controlled Natural Language (STE-Inspired) Requirement Format](./topic--requirement-format.md)** (guide) `ste`, `cnl`, `requirements`, `specifications`, `convention`, `cross-runtime`
-- **[Runtime Lifecycle Hooks & Mechanical Gates](./topic--runtime-hooks-and-gates.md)** (architecture) `hooks`, `gates`, `runtime`, `enforcement`, `antigravity`, `claude`, `codex`, `cursor`, `pi`, `typography`, `cli-safety`, `destructive-command`, `attribution`
+- **[Runtime Lifecycle Hooks & Mechanical Gates](./topic--runtime-hooks-and-gates.md)** (architecture) `hooks`, `gates`, `runtime`, `enforcement`, `antigravity`, `claude`, `codex`, `cursor`, `pi`, `typography`, `attribution`, `test-records`
 - **[Session & Blackboard Lifecycle Guide](./topic--session-lifecycle.md)** (guide) `session`, `blackboard`, `plan`, `trace`, `wrap`, `purge`, `issue-done`, `session-log`, `gates`
 - **[Setup & Developer Workflow](./topic--setup-and-workflow.md)** (setup-workflow) `setup-workflow`, `installation`, `lifecycle`, `runners`, `developer-workflow`, `testing`, `cursor`, `pi`
 - **[Skills & Slash Commands Technical Reference](./topic--skills-reference.md)** (reference) `skills`, `commands`, `reference`, `runners`, `lifecycle`, `automation`, `multi-agent`, `cursor`
