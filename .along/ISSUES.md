@@ -5,7 +5,7 @@
 
 ## Backlog
 - [ ] `(bug)` [dockerfile-version-check-fails](ISSUES/bug--dockerfile-version-check-fails.md) - plan approved
-- [ ] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/debt--release-ci-precondition-skipped-jobs.md)
+- [ ] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/debt--release-ci-precondition-skipped-jobs.md) - plan: needs approval
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
 - [ ] `(feat)` [autonomous-multi-runtime-mvp](ISSUES/feat--autonomous-multi-runtime-mvp.md) - plan approved
 - [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved

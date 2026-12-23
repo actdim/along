@@ -11,6 +11,7 @@ agent: claude-code
 tags: [risk, ci, release]
 blocked_by: [feat--ci-job-selection]
 related: [feat--ci-job-selection]
+plan_status: needs-approval
 ---
 
 # Release CI precondition accepts a Tests run whose jobs were all skipped
