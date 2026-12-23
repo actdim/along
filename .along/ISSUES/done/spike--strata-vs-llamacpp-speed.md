@@ -71,3 +71,5 @@ One session.
 Clean-up: `D:\Tools\LLMHost\strata`, `strata-control` and `strata-state` deleted; no registry, shortcut, AppData or PATH traces were found outside them. The installer and the Control zip in the user's Downloads folder were left.
 
 Kept: `D:\Tools\LLMHost\models\Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf` with a new LLMHost profile `glimmer` (32K, KV q8_0) and `start-glimmer-32k.cmd`. `config.ps1` gained `Ngl = 'auto'`, which omits `--n-gpu-layers` so llama-server fits layers to free VRAM (a fixed `-ngl 99` disables that fit). Checked through the launcher: cold start 19.3 s, VRAM 15.7 GB, `bench.ps1 -Runs 2` decode 30.8 / 30.5 tok/s, prefill 1944 / 1973 tok/s.
+
+Follow-up the same day (user request): the profile now runs at 72K (`Ctx = 73728`) and the launcher is `start-muse-glimmer-72k.cmd`. At 72K with KV q8_0: cold start 22.5 s, VRAM 15.5 GB, decode 22.9 / 23.4 tok/s, prefill 1766 / 1715 tok/s (more layers go to the CPU to make room for the cache). A trial of KV q4_0 at 72K (extra args to `start-server.ps1`) collapsed decode to 0.77 tok/s and was dropped; q8_0 stays.
