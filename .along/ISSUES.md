@@ -1,15 +1,17 @@
 # Active Issues
 
 ## Active
-<!-- No active issues -->
+- [ ] `(feat)` [hook-transcript-stream](ISSUES/feat--hook-transcript-stream.md) - plan approved
 
 ## Backlog
-- [ ] `(bug)` [dockerfile-version-check-fails](ISSUES/bug--dockerfile-version-check-fails.md)
+- [ ] `(bug)` [dockerfile-version-check-fails](ISSUES/bug--dockerfile-version-check-fails.md) - plan approved
+- [ ] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/debt--release-ci-precondition-skipped-jobs.md)
+- [ ] `(feat)` [ci-job-selection](ISSUES/feat--ci-job-selection.md) - plan approved
+- [ ] `(bug)` [redactor-sk-word-in-slug](ISSUES/bug--redactor-sk-word-in-slug.md) - plan: needs approval
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
 - [ ] `(feat)` [autonomous-multi-runtime-mvp](ISSUES/feat--autonomous-multi-runtime-mvp.md) - plan approved
 - [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved
 - [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
-- [ ] `(feat)` [hook-transcript-stream](ISSUES/feat--hook-transcript-stream.md)
 - [ ] `(task)` [opencode-live-run-verification](ISSUES/task--opencode-live-run-verification.md)
 - [ ] `(feat)` [otlp-grpc-transport](ISSUES/feat--otlp-grpc-transport.md) - plan approved
 - [ ] `(feat)` [telegram-approval-callback-and-timeout](ISSUES/feat--telegram-approval-callback-and-timeout.md) - plan approved
@@ -32,9 +34,7 @@
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
-- [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
-- [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
-<!-- 36 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+<!-- 38 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(spike)` [strata-vs-llamacpp-speed](ISSUES/done/spike--strata-vs-llamacpp-speed.md)
