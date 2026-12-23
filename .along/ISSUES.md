@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(bug)` [destructive-test-home-dependent](ISSUES/bug--destructive-test-home-dependent.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(bug)` [entity-deletion-gate-quoted-text](ISSUES/bug--entity-deletion-gate-quoted-text.md)
@@ -42,4 +42,4 @@
 - [x] `(bug)` [provenance-accept-basename-ambiguity](ISSUES/done/bug--provenance-accept-basename-ambiguity.md)
 - [x] `(bug)` [kb-help-runs-search](ISSUES/done/bug--kb-help-runs-search.md)
 - [x] `(bug)` [gates-ack-approve-confusion](ISSUES/done/bug--gates-ack-approve-confusion.md)
-<!-- 452 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 453 older completed issue(s) archived in .along/ISSUES/done/ -->
