@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: wrap-ignores-plan-approval
 type: bug
-status: in-progress
+status: done
+completed: 2026-12-23
 priority: high
 created: 2026-12-23
 updated: 2026-12-23
