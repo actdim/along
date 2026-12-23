@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-<!-- No active issues -->
+- [ ] `(bug)` [destructive-test-home-dependent](ISSUES/bug--destructive-test-home-dependent.md) - plan approved
 
 ## Backlog
 - [ ] `(bug)` [redactor-sk-pattern-mangles-slugs](ISSUES/bug--redactor-sk-pattern-mangles-slugs.md) - plan approved

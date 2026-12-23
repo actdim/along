@@ -68,11 +68,26 @@ class TestRecursiveDeletes(_Repo):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.held(cmd))
 
+    def _home(self, path):
+        # `~` expands through HOME (POSIX) or USERPROFILE (Windows); pin both so the
+        # result never depends on the test process's environment
+        # [bug--destructive-test-home-dependent].
+        return mock.patch.dict(os.environ, {"HOME": path, "USERPROFILE": path})
+
     def test_outside_the_repository_is_held(self):
-        for cmd in (f"rm -rf {self.outside}", f"Remove-Item -Recurse {self.outside}",
-                    f'rd /s /q "{self.outside}"', "rm -rf ..", "rm -rf ~"):
-            with self.subTest(cmd=cmd):
-                self.assertIn("outside the repository", self.held(cmd) or "")
+        with self._home(self.outside):
+            for cmd in (f"rm -rf {self.outside}", f"Remove-Item -Recurse {self.outside}",
+                        f'rd /s /q "{self.outside}"', "rm -rf ..", "rm -rf ~"):
+                with self.subTest(cmd=cmd):
+                    self.assertIn("outside the repository", self.held(cmd) or "")
+
+    def test_home_follows_the_pinned_environment(self):
+        # The case the full suite hit: a test home under the temp dir is a temp path and passes.
+        inside_temp = os.path.join(os.path.realpath(tempfile.gettempdir()), "along-destructive-home")
+        with self._home(inside_temp):
+            self.assertIsNone(self.held("rm -rf ~"))
+        with self._home(self.outside):
+            self.assertIn("outside the repository", self.held("rm -rf ~") or "")
 
     def test_repository_root_is_held(self):
         self.assertIn("repository itself", self.held("rm -rf .") or "")
