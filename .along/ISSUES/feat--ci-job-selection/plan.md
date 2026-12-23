@@ -71,10 +71,27 @@ VS Code (`.vscode/tasks.json`, existing tasks kept):
   release precondition no longer proves anything unless the release commit was actually tested.
   Local runs (wrap/commit) still cover every commit, but only on Windows and one Python, with the
   issue's verify policy; the full matrix, `docker` and `dashboard-ui` run only in CI. User decision
-  2026-12-23: releases keep the full CI check. Inside this issue: the doc tells the releaser that the
-  commit being released carries `[ci: all]`, or to run `gh workflow run tests.yml --ref main -f jobs=all`
-  (or the VS Code task) on it before `/along-version-bump`. The real fix (the bump
+  2026-12-23: releases keep a CI check, with an explicit release list that excludes `docker`
+  (`docker` stays in `all`). Inside this issue: the doc tells the releaser that the commit being
+  released carries `[ci: python, gates, dashboard-ui]`, or to run that list by hand
+  (`gh workflow run tests.yml --ref main -f jobs="python gates dashboard-ui"`, or the `release`
+  entry of the VS Code task) before `/along-version-bump`. The real fix (the bump
   gate checks that the `Tests` jobs ran, not just that the run is green) touches the release engine
   and is out of scope: filed as a separate issue tagged `risk`.
 - The dispatch input works only once the new `tests.yml` is on the chosen ref (push first).
 - The selector adds roughly 10-15 s before the other jobs start.
+
+## Revision 2 (2026-12-23T17:22:50Z, along plan revise)
+
+Reason: Release list without docker (user decision); concurrency group per event
+
+Corrections made during the work (2026-12-23):
+
+1. Release list (user decision): a release does not use `all`. The commit being released carries
+   `[ci: python, gates, dashboard-ui]` (or a manual run with that list); `docker` stays in `all`
+   but is not part of the release check. Changed: `tests.yml` header comment,
+   `docs/topic--setup-and-workflow.md` release paragraph, `.vscode/tasks.json` (`ciJob` gets a
+   `release` entry with the value `python gates dashboard-ui`), and REQ-1 of
+   `debt--release-ci-precondition-skipped-jobs` (required: `python` matrix and `dashboard-ui`).
+2. `concurrency.group` now includes `github.event_name`: with a shared group and
+   `cancel-in-progress`, a push without a marker (all jobs skipped) would cancel a running manual run.

@@ -11,7 +11,7 @@ agent: claude-code
 tags: [hooks, gates]
 blocked_by: []
 related: [bug--stop-hook-shadow-list-scope, bug--wrapped-work-left-uncommitted]
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Stop hook flags closed issues and other sessions' edits as uncommitted work

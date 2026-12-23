@@ -11,7 +11,7 @@ agent: claude-code
 tags: [redaction]
 blocked_by: []
 related: [bug--redactor-sk-pattern-mangles-slugs]
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Audit redactor still cuts issue slugs that contain sk as a standalone word

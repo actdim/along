@@ -488,16 +488,42 @@ if __name__ == "__main__":
 
 ### Continuous Integration
 
-`.github/workflows/tests.yml` runs on every push to `main` and every pull request:
+`.github/workflows/tests.yml` triggers on every push to `main`, every pull request and on manual
+runs, but its jobs run only when selected (see below):
 
 | Job | What it checks |
 | :--- | :--- |
+| `select` | Always runs first; resolves which of the jobs below run. |
 | `python` | Syntax gate (`compileall`) and `python .along/scripts/test.py -q` on Python 3.11, 3.12, 3.13 x `ubuntu-latest`, `windows-latest`. |
-| `gates` | Typography gate (`sanitize_typography.py --check`, blocking) and the Markdown link report (`along_kb_sync.py --check --strict`, report-only until the links into `node_modules` in `docs/topic--dependencies.md` are fixed). |
+| `gates` | `along gates check --ci` (commit and repository gates), typography gate (`sanitize_typography.py --check`), `along hook verify --strict`, and the Markdown link report (`along_kb_sync.py --check --strict`, report-only until the links into `node_modules` in `docs/topic--dependencies.md` are fixed). |
 | `dashboard-ui` | `pnpm install --frozen-lockfile` and `typecheck` for `packages/dashboard-ui`. |
+| `docker` | Builds `docker/Dockerfile` and runs `tests/test_docker_image_integration.py` with `ALONG_DOCKER_TESTS=1` (the live-inference class stays skipped). |
+
+**Job selection.** Valid names: `python`, `gates`, `dashboard-ui`, `docker`, and `all` for every job.
+Names are separated by commas and/or spaces; an unknown name fails the `select` job.
+
+- **Push and pull request**: only a `[ci: <names>]` marker in the head commit message starts jobs,
+  for example `[ci: python, gates]` or `[ci: all]` (case-insensitive; several markers are merged).
+  On a pull request the marker is read from the last commit of the branch. Without a marker no job
+  runs: routine commits are covered by the local test run before commit and wrap.
+- **Manual run**: the `jobs` input decides (default `all`); a commit marker is ignored.
+
+```powershell
+gh workflow run tests.yml --ref main -f jobs="python docker"
+```
+
+From VS Code (`.vscode/tasks.json`, needs the GitHub CLI `gh`, signed in): **CI: run job on GitHub**
+(pick one job or `all`), **CI: run jobs on GitHub (list)** (type several names) and **CI: watch
+latest run** (`gh run watch`). Each run task asks for the ref, `main` by default.
 
 A green `Tests` run on the release commit is the precondition for `/along-version-bump`: the
-local gates see only one interpreter and one operating system.
+local gates see only one interpreter and one operating system. The precondition counts skipped
+jobs as green, so the commit being released must carry the release list
+`[ci: python, gates, dashboard-ui]`, or start that list by hand
+(`gh workflow run tests.yml --ref main -f jobs="python gates dashboard-ui"`, or the **release**
+entry of **CI: run job on GitHub**) and wait for it before bumping. The release list is named
+explicitly, not `all`: the `docker` job is not part of the release check (it stays in `all`). Making the
+release check require jobs that actually ran is tracked in `debt--release-ci-precondition-skipped-jobs`.
 
 ---
 

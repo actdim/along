@@ -40,6 +40,64 @@
           "endsPattern": ".*Uvicorn running on.*"
         }
       }
+    },
+    {
+      "label": "CI: run job on GitHub",
+      "detail": "gh workflow run tests.yml for one job (or all) on a ref",
+      "type": "shell",
+      "command": "gh workflow run tests.yml --ref ${input:ciRef} -f \"jobs=${input:ciJob}\"",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "CI: run jobs on GitHub (list)",
+      "detail": "gh workflow run tests.yml for several jobs, e.g. 'python docker'",
+      "type": "shell",
+      "command": "gh workflow run tests.yml --ref ${input:ciRef} -f \"jobs=${input:ciJobList}\"",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "CI: watch latest run",
+      "detail": "gh run watch: pick an in-progress run and follow it",
+      "type": "shell",
+      "command": "gh run watch",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "ciJob",
+      "type": "pickString",
+      "description": "Tests workflow job to run",
+      "options": [
+        "all",
+        "python",
+        "gates",
+        "dashboard-ui",
+        "docker",
+        { "label": "release (python gates dashboard-ui, no docker)", "value": "python gates dashboard-ui" }
+      ],
+      "default": "all"
+    },
+    {
+      "id": "ciJobList",
+      "type": "promptString",
+      "description": "Jobs to run, comma or space separated (all, python, gates, dashboard-ui, docker)",
+      "default": "python gates"
+    },
+    {
+      "id": "ciRef",
+      "type": "promptString",
+      "description": "Branch or tag to run the workflow on",
+      "default": "main"
     }
   ]
 }

@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: ci-job-selection
 type: feat
-status: open
+status: in-progress
 priority: medium
 created: 2026-12-23
 updated: 2026-12-23

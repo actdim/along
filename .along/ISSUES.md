@@ -1,14 +1,13 @@
 # Active Issues
 
 ## Active
-<!-- No active issues -->
+- [ ] `(feat)` [ci-job-selection](ISSUES/feat--ci-job-selection.md) - plan approved
 
 ## Backlog
 - [ ] `(bug)` [dockerfile-version-check-fails](ISSUES/bug--dockerfile-version-check-fails.md) - plan approved
-- [ ] `(bug)` [stop-hook-uncommitted-false-positives](ISSUES/bug--stop-hook-uncommitted-false-positives.md) - plan: needs approval
+- [ ] `(bug)` [stop-hook-uncommitted-false-positives](ISSUES/bug--stop-hook-uncommitted-false-positives.md) - plan approved
 - [ ] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/debt--release-ci-precondition-skipped-jobs.md)
-- [ ] `(feat)` [ci-job-selection](ISSUES/feat--ci-job-selection.md) - plan approved
-- [ ] `(bug)` [redactor-sk-word-in-slug](ISSUES/bug--redactor-sk-word-in-slug.md) - plan: needs approval
+- [ ] `(bug)` [redactor-sk-word-in-slug](ISSUES/bug--redactor-sk-word-in-slug.md) - plan approved
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
 - [ ] `(feat)` [autonomous-multi-runtime-mvp](ISSUES/feat--autonomous-multi-runtime-mvp.md) - plan approved
 - [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved
@@ -34,7 +33,8 @@
 - [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md) - plan: needs approval
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
-<!-- 39 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
+<!-- 38 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(spike)` [strata-vs-llamacpp-speed](ISSUES/done/spike--strata-vs-llamacpp-speed.md)

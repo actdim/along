@@ -1,25 +1,109 @@
 name: Tests
 
 # Runs the canonical test entry point on every supported Python and OS, plus the
-# typography gate, the Markdown link report, and the dashboard type check.
-# See [task--ci-test-matrix-workflow].
+# typography gate, the Markdown link report, the dashboard type check and the Docker
+# integration test. See [task--ci-test-matrix-workflow].
+#
+# Job selection ([feat--ci-job-selection]); job names: python, gates, dashboard-ui, docker, all.
+# - push / pull_request: only a `[ci: <names>]` marker in the head commit message starts jobs,
+#   e.g. `[ci: python, gates]` or `[ci: all]`. Without a marker no job runs (local tests cover
+#   routine commits). A release commit names its list without docker:
+#   `[ci: python, gates, dashboard-ui]` (or a manual run with that list).
+# - workflow_dispatch: the `jobs` input decides (default `all`), e.g.
+#   `gh workflow run tests.yml --ref main -f jobs="python docker"`.
+# - An unknown name fails the `select` job.
 
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      jobs:
+        description: 'Jobs to run, comma or space separated: all, python, gates, dashboard-ui, docker'
+        type: string
+        default: all
 
 permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # The event is part of the group: a push with no marker must not cancel a manual full run.
+  group: tests-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  select:
+    name: Select jobs
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.select.outputs.python }}
+      gates: ${{ steps.select.outputs.gates }}
+      dashboard_ui: ${{ steps.select.outputs.dashboard_ui }}
+      docker: ${{ steps.select.outputs.docker }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          # On a PR the default checkout is the merge commit; the marker lives in the head commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Resolve job set
+        id: select
+        shell: python
+        env:
+          # Inputs reach the script only through env: no ${{ }} inside the script body.
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_JOBS: ${{ inputs.jobs }}
+        run: |
+          import os
+          import re
+          import subprocess
+          import sys
+
+          VALID = ("python", "gates", "dashboard-ui", "docker")
+
+          if os.environ.get("EVENT_NAME") == "workflow_dispatch":
+              source = "workflow_dispatch input 'jobs'"
+              chunks = [os.environ.get("INPUT_JOBS") or "all"]
+          else:
+              source = "commit message marker [ci: ...]"
+              message = subprocess.run(
+                  ["git", "log", "-1", "--format=%B"],
+                  capture_output=True, text=True, check=True,
+              ).stdout
+              chunks = re.findall(r"\[ci:([^\]]*)\]", message, flags=re.IGNORECASE)
+
+          names = set()
+          for chunk in chunks:
+              names.update(n for n in re.split(r"[\s,]+", chunk.strip().lower()) if n)
+
+          unknown = sorted(names - set(VALID) - {"all"})
+          if unknown:
+              print(f"::error::Unknown CI job name(s) in {source}: {', '.join(unknown)}. "
+                    f"Valid: all, {', '.join(VALID)}.")
+              sys.exit(2)
+          if "all" in names:
+              names = set(VALID)
+
+          selected = [n for n in VALID if n in names]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              for name in VALID:
+                  out.write(f"{name.replace('-', '_')}={'true' if name in names else 'false'}\n")
+          line = (f"Jobs selected from {source}: {', '.join(selected)}" if selected
+                  else f"No jobs selected ({source} absent or empty): nothing runs.")
+          print(line)
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as fh:
+                  fh.write(line + "\n")
+
   python:
     name: Python ${{ matrix.python }} / ${{ matrix.os }}
+    needs: select
+    if: needs.select.outputs.python == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -47,6 +131,8 @@ jobs:
 
   gates:
     name: Typography and links
+    needs: select
+    if: needs.select.outputs.gates == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -81,6 +167,8 @@ jobs:
 
   dashboard-ui:
     name: Dashboard UI type check
+    needs: select
+    if: needs.select.outputs.dashboard_ui == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -105,6 +193,8 @@ jobs:
 
   docker:
     name: Docker image & firewall integration
+    needs: select
+    if: needs.select.outputs.docker == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
