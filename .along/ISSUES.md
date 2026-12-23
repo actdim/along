@@ -6,6 +6,7 @@
 ## Backlog
 - [ ] `(bug)` [ci-python-docker-tests-red](ISSUES/bug--ci-python-docker-tests-red.md)
 - [ ] `(bug)` [dockerfile-version-check-fails](ISSUES/bug--dockerfile-version-check-fails.md) - plan approved
+- [ ] `(bug)` [start-stale-done-leftovers](ISSUES/bug--start-stale-done-leftovers.md) - plan approved
 - [ ] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/debt--release-ci-precondition-skipped-jobs.md)
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
 - [ ] `(feat)` [autonomous-multi-runtime-mvp](ISSUES/feat--autonomous-multi-runtime-mvp.md) - plan approved
@@ -33,8 +34,7 @@
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
-- [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
-<!-- 37 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+<!-- 38 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(spike)` [strata-vs-llamacpp-speed](ISSUES/done/spike--strata-vs-llamacpp-speed.md)
