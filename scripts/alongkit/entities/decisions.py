@@ -394,6 +394,18 @@ def create_decision_file(repo_root: str,
     return target_path
 
 
+def constraint_key(entry: Dict[str, Any]) -> str:
+    """ADR key of a scanned decision: its file name, or ADR-<date>--<slug> for legacy entries."""
+    fname = entry.get("filename") or ""
+    if fname.endswith(".md") and fname != "DECISIONS.md":
+        return fname[:-3]
+    title = entry.get("title") or ""
+    head = title.split(" - ", 1)[0].strip()
+    if re.match(r"^ADR-\d{4}-\d{2}-\d{2}--\S+$", head):
+        return head
+    return adr_key(str(entry.get("date") or ""), str(entry.get("slug") or ""))
+
+
 def sync_constraints(repo_root: str) -> str:
     """Compile active architectural constraints into .along/CONSTRAINTS.md."""
     from .. import repo, textio
@@ -414,25 +426,15 @@ def sync_constraints(repo_root: str) -> str:
         "<!-- Generated projection from .along/DECISIONS. Do not edit by hand. Run: along decision sync -->",
         "# Active Architectural Constraints",
         "",
-        "This document compiles active architectural rules and constraints from `.along/DECISIONS/`.",
-        "Detailed context, history, and superseded ADRs remain in individual decision records.",
+        "Keys of the active ADRs. Open a record with `along kb-search <key>` or",
+        "`.along/DECISIONS/<key>.md` before work that touches its area.",
         "",
     ]
 
+    # One ADR key per line keeps this mandatory session-start read small; the 4,500-token
+    # target is [debt--session-start-token-target].
     for e in active_entries:
-        m = re.search(r"-\s*Decision:\s*(.*?)(?=\n-\s*Consequences:|\n-\s*Context:|\Z)", e.get("body", ""), re.DOTALL)
-        decision_text = m.group(1).strip() if m else ""
-        summary = extract_decision_summary(decision_text, max_chars=160)
-        t_parts = e.get("title", "").split(" - ", 1)
-        short_title = t_parts[1] if len(t_parts) > 1 else t_parts[0]
-        fname = e.get("filename")
-        if fname and fname != "DECISIONS.md":
-            link_target = f"DECISIONS/{fname}"
-        else:
-            link_target = e.get("file_path", "DECISIONS.md")
-            if link_target.startswith(".along/"):
-                link_target = link_target[len(".along/"):]
-        blocks.append(f"- **[{short_title}]({link_target})**: {summary}")
+        blocks.append(f"- {constraint_key(e)}")
 
     content = "\n".join(blocks).rstrip() + "\n"
     constraints_file = os.path.join(sdir, "CONSTRAINTS.md")

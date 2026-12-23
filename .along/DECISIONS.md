@@ -1,8 +1,9 @@
 <!-- Generated projection from .along/DECISIONS/*.md. Do not edit by hand. Run: along decision sync -->
 # Decisions (ADR Projection Board)
 
-## Active Decisions (62, newest 30 shown)
+## Active Decisions (63, newest 30 shown)
 
+- [Session-start reads are budgeted at 4,500 tokens; CONSTRAINTS.md lists ADR keys only](DECISIONS/ADR-2026-12-23--session-start-token-target-4500.md)
 - [Gates never read shell command text](DECISIONS/ADR-2026-12-23--gates-never-read-command-text.md)
 - [Denial settlement: ack counts a reply after the denial, approve needs one](DECISIONS/ADR-2026-12-23--denial-ack-and-approve-settlement.md)
 - [Repository settings live in .along/config.yaml; host and repo share one YAML/migration engine](DECISIONS/ADR-2026-12-19--unified-repo-config-yaml.md)
@@ -32,9 +33,8 @@
 - [Projection merge driver keeps ours and defers recompilation](DECISIONS/ADR-2026-09-29--projection-merge-driver-defers-recompile.md)
 - [Opt-in git hooks and CI supersede the Zero Git Hooks invariant](DECISIONS/ADR-2026-09-29--opt-in-git-hooks-supersede-zero-git-hooks.md)
 - [Decouple code-review-graph from MCP to Direct CLI Execution](DECISIONS/ADR-2026-09-27--decouple-code-review-graph-from-mcp-to-direct-cli.md)
-- [Telegram Remote Operational Gateway & Semi-Autonomous Mode vs Interactive IDE](DECISIONS/ADR-2026-09-23--telegram-remote-operational-gateway-and-semi-autonomous-mode.md)
 
-Older decisions (32): docs/decisions/INDEX.md
+Older decisions (33): docs/decisions/INDEX.md
 
 ## Superseded & Retired Decisions (9)
 

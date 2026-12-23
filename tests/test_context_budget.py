@@ -97,6 +97,50 @@ class TestContextBudgetEngine(unittest.TestCase):
         )
 
 
+class TestMandatorySessionTokens(unittest.TestCase):
+    """[debt--session-start-token-target]: the session-start target is checked in tokens."""
+
+    def test_check_is_in_tokens_with_4500_default(self):
+        self.assertEqual(budget.DEFAULT_BUDGET_LIMITS["mandatory_session_tokens"], 4500)
+        self.assertNotIn("mandatory_session_bytes", budget.DEFAULT_BUDGET_LIMITS)
+
+    def test_live_repo_within_token_target(self):
+        check = budget.measure_context(REPO_ROOT)["checks"]["mandatory_session_tokens"]
+        self.assertTrue(check["passed"], f"mandatory reads are {check['actual']} tokens (limit {check['limit']})")
+
+    def test_fixture_over_token_target_fails(self):
+        with hermetic.repo_fixture() as fixture:
+            before = budget.measure_context(fixture)
+            self.assertTrue(before["checks"]["mandatory_session_tokens"]["passed"])
+            # Every file stays under its own byte check, so only the token check can fail.
+            agents = os.path.join(fixture, "AGENTS.md")
+            issues = os.path.join(fixture, ".along", "ISSUES.md")
+            constraints = os.path.join(fixture, ".along", "CONSTRAINTS.md")
+            with open(agents, "a", encoding="utf-8") as f:
+                f.write("- detail line that belongs in docs/topic--x.md\n" * 80)
+            with open(issues, "w", encoding="utf-8") as f:
+                f.write("x" * 8000)
+            with open(constraints, "w", encoding="utf-8") as f:
+                f.write("y" * 6000)
+            report = budget.measure_context(fixture)
+            check = report["checks"]["mandatory_session_tokens"]
+            for name in ("agents_md_bytes", "issues_md_bytes", "constraints_md_bytes"):
+                self.assertTrue(report["checks"][name]["passed"], name)
+            self.assertGreater(check["actual"], 4500)
+            self.assertFalse(check["passed"])
+            self.assertFalse(report["all_passed"])
+            text = budget.format_budget_text(report)
+            self.assertIn("[FAIL] mandatory_session_tokens", text)
+            self.assertIn("tok", text)
+
+    def test_token_limit_is_configurable(self):
+        with hermetic.repo_fixture() as fixture:
+            with open(os.path.join(fixture, ".along", "config.yaml"), "w", encoding="utf-8") as f:
+                f.write("version: 1\nbudget:\n  mandatory_session_tokens: 5\n  mandatory_session_bytes: 10\n")
+            self.assertEqual(budget.config_limits(fixture), {"mandatory_session_tokens": 5})
+            self.assertFalse(budget.measure_context(fixture)["checks"]["mandatory_session_tokens"]["passed"])
+
+
 class TestProjectSpecificsBudget(unittest.TestCase):
     """[debt--agents-md-budget-project-specifics]."""
 
@@ -111,7 +155,10 @@ class TestProjectSpecificsBudget(unittest.TestCase):
             self.assertTrue(report["checks"]["agents_md_bytes"]["passed"])
             self.assertLess(report["checks"]["agents_md_bytes"]["actual"], 1000)
             self.assertTrue(report["checks"]["project_specifics_bytes"]["warn"])
-            self.assertTrue(report["all_passed"])
+            # Specifics are still read at session start, so ~5k tokens of them fail the
+            # token check [debt--session-start-token-target]; no byte check fails.
+            failed = sorted(n for n, c in report["checks"].items() if not c["passed"])
+            self.assertEqual(failed, ["mandatory_session_tokens"])
             text = budget.format_budget_text(report)
             self.assertIn("[WARN] project_specifics_bytes", text)
             self.assertIn("docs/topic--*.md", text)

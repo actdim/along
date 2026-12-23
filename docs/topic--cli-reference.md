@@ -457,6 +457,7 @@ Audits repository token footprint and context budgets against protocol limits.
   - `--check`: Exits with status code 1 if any measured file exceeds configured budget thresholds (e.g. `AGENTS.md` exceeding 7 KB).
   - `--json`: Outputs structured JSON report for CI/CD gates.
 - **AGENTS.md limits**: `agents_md_bytes` (7168) measures `AGENTS.md` without its "Project specifics" section (the managed core; procedure lives in `.along/PROTOCOL.md`); `project_specifics_bytes` (4096) is a soft limit on that section that only warns, with the hint to move details into `docs/topic--*.md`. Both are overridable in the `budget` block of `.along/config.yaml`.
+- **Session-start limit**: `mandatory_session_tokens` (4500) caps the estimated tokens (3.8 chars/token) of the mandatory session-start reads: `AGENTS.md`, `.along/ISSUES.md`, `.along/CONSTRAINTS.md`. It replaced the byte-based `mandatory_session_bytes`, which is now ignored. `.along/CONSTRAINTS.md` lists one ADR key per active ADR, so `constraints_md_bytes` is 6144. Overridable in the same `budget` block.
 - **Usage**:
   ```bash
   along budget

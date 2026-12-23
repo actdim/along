@@ -27,7 +27,7 @@ Use the NEAREST `.along/` for the area you're working in (fall back to a higher-
 
 1. `AGENTS.md` (nearest) - conventions to follow.
 2. `.along/ISSUES.md` - active issue board (or query `/along-kb-search`).
-3. `.along/CONSTRAINTS.md` - active architectural constraints (or full log in `.along/DECISIONS.md` / `.along/DECISIONS/`).
+3. `.along/CONSTRAINTS.md` - keys of the active ADRs, one per line; open a record before work in its area (or full log in `.along/DECISIONS.md` / `.along/DECISIONS/`).
 4. Active Issue file `.along/ISSUES/<type>--<slug>.md` for your task.
 
 Also, when relevant: `.along/VISION.md`, `.along/GLOSSARY.md`. These reflect the state WHEN WRITTEN - verify any named file/API/flag against the real code first.

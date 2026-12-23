@@ -1045,7 +1045,8 @@ class TestSyncConstraints(unittest.TestCase):
             self.assertTrue(os.path.isfile(result))
             with open(result, "r", encoding="utf-8") as f:
                 content = f.read()
-            self.assertIn("Return constraints_file path rather than content", content)
+            # Legacy DECISIONS.md entries are listed by their ADR key
+            self.assertIn("- ADR-2026-09-10--return-path\n", content)
 
     def test_sync_constraints_returns_empty_when_no_decisions(self):
         with tempfile.TemporaryDirectory() as tmp:

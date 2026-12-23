@@ -34,8 +34,12 @@ DEFAULT_BUDGET_LIMITS = {
     # [debt--agents-md-budget-project-specifics]
     "project_specifics_bytes": 4096,
     "issues_md_bytes": 8192,           # 8 KB; ## Backlog is capped by BACKLOG_BOARD_LIMIT
-    "constraints_md_bytes": 20480,      # 20 KB (measured: ~16.4 KB with 60 ADRs)
-    "mandatory_session_bytes": 36864,  # 36 KB (measured: ~29 KB)
+    # One ADR key per line since [debt--session-start-token-target] (measured: ~3.6 KB with 62 ADRs).
+    "constraints_md_bytes": 6144,
+    # The session-start target is set in tokens, so it is checked in tokens (estimate_tokens).
+    # 4,500 replaces the old 3k goal: AGENTS.md + ISSUES.md alone are ~3k. Measured: ~4,000.
+    # A leftover `mandatory_session_bytes` override in .along/config.yaml is ignored.
+    "mandatory_session_tokens": 4500,
 }
 
 
@@ -226,11 +230,13 @@ def measure_context(repo_root: str,
         "passed": (actual_constraints <= effective_limits["constraints_md_bytes"]) if constraints_info else True,
     }
 
-    actual_session = session_summary["total_bytes"]
-    checks["mandatory_session_bytes"] = {
-        "limit": effective_limits["mandatory_session_bytes"],
+    actual_session = session_summary["total_tokens"]
+    checks["mandatory_session_tokens"] = {
+        "limit": effective_limits["mandatory_session_tokens"],
         "actual": actual_session,
-        "passed": actual_session <= effective_limits["mandatory_session_bytes"],
+        "unit": "tok",
+        "passed": actual_session <= effective_limits["mandatory_session_tokens"],
+        "hint": "shrink the mandatory reads (AGENTS.md, .along/ISSUES.md, .along/CONSTRAINTS.md)",
     }
 
     all_passed = all(c["passed"] for c in checks.values())
@@ -287,7 +293,8 @@ def format_budget_text(report: Dict[str, Any]) -> str:
     ])
     for check_name, c in checks.items():
         status = "[FAIL]" if not c["passed"] else ("[WARN]" if c.get("warn") else "[PASS]")
-        lines.append(f"   {status} {check_name:<25} actual: {c['actual']:>7,} B  (limit: {c['limit']:>7,} B)")
+        unit = c.get("unit", "B")
+        lines.append(f"   {status} {check_name:<25} actual: {c['actual']:>7,} {unit}  (limit: {c['limit']:>7,} {unit})")
         if status != "[PASS]" and c.get("hint"):
             lines.append(f"          -> {c['hint']}")
 

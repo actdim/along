@@ -222,14 +222,16 @@ class TestModularDecisionsCompilation(unittest.TestCase):
             self.assertTrue(os.path.isfile(constraints_file))
 
             content = textio.read_text(constraints_file)
-            self.assertIn("First Architectural Choice", content)
-            self.assertIn("We choose option A.", content)
-            self.assertIn("Third Architectural Choice", content)
-            self.assertIn("Use SQLite embedded engine.", content)
+            # One ADR key per line, no excerpt [debt--session-start-token-target]
+            entries = [ln for ln in content.splitlines() if ln.startswith("- ")]
+            self.assertEqual(entries, [
+                "- ADR-2026-09-01--first-architectural-choice",
+                "- ADR-2026-09-10--third-architectural-choice",
+            ])
+            self.assertNotIn("We choose option A.", content)
 
             # Superseded decisions must be excluded from CONSTRAINTS.md
-            self.assertNotIn("Second Architectural Choice", content)
-            self.assertNotIn("Use in-memory dict.", content)
+            self.assertNotIn("second-architectural-choice", content)
 
     def test_sync_constraints_excludes_deprecated_and_rejected(self):
         with hermetic.repo_fixture() as fixture:
@@ -245,7 +247,7 @@ class TestModularDecisionsCompilation(unittest.TestCase):
 
             constraints_file = entities.sync_constraints(fixture)
             content = textio.read_text(constraints_file)
-            self.assertIn("First Architectural Choice", content)
+            self.assertIn("- ADR-2026-09-01--first-architectural-choice", content)
             self.assertNotIn("deprecated-choice", content)
             self.assertNotIn("rejected-choice", content)
 
