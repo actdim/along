@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(feat)` [hook-transcript-stream](ISSUES/feat--hook-transcript-stream.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(bug)` [dockerfile-version-check-fails](ISSUES/bug--dockerfile-version-check-fails.md) - plan approved
@@ -38,8 +38,8 @@
 
 ## Done (recent)
 - [x] `(spike)` [strata-vs-llamacpp-speed](ISSUES/done/spike--strata-vs-llamacpp-speed.md)
+- [x] `(feat)` [hook-transcript-stream](ISSUES/done/feat--hook-transcript-stream.md)
 - [x] `(feat)` [gate-denial-lifecycle](ISSUES/done/feat--gate-denial-lifecycle.md)
 - [x] `(debt)` [session-start-token-target](ISSUES/done/debt--session-start-token-target.md)
 - [x] `(debt)` [gates-drop-command-parsing](ISSUES/done/debt--gates-drop-command-parsing.md)
-- [x] `(debt)` [commit-deletions-dead-escalation](ISSUES/done/debt--commit-deletions-dead-escalation.md)
-<!-- 460 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 461 older completed issue(s) archived in .along/ISSUES/done/ -->
