@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: ci-job-selection
 type: feat
-status: in-progress
+status: done
+completed: 2026-12-23
 priority: medium
 created: 2026-12-23
 updated: 2026-12-23
@@ -29,8 +30,8 @@ re-running a job of an older run (`gh run rerun --job`), which stays on that run
 - REQ-5: `docs/topic--setup-and-workflow.md` (Continuous Integration) MUST describe the input, the commit marker and the VS Code tasks.
 
 ## Acceptance Criteria
-- [ ] `tests.yml` parses as YAML; a `select` job computes per-job flags and every existing job is gated on them.
-- [ ] The selection script, run locally with sample inputs, selects the expected jobs for: no marker (none), `[ci: all]`, `[ci: docker]`, `[ci: python, gates]`, input `all`, input `dashboard-ui docker`, and fails on `[ci: nope]`.
-- [ ] `.vscode/tasks.json` parses as JSON (JSONC) and keeps the two existing tasks.
-- [ ] `docs/topic--setup-and-workflow.md` updated; `along lint` clean.
-- [ ] Automated tests passing
+- [x] `tests.yml` parses as YAML; a `select` job computes per-job flags and every existing job is gated on them. Evidence: structural asserts in the local harness (needs/if/outputs per job, dispatch input default `all`, no `${{ }}` in the script body).
+- [x] The selection script, run locally with sample inputs, selects the expected jobs for: no marker (none), `[ci: all]`, `[ci: docker]`, `[ci: python, gates]`, input `all`, input `dashboard-ui docker`, and fails on `[ci: nope]`. Evidence: 13/13 cases (also PR body marker, upper-case `CI:`, two markers, empty `[ci:]`, dispatch ignoring the marker, unknown name in the input). On GitHub, run 51395722645 of commit 297eda08: `select` ran, failed on the `[ci: <names>]` text in the commit message with the expected error, and all four jobs were skipped.
+- [x] `.vscode/tasks.json` parses as JSON (JSONC) and keeps the two existing tasks. Evidence: `ConvertFrom-Json` lists 5 tasks and 3 inputs, including the `release` pick entry.
+- [x] `docs/topic--setup-and-workflow.md` updated; `along lint` clean.
+- [x] Automated tests passing. Evidence: 2885 passed, 33 skipped in the `along commit` gate for 297eda08.
