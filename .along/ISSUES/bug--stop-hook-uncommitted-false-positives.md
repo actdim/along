@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: stop-hook-uncommitted-false-positives
 type: bug
-status: open
+status: in-progress
 priority: medium
 created: 2026-12-23
 updated: 2026-12-23
@@ -29,8 +29,8 @@ Observed 2026-12-23 in a read-only session (no edits made): the Stop hook (shado
 - REQ-4: The "other session issues" count MUST match what `along session list` reports for the same working tree.
 
 ## Acceptance Criteria
-- [ ] Regression test: closed issue whose session log names a shared doc, doc changed later by another session -> not reported (REQ-1).
-- [ ] Regression test: dirty `.along/ISSUES.md` alone -> no issue reported (REQ-2).
-- [ ] Regression test: path dirty before the turn, unchanged during it, no write by this session -> no PLAN_REQUIRED at Stop (REQ-3).
-- [ ] Regression test: count in the Stop message equals `along session list` attribution (REQ-4).
-- [ ] Automated tests passing
+- [x] Regression test: closed issue whose session log names a shared doc, doc changed later by another session -> not reported (REQ-1). Evidence: `tests/test_stop_hook_false_positives.py` `TestClosedIssueLeftovers` (committed after closing; committed in the closing commit; two controls that still warn).
+- [x] Regression test: dirty `.along/ISSUES.md` alone -> no issue reported (REQ-2). Evidence: `TestProjectionsExcluded`.
+- [x] Regression test: path dirty before the turn, unchanged during it, no write by this session -> no PLAN_REQUIRED at Stop (REQ-3). Evidence: `TestStopPlanGateForeignPaths` (staging only; path attributed to another live session; control: an unowned change is still held). Root cause: the turn snapshot compared the git status code with the content hash, so a file another session staged counted as changed; and another session's writes older than its previous turn rotated out of `turn_writes`.
+- [x] Regression test: count in the Stop message equals `along session list` attribution (REQ-4). Evidence: `TestOtherSessionsCount` (the warning uses `closeout_status()["repository"]["wrapped"]`).
+- [x] Automated tests passing. Evidence: the 6 regression tests fail on HEAD code and pass with the fix; full suite in the commit gate.

@@ -1510,6 +1510,10 @@ def check_mutation_authorization(event: HookEvent, repo_root: str, options: Opti
                         if prev_end is not None and (turn_epoch is None or prev_end > turn_epoch):
                             for p in other_trace.get("prev_turn_writes") or []:
                                 other_writes.add(_norm_k(p))
+            # A path attributed to another live session's issue is that session's work, whatever
+            # its trace window says (its earlier turns rotate out of turn_writes).
+            # [bug--stop-hook-uncommitted-false-positives] REQ-3
+            other_writes |= _other_live_session_paths(repo_root, trace_key)
             foreign = [p for p in turn_changes
                        if _norm_k(p) in other_writes and _norm_k(p) not in mine_keys]
             turn_changes = [p for p in turn_changes if p not in foreign]
@@ -1639,6 +1643,31 @@ def _is_along_state(rel: str) -> bool:
         return False
     idx = parts.index(".along")
     return not (len(parts) > idx + 2 and parts[idx + 1] == "scripts")
+
+
+def _other_live_session_paths(repo_root: str, key: Optional[str]) -> set:
+    """Comparison keys (repo-relative, `closeout.path_key`) of the files attributed to live
+    issues of other sessions: bound issues and blackboards this session is not part of.
+    [bug--stop-hook-uncommitted-false-positives] REQ-3
+    """
+    real_root = os.path.realpath(repo_root)
+    top = closeout.git_top(real_root) or real_root
+    own_slug = None
+    if key:
+        binding = session.load_binding(repo_root, key)
+        own_slug = binding.get("slug") if binding else None
+    found = set()
+    try:
+        items = closeout.closeout_status(repo_root, done_attr={})["items"]
+    except (OSError, ValueError):
+        return found
+    for item in items:
+        if item.get("slug") == own_slug or any(s.get("key") == key for s in item.get("sessions") or []):
+            continue
+        for top_rel in item.get("files") or {}:
+            rel = repo.safe_relpath(os.path.join(top, *top_rel.split("/")), real_root)
+            found.add(closeout.path_key(rel))
+    return found
 
 
 def _is_plan_governed(rel: str, repo_root: str) -> bool:
@@ -1998,20 +2027,18 @@ def check_uncommitted_wrap_before_stop(event: HookEvent, repo_root: str, **kwarg
     from .. import closeout
     sid = event_session_key(event) if event else session.current_session_key()
     tokens = session.completion_tokens(repo_root, sid) if sid else []
-    done_attr = closeout.done_issues_attribution(repo_root)
-    changes = closeout.git_changes(repo_root)
-    if not changes:
+    if not closeout.git_changes(repo_root):
         return None
-    changed_keys = {closeout.path_key(p): p for p in changes}
+    done_attr = closeout.done_issues_attribution(repo_root)
+    # The same leftovers `along session list` reports as "wrapped": paths attributed to a live
+    # issue are that issue's work, and a path committed since the issue closed is later work.
+    # [bug--stop-hook-uncommitted-false-positives] REQ-1, REQ-4
+    wrapped = closeout.closeout_status(repo_root, done_attr=done_attr)["repository"]["wrapped"]
 
     # Only this session's issues are listed in full; other sessions' leftovers collapse to
     # one line. [bug--stop-hook-shadow-list-scope]
     bound = session.load_binding(repo_root, sid).get("slug") if sid and session.load_binding(repo_root, sid) else None
     own_slugs = set(tokens) | ({str(bound)} if bound else set())
-
-    def dirty(dinfo: Dict[str, Any]) -> bool:
-        dfiles = list(dinfo["files"].keys()) + dinfo["entity_files"]
-        return any(closeout.path_key(p) in changed_keys for p in dfiles)
 
     def touched_by_this_session(dinfo: Dict[str, Any]) -> bool:
         return bool(sid) and any(sid in (meta or {}).get("sessions", []) for meta in dinfo["files"].values()
@@ -2022,8 +2049,8 @@ def check_uncommitted_wrap_before_stop(event: HookEvent, repo_root: str, **kwarg
     for tok in tokens:
         if not any(info["slug"] == tok for info in done_attr.values()):
             mine.append(tok)
-    for dinfo in done_attr.values():
-        if not dirty(dinfo):
+    for dkey, dinfo in done_attr.items():
+        if dkey not in wrapped:
             continue
         # Without a session id nothing tells sessions apart: every issue is listed.
         if not sid or dinfo["slug"] in own_slugs or touched_by_this_session(dinfo):

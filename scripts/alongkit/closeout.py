@@ -188,12 +188,27 @@ def _parse_attributed_files_table(content: str) -> Dict[str, Dict[str, Any]]:
     return files
 
 
+#: Context-relative projections besides PROJECTION_FILES: compiled boards nobody owns, so they
+#: never make a closed issue look unfinished. [bug--stop-hook-uncommitted-false-positives] REQ-2
+_STATE_PROJECTIONS_EXTRA: Tuple[str, ...] = (".along/DECISIONS.md", ".along/CONSTRAINTS.md")
+
+
+def _is_projection_path(top_rel: str, ctx_prefix: str) -> bool:
+    """`top_rel` (top-relative) is a projection of the context at `ctx_prefix`."""
+    key = path_key(top_rel)
+    for name in PROJECTION_FILES + _STATE_PROJECTIONS_EXTRA:
+        if key == path_key(_to_top(name, ctx_prefix)):
+            return True
+    return False
+
+
 def done_issues_attribution(repo_root: str) -> Dict[str, Dict[str, Any]]:
     """{done_issue_key: {"slug": slug, "session_log": log_path, "files": {path: info}, "entity_files": [paths]}}
 
     Reads the `files:` front matter (or the legacy `### Attributed Files` table) of the
-    session logs of the issues in .along/ISSUES/done/.
-    [bug--wrapped-work-left-uncommitted] REQ-2.
+    session logs of the issues in .along/ISSUES/done/. Projections (`ISSUES.md`, `HISTORY.md`,
+    `DECISIONS.md`, `CONSTRAINTS.md`, compiled indexes) are left out: dozens of logs name them.
+    [bug--wrapped-work-left-uncommitted] REQ-2, [bug--stop-hook-uncommitted-false-positives] REQ-2.
     """
     real_root = os.path.realpath(os.path.abspath(repo_root))
     top = git_top(real_root) or real_root
@@ -204,6 +219,8 @@ def done_issues_attribution(repo_root: str) -> Dict[str, Dict[str, Any]]:
         done_dir = os.path.join(sdir, "ISSUES", "done")
         if not os.path.isdir(done_dir):
             continue
+        ctx_prefix = repo.canonical_relpath(ctx, top)
+        ctx_prefix = "" if ctx_prefix in ("", ".") else ctx_prefix
 
         sessions_dir = os.path.join(sdir, "SESSIONS")
         logs_by_slug: Dict[str, List[str]] = {}
@@ -258,6 +275,7 @@ def done_issues_attribution(repo_root: str) -> Dict[str, Dict[str, Any]]:
                              for p in issue_folder_files(os.path.join(sdir, "ISSUES"), entry.name)]
             for lpath in log_files:
                 entity_files.append(repo.canonical_relpath(lpath, top))
+            files = {p: info for p, info in files.items() if not _is_projection_path(p, ctx_prefix)}
 
             res[key] = {
                 "key": key,
@@ -271,7 +289,69 @@ def done_issues_attribution(repo_root: str) -> Dict[str, Dict[str, Any]]:
     return res
 
 
-def closeout_status(repo_root: str) -> Dict[str, Any]:
+def closing_commit(top: str, slug: str, done_file: Optional[str]) -> Optional[str]:
+    """Newest commit that closed the issue: one bound to it (`(refs #<slug>)`, the binding
+    `along commit` writes) or the one that added its `ISSUES/done/` file. None when neither
+    exists. [bug--stop-hook-uncommitted-false-positives] REQ-1
+    """
+    found: List[str] = []
+    out = _git_text(top, "log", "-1", "--format=%H", "-F", f"--grep=(refs #{slug})", "HEAD")
+    if out and out.strip():
+        found.append(out.strip())
+    if done_file:
+        out = _git_text(top, "log", "-1", "--format=%H", "--diff-filter=A", "HEAD", "--", done_file)
+        if out and out.strip() and out.strip() not in found:
+            found.append(out.strip())
+    if len(found) == 2 and _is_ancestor(top, found[1], found[0]):
+        return found[0]
+    return found[-1] if found else None
+
+
+def _is_ancestor(top: str, older: str, newer: str) -> bool:
+    """`older` is `newer` or one of its ancestors."""
+    return proc.run_capture(["git", "merge-base", "--is-ancestor", older, newer], cwd=top, check=False).ok
+
+
+def done_leftovers(repo_root: str, done_attr: Dict[str, Dict[str, Any]],
+                   candidates: Sequence[str]) -> Dict[str, List[str]]:
+    """{done issue key: changed paths that are still that issue's unfinished work}.
+
+    A candidate path (top-relative, changed now) belongs to a done issue when the issue's
+    attribution names it, unless the path was committed at or after the issue's closing
+    commit: then the current change is someone's later work, not a leftover. An issue
+    without a closing commit keeps every match (a real leftover must not hide).
+    [bug--wrapped-work-left-uncommitted] REQ-2, [bug--stop-hook-uncommitted-false-positives] REQ-1
+    """
+    real_root = os.path.realpath(os.path.abspath(repo_root))
+    top = git_top(real_root) or real_root
+    by_key = {path_key(p): p for p in candidates}
+    last_commit: Dict[str, Optional[str]] = {}
+    res: Dict[str, List[str]] = {}
+    for dkey, dinfo in done_attr.items():
+        dpaths = {path_key(p) for p in list(dinfo["files"].keys()) + dinfo["entity_files"]}
+        matched = sorted(by_key[k] for k in dpaths if k in by_key)
+        if not matched:
+            continue
+        done_file = next((p for p in dinfo.get("entity_files") or []
+                          if "/ISSUES/done/" in f"/{repo.normalize_posix(p)}"), None)
+        closing = closing_commit(top, str(dinfo["slug"]), done_file)
+        if closing:
+            kept = []
+            for path in matched:
+                if path not in last_commit:
+                    out = _git_text(top, "log", "-1", "--format=%H", "HEAD", "--", path)
+                    last_commit[path] = out.strip() if out and out.strip() else None
+                last = last_commit[path]
+                if not (last and _is_ancestor(top, closing, last)):
+                    kept.append(path)
+            matched = kept
+        if matched:
+            res[dkey] = matched
+    return res
+
+
+def closeout_status(repo_root: str,
+                    done_attr: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Readiness of every in-progress issue, every bound issue and every blackboard.
 
     Returns {"repository": {...}, "items": [...]}. An item: key, slug, context, status,
@@ -311,16 +391,13 @@ def closeout_status(repo_root: str) -> Dict[str, Any]:
     attributed = set(owners)
     unattributed_candidates = [p for p in changes if path_key(p) not in attributed]
 
-    done_attr = done_issues_attribution(real_root)
+    if done_attr is None:
+        done_attr = done_issues_attribution(real_root)
     wrapped_owners: Dict[str, str] = {}
-    wrapped_groups: Dict[str, List[str]] = {}
-    for dkey, dinfo in done_attr.items():
-        all_dpaths = {path_key(p) for p in list(dinfo["files"].keys()) + dinfo["entity_files"]}
-        matched = [p for p in unattributed_candidates if path_key(p) in all_dpaths]
-        if matched:
-            wrapped_groups[dkey] = sorted(matched)
-            for m in matched:
-                wrapped_owners[path_key(m)] = dkey
+    wrapped_groups = done_leftovers(real_root, done_attr, unattributed_candidates)
+    for dkey, matched in wrapped_groups.items():
+        for m in matched:
+            wrapped_owners[path_key(m)] = dkey
 
     really_unattributed = sorted(p for p in unattributed_candidates if path_key(p) not in wrapped_owners)
 
