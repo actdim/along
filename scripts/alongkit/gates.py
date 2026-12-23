@@ -157,6 +157,7 @@ def run_test_gate(repo_root: str, label: str = "Quality Gate",
 
     # [feat--parallel-session-closeout] REQ-8: one run per completion; a green run on the
     # same tree (Along state and KB projections aside) is reused.
+    started = testruns.now_iso()
     tree = testruns.tree_hash(repo_root)
     reused = testruns.green_run_for(repo_root, tree, mode=mode, scope=scope)
     if reused:
@@ -218,7 +219,7 @@ def run_test_gate(repo_root: str, label: str = "Quality Gate",
                 continue
             break
         passed = res.ok and executed != 0
-        testruns.record_run(repo_root, passed, tree, label, mode=mode, scope=scope)
+        testruns.record_run(repo_root, passed, tree, label, mode=mode, scope=scope, started=started)
         session.trace_test_run(repo_root, passed, label)
         if passed:
             print(f"-> [{label}] All tests passed successfully.")

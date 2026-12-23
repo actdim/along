@@ -1,10 +1,9 @@
 # Active Issues
 
 ## Active
-<!-- No active issues -->
+- [ ] `(debt)` [gates-drop-command-parsing](ISSUES/debt--gates-drop-command-parsing.md) - plan approved
 
 ## Backlog
-- [ ] `(debt)` [gates-drop-command-parsing](ISSUES/debt--gates-drop-command-parsing.md) - plan approved
 - [ ] `(bug)` [entity-deletion-gate-quoted-text](ISSUES/bug--entity-deletion-gate-quoted-text.md)
 - [ ] `(feat)` [gate-denial-lifecycle](ISSUES/feat--gate-denial-lifecycle.md) - plan approved
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -34,7 +33,8 @@
 - [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md) - plan: needs approval
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
-<!-- 39 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
+<!-- 38 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(bug)` [wrap-ignores-plan-approval](ISSUES/done/bug--wrap-ignores-plan-approval.md)

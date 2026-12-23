@@ -1607,6 +1607,15 @@ DENIAL_SETTLE_HINT = (
 )
 
 
+#: `via` of a denial whose gate was removed from the catalogue. [debt--gates-drop-command-parsing]
+DENIAL_VIA_GATE_REMOVED = "gate-removed"
+
+
+def _gate_removed(gate: Any) -> bool:
+    from .hooks.declarative import is_removed_gate
+    return is_removed_gate(gate)
+
+
 def denial_status(ctx: str, slug: str) -> List[Dict[str, Any]]:
     """Every gate denial of `slug`, oldest first: id, gate, tool, target, reason, ts, session,
     state (open | resolved | acked), via (retry | approve), note, and for an ack `verified`
@@ -1644,6 +1653,9 @@ def denial_status(ctx: str, slug: str) -> List[Dict[str, Any]]:
         item = denials[did]
         if item["state"] != DENIAL_RESOLVED and item["procedural"] and any(a > item["idx"] for a in approvals):
             item.update(state=DENIAL_RESOLVED, via="approve")
+        if item["state"] != DENIAL_RESOLVED and _gate_removed(item.get("gate")):
+            # The gate no longer exists: an upgrade must not leave the session held by it.
+            item.update(state=DENIAL_RESOLVED, via=DENIAL_VIA_GATE_REMOVED)
         if item["state"] == DENIAL_ACKED:
             # The user's reply must follow the denial, not the ack: a decision the user gave
             # before the agent ran `ack` counts too [bug--gates-ack-approve-confusion].

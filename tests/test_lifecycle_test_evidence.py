@@ -37,6 +37,13 @@ from alongkit.hooks import predicates
 CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in session.SESSION_ENV_VARS}
 
 
+def _after_last_edit(root: str) -> str:
+    """A run start just after the last recorded edit: the clock can give both one reading."""
+    from datetime import timedelta
+    edit_at = testruns.parse_time(predicates.load_activity_trace(root).get("last_edit_time"))
+    return (edit_at + timedelta(milliseconds=1)).isoformat() if edit_at else testruns.now_iso()
+
+
 class TestExecutedTests(unittest.TestCase):
     """REQ-1: the runner summary decides; silence is unknown, not zero."""
 
@@ -264,11 +271,9 @@ class TestDocEditsAndTestBeforeStop(unittest.TestCase):
             HookEvent(event_type=HookEventType.STOP, workspace_root=self.tmp), repo_root=self.tmp,
             options={"enforce_unbound": True, **options})
 
-    def _run_test(self, cmd: str = "python .along/scripts/test.py") -> None:
-        predicates.record_tool_activity(HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE, tool_name="run_command",
-            tool_args={"CommandLine": cmd},
-            workspace_root=self.tmp), repo_root=self.tmp)
+    def _run_test(self, mode: str = "full") -> None:
+        # A run is known from its record, never from a command line [debt--gates-drop-command-parsing].
+        testruns.record_run(self.tmp, True, None, "test.py", mode=mode, started=_after_last_edit(self.tmp))
 
     def test_classification(self):
         for rel in ("README.md", "docs/topic--x.md", "pkg/docs/diagram.svg", "CHANGELOG.md"):
@@ -287,16 +292,16 @@ class TestDocEditsAndTestBeforeStop(unittest.TestCase):
     def test_doc_only_edit_satisfied_by_doc_scoped_test(self):
         self._edit("docs/topic--x.md")
         self.assertIn("test-before-stop", self._stop(count_docs=True, doc_tests=["test_doc.py"]))
-        self._run_test("python .along/scripts/test.py --doc")
+        self._run_test("doc")
         self.assertIsNone(self._stop(count_docs=True, doc_tests=["test_doc.py"]))
 
     def test_doc_scoped_test_does_not_satisfy_source_edit(self):
         self._edit("src/app.py")
-        self._run_test("python .along/scripts/test.py --doc")
+        self._run_test("doc")
         err = self._stop(count_docs=True, doc_tests=["test_doc.py"])
         self.assertIsNotNone(err)
-        self.assertIn("Source files were modified", err or "")
-        self._run_test("python .along/scripts/test.py")
+        self.assertIn("No test run is recorded after the last edit", err or "")
+        self._run_test()
         self.assertIsNone(self._stop(count_docs=True, doc_tests=["test_doc.py"]))
 
 
@@ -386,7 +391,7 @@ class TestTreeHashReuse(unittest.TestCase):
 
         self._edit("src/app.py", "v2\n")
         msg = self._stop()
-        self.assertIn("Source files were modified in this session (src/app.py)", msg)
+        self.assertIn("No test run is recorded after the last edit (src/app.py)", msg)
 
         # Edit 5 more files so total is 6 (>5)
         for i in range(1, 6):
@@ -399,12 +404,8 @@ class TestTreeHashReuse(unittest.TestCase):
         trace = predicates.load_activity_trace(self.tmp, None)
         self.assertIn("src/app.py", trace.get("edited_files", []))
 
-        predicates.record_tool_activity(HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "python .along/scripts/test.py"},
-            workspace_root=self.tmp
-        ), repo_root=self.tmp)
+        testruns.record_run(self.tmp, True, None, "test.py", mode="full", started=_after_last_edit(self.tmp))
+        self.assertIsNone(self._stop())
 
         trace = predicates.load_activity_trace(self.tmp, None)
         self.assertEqual(trace.get("edited_files"), [])
@@ -426,17 +427,13 @@ class TestTreeHashReuse(unittest.TestCase):
         testruns.record_run(self.tmp, True, tree, "test")
 
         self._edit("src/app.py", "v2\n")
-        predicates.record_tool_activity(HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "along test --scope api"},
-            workspace_root=self.tmp
-        ), repo_root=self.tmp)
+        testruns.record_run(self.tmp, True, None, "along test", mode="scoped", scope="api",
+                            started=_after_last_edit(self.tmp))
 
         msg = self._stop()
         self.assertIsNotNone(msg)
         self.assertIn("test-before-stop", msg)
-        self.assertIn("last run was scoped (api)", msg.lower())
+        self.assertIn("last run after it was scoped (api)", msg.lower())
         self.assertIn("approved policy needs full", msg.lower())
 
     def test_tree_hash_reuse_respects_run_coverage(self):

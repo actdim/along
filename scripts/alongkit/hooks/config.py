@@ -213,7 +213,10 @@ def load_config(repo_root: Optional[str] = None) -> HooksConfig:
                     if not env_mode:
                         config.mode = hooks_data["mode"]
                 if "gates" in hooks_data and isinstance(hooks_data["gates"], dict):
+                    from .declarative import is_removed_gate
                     for gname, gmode in hooks_data["gates"].items():
+                        if is_removed_gate(gname):
+                            continue
                         if gmode in (HookMode.ENFORCE, HookMode.SHADOW):
                             config.gates[gname] = gmode
                 if "record_transcript" in hooks_data:

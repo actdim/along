@@ -829,7 +829,7 @@ Parameters:
 - `--inference [<name>]`: Selects a host inference endpoint from `~/.along/config.yaml` for routed runtimes (`claude`, `codex`, `opencode`, `pi`, `dsh`). When omitted, routed runtimes use `inference.default` and exit `2` if unset (no login fallback). Refuses unrouted runtimes (`agy` / `antigravity`, `generic`) or endpoints missing the required wire API with exit `2`. Legacy `--base-url` was removed and exits `2`. See [Host Local Inference Endpoints](./topic--local-inference.md).
 
 #### 2. Lifecycle Command Proxy
-Intercepts shell commands, evaluating the `PreToolUse` shell gates (`cli_safety` warnings, `destructive_command`, commit gates) before executing:
+Runs a command through the `PreToolUse` / `PostToolUse` pipeline. The gates judge results (paths written, files the command changed), never the command text ([ADR-2026-12-23--gates-never-read-command-text](./decisions/ADR-2026-12-23--gates-never-read-command-text.md)):
 
 ```bash
 along run pytest -q

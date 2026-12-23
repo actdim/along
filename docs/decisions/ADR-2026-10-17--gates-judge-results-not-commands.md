@@ -4,14 +4,15 @@ slug: gates-judge-results-not-commands
 type: decision
 title: "Gates judge results, not commands"
 date: 2026-10-17
-status: accepted
+status: superseded
+superseded_by: gates-never-read-command-text
 tags: [adr, architecture, decision, gates, hooks]
 ---
 
 # ADR-2026-10-17--gates-judge-results-not-commands - Gates judge results, not commands
 
 - Date: 2026-10-17
-- Status: accepted
+- Status: superseded by ADR-2026-12-23--gates-never-read-command-text
 - Context: In three repositories 86% of gate events were `require_plan_approval` and 77% of all events were inquiry blocks on read-only shell commands. A 1700-line tool-nature classifier asked users to classify `git`, `python` and `findstr`, still missed scripts that delete files, and agents looped on identical blocks (up to 94 in one conversation). Whether a command writes is not decidable from its text; isolation is the container's job (docker-isolation-now-gvisor-later). Complements and refines point 2 of gate-friction-fixes (read-only command lists, circuit_breaker as an invariant gate). [debt--gate-simplification]
 - Decision:
   1. Gates decide only from exact facts: the target path of a file-writing tool, a short list of explicit destructive forms, and `git status`.

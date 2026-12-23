@@ -131,8 +131,78 @@ def load_runs(repo_root: str) -> List[Dict[str, Any]]:
     return [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
 
 
+#: Runs that are recorded but never stand for a run of the tree: `--doc` runs and runs of a
+#: target, `-k` or `--unit` [debt--gates-drop-command-parsing].
+MODE_DOC: str = "doc"
+MODE_TARGETED: str = "targeted"
+
+
+def now_iso() -> str:
+    """UTC time with microseconds, the format of `started` and of the activity trace."""
+    return datetime.now(timezone.utc).isoformat()
+
+
+def parse_time(value: Any) -> Optional[datetime]:
+    """An ISO timestamp as an aware UTC datetime; None when absent or unreadable."""
+    if not isinstance(value, str) or not value:
+        return None
+    text = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def run_started(run: Dict[str, Any]) -> Optional[datetime]:
+    """When a recorded run started (older records carry only `ts`, taken at its end)."""
+    return parse_time(run.get("started")) or parse_time(run.get("ts"))
+
+
+def context_roots(*starts: str) -> List[str]:
+    """Each start and the contexts above it: a delegated member run records in its own root."""
+    roots: List[str] = []
+    for start in starts:
+        if not start:
+            continue
+        roots.append(start)
+        found = repo.find_context(os.path.dirname(os.path.abspath(start)))
+        hops = 0
+        while found and hops < 8:
+            roots.append(found[0])
+            found = repo.find_context(os.path.dirname(found[0]))
+            hops += 1
+    return roots
+
+
+def runs_since(roots: List[str], since: Optional[datetime]) -> List[Dict[str, Any]]:
+    """Runs recorded in any of `roots` that started after `since`, oldest first.
+
+    Strictly after: the clock may give a run and an edit the same reading (about 15 ms on
+    Windows), and a run that may have started before the edit does not count.
+    """
+    seen: List[str] = []
+    found: List[Dict[str, Any]] = []
+    for root in roots:
+        norm = os.path.normcase(os.path.abspath(root))
+        if norm in seen:
+            continue
+        seen.append(norm)
+        for run in load_runs(root):
+            started = run_started(run)
+            if started is not None and (since is None or started > since):
+                found.append(run)
+    found.sort(key=lambda r: run_started(r) or datetime.min.replace(tzinfo=timezone.utc))
+    return found
+
+
 def covers_run(run_mode: str, run_scope: str, req_mode: str, req_scope: str) -> bool:
-    """True when a test run with run_mode/run_scope satisfies a request for req_mode/req_scope."""
+    """True when a test run with run_mode/run_scope satisfies a request for req_mode/req_scope.
+
+    A `doc` or `targeted` run never does: it is not a run of the tree.
+    """
+    if run_mode in (MODE_DOC, MODE_TARGETED):
+        return False
     if run_mode == "full":
         return True
     if req_mode == "full":
@@ -145,8 +215,12 @@ def covers_run(run_mode: str, run_scope: str, req_mode: str, req_scope: str) -> 
 
 
 def record_run(repo_root: str, ok: bool, tree: Optional[str], source: str,
-               mode: str = "full", scope: str = "") -> None:
-    """Remember a test run and the tree it ran on (machine-local diagnostics)."""
+               mode: str = "full", scope: str = "", started: Optional[str] = None) -> None:
+    """Remember a test run and the tree it ran on (machine-local diagnostics).
+
+    `started` is taken before the run, where the tree is hashed: the Stop gate compares it
+    with the last edit.
+    """
     runs = load_runs(repo_root)
     runs.append({
         "tree_hash": tree,
@@ -154,6 +228,7 @@ def record_run(repo_root: str, ok: bool, tree: Optional[str], source: str,
         "source": source,
         "mode": mode,
         "scope": scope,
+        "started": started or now_iso(),
         "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     })
     try:

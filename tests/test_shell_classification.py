@@ -30,7 +30,6 @@ bootstrap.ensure_deps()
 from alongkit import session
 from alongkit.hooks import GateDecision, evaluate_event
 from alongkit.hooks.adapters.claude import ClaudeCodeAdapter
-from alongkit.hooks.shellparse import SUBSTITUTION, git_subcommand, split_segments, words
 
 #: Commands the former classifier held or asked about; none may raise a plan-gate event now.
 SHELL_COMMANDS = (
@@ -56,34 +55,6 @@ SHELL_COMMANDS = (
 def _git_run(root, *args):
     subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
                    cwd=root, check=True, capture_output=True)
-
-
-class TestSplitSegments(unittest.TestCase):
-    def test_operators_inside_quotes_do_not_split(self):
-        self.assertEqual(split_segments("echo \"a && b; c | d\""), ["echo \"a && b; c | d\""])
-        self.assertEqual(split_segments("ls && pwd; git status"), ["ls", "pwd", "git status"])
-
-    def test_single_ampersand_splits_but_redirect_ampersand_does_not(self):
-        self.assertEqual(split_segments("ls & rm -rf src"), ["ls", "rm -rf src"])
-        self.assertEqual(split_segments("pytest 2>&1"), ["pytest 2>&1"])
-        self.assertEqual(split_segments("echo hi &> out.txt"), ["echo hi &> out.txt"])
-
-    def test_substitution_becomes_a_placeholder_word(self):
-        self.assertEqual(split_segments("rm -rf $(pwd)/x"), [f"rm -rf {SUBSTITUTION}/x"])
-        self.assertEqual(split_segments("echo `date`; ls"), [f"echo {SUBSTITUTION}", "ls"])
-        self.assertIsNone(split_segments("echo 'unbalanced"))
-        self.assertIsNone(split_segments("echo $(unterminated"))
-
-    def test_words_keep_windows_paths(self):
-        self.assertEqual(words("rd /s /q C:\\tmp\\x"), ["rd", "/s", "/q", "C:\\tmp\\x"])
-
-    def test_git_subcommand_resolves_dash_c_and_globals(self):
-        cwd, sub = git_subcommand(["git", "-C", "sub", "-c", "user.name=x", "commit", "-m", "hi"], "/repo")
-        self.assertEqual(cwd, os.path.normpath(os.path.join("/repo", "sub")))
-        self.assertEqual(sub, ["commit", "-m", "hi"])
-        cwd2, sub2 = git_subcommand(["git", "-Csub", "--no-pager", "commit"], "/repo")
-        self.assertEqual(cwd2, os.path.normpath(os.path.join("/repo", "sub")))
-        self.assertEqual(sub2, ["commit"])
 
 
 class _GitFixture(unittest.TestCase):

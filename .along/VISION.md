@@ -20,7 +20,7 @@ ActDim Along is a provider-agnostic, zero-friction agent memory, documentation, 
    - **Evergreen Knowledge Base (`docs/`)**: Curated Andrej Karpathy-style LLM-Wiki with AST code symbol grounding, in-place source provenance, and SHA-256 drift detection.
    - **Living Project Memory (`.along/`)**: Structured, git-native transactional memory across sessions and tools, tracking DAG issues, decentralized ADRs, milestones, risks, and session blackboards.
 2. **Zero-Vector Unified In-Repo Retrieval (`along-kb-search`)**: Fast local TF-IDF search engine indexing documentation, ADR constraints, active issues, and session logs into bounded snippets (<= 150 words) without external vector databases or cloud daemons.
-3. **Mechanical Runtime Gates**: Interception layer enforcing declarative runtime gates in `default_gates.yaml` (37 protocol invariants enforced across runtime hooks, git hooks, and CI) with bi-directional traceability.
+3. **Mechanical Runtime Gates**: Interception layer enforcing declarative runtime gates in `default_gates.yaml` (34 protocol invariants enforced across runtime hooks, git hooks, and CI) with bi-directional traceability.
 4. **Ephemeral Workspace Isolation**: Git worktree sandboxing with automated dependency junctions (`node_modules`, `.venv`) to prevent dirty working tree contamination during agent execution.
 5. **Zero-Conflict Git Concurrency**: Custom merge drivers (`along git setup`), union merges, and atomic metadata files preventing Git merge conflicts across parallel branches and multi-agent sessions.
 6. **22-Skill Automation Suite (`skills/`)**:

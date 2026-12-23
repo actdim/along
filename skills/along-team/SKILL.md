@@ -282,7 +282,7 @@ Agents executing in any role (Supervisor, Scout, Implementer, Reviewer) must **n
 ### Why This Is Prohibited
 1. **Uninstalled Internal Engine Packages**: Internal engine packages (`alongkit`, `scripts`) are not installed into the global Python environment. Running inline `python -c` fails with `ModuleNotFoundError` or pulls incorrect dependencies.
 2. **Confusing Error Cascades**: Ad-hoc shell probing produces confusing error traces and misleading tracebacks that derail agent reasoning, leading to spurious fix attempts and token waste.
-3. **Breaks Hermetic Guarantees**: Exploratory inline execution bypasses dependency isolation (PEP 723 / `uv`) and violates the `cli_safety` protocol.
+3. **Breaks Hermetic Guarantees**: Exploratory inline execution bypasses dependency isolation (PEP 723 / `uv`) and violates the file-content-via-tools rule of the protocol.
 
 ### Prescribed Inspection Workflows
 Instead of inline shell probing, agents must strictly employ:

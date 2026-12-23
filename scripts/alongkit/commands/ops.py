@@ -215,8 +215,8 @@ def handle_run_command(repo_root: Optional[str], args: List[str]):
         print("")
         print("Lifecycle Command Proxy:")
         print("  Execute a shell command behind the Along runtime lifecycle hook and gate pipeline.")
-        print("  Commands violating active protocol gates (typography, CLI safety, commit guard)")
-        print("  are blocked with exit code 2 and an error message on stderr.")
+        print("  The gates judge results (working directory containment, approval state), never")
+        print("  the command text; a held command exits 2 with the reason on stderr.")
         return 0
 
     target_subcmd = args[0].lower()

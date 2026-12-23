@@ -41,7 +41,7 @@ class TestHookAuditGuard(unittest.TestCase):
         deny_result = GateResult(
             decision=GateDecision.DENY,
             reason="blocked by guard test",
-            gate_name="cli_safety",
+            gate_name="projection_protection",
         )
         return event, deny_result
 

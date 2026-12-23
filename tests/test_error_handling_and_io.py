@@ -100,7 +100,7 @@ class TestCliErrorHandlingAndIo(unittest.TestCase):
         """alongkit.hooks.gates must share identical constant definitions with predicates."""
         self.assertEqual(gates.TypographyGate.GOVERNED_SUFFIXES, predicates.GOVERNED_TYPOGRAPHY_SUFFIXES)
         self.assertEqual(gates.ProjectionProtectionGate.PROTECTED_PROJECTIONS, predicates.PROTECTED_PROJECTIONS)
-        self.assertEqual(gates.CliSafetyGate.DANGEROUS_PATTERNS, predicates.DANGEROUS_CLI_PATTERNS)
+
 
     def test_04_version_threshold_constants_defined(self):
         """Milestone version comparison constants must be defined and correct."""

@@ -42,7 +42,7 @@ PRE_SLIMMING_GATE_TAGS = (
     "require-plan-approval", "commit-issue-binding", "issue-lifecycle", "entity-reference-integrity",
     "entity-deletion-protection", "doc-manual-lock", "rule-pack-protection", "doc-routing-compliance",
     "test_before_stop", "wrap_before_stop", "projection_sync_before_stop", "workspace-containment",
-    "cli_safety", "team-step-active", "team-reviews-before-stop",
+    "head-switch-drift", "team-step-active", "team-reviews-before-stop",
 )
 
 #: Named rules of the pre-slimming block; each keeps its full wording in the reference.

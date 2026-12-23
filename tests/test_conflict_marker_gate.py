@@ -27,7 +27,9 @@ bootstrap.ensure_deps()
 from alongkit import proc
 from alongkit.hooks import GateDecision, HookEvent, HookEventType
 from alongkit.hooks.declarative import get_all_declarative_gates
-from alongkit.hooks.predicates import check_staged_conflict_markers, find_added_conflict_markers
+from alongkit import gitgates
+from alongkit.hooks import HookEngine
+from alongkit.hooks.predicates import find_added_conflict_markers
 
 MARKED = "a\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n"
 
@@ -63,6 +65,9 @@ class TestFindAddedMarkers(unittest.TestCase):
 
 
 class TestStagedConflictMarkerGate(unittest.TestCase):
+    """Markers are judged on the staged diff (pre-commit hook, `along commit`, CI), never on a
+    shell command. [debt--gates-drop-command-parsing]"""
+
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="along-conflict-gate-")
         _git(self.root, "init", "-q")
@@ -79,102 +84,34 @@ class TestStagedConflictMarkerGate(unittest.TestCase):
         with open(self.path, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
 
+    def _staged_violations(self):
+        diff = _git(self.root, "diff", "--cached", "-U0", "--no-color", "--no-ext-diff").stdout
+        return [v for v in gitgates.check_diff(diff, self.root, "git") if v.gate == "commit_no_conflict_markers"]
+
     def test_staged_markers_are_blocked(self):
         self._write(MARKED)
         _git(self.root, "add", "f.txt")
-        reason = check_staged_conflict_markers(_commit_event("git commit -m \"merge\""), self.root)
-        self.assertIsNotNone(reason)
-        self.assertIn("commit-no-conflict-markers", reason)
-        self.assertIn("f.txt", reason)
+        found = self._staged_violations()
+        self.assertTrue(found)
+        self.assertTrue(all(v.location == "f.txt" for v in found))
 
-    def test_message_with_rule_and_clean_content_is_allowed(self):
+    def test_clean_staged_content_passes(self):
         self._write("a\nb\n")
         _git(self.root, "add", "f.txt")
-        cmd = "git commit -m \"Title\n=======\nbody\""
-        self.assertIsNone(check_staged_conflict_markers(_commit_event(cmd), self.root))
+        self.assertEqual(self._staged_violations(), [])
 
-    def test_commit_all_inspects_unstaged_tracked_changes(self):
+    def test_unstaged_markers_are_not_in_the_staged_diff(self):
         self._write(MARKED)
-        self.assertIsNone(check_staged_conflict_markers(_commit_event("git commit -m x"), self.root))
-        self.assertIsNotNone(check_staged_conflict_markers(_commit_event("git commit -am x"), self.root))
+        self.assertEqual(self._staged_violations(), [])
 
-    def test_non_commit_commands_are_ignored(self):
+    def test_raw_commit_command_is_not_judged_at_runtime(self):
         self._write(MARKED)
         _git(self.root, "add", "f.txt")
-        self.assertIsNone(check_staged_conflict_markers(_commit_event("git status"), self.root))
-        self.assertIsNone(check_staged_conflict_markers(_commit_event('rg -n "git commit" docs/'), self.root))
-
-    def test_enumerates_all_commit_invocation_shapes_with_staged_markers(self):
-        self._write(MARKED)
-        _git(self.root, "add", "f.txt")
-        gates = {g.name: g for g in get_all_declarative_gates(repo_root=self.root)}
-        conflict_gate = gates["commit_no_conflict_markers"]
-
-        shapes = (
-            ("plain", 'git commit -m "merge"'),
-            ("and_chain", 'cd /tmp && git commit -m "merge"'),
-            ("semicolon_chain", 'cd /tmp; git commit -m "merge"'),
-            ("pipe", "echo merge | git commit -F -"),
-            ("dash_c_dummy", 'git -C /tmp commit -m "merge"'),
-            ("dash_c_repo", f'git -C "{self.root}" commit -m "merge"'),
-            ("cd_repo_chain", f'cd "{self.root}" && git commit -m "merge"'),
-        )
-        for label, cmd in shapes:
-            event = _commit_event(cmd)
-            with self.subTest(check="predicate", shape=label, cmd=cmd):
-                reason = check_staged_conflict_markers(event, self.root)
-                self.assertIsNotNone(reason, f"{label} was admitted: {cmd}")
-                self.assertIn("commit-no-conflict-markers", reason or "")
-            with self.subTest(check="declarative_gate", shape=label, cmd=cmd):
-                res = conflict_gate.evaluate(event)
-                self.assertEqual(res.decision, GateDecision.DENY, f"{label} was admitted: {cmd}")
-                self.assertIn("commit-no-conflict-markers", res.reason or "")
-
-    def test_chained_and_dash_c_commit_all_inspects_unstaged_changes(self):
-        self._write(MARKED)
-        self.assertIsNone(check_staged_conflict_markers(_commit_event("echo -a && git commit -m x"), self.root))
-        self.assertIsNone(check_staged_conflict_markers(_commit_event('git commit -m "fix -a"'), self.root))
-        for cmd in (
-            "cd /tmp && git commit -am x",
-            "cd /tmp; git commit --all -m x",
-            f'git -C "{self.root}" commit -am x',
-            "echo x | git commit -a -F -",
-        ):
+        engine = HookEngine(repo_root=self.root)
+        for cmd in ('git commit -m "merge"', "git commit -am x", 'git -C sub commit -m x'):
             with self.subTest(cmd=cmd):
-                reason = check_staged_conflict_markers(_commit_event(cmd), self.root)
-                self.assertIsNotNone(reason, f"expected denial for {cmd}")
-                self.assertIn("commit-no-conflict-markers", reason or "")
-
-    def test_dash_c_and_cd_target_separate_repository(self):
-        other = tempfile.mkdtemp(prefix="along-conflict-other-")
-        try:
-            _git(other, "init", "-q")
-            other_file = os.path.join(other, "g.txt")
-            with open(other_file, "w", encoding="utf-8", newline="\n") as f:
-                f.write("clean\n")
-            _git(other, "add", "g.txt")
-            _git(other, "commit", "-q", "-m", "init")
-
-            # Clean self.root, dirty other repo -> caught via -C or cd &&
-            with open(other_file, "w", encoding="utf-8", newline="\n") as f:
-                f.write(MARKED)
-            _git(other, "add", "g.txt")
-            for cmd in (f'git -C "{other}" commit -m "x"', f'cd "{other}" && git commit -m "x"'):
-                with self.subTest(dirty_other=cmd):
-                    reason = check_staged_conflict_markers(_commit_event(cmd), self.root)
-                    self.assertIsNotNone(reason)
-                    self.assertIn("g.txt", reason or "")
-
-            # Dirty self.root, clean other repo -> clean target repo is allowed
-            with open(other_file, "w", encoding="utf-8", newline="\n") as f:
-                f.write("clean\n")
-            _git(other, "add", "g.txt")
-            self._write(MARKED)
-            _git(self.root, "add", "f.txt")
-            self.assertIsNone(check_staged_conflict_markers(_commit_event(f'git -C "{other}" commit -m "x"'), self.root))
-        finally:
-            shutil.rmtree(other, ignore_errors=True)
+                self.assertTrue(engine.evaluate(_commit_event(cmd), repo_root=self.root).is_allowed)
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    unittest.main()

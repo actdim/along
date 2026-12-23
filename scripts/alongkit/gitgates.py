@@ -837,8 +837,18 @@ def removed_line_numbers(diff_text: str) -> List[int]:
     return removed
 
 
+_SESSION_BYPASS_GATES = ("pre-commit", "session_record_append_only", "session_deletion", "all")
+
+
 def _is_session_change_authorized(repo_root: str, base: str, target: str, path: str) -> bool:
     """True when a commit modifying `path` in `base..target` carries an authorized Along-Bypass."""
+    return _is_change_authorized(repo_root, base, target, path, _SESSION_BYPASS_GATES)
+
+
+def _is_change_authorized(repo_root: str, base: str, target: str, path: str,
+                          gates: Sequence[str]) -> bool:
+    """True when a commit touching `path` in `base..target` carries an Along-Bypass for one of
+    `gates`, or names a consolidation / migration (subproject moves)."""
     log_out = _git_out(repo_root, "log", f"{base}..{target}", "--format=%B%x00", "--", path)
     for msg in log_out.split("\0"):
         if not msg.strip():
@@ -850,7 +860,7 @@ def _is_session_change_authorized(repo_root: str, base: str, target: str, path: 
                 parts = [p.strip() for p in payload.split(";")]
                 gate = parts[0] if parts else ""
                 reason = parts[2] if len(parts) > 2 else (parts[1] if len(parts) > 1 else "")
-                if gate in ("pre-commit", "session_record_append_only", "session_deletion", "all"):
+                if gate in gates:
                     return True
                 if any(w in reason.lower() for w in ("consolidate", "subproject", "migration", "retire")):
                     return True
@@ -991,6 +1001,100 @@ def _range_base(repo_root: str, commit_range: Optional[str]) -> Optional[str]:
     return None
 
 
+ENTITY_DELETION_GATE = "entity_deletion_protection"
+_ENTITY_BYPASS_GATES = ("pre-commit", ENTITY_DELETION_GATE, "entity_deletion", "all")
+ENTITY_DELETION_MESSAGE = ("Deleting an issue, ADR or milestone record is forbidden. Use 'along issue supersede' / "
+                           "'along issue rename' (split: supersede into several keys).")
+
+
+def _entity_record(path: str) -> Optional[Tuple[str, str, str]]:
+    """(context prefix, category, file name) for a protected record: an issue ticket
+    (`ISSUES/<key>.md`, `ISSUES/done/<key>.md`), an ADR or a milestone record. Files kept in an
+    issue's folder (`plan.md`) and session logs are not records here."""
+    from .entities import is_canonical_entity_path, is_issue_ticket_path
+    norm = path.replace("\\", "/")
+    if not is_canonical_entity_path(norm):
+        return None
+    parts = norm.split("/")
+    for idx in range(len(parts) - 1, -1, -1):
+        if parts[idx] in (".along", ".agents"):
+            prefix, rest = "/".join(parts[:idx + 1]), parts[idx + 1:]
+            break
+    else:
+        return None
+    if rest[0] == "ISSUES" and is_issue_ticket_path(norm):
+        return prefix, "ISSUES", rest[-1]
+    if rest[0] in ("DECISIONS", "MILESTONES") and len(rest) == 2:
+        return prefix, rest[0], rest[1]
+    return None
+
+
+def _record_body(text: Optional[str]) -> Optional[str]:
+    """The Markdown body below the front matter, normalised for comparison."""
+    if text is None:
+        return None
+    from . import frontmatter
+    block = frontmatter.split(text)
+    body = block.body if block is not None else text
+    return body.replace("\r\n", "\n").strip()
+
+
+def check_entity_deletions(repo_root: str, layer: str, base: Optional[str],
+                           target: Optional[str] = None) -> List[Violation]:
+    """[gate: entity-deletion-protection] no issue, ADR or milestone record leaves the tree.
+
+    Judged from the diff (`--cached` against `base` at pre-commit, `base..target` in CI), not from
+    commands. A deleted ticket passes when its key lives on (`ISSUES/` <-> `ISSUES/done/`: issue
+    done, reopen, supersede), when an added ticket of the same context carries the same body
+    (`along issue rename`), or when no commit up to `base` mentions its slug (`along issue delete`
+    refuses otherwise). In CI an `Along-Bypass:` trailer for this gate authorises.
+    [debt--gates-drop-command-parsing] REQ-5
+    """
+    if not base or ENTITY_DELETION_GATE not in _definitions(layer):
+        return []
+    from .entities import parse_key
+    range_args = ["--cached", base] if target is None else [base, target]
+    names = lambda flt: [p for p in _git_out(repo_root, "diff", "--name-only", "-z", "--no-renames",
+                                             f"--diff-filter={flt}", *range_args).split("\0") if p]
+    deleted = [p for p in names("D") if _entity_record(p)]
+    if not deleted:
+        return []
+    added = [p for p in names("A") if _entity_record(p)]
+    if target is None:
+        present = set(_git_out(repo_root, "ls-files", "-z").split("\0"))
+        read_new = _index_reader(repo_root)
+    else:
+        present = set(_git_out(repo_root, "ls-tree", "-r", "--name-only", "-z", target).split("\0"))
+        read_new = lambda p: (lambda r: r.stdout if r.ok else None)(
+            proc.run_capture(["git", "show", f"{target}:{p}"], cwd=repo_root, check=False))
+    read_old = lambda p: (lambda r: r.stdout if r.ok else None)(
+        proc.run_capture(["git", "show", f"{base}:{p}"], cwd=repo_root, check=False))
+
+    violations: List[Violation] = []
+    for path in deleted:
+        prefix, cat, name = _entity_record(path)  # type: ignore[misc]
+        if cat == "ISSUES":
+            if {f"{prefix}/ISSUES/{name}", f"{prefix}/ISSUES/done/{name}"} & present:
+                continue
+            old_body = _record_body(read_old(path))
+            renamed = any(
+                _entity_record(a)[:2] == (prefix, "ISSUES") and _record_body(read_new(a)) == old_body
+                for a in added) if old_body else False
+            if renamed:
+                continue
+            # `along issue delete`: no commit mentions the slug and nothing tracked names the key.
+            key, slug = name[:-3], parse_key(name[:-3])[1]
+            grep = (["grep", "--cached", "-l", "-F", key] if target is None
+                    else ["grep", "-l", "-F", key, target])
+            if slug and not _git_out(repo_root, "log", base, "-F", f"--grep={slug}", "-n", "1", "--format=%h").strip() \
+                    and not _git_out(repo_root, *grep, "--", ":(glob)**/.along/**").strip():
+                continue
+        if target is not None and _is_change_authorized(repo_root, base, target, path, _ENTITY_BYPASS_GATES):
+            continue
+        violations.append(Violation(ENTITY_DELETION_GATE, path, ENTITY_DELETION_MESSAGE))
+    return violations
+
+
 def check_pre_commit(repo_root: str, *, include_projections: bool = True) -> List[Violation]:
     diff = _git_out(repo_root, "diff", "--cached", "-U0", "--no-color", "--no-ext-diff")
     staged = _git_out(repo_root, "diff", "--cached", "--name-only").splitlines()
@@ -1009,6 +1113,7 @@ def check_pre_commit(repo_root: str, *, include_projections: bool = True) -> Lis
     violations += (
         check_entity_references(repo_root, staged, "git", "index", head)
         + check_session_records(repo_root, staged, "git", head)
+        + check_entity_deletions(repo_root, "git", head)
     )
     from . import gates
     for pv in gates.check_canonical_paths(repo_root):
@@ -1165,6 +1270,7 @@ def check_ci(repo_root: str, commit_range: Optional[str] = None, links: bool = T
                                           _range_base(repo_root, commit_range))
     violations += check_session_records(repo_root, changed, "ci", _range_base(repo_root, commit_range),
                                         target="HEAD")
+    violations += check_entity_deletions(repo_root, "ci", _range_base(repo_root, commit_range), target="HEAD")
     tracked = _git_out(repo_root, "ls-files", "-z").split("\0")
     violations += check_repo_state(repo_root, tracked, "ci", _tree_reader(repo_root))
     violations += check_rule_packs(tracked, "ci", _tree_reader(repo_root))

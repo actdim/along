@@ -241,11 +241,11 @@ class TestHookProcess(_TempRoot):
 
     def test_gates_still_run_inside_a_context(self):
         _along(self.root)
-        done = self._run({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.root,
-                          "tool_input": {"command": "git push --force"}})
-        # destructive_command asks through Claude's native permission prompt.
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn(b"destructive-command", done.stdout)
+        target = os.path.join(self.root, ".along", "ISSUES.md")
+        done = self._run({"hook_event_name": "PreToolUse", "tool_name": "Write", "cwd": self.root,
+                          "tool_input": {"file_path": target, "content": "# hand edit\n"}})
+        # projection_protection holds a hand edit of a compiled projection.
+        self.assertIn(b"Projection Protection Violation", done.stdout + done.stderr)
 
     def test_multi_root_find_hook_root_and_preflight(self):
         base = tempfile.mkdtemp(prefix="along-multi-root-")
@@ -432,34 +432,36 @@ class TestActivityTrace(_TempRoot):
         enforce = {"enforce_unbound": True}
         self.assertIn("test-before-stop", check_test_before_stop(stop, self.root, options=enforce) or "")
 
-    def test_raw_test_runner_emits_early_warning_when_lifecycle_hook_exists(self):
+    def test_raw_test_runner_raises_no_notice_and_notices_keep_their_format(self):
+        # The command line is not read [debt--gates-drop-command-parsing]: no raw-runner notice.
         from alongkit.hooks.adapters.claude import ClaudeCodeAdapter
+        from alongkit.hooks.models import GateDecision, GateResult
         _put(os.path.join(self.root, ".along", "scripts", "test.py"), "print('test')\n")
         engine = HookEngine(config=HooksConfig(mode="enforce"), repo_root=self.root)
         event = _bash_tool_event("pnpm run test", self.root)
         result = engine.evaluate(event, repo_root=self.root)
         self.assertTrue(result.is_allowed)
-        self.assertIsNotNone(result.notice)
-        self.assertIn("test_before_stop", result.notice)
-        self.assertIn("lifecycle test hook", result.notice)
+        self.assertFalse(result.notice and "test_before_stop" in result.notice)
 
+        # An advisory notice reaches each runtime in its own field.
+        result = GateResult(decision=GateDecision.ALLOW, notice="[Along] advisory notice")
         adapter = ClaudeCodeAdapter()
-        adapter.parse(json.dumps({"tool_name": "Bash", "tool_input": {"command": "pnpm run test"}}), event_type=HookEventType.PRE_TOOL_USE)
+        adapter.parse(json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}}), event_type=HookEventType.PRE_TOOL_USE)
         code, out = adapter.format_response(result)
         self.assertEqual(code, 0)
         data = json.loads(out)
-        self.assertIn("test_before_stop", data.get("systemMessage", ""))
+        self.assertIn("advisory notice", data.get("systemMessage", ""))
         self.assertIn("additionalContext", data.get("hookSpecificOutput", {}))
 
         from alongkit.hooks.adapters.antigravity import AntigravityAdapter
         agy = AntigravityAdapter()
-        agy.parse(json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "pnpm run test"}}}),
+        agy.parse(json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "ls"}}}),
                   event_type=HookEventType.PRE_TOOL_USE)
         agy_code, agy_out = agy.format_response(result)
         self.assertEqual(agy_code, 0)
         agy_data = json.loads(agy_out)
         self.assertEqual(agy_data["decision"], "allow")
-        self.assertIn("test_before_stop", agy_data.get("reason", ""))
+        self.assertIn("advisory notice", agy_data.get("reason", ""))
         self.assertNotIn("systemMessage", agy_data)
         self.assertNotIn("additionalContext", agy_data)
 

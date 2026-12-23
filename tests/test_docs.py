@@ -184,7 +184,7 @@ class TestDocumentationRules(unittest.TestCase):
         return fm, body
 
     def test_agents_md_prohibits_shell_code_probing(self):
-        """Protocol reference and core must structurally define cli_safety and prohibit python -c probing."""
+        """Protocol reference and core keep the python -c rule as text; no gate reads commands (cli_safety removed)."""
         for path in self.REFERENCE_PATHS:
             content = textio.read_text(path)
             fm, body = self._assert_frontmatter_schema(
@@ -207,7 +207,7 @@ class TestDocumentationRules(unittest.TestCase):
             tool_rules = _extract_section(body, "tool-use-rules")
             self.assertTrue(tool_rules.strip(), f"{path}: Tool-Use Rules section must be non-empty")
             badges = self._assert_gate_badges_exist(path, tool_rules)
-            self.assertIn("cli_safety", badges, f"{path}: Tool-Use Rules must carry [gate: cli_safety]")
+            self.assertNotIn("cli_safety", badges, f"{path}: cli_safety was removed (ADR-2026-12-23)")
             self.assertRegex(tool_rules, r"`python\s+-c`")
             self.assertRegex(tool_rules, r"`alongkit`")
             self.assertTrue(os.path.isdir(os.path.join(REPO_ROOT, "scripts", "alongkit")))
@@ -228,7 +228,7 @@ class TestDocumentationRules(unittest.TestCase):
             )
             gates_section = _extract_section(content, "gates")
             badges = self._assert_gate_badges_exist(path, gates_section)
-            self.assertIn("cli_safety", badges)
+            self.assertNotIn("cli_safety", badges)
             self.assertRegex(gates_section, r"`python\s+-c`")
 
     def test_agents_md_prohibits_cli_reverse_engineering(self):
@@ -481,7 +481,7 @@ class TestDocumentationRules(unittest.TestCase):
         self.assertIn(f"all {total_gates} catalogue gates", hooks_doc)
         self.assertIn(f"remaining {runtime_gates} gates", hooks_doc)
         self.assertIn("provenance drift", hooks_doc)
-        self.assertEqual(git_ci_only, 12)
+        self.assertEqual(git_ci_only, 14)  # commit gates moved to git/CI [debt--gates-drop-command-parsing]
 
         decl_doc = textio.read_text(os.path.join(REPO_ROOT, "docs", "topic--declarative-gates-and-traceability.md"))
         self.assertIn(f"defines {total_gates} gates", decl_doc)

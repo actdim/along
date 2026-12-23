@@ -118,7 +118,7 @@ class TestGateStatsSubagentAttribution(unittest.TestCase):
         result = GateResult(
             decision=GateDecision.DENY,
             reason="Command blocked",
-            gate_name="cli_safety",
+            gate_name="projection_protection",
         )
         record_audit_entry(self.root, event, result, HookMode.ENFORCE)
 
@@ -133,8 +133,8 @@ class TestGateStatsSubagentAttribution(unittest.TestCase):
         record_audit_entry(self.root, event2, result, HookMode.ENFORCE)
 
         stats = {r.gate: r for r in gatestats.collect(self.root)}
-        self.assertIn("cli_safety", stats)
-        cli_stats = stats["cli_safety"]
+        self.assertIn("projection_protection", stats)
+        cli_stats = stats["projection_protection"]
         self.assertEqual(cli_stats.blocked, 2)
         self.assertEqual(cli_stats.subagents.get("Codebase Researcher"), 1)
         self.assertEqual(cli_stats.subagents.get("Database Debugger"), 1)
@@ -166,20 +166,21 @@ class TestSubagentDenialReporting(unittest.TestCase):
     def test_subagent_denial_trace_and_diagnostic_message(self):
         event = HookEvent(
             event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "git push --force"},
+            tool_name="write_to_file",
+            tool_args={"TargetFile": os.path.join(self.root, ".along", "ISSUES.md"), "CodeContent": "# x\n"},
             workspace_root=self.root,
             runtime="antigravity",
             subagent_id="sub-42",
             subagent_role="Codebase Researcher",
         )
 
+        # A live gate: denials of removed gates settle as gate-removed [debt--gates-drop-command-parsing].
         _record_denial_event(
             event=event,
             repo_root=self.root,
             key=_SAD_KEY,
-            gate="destructive_command",
-            reason="Force push is forbidden",
+            gate="projection_protection",
+            reason="Projection Protection Violation",
             procedural=False,
         )
 

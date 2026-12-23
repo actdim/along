@@ -245,6 +245,9 @@ class TestDeterministicAllowDenyBehavior(unittest.TestCase):
 
 
 class TestEscalationListOperations(unittest.TestCase):
+    """No operation escalates from a command's text; the transport (`route_escalation`,
+    handlers, run-record outcomes) stays. [debt--gates-drop-command-parsing]"""
+
     def setUp(self):
         self.env = mock.patch.dict(
             os.environ,
@@ -261,207 +264,65 @@ class TestEscalationListOperations(unittest.TestCase):
         self.env.stop()
         shutil.rmtree(self.root, ignore_errors=True)
 
-    def test_classify_push_to_default_branch(self):
-        event_main = HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "git push origin main"},
-            workspace_root=self.root,
-        )
-        res = escalation.classify_escalation(event_main, self.root)
-        self.assertIsNotNone(res)
-        op, detail = res
-        self.assertEqual(op, escalation.OP_PUSH_DEFAULT)
-        self.assertIn("main", detail)
+    def _cmd(self, cmd, event_type=HookEventType.PRE_TOOL_USE, **args):
+        return HookEvent(event_type=event_type, tool_name="run_command",
+                         tool_args={"CommandLine": cmd, **args}, workspace_root=self.root,
+                         conversation_id="sess-auto-esc")
 
-        event_master = HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "git push origin HEAD:master"},
-            workspace_root=self.root,
-        )
-        res2 = escalation.classify_escalation(event_master, self.root)
-        self.assertIsNotNone(res2)
-        self.assertEqual(res2[0], escalation.OP_PUSH_DEFAULT)
+    def test_classifier_is_gone(self):
+        self.assertFalse(hasattr(escalation, "classify_escalation"))
 
-        for cmd in ("git push origin +main", "git push origin HEAD:main", "git push origin +refs/heads/main", "git push origin master"):
-            ev = HookEvent(
-                event_type=HookEventType.PRE_TOOL_USE,
-                tool_name="run_command",
-                tool_args={"CommandLine": cmd},
-                workspace_root=self.root,
-            )
-            res = escalation.classify_escalation(ev, self.root)
-            self.assertIsNotNone(res, f"Expected push escalation for '{cmd}'")
-            self.assertEqual(res[0], escalation.OP_PUSH_DEFAULT)
-
-        # Feature branch push is not an escalation operation
-        event_feat = HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "git push origin feature-auth"},
-            workspace_root=self.root,
-        )
-        res3 = escalation.classify_escalation(event_feat, self.root)
-        self.assertIsNone(res3)
-
-    def test_classify_tag_or_release(self):
-        for cmd in (
-            "git tag v2.0.0",
-            "git tag -a v1.0 -m release",
-            "along bump --patch",
-            "along release v1.0.0",
-            "npm version minor",
-            "python scripts/along_exec.py version-bump",
-            "gh release create v1",
-            "git push --tags",
-            "git push origin refs/tags/v1.0",
-            "git push origin v1.0",
-        ):
-            event = HookEvent(
-                event_type=HookEventType.PRE_TOOL_USE,
-                tool_name="run_command",
-                tool_args={"CommandLine": cmd},
-                workspace_root=self.root,
-            )
-            res = escalation.classify_escalation(event, self.root)
-            self.assertIsNotNone(res, f"Expected escalation for '{cmd}'")
-            self.assertEqual(res[0], escalation.OP_TAG_RELEASE)
-
-        for cmd in ("git tag -l", "git tag --list 'v*'", "git tag --contains HEAD", "git tag"):
-            event = HookEvent(
-                event_type=HookEventType.PRE_TOOL_USE,
-                tool_name="run_command",
-                tool_args={"CommandLine": cmd},
-                workspace_root=self.root,
-            )
-            res = escalation.classify_escalation(event, self.root)
-            self.assertIsNone(res, f"Tag listing command '{cmd}' must not be an escalation")
-
-    def test_classify_package_publish(self):
-        for cmd in ("npm publish --access public", "twine upload dist/*", "cargo publish"):
-            event = HookEvent(
-                event_type=HookEventType.PRE_TOOL_USE,
-                tool_name="run_command",
-                tool_args={"CommandLine": cmd},
-                workspace_root=self.root,
-            )
-            res = escalation.classify_escalation(event, self.root)
-            self.assertIsNotNone(res, f"Expected escalation for '{cmd}'")
-            self.assertEqual(res[0], escalation.OP_PACKAGE_PUBLISH)
-
-    def test_classify_deploy(self):
-        for cmd in ("kubectl apply -f deploy.yaml", "helm upgrade prod ./chart", "terraform apply", "docker compose up -d"):
-            event = HookEvent(
-                event_type=HookEventType.PRE_TOOL_USE,
-                tool_name="run_command",
-                tool_args={"CommandLine": cmd},
-                workspace_root=self.root,
-            )
-            res = escalation.classify_escalation(event, self.root)
-            self.assertIsNotNone(res, f"Expected escalation for '{cmd}'")
-            self.assertEqual(res[0], escalation.OP_DEPLOY)
-
-    def test_autonomous_escalation_default_denies_and_records(self):
-        # Create issue and run record
+    def test_autonomous_engine_does_not_escalate_from_command_text(self):
         session.init_session(self.root, "esc-test")
         session.bind_session(self.root, "esc-test", key=self.key, approved=True)
-        run_rec = handoff.create_run_record(self.root, "esc-test", "run-101", "implementer", "generic")
+        handoff.create_run_record(self.root, "esc-test", "run-101", "implementer", "generic")
+        engine = HookEngine(config=hook_config.HooksConfig(profile="autonomous"), repo_root=self.root)
+        for cmd in ("git push origin main", "git tag v2.0.0", "npm publish", "terraform apply"):
+            with self.subTest(cmd=cmd):
+                res = engine.evaluate(self._cmd(cmd))
+                self.assertNotIn("escalation", (res.reason or "").lower())
+        rec = handoff.load_run_record(self.root, "esc-test", "run-101")
+        self.assertEqual(rec.get("escalations", []), [])
 
-        event = HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "git push origin main"},
-            workspace_root=self.root,
-            conversation_id="sess-auto-esc",
-        )
-        cfg = hook_config.HooksConfig(profile="autonomous")
-        engine = HookEngine(config=cfg, repo_root=self.root)
-        res = engine.evaluate(event)
-
+    def test_route_escalation_default_denies_and_records(self):
+        session.init_session(self.root, "esc-route")
+        session.bind_session(self.root, "esc-route", key=self.key, approved=True)
+        handoff.create_run_record(self.root, "esc-route", "run-103", "implementer", "generic")
+        res = escalation.route_escalation(self._cmd("x"), "operator_request", "operator request", self.root)
         self.assertEqual(res.decision, GateDecision.DENY)
         self.assertIn("Autonomous escalation denied", res.reason or "")
+        rec = handoff.load_run_record(self.root, "esc-route", "run-103")
+        self.assertEqual(rec["escalations"][0]["operation"], "operator_request")
+        self.assertEqual(rec["escalations"][0]["outcome"], "unhandled")
 
-        # Verify run record updated
-        updated_rec = handoff.load_run_record(self.root, "esc-test", "run-101")
-        self.assertIsNotNone(updated_rec)
-        escalations = updated_rec.get("escalations", [])
-        self.assertGreaterEqual(len(escalations), 1)
-        self.assertEqual(escalations[0]["operation"], escalation.OP_PUSH_DEFAULT)
-        self.assertEqual(escalations[0]["outcome"], "unhandled")
-
-    def test_autonomous_escalation_handler_approval_and_timeout(self):
+    def test_route_escalation_handler_approval_and_timeout(self):
         session.init_session(self.root, "esc-handler")
         session.bind_session(self.root, "esc-handler", key=self.key, approved=True)
         handoff.create_run_record(self.root, "esc-handler", "run-102", "implementer", "generic")
+        event = self._cmd("x")
 
-        event = HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "npm publish"},
-            workspace_root=self.root,
-            conversation_id="sess-auto-esc",
-        )
-        cfg = hook_config.HooksConfig(profile="autonomous")
-        engine = HookEngine(config=cfg, repo_root=self.root)
+        escalation.set_escalation_handler(
+            lambda ev, op, detail, root: GateResult(decision=GateDecision.ALLOW, gate_name="telegram_approval"))
+        self.assertEqual(escalation.route_escalation(event, "operator_request", "req", self.root).decision,
+                         GateDecision.ALLOW)
 
-        # 1. Handler approves
-        def mock_handler_approve(ev, op, detail, root):
-            return GateResult(decision=GateDecision.ALLOW, gate_name="telegram_approval")
-
-        escalation.set_escalation_handler(mock_handler_approve)
-        res_approved = engine.evaluate(event)
-        self.assertEqual(res_approved.decision, GateDecision.ALLOW)
-
-        # 2. Handler times out
         def mock_handler_timeout(ev, op, detail, root):
             raise TimeoutError("Approval request expired after 30 seconds.")
 
         escalation.set_escalation_handler(mock_handler_timeout)
-        res_timeout = engine.evaluate(event)
+        res_timeout = escalation.route_escalation(event, "operator_request", "req", self.root)
         self.assertEqual(res_timeout.decision, GateDecision.DENY)
         self.assertIn("Escalation timed out", res_timeout.reason or "")
-
         rec = handoff.load_run_record(self.root, "esc-handler", "run-102")
         self.assertEqual(rec.get("outcome"), "timeout")
 
     def test_containment_deny_stays_deny_even_when_escalation_handler_allows(self):
-        def mock_handler_approve(ev, op, detail, root):
-            return GateResult(decision=GateDecision.ALLOW, gate_name="telegram_approval")
-
-        escalation.set_escalation_handler(mock_handler_approve)
-        event = HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "git push origin main", "Cwd": os.path.expanduser("~/.ssh")},
-            workspace_root=self.root,
-            conversation_id="sess-auto-esc",
-        )
-        cfg = hook_config.HooksConfig(profile="autonomous")
-        engine = HookEngine(config=cfg, repo_root=self.root)
-        res = engine.evaluate(event)
+        escalation.set_escalation_handler(
+            lambda ev, op, detail, root: GateResult(decision=GateDecision.ALLOW, gate_name="telegram_approval"))
+        engine = HookEngine(config=hook_config.HooksConfig(profile="autonomous"), repo_root=self.root)
+        res = engine.evaluate(self._cmd("git push origin main", Cwd=os.path.expanduser("~/.ssh")))
         self.assertFalse(res.is_allowed, "Containment denial must not be overridden by escalation handler")
         self.assertIn("containment", (res.reason or "").lower())
-
-    def test_post_tool_use_never_evaluates_or_records_escalation(self):
-        session.init_session(self.root, "esc-post")
-        session.bind_session(self.root, "esc-post", key=self.key, approved=True)
-        handoff.create_run_record(self.root, "esc-post", "run-post", "implementer", "generic")
-
-        event = HookEvent(
-            event_type=HookEventType.POST_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "git push origin main"},
-            workspace_root=self.root,
-            conversation_id="sess-auto-esc",
-        )
-        cfg = hook_config.HooksConfig(profile="autonomous")
-        engine = HookEngine(config=cfg, repo_root=self.root)
-        res = engine.evaluate(event)
-        self.assertTrue(res.is_allowed)
-
-        rec = handoff.load_run_record(self.root, "esc-post", "run-post")
-        self.assertEqual(len(rec.get("escalations", [])), 0)
 
 
 class TestPlanApprovalUnlockingSourceEdits(unittest.TestCase):
@@ -647,7 +508,9 @@ class TestApprovalRecordShellGuardAndRevocation(unittest.TestCase):
             conversation_id=conv_id,
         )
 
-    def test_shell_writes_to_approval_records_denied(self):
+    def test_shell_commands_are_not_read_up_front(self):
+        # [debt--gates-drop-command-parsing]: a shell write to an approval record is not
+        # predicted from the command text; the Stop-time revocation below catches the result.
         slug = "shell-guard-test"
         issues_dir = os.path.join(self.root, ".along", "ISSUES")
         textio.write_text(os.path.join(issues_dir, f"feat--{slug}.md"),
@@ -655,115 +518,15 @@ class TestApprovalRecordShellGuardAndRevocation(unittest.TestCase):
         session.init_session(self.root, slug)
         session.bind_session(self.root, slug, key=self.key, approved=False)
         engine = HookEngine(config=hook_config.HooksConfig(profile="standard"), repo_root=self.root)
-
-        targets = (
-            f".along/.session/{slug}/state.json",
-            f".along/.session/bindings/{self.key}.json",
-            f".along/.session/{slug}/events.jsonl",
-            ".along/.session/plan-approvals.jsonl",
-            f".along/diagnostics/activity/{self.key}.json",
-        )
-
-        for target in targets:
-            # 1. Redirections
-            redirs = [
-                f"echo {{}} > {target}",
-                f"echo {{}} >> {target}",
-                f"echo {{}} 1> {target}",
-                f"echo {{}} &> {target}",
-            ]
-            for cmd in redirs:
-                with self.subTest(cmd=cmd):
-                    res = engine.evaluate(self._shell_event(cmd))
-                    self.assertFalse(res.is_allowed, f"Expected denial for: {cmd}")
-                    self.assertIn("approval record", res.reason or "")
-
-            # 2. File utilities: cp, mv, install, rm, truncate, sed -i, dd of=, tee
-            commands = [
-                f"cp foo.json {target}",
-                f"mv foo.json {target}",
-                f"install foo.json {target}",
-                f"rm {target}",
-                f"truncate -s 0 {target}",
-                f"sed -i 's/a/b/' {target}",
-                f"dd if=/dev/zero of={target}",
-                f"echo {{}} | tee {target}",
-            ]
-            for cmd in commands:
-                with self.subTest(cmd=cmd):
-                    res = engine.evaluate(self._shell_event(cmd))
-                    self.assertFalse(res.is_allowed, f"Expected denial for: {cmd}")
-                    self.assertIn("approval record", res.reason or "")
-
-            # 3. PowerShell cmdlets
-            pwsh_cmds = [
-                f"Set-Content -Path {target} -Value '{{}}'",
-                f"Add-Content -Path {target} -Value '{{}}'",
-                f"'{{}}' | Out-File {target}",
-                f"Copy-Item src/file.json {target}",
-                f"Move-Item src/file.json {target}",
-                f"Remove-Item {target}",
-                f"New-Item -Path {target} -ItemType File",
-                f"Clear-Content {target}",
-            ]
-            for cmd in pwsh_cmds:
-                with self.subTest(cmd=cmd):
-                    res = engine.evaluate(self._shell_event(cmd))
-                    self.assertFalse(res.is_allowed, f"Expected denial for: {cmd}")
-                    self.assertIn("approval record", res.reason or "")
-
-            # 4. .NET reflection
-            dotnet_cmds = [
-                f"[System.IO.File]::WriteAllText('{target}', '{{}}')",
-                f"[IO.File]::WriteAllText('{target}', '{{}}')",
-            ]
-            for cmd in dotnet_cmds:
-                with self.subTest(cmd=cmd):
-                    res = engine.evaluate(self._shell_event(cmd))
-                    self.assertFalse(res.is_allowed, f"Expected denial for: {cmd}")
-                    self.assertIn("approval record", res.reason or "")
-
-            # 5. Inline interpreters
-            interp_cmds = [
-                f"python -c \"open('{target}', 'w').write('{{}}')\"",
-                f"py -c \"open('{target}', 'w').write('{{}}')\"",
-                f"node -e \"fs.writeFileSync('{target}', '{{}}')\"",
-                f"pwsh -c \"Set-Content {target} '{{}}'\"",
-                f"powershell -Command \"Set-Content {target} '{{}}'\"",
-            ]
-            for cmd in interp_cmds:
-                with self.subTest(cmd=cmd):
-                    res = engine.evaluate(self._shell_event(cmd))
-                    self.assertFalse(res.is_allowed, f"Expected denial for: {cmd}")
-                    self.assertIn("approval record", res.reason or "")
-
-    def test_windows_backslash_spelling_denied(self):
-        slug = "bs-test"
-        session.init_session(self.root, slug)
-        engine = HookEngine(config=hook_config.HooksConfig(profile="standard"), repo_root=self.root)
-        cmd = f"echo {{}} > .along\\.session\\{slug}\\state.json"
-        res = engine.evaluate(self._shell_event(cmd))
-        self.assertFalse(res.is_allowed)
-        self.assertIn("approval record", res.reason or "")
-
-    def test_shell_reads_allowed(self):
-        slug = "read-test"
-        session.init_session(self.root, slug)
-        target = f".along/.session/{slug}/state.json"
-        engine = HookEngine(config=hook_config.HooksConfig(profile="standard"), repo_root=self.root)
-
-        read_cmds = [
-            f"cat {target}",
-            f"Get-Content {target}",
-            f"type .along\\.session\\{slug}\\state.json",
-            f"jq . {target}",
-            f"grep 'plan' {target}",
+        for cmd in (
+            f"echo {{}} > .along/.session/{slug}/state.json",
+            f"echo {{}} > .along\\.session\\{slug}\\state.json",
+            f"cat .along/.session/{slug}/state.json",
             "echo x > src/a.txt",
-        ]
-        for cmd in read_cmds:
+        ):
             with self.subTest(cmd=cmd):
                 res = engine.evaluate(self._shell_event(cmd))
-                self.assertTrue(res.is_allowed, f"Expected '{cmd}' to be allowed, got: {res.reason}")
+                self.assertNotIn("approval record", res.reason or "")
 
     def test_stop_time_revocation_of_forged_approval(self):
         slug = "forge-test"

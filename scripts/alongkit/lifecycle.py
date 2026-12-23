@@ -230,6 +230,33 @@ def affected_files(repo_root: str, ctx_root: str, slug: Optional[str]) -> List[s
     return sorted(paths)
 
 
+#: `along test` options that take a value (the value is not a test target).
+_VALUE_OPTIONS = ("-k", "-n", "--slowest")
+
+
+def recorded_test_mode(run_args: Sequence[str], policy_mode: str) -> str:
+    """The mode a test run is recorded under, from the arguments given to `along test`.
+
+    `--doc` runs record `doc`; a run of a target, `-k` or `--unit` records `targeted`: neither
+    stands for a run of the tree [debt--gates-drop-command-parsing].
+    """
+    args = list(run_args)
+    if any(a in ("--doc", "--doc-tests") for a in args):
+        return testruns.MODE_DOC
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in _VALUE_OPTIONS:
+            if arg == "-k":
+                return testruns.MODE_TARGETED
+            i += 2
+            continue
+        if arg.startswith("-k") or arg in ("--unit", "--fast") or not arg.startswith("-"):
+            return testruns.MODE_TARGETED
+        i += 1
+    return policy_mode
+
+
 def run_lifecycle_command(
     action: str,
     cmd: Sequence[str],
@@ -238,6 +265,7 @@ def run_lifecycle_command(
     test_mode: Optional[str] = None,
     test_scope: str = "",
     fallback_cmds: Sequence[Sequence[str]] = (),
+    run_args: Sequence[str] = (),
 ) -> int:
     """Run a lifecycle command; in distill mode print the observation and keep the raw
     output in `.along/artifacts/lifecycle/<action>.log` (overwritten per run).
@@ -304,13 +332,18 @@ def run_lifecycle_command(
         hook_env = proc.child_env(extra=extra_env)
 
     try:
+        started = testruns.now_iso()
         tree = testruns.tree_hash(repo_root) if action == "test" else None
         code = _run_lifecycle_command(action, cmd, repo_root, mode, env=hook_env, fallback_cmds=fallback_cmds)
         if action == "test":
             # The tree is hashed before the run: a file changed during the run makes the record
-            # stale, never wrongly green [feat--parallel-session-closeout] REQ-8.
-            testruns.record_run(repo_root, code == 0, tree, "along test", mode=effective_mode, scope=effective_scope)
-            trace_label = f"along test [{effective_mode}]" if effective_mode != "full" else "along test"
+            # stale, never wrongly green [feat--parallel-session-closeout] REQ-8. A `--doc` or
+            # targeted run is recorded as such, never under the policy mode.
+            record_mode = recorded_test_mode(run_args, effective_mode)
+            record_scope = effective_scope if record_mode == effective_mode else ""
+            testruns.record_run(repo_root, code == 0, tree, "along test", mode=record_mode, scope=record_scope,
+                                started=started)
+            trace_label = f"along test [{record_mode}]" if record_mode != "full" else "along test"
             session.trace_test_run(repo_root, code == 0, trace_label)
             if code != 0 and code != NO_TESTS_EXIT_CODE:
                 note = testruns.baseline_note(repo_root)
@@ -742,8 +775,30 @@ def main():
     print(f"-> Running: {{' '.join(full_cmd)}}")
     target = shutil.which(full_cmd[0]) if (os.name == "nt" and full_cmd) else full_cmd[0]
     exec_cmd = [target or full_cmd[0]] + full_cmd[1:]
+    record = start_record(repo_root) if "{action}" == "test" else None
     res = subprocess.run(exec_cmd, cwd=repo_root)
+    if record:
+        finish_record(repo_root, record, res.returncode == 0)
     sys.exit(res.returncode)
+
+def start_record(repo_root):
+    # The Stop gate reads test runs from their records, never from command lines.
+    try:
+        from alongkit import testruns
+    except ImportError:
+        return None
+    return (testruns.now_iso(), testruns.tree_hash(repo_root))
+
+def finish_record(repo_root, record, ok):
+    try:
+        from alongkit import testruns
+        from alongkit.lifecycle import recorded_test_mode
+    except ImportError:
+        return
+    policy_mode = os.environ.get("ALONG_TEST_MODE") or "full"
+    mode = recorded_test_mode(sys.argv[1:], policy_mode)
+    scope = os.environ.get("ALONG_TEST_SCOPE", "") if mode == "scoped" else ""
+    testruns.record_run(repo_root, ok, record[1], "test hook", mode=mode, scope=scope, started=record[0])
 
 if __name__ == "__main__":
     main()

@@ -16,7 +16,6 @@ from .. import profiles, repo, session
 from .config import HooksConfig, load_config, record_audit_entry
 from .containment import is_autonomous as check_is_autonomous, touched_paths as containment_touched_paths
 from .declarative import get_all_declarative_gates
-from .escalation import classify_escalation, route_escalation
 from .gates import BaseGate, ProjectionProtectionGate
 from .adapters import can_ask, normalize
 from .models import GateDecision, GateResult, HookEvent, HookEventType, STOP_BOUND_PREFIX
@@ -153,17 +152,6 @@ class HookEngine:
                         sys.stderr.write(f"[ALONG HOOK: SHADOW] Would block execution ({result.decision.value}): {result.reason}\n")
                         sys.stderr.flush()
                         break
-
-        # Under autonomous profile, check escalation list for operations not guarded by previous gates (PreToolUse only)
-        if event.event_type == HookEventType.PRE_TOOL_USE and profiles.autonomous_from_env():
-            esc = classify_escalation(event, effective_root)
-            if esc:
-                op_type, detail = esc
-                esc_res = route_escalation(event, op_type, detail, effective_root)
-                if not esc_res.is_allowed:
-                    record_audit_entry(effective_root, event, esc_res, "enforce")
-                    record_gate_denial(event, effective_root, esc_res.gate_name or "escalation", esc_res.reason)
-                    return esc_res
 
         # Track session activity (edits and test runs) only for what the gates let through:
         # a rejected write or test run is not the session's. [bug--hook-activation-and-gate-deadlock]

@@ -62,6 +62,96 @@ def _gg_write(path, text):
         handle.write(text)
 
 
+class TestEntityDeletionByDiff(unittest.TestCase):
+    """Entity records cannot leave the tree at pre-commit or in CI; the engine's own moves pass.
+    [debt--gates-drop-command-parsing] REQ-5"""
+
+    def setUp(self):
+        self.root = hermetic._mkdtemp_outside_repo(prefix=f"{hermetic.TEST_PREFIX}entity-del-")
+        self.addCleanup(hermetic.rmtree, self.root)
+        _gg_git(self.root, "init", "-q")
+        _gg_git(self.root, "config", "user.email", "t@example.com")
+        _gg_git(self.root, "config", "user.name", "t")
+        # The board names every ticket, as the compiled projection does.
+        _gg_write(os.path.join(self.root, ".along", "ISSUES.md"),
+                  "# Active Issues\n\n- feat--alpha-work\n- feat--beta-work\n- feat--nested-work\n")
+        for slug in ("alpha-work", "beta-work"):
+            _gg_write(self._ticket(slug), _gg_issue(slug))
+        _gg_write(os.path.join(self.root, ".along", "DECISIONS", "ADR-2026-01-01--sample.md"),
+                  "---\nprotocol: along\nslug: sample\ntype: decision\nstatus: accepted\n---\n\n# ADR\n")
+        _gg_write(os.path.join(self.root, "sub", ".along", "ISSUES", "feat--nested-work.md"), _gg_issue("nested-work"))
+        self._commit("chore: seed entities")
+
+    def _ticket(self, slug, done=False):
+        parts = [self.root, ".along", "ISSUES"] + (["done"] if done else []) + [f"feat--{slug}.md"]
+        return os.path.join(*parts)
+
+    def _commit(self, message):
+        _gg_git(self.root, "add", "-A")
+        _gg_git(self.root, "commit", "-q", "-m", message)
+
+    def _staged(self):
+        _gg_git(self.root, "add", "-A")
+        return [v for v in gitgates.check_entity_deletions(self.root, "git", "HEAD")]
+
+    def test_git_rm_of_records_is_refused(self):
+        _gg_git(self.root, "rm", "-q", ".along/ISSUES/feat--alpha-work.md",
+                ".along/DECISIONS/ADR-2026-01-01--sample.md", "sub/.along/ISSUES/feat--nested-work.md")
+        found = sorted(v.location for v in self._staged())
+        self.assertEqual(found, [".along/DECISIONS/ADR-2026-01-01--sample.md",
+                                 ".along/ISSUES/feat--alpha-work.md",
+                                 "sub/.along/ISSUES/feat--nested-work.md"])
+        self.assertTrue(all("along issue supersede" in v.message for v in self._staged()))
+
+    def test_done_ticket_deletion_is_refused(self):
+        os.makedirs(os.path.dirname(self._ticket("alpha-work", done=True)), exist_ok=True)
+        os.replace(self._ticket("alpha-work"), self._ticket("alpha-work", done=True))
+        self._commit("chore: done alpha-work")
+        os.remove(self._ticket("alpha-work", done=True))
+        self.assertEqual([v.location for v in self._staged()], [".along/ISSUES/done/feat--alpha-work.md"])
+
+    def test_move_into_done_with_rewritten_front_matter_passes(self):
+        text = open(self._ticket("alpha-work"), encoding="utf-8").read().replace("status: open", "status: done")
+        _gg_write(self._ticket("alpha-work", done=True), text + "\nClosed.\n")
+        os.remove(self._ticket("alpha-work"))
+        self.assertEqual(self._staged(), [])
+
+    def test_engine_rename_supersede_and_delete_pass(self):
+        from alongkit import entities
+        entities.rename_issue(self.root, "alpha-work", "feat--gamma-work")
+        self.assertEqual(self._staged(), [])
+        self._commit("chore: rename")
+        entities.supersede_issue(self.root, "gamma-work", "beta-work")
+        self.assertEqual(self._staged(), [])
+        self._commit("chore: supersede")
+        _gg_write(self._ticket("mistake-work"), _gg_issue("mistake-work"))
+        self._commit("chore: seed one more")
+        entities.delete_issue(self.root, "mistake-work")
+        self.assertEqual(self._staged(), [])
+
+    def test_ci_range_delete_then_restore_passes_and_bypass_authorises(self):
+        base = _gg_git(self.root, "rev-parse", "HEAD").stdout.strip()
+        os.remove(self._ticket("alpha-work"))
+        self._commit("chore: drop alpha")
+        _gg_write(self._ticket("alpha-work"), _gg_issue("alpha-work"))
+        self._commit("chore: restore alpha")
+        self.assertEqual(gitgates.check_entity_deletions(self.root, "ci", base, target="HEAD"), [])
+        os.remove(self._ticket("beta-work"))
+        self._commit("chore: drop beta")
+        found = gitgates.check_entity_deletions(self.root, "ci", base, target="HEAD")
+        self.assertEqual([v.location for v in found], [".along/ISSUES/feat--beta-work.md"])
+        base2 = _gg_git(self.root, "rev-parse", "HEAD").stdout.strip()
+        os.remove(os.path.join(self.root, ".along", "DECISIONS", "ADR-2026-01-01--sample.md"))
+        self._commit("chore: retire\n\nAlong-Bypass: entity_deletion_protection; verified; user asked")
+        self.assertEqual(gitgates.check_entity_deletions(self.root, "ci", base2, target="HEAD"), [])
+
+    def test_disabled_gate_reports_nothing(self):
+        os.remove(self._ticket("beta-work"))
+        from unittest import mock
+        with mock.patch.object(gitgates, "_definitions", return_value={}):
+            self.assertEqual(self._staged(), [])
+
+
 class TestEnforcementCatalogue(unittest.TestCase):
     def test_default_is_runtime_and_unknown_layer_rejected(self):
         self.assertEqual(parse_gate_dict({"id": "x"}).enforcement, ["runtime"])
@@ -71,12 +161,12 @@ class TestEnforcementCatalogue(unittest.TestCase):
 
     def test_commit_time_subset_declares_git_and_ci(self):
         by_id = {d.id: d.enforcement for d in load_gate_definitions(DEFAULT_GATES_FILE)}
-        for gid in ("commit_issue_binding", "commit_no_conflict_markers", "projection_protection"):
-            self.assertEqual(by_id[gid], ["runtime", "git", "ci"], gid)
-        # Content rules run at commit only [debt--gate-simplification].
-        for gid in ("commit_no_ai_coauthor", "anti_stub_injection", "typography"):
+        self.assertEqual(by_id["projection_protection"], ["runtime", "git", "ci"])
+        # Content rules and commit gates run at commit only [debt--gate-simplification]
+        # [debt--gates-drop-command-parsing].
+        for gid in ("commit_issue_binding", "commit_no_conflict_markers", "commit_no_ai_coauthor",
+                    "anti_stub_injection", "typography"):
             self.assertEqual(by_id[gid], ["git", "ci"], gid)
-        self.assertEqual(by_id["cli_safety"], ["runtime"])
 
     def test_traceability_report_prints_matrix(self):
         report = audit_traceability(REPO_ROOT)

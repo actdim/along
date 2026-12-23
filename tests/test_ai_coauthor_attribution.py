@@ -30,7 +30,8 @@ from alongkit import attribution, textio
 from alongkit.hooks import HookEvent, HookEventType
 from alongkit.hooks.config import install_claude_hooks, install_cursor_hooks, reconcile_attribution
 from alongkit.hooks.declarative import get_all_declarative_gates
-from alongkit.hooks.predicates import check_ai_coauthor
+from alongkit import gitgates
+from alongkit.hooks import HookEngine
 
 CLAUDE_TRAILER = "Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 GEMINI_TRAILER = "Co-Authored-By: Antigravity (Gemini) <noreply@google.com>"
@@ -91,49 +92,30 @@ class TestTrailerHelpers(unittest.TestCase):
 
 
 class TestGatePredicate(TemporaryRepoCase):
-    def test_denies_ai_trailer_in_message_flag(self):
-        reason = check_ai_coauthor(_command_event(f'git commit -m "feat: x" -m "{CLAUDE_TRAILER}"'), self.root)
-        self.assertIsNotNone(reason)
-        self.assertIn("commit-no-ai-coauthor", reason)
+    """The trailer is judged on the commit message (commit-msg hook, `along commit`, CI), never
+    on a shell command. [debt--gates-drop-command-parsing]"""
 
-    def test_denies_ai_trailer_in_heredoc(self):
-        cmd = f"git commit -m \"$(cat <<'EOF'\nfeat: x\n\n{GEMINI_TRAILER}\nEOF\n)\""
-        self.assertIsNotNone(check_ai_coauthor(_command_event(cmd), self.root))
+    def _violations(self, message, layer="git"):
+        return [v for v in gitgates.check_message(message, self.root, layer)
+                if v.gate == "commit_no_ai_coauthor"]
 
-    def test_denies_ai_trailer_in_message_file(self):
-        with open(os.path.join(self.root, "msg.txt"), "w", encoding="utf-8") as f:
-            f.write(f"feat: x\n\n{CLAUDE_TRAILER}\n")
-        self.assertIsNotNone(check_ai_coauthor(_command_event("git commit -F msg.txt"), self.root))
+    def test_denies_ai_trailer_in_message(self):
+        for layer in ("git", "ci"):
+            with self.subTest(layer=layer):
+                self.assertEqual(len(self._violations(f"feat: x (refs #x)\n\n{CLAUDE_TRAILER}\n", layer)), 1)
+                self.assertEqual(len(self._violations(f"feat: x (refs #x)\n\n{GEMINI_TRAILER}\n", layer)), 1)
 
     def test_allows_human_coauthor(self):
-        self.assertIsNone(check_ai_coauthor(_command_event(f'git commit -m "x" -m "{HUMAN_TRAILER}"'), self.root))
+        self.assertEqual(self._violations(f"feat: x (refs #x)\n\n{HUMAN_TRAILER}\n"), [])
 
-    def test_ignores_non_commit_commands(self):
-        self.assertIsNone(check_ai_coauthor(_command_event(f'echo "{CLAUDE_TRAILER}"'), self.root))
-
-    def test_catches_chained_and_dash_c_commits(self):
-        for cmd in (
-            f'git add -A && git commit -m "x" -m "{CLAUDE_TRAILER}"',
-            f'cd /tmp; git commit -m "x" -m "{CLAUDE_TRAILER}"',
-            f'echo "{CLAUDE_TRAILER}" | git commit -F -',
-            f'git -C /tmp commit -m "x" -m "{CLAUDE_TRAILER}"',
-        ):
-            with self.subTest(cmd=cmd):
-                self.assertIsNotNone(check_ai_coauthor(_command_event(cmd), self.root))
-
-    def test_catches_message_file_in_dash_c_subdir(self):
-        subdir = os.path.join(self.root, "sub")
-        os.makedirs(subdir, exist_ok=True)
-        with open(os.path.join(subdir, "msg.txt"), "w", encoding="utf-8") as f:
-            f.write(f"feat: x\n\n{CLAUDE_TRAILER}\n")
-        self.assertIsNotNone(check_ai_coauthor(_command_event('git -C sub commit -F msg.txt'), self.root))
-
-    def test_ignores_non_commit_mentions_even_with_trailer(self):
-        self.assertIsNone(check_ai_coauthor(_command_event(f'rg "git commit" -m "{CLAUDE_TRAILER}"'), self.root))
+    def test_raw_commit_command_is_not_judged_at_runtime(self):
+        engine = HookEngine(repo_root=self.root)
+        event = _command_event(f'git commit -m "x" -m "{CLAUDE_TRAILER}"')
+        self.assertTrue(engine.evaluate(event, repo_root=self.root).is_allowed)
 
     def test_opt_out_allows_ai_trailer(self):
         self.opt_out()
-        self.assertIsNone(check_ai_coauthor(_command_event(f'git commit -m "x" -m "{CLAUDE_TRAILER}"'), self.root))
+        self.assertEqual(self._violations(f"feat: x (refs #x)\n\n{CLAUDE_TRAILER}\n"), [])
 
     def test_gate_registered_in_catalogue_as_commit_time(self):
         # [debt--gate-simplification]: checked by the commit-msg hook and CI, not at runtime.

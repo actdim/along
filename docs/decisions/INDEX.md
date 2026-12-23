@@ -58,7 +58,6 @@ Decisions are authored and maintained in `.along/DECISIONS/` and published here 
 - **[along-installation-is-state-not-agents-md](./ADR-2026-10-07--along-installation-is-state-not-agents-md.md)** - An Along installation is Along state, never an AGENTS.md
 - **[gate-friction-fixes](./ADR-2026-10-11--gate-friction-fixes.md)** - Gate friction fixes of 2026-10-11
 - **[docker-isolation-now-gvisor-later](./ADR-2026-10-17--docker-isolation-now-gvisor-later.md)** - Autonomous mode isolation: one Docker container per environment now, gVisor runtime later
-- **[gates-judge-results-not-commands](./ADR-2026-10-17--gates-judge-results-not-commands.md)** - Gates judge results, not commands
 - **[entity-model-slimmed](./ADR-2026-10-19--entity-model-slimmed.md)** - Entity model slimmed: spike is an issue type, risks and checklists retired
 - **[gate-denials-are-ledger-events](./ADR-2026-10-23--gate-denials-are-ledger-events.md)** - Gate Denials Are Ledger Events; Closing Requires Resolution or User-Verified Disclosure
 - **[issue-plans-approved-ahead](./ADR-2026-10-23--issue-plans-approved-ahead.md)** - Issue plans live with the ticket; only the CLI approves them
@@ -77,8 +76,9 @@ Decisions are authored and maintained in `.along/DECISIONS/` and published here 
 - **[typed-history-entries](./ADR-2026-12-19--typed-history-entries.md)** - Typed HISTORY entries and a managed CHANGELOG journal block
 - **[unified-repo-config-yaml](./ADR-2026-12-19--unified-repo-config-yaml.md)** - Repository settings live in .along/config.yaml; host and repo share one YAML/migration engine
 - **[denial-ack-and-approve-settlement](./ADR-2026-12-23--denial-ack-and-approve-settlement.md)** - Denial settlement: ack counts a reply after the denial, approve needs one
+- **[gates-never-read-command-text](./ADR-2026-12-23--gates-never-read-command-text.md)** - Gates never read shell command text
 
-## Superseded & Retired Decisions (8)
+## Superseded & Retired Decisions (9)
 
 - **[single-file-append-only-decisions](./ADR-2026-08-15--single-file-append-only-decisions.md)** - Single-file append-only DECISIONS.md over multi-file MADR/Nygard *(superseded by bounded-context-budget-and-active-projections)*
 - **[code-graph-mcp-and-hybrid-kb-search](./ADR-2026-08-26--code-graph-mcp-and-hybrid-kb-search.md)** - Code Graph & Hybrid Knowledge Base Search MCP Integration *(superseded by decouple-code-review-graph-from-mcp-to-direct-cli)*
@@ -87,4 +87,5 @@ Decisions are authored and maintained in `.along/DECISIONS/` and published here 
 - **[protocol-v150-automated-entities-and-intent-heuristics](./ADR-2026-08-27--protocol-v150-automated-entities-and-intent-heuristics.md)** - Protocol v1.5.0: Automated Entity Ecosystem & Zero-Friction Intent Recognition *(superseded by entity-relationships-unidirectional-graph-and-canonical-slugs)*
 - **[universal-version-bumping-and-scripts-ecosystem](./ADR-2026-08-27--universal-version-bumping-and-scripts-ecosystem.md)** - Universal Project Version Bumping & Repository Scripts Ecosystem (.along/scripts/) *(superseded by version-ssot-consolidation-and-dynamic-packaging)*
 - **[windows-git-concurrency-and-index-lock-mitigation](./ADR-2026-09-06--windows-git-concurrency-and-index-lock-mitigation.md)** - Windows Git Concurrency Hardening: Disabling Optional Locks and Preload Races *(superseded by revert-git-stat-cache-workarounds)*
+- **[gates-judge-results-not-commands](./ADR-2026-10-17--gates-judge-results-not-commands.md)** - Gates judge results, not commands *(superseded by gates-never-read-command-text)*
 - **[along-core-and-modular-extras](./ADR-2026-10-23--along-core-and-modular-extras.md)** - Along Core and Modular Extras Architecture *(superseded by along-core-and-dash-extra)*

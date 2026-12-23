@@ -66,6 +66,20 @@ _GATE_KEYS = frozenset((
 ))
 
 
+#: Gate ids removed from the catalogue -> the ADR that removed them. A config mode, a profile
+#: or a repository `gates.yaml` entry naming one is ignored (`along doctor` warns); an open
+#: denial of one settles as `gate-removed`. [debt--gates-drop-command-parsing]
+REMOVED_GATE_IDS: Dict[str, str] = {
+    "cli_safety": "ADR-2026-12-23--gates-never-read-command-text",
+    "destructive_command": "ADR-2026-12-23--gates-never-read-command-text",
+    "head_switch_protection": "ADR-2026-12-23--gates-never-read-command-text",
+}
+
+
+def is_removed_gate(gate_id: Any) -> bool:
+    return str(gate_id or "").strip() in REMOVED_GATE_IDS
+
+
 def _resolve_symbol(dotted_path: str) -> Any:
     """Import and return an attribute from a dotted module.symbol path."""
     parts = dotted_path.split(".")
@@ -354,6 +368,8 @@ def load_gate_entries(yaml_path: str) -> List[Tuple[DeclarativeGateDefinition, D
     entries: List[Tuple[DeclarativeGateDefinition, Dict[str, Any]]] = []
     for entry in gates_raw:
         if isinstance(entry, dict):
+            if is_removed_gate(entry.get("id")) and os.path.abspath(yaml_path) != os.path.abspath(DEFAULT_GATES_FILE):
+                continue
             try:
                 defn = parse_gate_dict(entry)
                 if defn.id in seen_ids:
@@ -362,7 +378,7 @@ def load_gate_entries(yaml_path: str) -> List[Tuple[DeclarativeGateDefinition, D
                 entries.append((defn, entry))
             except DuplicateGateError:
                 raise
-            except (ValueError, KeyError, re.error) as exc:
+            except (ValueError, KeyError, re.error, ImportError, AttributeError) as exc:
                 sys.stderr.write(f"[Along Hook] Warning: Skipping invalid gate entry in '{yaml_path}': {exc}\n")
 
     return entries

@@ -8,7 +8,7 @@ updated: 2026-12-19
 tags: [domain-model, entities, schemas, dag, metadata, issues, milestones, spikes, sessions]
 sources:
   - path: AGENTS.md
-    hash: "8f66a794cef85dd56b2189e6f8caed68daa59f38c965bd8bf6898204f141b952"
+    hash: "ce59ca2437e9816289b4972e5d86709c909d67900ebc99864f44d5e018003fd8"
   - path: dashboard/schemas/entities.py
     hash: "365e4096e0103403487a1785ac13dab45376c73ed2b179d14dac263b15285f8c"
 ---

@@ -316,15 +316,15 @@ class TestSiblingRuntimePayloadsAndAdapters(unittest.TestCase):
         )
 
     def test_cursor_native_tool_names_enforce_gates_without_unmapped_noise(self):
-        # Shell force-push denied
+        # Shell command text is not judged [debt--gates-drop-command-parsing]
         res_shell = self._invoke("cursor", {
             "hook_event_name": "preToolUse",
             "tool_name": "Shell",
             "tool_input": {"command": "git push --force"},
             "workspace_roots": [self.ws],
         })
-        self.assertEqual(res_shell.returncode, 2)
-        self.assertIn("destructive-command", res_shell.stderr.decode("utf-8"))
+        self.assertEqual(res_shell.returncode, 0, res_shell.stderr.decode("utf-8"))
+        self.assertNotIn("destructive-command", res_shell.stderr.decode("utf-8"))
 
         # Read credential store denied
         res_read = self._invoke("cursor", {

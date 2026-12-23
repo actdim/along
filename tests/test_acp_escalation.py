@@ -240,13 +240,11 @@ class TestAcpEscalation(unittest.TestCase):
             timeout=20,
             check=False,
         )
-        self.assertEqual(proc_res.returncode, 2, f"expected fail-closed deny, got {proc_res.returncode}: {proc_res.stderr}")
-        req_files = [f for f in os.listdir(esc_dir) if f.endswith(".request.json")]
-        self.assertEqual(len(req_files), 1)
-        data = json.loads(textio.read_text(os.path.join(esc_dir, req_files[0]), strict=True))
-        self.assertEqual(data["source"], "hook")
-        self.assertEqual(data["kind"], "tool")
-        self.assertEqual(data["run_id"], "hook-run-1")
+        # A command is never classified from its text, so the hook raises no escalation for it
+        # [debt--gates-drop-command-parsing]; the runtime's permissions bound what it may run.
+        self.assertEqual(proc_res.returncode, 0, proc_res.stderr)
+        req_files = [f for f in os.listdir(esc_dir) if f.endswith(".request.json")] if os.path.isdir(esc_dir) else []
+        self.assertEqual(req_files, [])
 
     def test_question_moves_run_to_needs_input(self) -> None:
         repo_root, _ = self._setup_repo()

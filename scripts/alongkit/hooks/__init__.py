@@ -37,7 +37,7 @@ from .config import (
     runtime_gate_tool_union,
 )
 from .engine import HookEngine, evaluate_event
-from .gates import BaseGate, CliSafetyGate, ProjectionProtectionGate, TypographyGate
+from .gates import BaseGate, ProjectionProtectionGate, TypographyGate
 from .models import GateDecision, GateResult, HookEvent, HookEventType
 
 __all__ = [
@@ -76,7 +76,6 @@ __all__ = [
     "BaseGate",
     "TypographyGate",
     "ProjectionProtectionGate",
-    "CliSafetyGate",
     "HookEngine",
     "evaluate_event",
     "get_adapter",

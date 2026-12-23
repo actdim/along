@@ -3,44 +3,31 @@
 version: 1
 
 gates:
+  # Commit gates run at git and CI only: what a shell command will commit is not read from
+  # its text (ADR-2026-12-23--gates-never-read-command-text). The git layer applies the
+  # commit_issue_binding pattern to the commit message (alongkit.gitgates.check_message).
   - id: commit_issue_binding
     profiles:
       strict: block
       standard: block
       light: block
-    enforcement: [runtime, git, ci]
+    enforcement: [git, ci]
     title: "Git Commit Issue Slug Binding"
     description: "Enforces issue slug binding ([type--slug] or /along-commit's (refs #slug)) in commit messages"
-    event: PreToolUse
-    tools: [run_command, execute_command, bash, shell]
-    match_args:
-      CommandLine:
-        ref: alongkit.hooks.predicates.GIT_COMMIT_RE
-    rules:
-      - type: predicate
-        handler: alongkit.hooks.predicates.check_commit_issue_binding
-      - type: regex_match
-        field: CommandLine
-        pattern: '\[[a-z]+--[a-z0-9-]+\]|\(refs #[a-z0-9-]+\)|chore\(along\):'
-        error: "Git commit rejected by [gate: commit-issue-binding]: Commit message must bind an issue slug, '[feat--my-feature]' or '(refs #my-feature)'. Use /along-commit."
+    rule:
+      type: regex_match
+      field: message
+      pattern: '\[[a-z]+--[a-z0-9-]+\]|\(refs #[a-z0-9-]+\)|chore\(along\):'
+      error: "Git commit rejected by [gate: commit-issue-binding]: Commit message must bind an issue slug, '[feat--my-feature]' or '(refs #my-feature)'. Use /along-commit."
 
   - id: commit_no_conflict_markers
     profiles:
       strict: block
       standard: block
       light: block
-    enforcement: [runtime, git, ci]
+    enforcement: [git, ci]
     title: "Git Commit Merge Conflict Protection"
-    description: "Blocks commits whose staged content adds unresolved git conflict markers"
-    event: PreToolUse
-    tools: [run_command, execute_command, bash, shell]
-    match_args:
-      CommandLine:
-        ref: alongkit.hooks.predicates.GIT_COMMIT_RE
-    rule:
-      type: predicate
-      handler: alongkit.hooks.predicates.check_staged_conflict_markers
-      error: "Git commit rejected by [gate: commit-no-conflict-markers]: Unresolved git merge conflict markers detected in staged content."
+    description: "Blocks commits whose staged content adds unresolved git conflict markers (checked on the staged diff)"
 
   # Commit-time content checks (alongkit.gitgates: pre-commit diff, commit-msg, CI): no
   # runtime layer, `along lint` runs them on demand. [debt--gate-simplification]
@@ -51,11 +38,7 @@ gates:
       light: block
     enforcement: [git, ci]
     title: "Git Commit AI Co-Author Protection"
-    description: "Blocks commits whose message names an AI agent in a Co-Authored-By trailer"
-    rule:
-      type: predicate
-      handler: alongkit.hooks.predicates.check_ai_coauthor
-      error: "Git commit rejected by [gate: commit-no-ai-coauthor]: AI co-author trailer in commit message."
+    description: "Blocks commits whose message names an AI agent in a Co-Authored-By trailer (checked on the commit message)"
 
   - id: anti_stub_injection
     profiles:
@@ -70,51 +53,6 @@ gates:
       field: [CodeContent, ReplacementContent, content]
       pattern: '(?i)(//\s*\.\.\.\s*(rest|existing|code|here)|#\s*\.\.\.\s*(rest|existing|code|here)|<!--\s*\.\.\.\s*(rest|existing|code|here)|/\*\s*\.\.\.\s*(rest|existing|code|here)\s*\*/)'
       error: "Write rejected by [gate: anti-stub-injection]: Truncation placeholder or code skeleton stub detected. Supply complete implementation."
-
-  - id: cli_safety
-    # A warning: heredocs and inline writers are style, not harm. Recursive deletes and
-    # history rewrites are destructive_command's.
-    profiles:
-      strict: warn
-      standard: warn
-      light: warn
-    title: "Inline Shell Writer Warning"
-    description: "Warns on heredocs, inline file writers and global package installs"
-    event: PreToolUse
-    tools: [run_command, execute_command, bash, shell]
-    rule:
-      type: predicate
-      handler: alongkit.hooks.predicates.check_cli_safety
-      error: "CLI Safety Gate Violation [gate: cli-safety]."
-
-  - id: destructive_command
-    profiles:
-      strict: block
-      standard: block
-      light: block
-    title: "Destructive Command Check"
-    description: "Asks (interactive) or denies (autonomous) explicit recursive deletes, git clean -f, git reset --hard and git push --force when the target is outside the repository, empty, unexpandable or holds uncommitted work"
-    event: PreToolUse
-    tools: [run_command, execute_command, bash, shell]
-    rule:
-      type: predicate
-      handler: alongkit.hooks.predicates.check_destructive_command
-      error: "Command held by [gate: destructive-command]."
-
-  - id: head_switch_protection
-    profiles:
-      strict: block
-      standard: block
-      light: block
-    enforcement: [runtime]
-    title: "Shared Checkout Head Switch Protection"
-    description: "Asks (interactive) or denies (autonomous) git checkout/switch, branch renames, bisect start and gh pr checkout that move HEAD of a shared checkout; file restores, linked worktrees and checkouts outside the workspace pass"
-    event: PreToolUse
-    tools: [run_command, execute_command, bash, shell]
-    rule:
-      type: predicate
-      handler: alongkit.hooks.predicates.check_head_switch
-      error: "Command held by [gate: head-switch-protection]."
 
   - id: head_switch_drift
     tier: advisory
@@ -326,7 +264,7 @@ gates:
     title: "Entity File Deletion Protection"
     description: "Blocks deleting issue, ADR or milestone files; use along issue supersede / along issue rename"
     event: PreToolUse
-    tools: [delete_file, remove_file, unlink, delete, file_delete, remove, replace_file_content, patch_file, edit_file, run_command, execute_command, bash, shell]
+    tools: [delete_file, remove_file, unlink, delete, file_delete, remove, replace_file_content, patch_file, edit_file]
     rule:
       type: predicate
       handler: alongkit.hooks.predicates.check_entity_deletion_protection
@@ -519,7 +457,7 @@ gates:
     title: "Worktree Environment Readiness"
     description: "Blocks execution in bare worktrees lacking linked dependencies or configuration"
     event: PreToolUse
-    tools: [write_to_file, write_file, replace_file_content, edit_file, patch_file, create_file, run_command, execute_command, bash, shell]
+    tools: [write_to_file, write_file, replace_file_content, edit_file, patch_file, create_file]
     rule:
       type: predicate
       handler: alongkit.hooks.predicates.check_worktree_env_readiness

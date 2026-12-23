@@ -168,39 +168,27 @@ class TestClaudeCodeEndToEnd(unittest.TestCase):
                 )
                 self.assertNotIn("Typography", res.stderr)
 
-    def test_cli_invocation_heredoc_only_warns(self):
-        script_path = os.path.join(SCRIPTS_DIR, "along_hook.py")
-        input_payload = json.dumps({
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Bash",
-            "tool_input": {"command": "cat <<EOF > test.py\nx = 1\nEOF"},
-        })
-        with tempfile.TemporaryDirectory() as tmp:
-            os.makedirs(os.path.join(tmp, ".along", "ISSUES"), exist_ok=True)
-            res = proc.run_capture(
-                [sys.executable, script_path, "--runtime", "claude", "--event", "PreToolUse",
-                 "--mode", "enforce", "--repo-root", tmp],
-                stdin_text=input_payload,
-            )
-            self.assertEqual(res.returncode, 0)
-            self.assertIn("Heredoc", res.stderr)
-
-    def test_cli_invocation_destructive_delete_asks(self):
+    def test_cli_invocation_shell_command_text_is_not_judged(self):
+        # [debt--gates-drop-command-parsing]: neither a heredoc nor `rm -rf ..` raises a gate
+        # event; the runtime's own permissions bound such commands.
         script_path = os.path.join(SCRIPTS_DIR, "along_hook.py")
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, ".along", "ISSUES"), exist_ok=True)
-            input_payload = json.dumps({
-                "hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": tmp,
-                "tool_input": {"command": "rm -rf .."},
-            })
-            res = proc.run_capture(
-                [sys.executable, script_path, "--runtime", "claude", "--event", "PreToolUse", "--repo-root", tmp],
-                stdin_text=input_payload,
-            )
-            self.assertEqual(res.returncode, 0, res.stderr)
-            decision = json.loads(res.stdout)["hookSpecificOutput"]
-            self.assertEqual(decision["permissionDecision"], "ask")
-            self.assertIn("destructive-command", decision["permissionDecisionReason"])
+            for command in ("cat <<EOF > test.py\nx = 1\nEOF", "rm -rf .."):
+                with self.subTest(command=command):
+                    input_payload = json.dumps({
+                        "hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": tmp,
+                        "tool_input": {"command": command},
+                    })
+                    res = proc.run_capture(
+                        [sys.executable, script_path, "--runtime", "claude", "--event", "PreToolUse",
+                         "--mode", "enforce", "--repo-root", tmp],
+                        stdin_text=input_payload,
+                    )
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    self.assertNotIn("Heredoc", res.stderr)
+                    self.assertNotIn("destructive", (res.stdout or "") + res.stderr)
+                    self.assertNotIn('"ask"', res.stdout or "")
 
 
 class TestClaudeDecisionOutput(unittest.TestCase):

@@ -813,6 +813,23 @@ def main():
                         )
                         effective_record_mode = "affected"
 
+        # Every run is recorded; the Stop gate reads the records, never command lines. A `--doc`
+        # run records `doc`, a run of a target, `-k` or `--unit` records `targeted`: neither
+        # stands for a run of the tree [debt--gates-drop-command-parsing].
+        run_started = testruns.now_iso()
+        if is_doc:
+            record_mode, record_scope = testruns.MODE_DOC, ""
+        elif positional_args or k_pattern or is_unit:
+            record_mode, record_scope = testruns.MODE_TARGETED, ""
+        else:
+            record_mode = effective_record_mode
+            record_scope = os.environ.get("ALONG_TEST_SCOPE", "") if record_mode == "scoped" else ""
+        run_tree = testruns.tree_hash(repo_root)
+
+        def _record(ok: bool) -> None:
+            testruns.record_run(repo_root, ok, run_tree, "test.py", mode=record_mode, scope=record_scope,
+                                started=run_started)
+
         use_xdist_auto = (
             xdist_workers is None
             and not force_sequential
@@ -868,6 +885,7 @@ def main():
                 env = dict(os.environ, ALONG_TEST_RUNNER="pytest")
                 res = subprocess.run(pytest_cmd, cwd=repo_root, env=env)
                 if res.returncode != 0:
+                    _record(False)
                     sys.exit(res.returncode)
 
                 # In full or affected runs, execute the hermetic test serially against the pre-run baseline
@@ -880,6 +898,7 @@ def main():
                                 "[Error] Hermeticity violation after parallel run:\n" + "\n".join(report),
                                 file=sys.stderr,
                             )
+                            _record(False)
                             sys.exit(1)
 
                     meta_suite = unittest.TestSuite([
@@ -889,19 +908,10 @@ def main():
                     ])
                     meta_res = unittest.TextTestRunner(verbosity=0 if quiet else 1).run(meta_suite)
                     if not meta_res.wasSuccessful():
+                        _record(False)
                         sys.exit(1)
 
-                    tree = testruns.tree_hash(repo_root)
-                    if tree:
-                        testruns.record_run(
-                            repo_root,
-                            True,
-                            tree,
-                            "test.py",
-                            mode=effective_record_mode,
-                            scope=os.environ.get("ALONG_TEST_SCOPE", ""),
-                        )
-
+                _record(True)
                 sys.exit(0)
 
         loader = unittest.TestLoader()
@@ -949,18 +959,9 @@ def main():
             for dur, tid in top:
                 print(f"  {dur:6.2f}s  {tid}")
 
-        # [feat--test-gate-cost-reduction] REQ-1 & REQ-6, [feat--test-gate-scope] REQ-6: record run for full/affected suite
-        if not is_doc and not normalized_args and not k_pattern and not is_unit:
-            tree = testruns.tree_hash(repo_root)
-            if tree:
-                testruns.record_run(
-                    repo_root,
-                    result.wasSuccessful(),
-                    tree,
-                    "test.py",
-                    mode=effective_record_mode,
-                    scope=os.environ.get("ALONG_TEST_SCOPE", ""),
-                )
+        # [feat--test-gate-cost-reduction] REQ-1 & REQ-6, [feat--test-gate-scope] REQ-6: every run is
+        # recorded; only full / affected / scoped records stand for a run of the tree.
+        _record(result.wasSuccessful())
 
         if not result.wasSuccessful():
             note = testruns.baseline_note(repo_root)

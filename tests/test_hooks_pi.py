@@ -207,7 +207,7 @@ class TestPiHookEndToEndPipeline(unittest.TestCase):
         self.assertEqual(res_proj.returncode, 2)
         self.assertIn("Projection", res_proj.stderr.decode("utf-8"))
 
-        # 3. Destructive bash command denied
+        # 3. Shell command text is never judged [debt--gates-drop-command-parsing]
         res_bash = self._invoke("PreToolUse", {
             "hook_event_name": "PreToolUse",
             "tool_name": "bash",
@@ -215,8 +215,7 @@ class TestPiHookEndToEndPipeline(unittest.TestCase):
             "cwd": self.ws,
             "session_id": "pi-s1",
         })
-        self.assertEqual(res_bash.returncode, 2)
-        self.assertIn("destructive-command", res_bash.stderr.decode("utf-8"))
+        self.assertEqual(res_bash.returncode, 0, res_bash.stderr.decode("utf-8"))
 
         # 4. Source edit without active issue denied
         res_edit = self._invoke("PreToolUse", {

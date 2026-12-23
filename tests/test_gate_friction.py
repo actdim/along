@@ -157,17 +157,17 @@ class TestGateStats(_FrictionFixture):
     def test_counts_blocks_warnings_and_bypasses(self):
         path = os.path.join(self.root, ".along", "diagnostics", "hooks_audit.jsonl")
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        rows = [{"gate": "cli_safety", "decision": "deny", "mode": "enforce", "timestamp": "2026-10-11T00:00:00Z"},
-                {"gate": "cli_safety", "decision": "deny", "mode": "enforce", "timestamp": "2026-10-11T00:00:00Z"},
-                {"gate": "cli_safety", "decision": "bypass", "mode": "verified", "timestamp": "2026-10-11T00:00:00Z"},
+        rows = [{"gate": "projection_protection", "decision": "deny", "mode": "enforce", "timestamp": "2026-10-11T00:00:00Z"},
+                {"gate": "projection_protection", "decision": "deny", "mode": "enforce", "timestamp": "2026-10-11T00:00:00Z"},
+                {"gate": "projection_protection", "decision": "bypass", "mode": "verified", "timestamp": "2026-10-11T00:00:00Z"},
                 {"gate": "wrapped_work_uncommitted", "decision": "deny", "mode": "shadow", "timestamp": "2026-10-11T00:00:00Z"},
                 {"gate": "old", "decision": "deny", "mode": "enforce", "timestamp": "2020-01-01T00:00:00Z"}]
         textio.write_text(path, "".join(json.dumps(r) + "\n" for r in rows))
         stats = {r.gate: r for r in gatestats.collect(self.root, since="2026-01-01")}
-        self.assertEqual((stats["cli_safety"].blocked, stats["cli_safety"].bypassed), (2, 1))
+        self.assertEqual((stats["projection_protection"].blocked, stats["projection_protection"].bypassed), (2, 1))
         self.assertEqual(stats["wrapped_work_uncommitted"].warned, 1)
         self.assertNotIn("old", stats)
-        self.assertEqual([r.gate for r in gatestats.most_bypassed(list(stats.values()))], ["cli_safety"])
+        self.assertEqual([r.gate for r in gatestats.most_bypassed(list(stats.values()))], ["projection_protection"])
         self.assertIn("bypass%", gatestats.format_table(list(stats.values())))
 
 

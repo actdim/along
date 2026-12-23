@@ -362,25 +362,33 @@ class TestCodexEndToEnd(unittest.TestCase):
                 )
                 self.assertNotIn("Typography", res.stderr)
 
-    def test_cli_invocation_destructive_delete_blocks_via_json(self):
-        # Codex has no native ask: the destructive_command ASK becomes a JSON permissionDecision=deny.
+    def test_cli_invocation_shell_apply_patch_entity_delete_blocks_via_json(self):
+        # The apply_patch envelope is an exact tool format, parsed as the file tool it is
+        # (ADR-2026-12-23--gates-never-read-command-text, point 2): a `*** Delete File:` of an
+        # issue record reaches entity_deletion_protection as patch_file. Any other shell
+        # command text is never read.
         script_path = os.path.join(SCRIPTS_DIR, "along_hook.py")
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, ".along", "ISSUES"), exist_ok=True)
-            input_payload = json.dumps({
-                "hook_event_name": "PreToolUse", "tool_name": "shell", "cwd": tmp,
-                "tool_input": {"command": "rm -rf .."},
-            })
-            res = proc.run_capture(
-                [sys.executable, script_path, "--runtime", "codex", "--event", "PreToolUse", "--repo-root", tmp],
-                stdin_text=input_payload,
-            )
-            self.assertEqual(res.returncode, 0, res.stderr)
-            out = json.loads(res.stdout)
-            hso = out["hookSpecificOutput"]
-            self.assertEqual(hso["hookEventName"], "PreToolUse")
-            self.assertEqual(hso["permissionDecision"], "deny")
-            self.assertIn("destructive-command", hso["permissionDecisionReason"])
+            with open(os.path.join(tmp, ".along", "ISSUES", "feat--x.md"), "w", encoding="utf-8") as fh:
+                fh.write("---\nslug: x\n---\n")
+            patch = "apply_patch <<'PATCH'\n*** Begin Patch\n*** Delete File: .along/ISSUES/feat--x.md\n*** End Patch\nPATCH"
+            for command, held in ((patch, True), ("rm -rf .along/ISSUES/feat--x.md", False)):
+                with self.subTest(command=command):
+                    input_payload = json.dumps({
+                        "hook_event_name": "PreToolUse", "tool_name": "shell", "cwd": tmp,
+                        "tool_input": {"command": command},
+                    })
+                    res = proc.run_capture(
+                        [sys.executable, script_path, "--runtime", "codex", "--event", "PreToolUse",
+                         "--repo-root", tmp],
+                        stdin_text=input_payload,
+                    )
+                    text = (res.stdout or "") + (res.stderr or "")
+                    if held:
+                        self.assertIn("entity-deletion-protection", text)
+                    else:
+                        self.assertNotIn("entity-deletion-protection", text)
 
 
 class TestInstallCodexHooks(unittest.TestCase):

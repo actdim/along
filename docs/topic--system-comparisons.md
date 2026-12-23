@@ -115,7 +115,7 @@ Standalone extension scripts or proxy daemons (e.g. Harmonist-style) that interc
 ### The Along Engineering Advantage: Universal Multi-Runtime Dispatcher
 Along engineered an open, provider-agnostic lifecycle engine:
 - A universal CLI dispatcher (`along_hook.py`) with native adapters for Google Antigravity, Claude Code, OpenAI Codex, and OpenCode (`GenericCliAdapter`).
-- Deterministic mechanical gates (`TypographyGate`, `ProjectionProtectionGate`, `CliSafetyGate`, `CircuitBreaker`).
+- Deterministic mechanical gates (`TypographyGate`, `ProjectionProtectionGate`, `CircuitBreaker`); results are judged, never command text.
 - A declarative YAML gate engine (`default_gates.yaml`) backed by machine-checked bi-directional traceability (`along hook verify`).
 
 ---

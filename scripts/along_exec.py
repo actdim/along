@@ -480,7 +480,7 @@ def main():
                 print(f"-> Executing .along/scripts/{os.path.basename(script_file)}...")
                 full_cmd = lifecycle.build_interpreter_cmd(script_file, extra_args)
                 sys.exit(run_lifecycle_command(cmd, full_cmd, repo_root, output_mode,
-                                               test_mode=test_mode, test_scope=test_scope))
+                                               test_mode=test_mode, test_scope=test_scope, run_args=extra_args))
 
             script_file = get_lifecycle_script_path(repo_root, cmd)
             if runner.source == "detected":
@@ -491,7 +491,7 @@ def main():
                     print(f"-> Along is not installed in {repo_root}: running {detected_cmd} without writing a hook.")
                     sys.exit(run_lifecycle_command(cmd, primary_cmd + extra_args,
                                                    repo_root, output_mode,
-                                                   test_mode=test_mode, test_scope=test_scope,
+                                                   test_mode=test_mode, test_scope=test_scope, run_args=extra_args,
                                                    fallback_cmds=fallback_cmds))
                 status_tag = "verified"
                 py_content = lifecycle.render_lifecycle_script(cmd, base_cmd=primary_cmd, status_tag=status_tag)
@@ -499,7 +499,7 @@ def main():
                 print(f"-> Running: {detected_cmd}")
                 sys.exit(run_lifecycle_command(cmd, primary_cmd + extra_args,
                                                repo_root, output_mode,
-                                               test_mode=test_mode, test_scope=test_scope,
+                                               test_mode=test_mode, test_scope=test_scope, run_args=extra_args,
                                                fallback_cmds=fallback_cmds))
 
             if not repo.is_installed(repo_root):
@@ -529,7 +529,7 @@ def main():
             print(f"-> Executing .along/scripts/{os.path.basename(script_file)}...")
             full_cmd = lifecycle.build_interpreter_cmd(script_file, extra_args)
             sys.exit(run_lifecycle_command(cmd, full_cmd, repo_root, output_mode,
-                                           test_mode=test_mode, test_scope=test_scope))
+                                           test_mode=test_mode, test_scope=test_scope, run_args=extra_args))
 
         detected_cmd, verified = detect_lifecycle_action(repo_root, cmd)
 
@@ -541,7 +541,7 @@ def main():
             print(f"-> Along is not installed in {repo_root}: running {detected_cmd} without writing a hook.")
             sys.exit(run_lifecycle_command(cmd, shlex.split(detected_cmd) + extra_args,
                                            repo_root, output_mode,
-                                           test_mode=test_mode, test_scope=test_scope))
+                                           test_mode=test_mode, test_scope=test_scope, run_args=extra_args))
 
         if detected_cmd and verified:
             status_tag = "verified"
@@ -550,7 +550,7 @@ def main():
             print(f"-> Running: {detected_cmd}")
             sys.exit(run_lifecycle_command(cmd, shlex.split(detected_cmd) + extra_args,
                                            repo_root, output_mode,
-                                           test_mode=test_mode, test_scope=test_scope))
+                                           test_mode=test_mode, test_scope=test_scope, run_args=extra_args))
         else:
             status_tag = "unconfigured"
             py_content = lifecycle.render_lifecycle_script(cmd, base_cmd=None, status_tag=status_tag)

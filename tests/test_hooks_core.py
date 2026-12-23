@@ -38,8 +38,10 @@ from alongkit.hooks import (
     get_adapter,
 )
 from alongkit.hooks.config import HookMode
+from contextlib import redirect_stderr
+
 from alongkit.hooks.gates import (
-    CliSafetyGate,
+    BaseGate,
     ProjectionProtectionGate,
     TypographyGate,
 )
@@ -142,59 +144,6 @@ class TestProjectionProtectionGate(unittest.TestCase):
         )
         result = self.gate.evaluate(event)
         self.assertEqual(result.decision, GateDecision.ALLOW)
-
-
-class TestCliSafetyGate(unittest.TestCase):
-    def setUp(self):
-        self.gate = CliSafetyGate()
-
-    def test_clean_shell_command_is_allowed(self):
-        event = HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "pytest -q"},
-        )
-        result = self.gate.evaluate(event)
-        self.assertEqual(result.decision, GateDecision.ALLOW)
-
-    def test_heredoc_is_denied(self):
-        event = HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "cat <<EOF > test.py\nx = 1\nEOF"},
-        )
-        result = self.gate.evaluate(event)
-        self.assertEqual(result.decision, GateDecision.DENY)
-        self.assertIn("Heredoc syntax", result.reason or "")
-
-    def test_inline_python_writer_is_denied(self):
-        event = HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "python -c \"open('out.py', 'w').write('data')\""},
-        )
-        result = self.gate.evaluate(event)
-        self.assertEqual(result.decision, GateDecision.DENY)
-        self.assertIn("Inline Python file writer", result.reason or "")
-
-    def test_git_reset_hard_is_left_to_destructive_command(self):
-        # [debt--gate-simplification]: judged by git status in alongkit.hooks.deletion.
-        event = HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "git reset --hard HEAD~1"},
-        )
-        self.assertEqual(self.gate.evaluate(event).decision, GateDecision.ALLOW)
-
-    def test_global_npm_install_is_denied(self):
-        event = HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "npm install -g along-tools"},
-        )
-        result = self.gate.evaluate(event)
-        self.assertEqual(result.decision, GateDecision.DENY)
-        self.assertIn("npm -g", result.reason or "")
 
 
 class TestAntigravityAdapter(unittest.TestCase):
@@ -334,34 +283,41 @@ class TestAntigravityAdapter(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             data = json.loads(res.stdout)
             self.assertEqual(data["decision"], "allow")
-            self.assertIn("test_before_stop", data.get("reason", ""))
+            # The command line is not read: no raw-runner notice [debt--gates-drop-command-parsing].
+            self.assertNotIn("test_before_stop", data.get("reason", ""))
             self.assertNotIn("systemMessage", data)
             self.assertNotIn("additionalContext", data)
 
 
+class _DenyWritesGate(BaseGate):
+    """A process gate that denies every write: the vehicle for mode and audit tests."""
+    name = "sample_write_gate"
+
+    def evaluate(self, event: HookEvent) -> GateResult:
+        if event.event_type == HookEventType.PRE_TOOL_USE and event.tool_name == "write_to_file":
+            return GateResult(decision=GateDecision.DENY, reason="sample gate holds writes",
+                              gate_name=self.name, exit_code=2)
+        return GateResult(decision=GateDecision.ALLOW, gate_name=self.name)
+
+
 class TestEngineGovernanceAndAudit(unittest.TestCase):
+    def _event(self, tmp):
+        return HookEvent(event_type=HookEventType.PRE_TOOL_USE, tool_name="write_to_file",
+                         tool_args={"TargetFile": os.path.join(tmp, "foo.py"), "CodeContent": "x = 1\n"},
+                         workspace_root=tmp)
+
     def test_shadow_mode_permits_execution_and_logs(self):
         with tempfile.TemporaryDirectory() as tmp:
             along_dir = os.path.join(tmp, ".along")
-            # An installation without an issue board: only the cli_safety gate speaks.
+            # An installation without an issue board: only the sample gate speaks.
             os.makedirs(along_dir, exist_ok=True)
             with open(os.path.join(along_dir, "HISTORY.md"), "w", encoding="utf-8") as fh:
                 fh.write("# History\n")
+            config = HooksConfig(mode=HookMode.SHADOW, gates={"sample_write_gate": HookMode.SHADOW})
+            engine = HookEngine(gates=[_DenyWritesGate()], config=config)
 
-            config = HooksConfig(
-                mode=HookMode.SHADOW,
-                gates={"cli_safety": HookMode.SHADOW},
-            )
-            engine = HookEngine(config=config)
-
-            event = HookEvent(
-                event_type=HookEventType.PRE_TOOL_USE,
-                tool_name="run_command",
-                tool_args={"CommandLine": "cat <<EOF > foo.py\nx = 1\nEOF"},
-                workspace_root=tmp,
-            )
-
-            result = engine.evaluate(event, repo_root=tmp)
+            with redirect_stderr(io.StringIO()):
+                result = engine.evaluate(self._event(tmp), repo_root=tmp)
             # In shadow mode, decision remains ALLOW
             self.assertEqual(result.decision, GateDecision.ALLOW)
 
@@ -372,62 +328,36 @@ class TestEngineGovernanceAndAudit(unittest.TestCase):
                 lines = handle.readlines()
             self.assertEqual(len(lines), 1)
             record = json.loads(lines[0])
-            self.assertEqual(record["gate"], "cli_safety")
+            self.assertEqual(record["gate"], "sample_write_gate")
             self.assertEqual(record["mode"], HookMode.SHADOW)
             self.assertEqual(record["decision"], "warn")
-            self.assertIn("cat <<EOF", record["target"])
+            self.assertIn("foo.py", record["target"])
 
     def test_enforce_mode_blocks_execution(self):
         with tempfile.TemporaryDirectory() as tmp:
             along_dir = os.path.join(tmp, ".along")
             os.makedirs(os.path.join(along_dir, "ISSUES"), exist_ok=True)
+            config = HooksConfig(mode=HookMode.ENFORCE, gates={"sample_write_gate": HookMode.ENFORCE})
+            engine = HookEngine(gates=[_DenyWritesGate()], config=config)
 
-            config = HooksConfig(
-                mode=HookMode.ENFORCE,
-                gates={"cli_safety": HookMode.ENFORCE},
-            )
-            engine = HookEngine(config=config)
-
-            event = HookEvent(
-                event_type=HookEventType.PRE_TOOL_USE,
-                tool_name="run_command",
-                tool_args={"CommandLine": "cat <<EOF > foo.py\nx = 1\nEOF"},
-                workspace_root=tmp,
-            )
-
-            result = engine.evaluate(event, repo_root=tmp)
+            result = engine.evaluate(self._event(tmp), repo_root=tmp)
             self.assertEqual(result.decision, GateDecision.DENY)
-            self.assertIn("Heredoc", result.reason or "")
+            self.assertIn("sample gate holds writes", result.reason or "")
 
             audit_file = os.path.join(along_dir, "diagnostics", "hooks_audit.jsonl")
             self.assertTrue(os.path.isfile(audit_file))
 
-    def test_pip_install_checks_virtual_env(self):
-        from alongkit.hooks.predicates import check_cli_safety
+    def test_shell_command_text_is_not_judged(self):
+        # [debt--gates-drop-command-parsing]: heredocs, inline writers and global installs pass.
         with tempfile.TemporaryDirectory() as tmp:
-            old_venv = os.environ.pop("VIRTUAL_ENV", None)
-            try:
-                event = HookEvent(
-                    event_type=HookEventType.PRE_TOOL_USE,
-                    tool_name="run_command",
-                    tool_args={"CommandLine": "pip install requests"},
-                    workspace_root=tmp,
-                )
-                err = check_cli_safety(event, tmp)
-                self.assertIsNotNone(err)
-                self.assertIn("pip install", err)
-
-                os.environ["VIRTUAL_ENV"] = os.path.join(tmp, ".venv")
-                err_venv = check_cli_safety(event, tmp)
-                self.assertIsNone(err_venv)
-
-                os.environ.pop("VIRTUAL_ENV", None)
-                os.makedirs(os.path.join(tmp, ".venv"), exist_ok=True)
-                err_dir = check_cli_safety(event, tmp)
-                self.assertIsNone(err_dir)
-            finally:
-                if old_venv is not None:
-                    os.environ["VIRTUAL_ENV"] = old_venv
+            os.makedirs(os.path.join(tmp, ".along", "ISSUES"), exist_ok=True)
+            engine = HookEngine(repo_root=tmp)
+            for cmd in ("cat <<EOF > foo.py\nx = 1\nEOF", "npm install -g along-tools", "pip install requests",
+                        "git reset --hard HEAD~1"):
+                event = HookEvent(event_type=HookEventType.PRE_TOOL_USE, tool_name="run_command",
+                                  tool_args={"CommandLine": cmd}, workspace_root=tmp)
+                with self.subTest(cmd=cmd):
+                    self.assertTrue(engine.evaluate(event, repo_root=tmp).is_allowed)
 
 
 class TestAlongHookCliE2E(unittest.TestCase):

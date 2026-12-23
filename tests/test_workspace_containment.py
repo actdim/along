@@ -596,37 +596,21 @@ class TestPackageCacheReads(_ContainmentFixture):
         self.assertEqual(res.decision, GateDecision.DENY)
         self.assertIn("package cache", res.reason)
 
-    def test_shell_cat_npx_cache_denied(self):
-        target = os.path.join(self.npm_cache, "_npx", "x", "node_modules", "a", "index.js")
-        res = self.run_gate("run_command", {"CommandLine": f"cat {target}"})
-        self.assertEqual(res.decision, GateDecision.DENY)
-        self.assertTrue(
-            res.reason.startswith("Workspace containment violation [gate: workspace-containment]"),
-            res.reason,
-        )
-        self.assertIn("package cache", res.reason)
-
-    def test_shell_rg_pnpm_bin_denied(self):
-        target = os.path.join(self.pnpm_home, "bin", "opencode.ps1")
-        res = self.run_gate("run_command", {"CommandLine": f"rg foo {target}"})
-        self.assertEqual(res.decision, GateDecision.DENY)
-        self.assertTrue(
-            res.reason.startswith("Workspace containment violation [gate: workspace-containment]"),
-            res.reason,
-        )
-        self.assertIn("package cache", res.reason)
-
-    def test_shell_get_content_env_path_denied(self):
-        res = self.run_gate(
-            "run_command",
-            {"CommandLine": r"Get-Content -Path $env:LOCALAPPDATA\npm-cache\x.js"},
-        )
-        self.assertEqual(res.decision, GateDecision.DENY)
-        self.assertTrue(
-            res.reason.startswith("Workspace containment violation [gate: workspace-containment]"),
-            res.reason,
-        )
-        self.assertIn("package cache", res.reason)
+    def test_shell_command_text_naming_a_cache_is_not_read(self):
+        # [debt--gates-drop-command-parsing]: shell read paths are no longer parsed from the
+        # command; a read tool on the same path is still held (test above), and so is a shell
+        # working directory outside the workspace (Cwd).
+        for cmd in (
+            f"cat {os.path.join(self.npm_cache, '_npx', 'x', 'node_modules', 'a', 'index.js')}",
+            f"rg foo {os.path.join(self.pnpm_home, 'bin', 'opencode.ps1')}",
+            r"Get-Content -Path $env:LOCALAPPDATA\npm-cache\x.js",
+        ):
+            with self.subTest(cmd=cmd):
+                res = self.run_gate("run_command", {"CommandLine": cmd})
+                self.assertTrue(res is None or res.decision != GateDecision.DENY, f"{cmd!r}: {res}")
+        res = self.run_gate("run_command", {"CommandLine": "ls", "Cwd": self.npm_cache})
+        self.assertIsNotNone(res)
+        self.assertNotEqual(res.decision, GateDecision.ALLOW)
 
     def test_codex_packages_denied_despite_global_read_dir(self):
         pkg_file = os.path.join(self.home, ".codex", "packages", "x")

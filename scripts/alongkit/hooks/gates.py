@@ -2,23 +2,20 @@
 """
 alongkit.hooks.gates - Individual gate implementations for lifecycle hooks.
 
-Implements stateless content and command integrity gates:
+Implements stateless content integrity gates:
 - TypographyGate: Blocks writes containing forbidden non-ASCII typography.
 - ProjectionProtectionGate: Blocks manual edits to compiled views.
-- CliSafetyGate: Blocks dangerous shell patterns, heredocs, and inline writers.
 """
 
 from __future__ import annotations
 
 import os
-import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 from .. import repo, sanitizer, typography
 from .adapters.normalize import extract_multi_edit_text
 from .models import GateDecision, GateResult, HookEvent, HookEventType
 from .predicates import (
-    DANGEROUS_CLI_PATTERNS,
     GOVERNED_TYPOGRAPHY_SUFFIXES,
     PROTECTED_PROJECTIONS,
 )
@@ -153,35 +150,3 @@ class ProjectionProtectionGate(BaseGate):
         return GateResult(decision=GateDecision.ALLOW, gate_name=self.name)
 
 
-class CliSafetyGate(BaseGate):
-    """Blocks dangerous shell patterns, heredocs, and inline file writers."""
-    name: str = "cli_safety"
-
-    DANGEROUS_PATTERNS: List[Tuple[re.Pattern, str]] = DANGEROUS_CLI_PATTERNS
-
-    def evaluate(self, event: HookEvent) -> GateResult:
-        if event.event_type != HookEventType.PRE_TOOL_USE:
-            return GateResult(decision=GateDecision.ALLOW, gate_name=self.name)
-
-        tool = event.tool_name
-        if tool not in ("run_command", "execute_command", "bash", "shell"):
-            return GateResult(decision=GateDecision.ALLOW, gate_name=self.name)
-
-        cmd = event.tool_args.get("CommandLine") or event.tool_args.get("command") or ""
-        if not cmd:
-            return GateResult(decision=GateDecision.ALLOW, gate_name=self.name)
-
-        for pattern, label in self.DANGEROUS_PATTERNS:
-            if pattern.search(cmd):
-                reason = (
-                    f"CLI Safety Gate Violation: {label} detected in command: {cmd.strip()[:100]}. "
-                    "Use native file editing tools and Along lifecycle scripts instead."
-                )
-                return GateResult(
-                    decision=GateDecision.DENY,
-                    reason=reason,
-                    gate_name=self.name,
-                    exit_code=2,
-                )
-
-        return GateResult(decision=GateDecision.ALLOW, gate_name=self.name)

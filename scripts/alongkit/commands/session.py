@@ -39,11 +39,7 @@ def _git_head_facts(repo_root: str) -> Tuple[Optional[str], Optional[str]]:
 
 def _tests_evidence_line(repo_root: str) -> str:
     from alongkit import testruns
-    roots = [repo_root]
-    found = repo.find_context(os.path.dirname(os.path.abspath(repo_root)))
-    while found and len(roots) < 8:
-        roots.append(found[0])
-        found = repo.find_context(os.path.dirname(found[0]))
+    roots = testruns.context_roots(repo_root)
     tree = testruns.tree_hash(repo_root)
     for root in roots:
         run = testruns.green_run_for(root, tree) if tree else None
@@ -60,11 +56,13 @@ def _tests_evidence_line(repo_root: str) -> str:
         trace = load_activity_trace(repo_root, session.current_session_key())
     except (ImportError, OSError, ValueError):
         trace = {}
-    test_time = trace.get("last_test_time")
-    edit_time = trace.get("last_edit_time")
-    if test_time and (not edit_time or test_time >= edit_time):
-        return (f"- Tests: a test run was recorded by the runtime hooks at {test_time}, "
-                "after the last recorded edit; state the command and its result here.")
+    runs = testruns.runs_since(roots, testruns.parse_time(trace.get("last_edit_time")))
+    if runs:
+        last = runs[-1]
+        result = "passed" if last.get("ok") else "failed"
+        return (f"- Tests: a {last.get('mode') or 'full'} test run ({result}) was recorded at "
+                f"{last.get('started') or last.get('ts', '?')}, after the last recorded edit; "
+                "state the command and its result here.")
     return "- Tests: no test run recorded for this session; state the command and its result here."
 
 

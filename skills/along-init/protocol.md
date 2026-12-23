@@ -28,13 +28,13 @@ Runtime hooks enforce these where installed; elsewhere (`along doctor` shows the
 - [gate: workspace-containment] - read/write inside the workspace (plus temp); other roots need `allowed_roots`; never credential stores.
 - [gate: projection-protection] - never hand-edit or hand-merge projections.
 - [gate: commit-issue-binding] - every commit names the active issue.
-- [gate: head-switch-protection] [gate: head-switch-drift] - switch branches only if the user asks; branch work: `along worktree create`.
+- [gate: head-switch-drift] - switch branches only if the user asks; branch work: `along worktree create`.
 - [gate: issue-lifecycle] [gate: entity-reference-integrity] [gate: entity-deletion-protection] - close via `along wrap` / `along issue done`; rename or supersede, never delete a referenced entity.
 - [gate: doc-manual-lock] - `write_policy: manual` docs change only under a `docs--<slug>` issue.
 - [gate: rule-pack-protection] - never edit `.along/rules/**/*.md` (`along rules attach` owns them).
 - [gate: doc-routing-compliance] - ADR vs `README.md` vs `docs/topic--*.md` routing tree.
 - [gate: untracked-exports] - dashboards and `.along/diagnostics/` stay out of Git.
-- [gate: cli_safety] - file content via file tools, never heredocs or `python -c`; no global installs; one state-changing `along` command per call (Auto Mode: `.along/PROTOCOL.md`).
+- File content via file tools, never heredocs or `python -c`; no global installs; one state-changing `along` command per call (Auto Mode: `.along/PROTOCOL.md`).
 - [gate: team-step-active] [gate: team-reviews-before-stop] - an `along-team` blackboard holds you to its step loop.
 - [gate: test_before_stop] [gate: wrap_before_stop] [gate: projection_sync_before_stop] - before stopping: tests (per the approved verify policy) run after your last edit, session wrapped, projections synced.
 - [gate: unresolved_gate_denial] - a denied tool call is redone within the gate's rules or told to the user (`along gates ack`), never dropped silently; closing waits for their reply.

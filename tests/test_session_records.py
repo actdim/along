@@ -255,9 +255,10 @@ class TestDirectModeTrace(RecordFixture):
     def test_gate_denial_is_traced(self):
         from alongkit.hooks.engine import HookEngine
         self.start("alpha")
-        event = HookEvent(event_type=HookEventType.PRE_TOOL_USE, tool_name="run_command",
-                          tool_args={"CommandLine": "git reset --hard"}, workspace_root=self.root,
-                          runtime="claude", conversation_id="sess-a")
+        event = HookEvent(event_type=HookEventType.PRE_TOOL_USE, tool_name="write_to_file",
+                          tool_args={"TargetFile": os.path.join(self.root, ".along", "ISSUES.md"),
+                                     "CodeContent": "# edited\n"},
+                          workspace_root=self.root, runtime="claude", conversation_id="sess-a")
         result = HookEngine(repo_root=self.root).evaluate(event)
         self.assertFalse(result.is_allowed)
         self.assertIn("denied [", self.trace_text("alpha"))

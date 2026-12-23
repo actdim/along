@@ -653,6 +653,60 @@ def _doctor_worktree_checks(repo_root: str, warnings: int) -> int:
     return warnings
 
 
+def removed_gate_references(repo_root: str) -> List[Tuple[str, str]]:
+    """(gate id, file) for every removed gate id still named in `.along/config.yaml`,
+    `~/.along/config.yaml` (`hooks.gates`) or `.along/rules/gates.yaml` (`gates[].id`)."""
+    from alongkit import bootstrap, hostconfig, repoconfig, textio
+    from alongkit.hooks.declarative import REMOVED_GATE_IDS
+    yaml = bootstrap.require("ruamel.yaml").YAML(typ="safe")
+    found: List[Tuple[str, str]] = []
+
+    def load(path: str) -> Any:
+        try:
+            return yaml.load(textio.read_text(path, strict=False)) if os.path.isfile(path) else None
+        except (OSError, ValueError):
+            return None
+
+    for path in (repoconfig.repo_config_path(repo_root), hostconfig.host_config_path() or ""):
+        data = load(path)
+        hooks = data.get("hooks") if isinstance(data, dict) else None
+        gates = hooks.get("gates") if isinstance(hooks, dict) else None
+        if isinstance(gates, dict):
+            found += [(str(g), path) for g in gates if str(g) in REMOVED_GATE_IDS]
+    path = os.path.join(repo.state_dir(repo_root), "rules", "gates.yaml")
+    data = load(path)
+    entries = data.get("gates") if isinstance(data, dict) else None
+    if isinstance(entries, list):
+        found += [(str(e.get("id")), path) for e in entries
+                  if isinstance(e, dict) and str(e.get("id")) in REMOVED_GATE_IDS]
+    return list(dict.fromkeys(found))
+
+
+def _doctor_removed_gate_checks(repo_root: str, warnings: int) -> int:
+    from alongkit.hooks.declarative import REMOVED_GATE_IDS
+    for gate_id, path in removed_gate_references(repo_root):
+        print(f"[WARN: removed-gate] '{gate_id}' in {path} is ignored: the gate was removed "
+              f"({REMOVED_GATE_IDS[gate_id]}). Delete the entry.")
+        warnings += 1
+    return warnings
+
+
+def _doctor_git_hooks_checks(repo_root: str, warnings: int) -> int:
+    """Commit gates run at git and CI only: without the git hooks a raw `git commit` is checked
+    only by `along commit` and CI. [debt--gates-drop-command-parsing] D3"""
+    from alongkit import gitgates
+    if not os.path.exists(os.path.join(repo_root, ".git")):
+        return warnings
+    missing = [name for name, ok in gitgates.hooks_status(repo_root).items() if not ok]
+    enabled = [g for g in ("commit_issue_binding", "commit_no_conflict_markers", "commit_no_ai_coauthor")
+               if g in gitgates._definitions("git")]
+    if missing and enabled:
+        print(f"[WARN: git-hooks] git hook(s) not installed ({', '.join(missing)}): a raw 'git commit' "
+              "is checked only by 'along commit' and CI. Install with 'along hooks install --git'.")
+        warnings += 1
+    return warnings
+
+
 def _doctor_drafts_checks(repo_root: str, warnings: int) -> int:
     from alongkit import drafts
     cutoff = time.time() - (7 * 86400)
@@ -990,6 +1044,10 @@ def _doctor_main(repo_root: str, args: List[str]):
 
     # Check stale drafts
     warnings = _doctor_drafts_checks(repo_root, warnings)
+
+    # Removed gate ids still named in config [debt--gates-drop-command-parsing]
+    warnings = _doctor_removed_gate_checks(repo_root, warnings)
+    warnings = _doctor_git_hooks_checks(repo_root, warnings)
 
     # Check DECISIONS
     dec_dir = os.path.join(along_dir, "DECISIONS")

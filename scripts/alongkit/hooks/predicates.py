@@ -15,10 +15,9 @@ import os
 import posixpath
 import re
 import sys
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
-from .. import attribution, closeout, entities, frontmatter, kb, proc, repo, sanitizer, session, testruns, textio, typography, verify, worktree
-from . import shellparse, shellwrite
+from .. import closeout, entities, frontmatter, kb, proc, repo, sanitizer, session, testruns, textio, typography, verify, worktree
 from .models import GateDecision, GateResult, HookEvent, HookEventType
 
 
@@ -50,142 +49,6 @@ RULE_PACK_PATH_RE = re.compile(r"(?:^|/)\.along/rules/(?:[^/]+/)*[^/]+\.md$", re
 
 #: Consecutive PreToolUse holds (same slug and plan state) before naming the single next step.
 PLAN_GATE_HINT_AFTER: int = 3
-
-def _is_pip_install_words(w: List[str]) -> Tuple[bool, bool]:
-    """Returns (is_pip_install, is_exempt) for a command segment's words."""
-    if not w:
-        return False, False
-
-    words = list(w)
-    cmd = words[0].lower().rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
-    if cmd.endswith(".exe"):
-        cmd = cmd[:-4]
-
-    if cmd in ("sudo", "doas") and len(words) > 1:
-        words = words[1:]
-        cmd = words[0].lower().rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
-        if cmd.endswith(".exe"):
-            cmd = cmd[:-4]
-
-    if cmd == "uv":
-        return False, False
-
-    args = words[1:]
-    is_pip = False
-    if cmd == "pip" or (cmd.startswith("pip") and cmd[3:].replace(".", "").isdigit()):
-        is_pip = True
-    elif cmd.startswith("python"):
-        if len(args) >= 2 and args[0] == "-m" and args[1].lower() in ("pip", "pip3"):
-            is_pip = True
-            args = args[2:]
-
-    if not is_pip or not args or args[0].lower() != "install":
-        return False, False
-
-    exempt_flags = {"-e", "--editable", "--user", "--target", "--prefix"}
-    for a in args[1:]:
-        a_lower = a.lower()
-        if a_lower in exempt_flags:
-            return True, True
-        for flag in ("--target=", "--prefix="):
-            if a_lower.startswith(flag):
-                return True, True
-
-    return True, False
-
-
-class PipGlobalInstallMatcher:
-    """Detects un-isolated global pip installs when no virtual environment is active."""
-
-    pattern = "Global package manager mutation (pip install)"
-
-    def search_context(self, command: str, repo_root: Optional[str] = None) -> bool:
-        return self._evaluate(command, repo_root=repo_root)
-
-    def search(self, command: str) -> bool:
-        return self._evaluate(command, repo_root=None)
-
-    def _evaluate(self, command: str, repo_root: Optional[str] = None) -> bool:
-        if not command or "pip" not in command.lower():
-            return False
-
-        venv_active = bool(
-            os.environ.get("VIRTUAL_ENV")
-            or (os.path.isdir(os.path.join(repo_root, ".venv")) if repo_root else os.path.isdir(".venv"))
-        )
-
-        segments = shellparse.split_segments(command)
-        if segments is None:
-            if re.search(r"\buv\s+pip\b", command, re.IGNORECASE):
-                return False
-            m = re.search(r"(?:^|[|;&({\n])\s*(?:(?:python\d*(?:\.exe)?\s+-m\s+)?pip\d*)\s+install\b", command, re.IGNORECASE)
-            if not m:
-                return False
-            if re.search(r"\b(?:-e|--editable|--user|--target|--prefix)\b", command, re.IGNORECASE):
-                return False
-            return not venv_active
-
-        for seg in segments:
-            w = shellparse.words(seg)
-            if not w:
-                continue
-            is_pip, is_exempt = _is_pip_install_words(w)
-            if is_pip and not is_exempt:
-                if not venv_active:
-                    return True
-        return False
-
-
-DANGEROUS_CLI_PATTERNS: List[Tuple[Any, str]] = [
-    # Heredoc syntax (<<EOF), quote-aware, body-required
-    (shellwrite.HeredocWriter(), "Heredoc syntax (<<EOF)"),
-    # PowerShell here-strings (@'...'@, @"..."@) sent to a file
-    (re.compile(r"@['\"][ \t]*\r?\n.*?\r?\n['\"]@[^\n]*(?:\|\s*(?:Set-Content|Add-Content|Out-File|tee)\b|>)",
-                re.DOTALL | re.IGNORECASE), "PowerShell here-string written to a file"),
-    # Inline file writers
-    # Inline file writers, matched in command position (start, or after | ; & ( { or a newline)
-    # so a search pattern that merely names them does not trip the gate.
-    (re.compile(r"(?:^|[|;&({\n])\s*(?:Set-Content|Add-Content)\b", re.IGNORECASE),
-     "Inline PowerShell file writer (Set-Content/Add-Content)"),
-    (re.compile(r"\[(?:System\.)?IO\.File\]::(?:Write|Append)", re.IGNORECASE), "Inline .NET file writer ([IO.File]::Write*)"),
-    (re.compile(r"(?:^|[|;&({\n])\s*New-Item\b[^\n|;]*\s-Value\b", re.IGNORECASE), "Inline file writer (New-Item -Value)"),
-    # Quote-aware: a `>` inside quotes, stderr / null redirects and pipes are no file write
-    # [bug--cli-safety-redirect-false-positive].
-    (shellwrite.InlineEchoWriter(), "Inline shell file writer (echo/printf > file)"),
-    (re.compile(r"(?:^|[|;&({\n])\s*(?:sed\s+(?:-[a-zA-Z]*i|--in-place)\b|perl\s+-[a-zA-Z]*i)", re.IGNORECASE),
-     "In-place shell edit (sed -i / perl -i)"),
-    (re.compile(r"python\d*(?:\.exe)?\s+-c\s+.*open\(.*['\"][wa]['\"].*\)", re.DOTALL | re.IGNORECASE), "Inline Python file writer"),
-    (re.compile(r"python\d*(?:\.exe)?\s+-c\s+['\"].*(?:import\s+(?:alongkit|along_exec)|from\s+(?:alongkit|along_exec)|sys\.path\.insert).*", re.DOTALL | re.IGNORECASE), "Ad-hoc internal module probe via python -c [gate: cli_safety] (use Along CLI, code search tools, or a scratch/ script)"),
-    (re.compile(r"(?:^|[|;&({\n])\s*(?:sudo\s+)?npm\s+(?:install|i|add)\b[^|;&\n]*\s(?:-g|--global)\b", re.IGNORECASE), "Global package manager mutation (npm -g)"),
-    (PipGlobalInstallMatcher(), "Global package manager mutation (pip install)"),
-    (re.compile(r"(?:^|[|;&({\n])\s*(?:sudo\s+)?(?:(?:choco|winget|scoop|apt|apt-get|brew|yum|dnf)\s+install\b|pacman\s+-[a-zA-Z]*S\b)", re.IGNORECASE), "Global system package installation"),
-]
-
-#: Test runs through the Along lifecycle hook. Where `.along/scripts/test.py` exists only
-#: these satisfy test_before_stop [feat--test-gate-lifecycle-hook-only].
-LIFECYCLE_TEST_PATTERNS: List[re.Pattern] = [
-    re.compile(r"along[-_]test", re.IGNORECASE),
-    re.compile(r"\balong(?:\.ps1|_exec\.py)?\s+test\b", re.IGNORECASE),
-    re.compile(r"\.along[/\\]scripts[/\\]test\.py", re.IGNORECASE),
-]
-
-#: Raw test runners: they count only in repositories without a lifecycle test hook.
-TEST_COMMAND_PATTERNS: List[re.Pattern] = LIFECYCLE_TEST_PATTERNS + [
-    re.compile(r"\bvitest\b", re.IGNORECASE),
-    re.compile(r"\bjest\b", re.IGNORECASE),
-    re.compile(r"\bgo\s+test\b", re.IGNORECASE),
-    re.compile(r"\b(?:pnpm|yarn)\s+(?:run\s+)?test\b", re.IGNORECASE),
-    re.compile(r"\bpytest\b", re.IGNORECASE),
-    re.compile(r"\bnpm\s+test\b", re.IGNORECASE),
-    re.compile(r"\bcargo\s+test\b", re.IGNORECASE),
-    re.compile(r"\bdotnet\s+test\b", re.IGNORECASE),
-    re.compile(r"unittest\s+discover", re.IGNORECASE),
-]
-
-# Read-only shell commands are classified segment by segment in `shellparse`; the former
-# prefix/substring allowlist let `ls && rm -rf src` through. See
-# [bug--safe-command-prefix-bypass].
-
 
 MUTATION_WHITELIST_PATTERNS: Tuple[str, ...] = (
     ".along/.session/**",
@@ -310,11 +173,6 @@ def _extract_content(event: HookEvent) -> str:
     return ""
 
 
-def _extract_command(event: HookEvent) -> str:
-    args = event.tool_args
-    return args.get("CommandLine") or args.get("command") or args.get("cmd") or ""
-
-
 def event_session_key(event: HookEvent) -> Optional[str]:
     """Session key of the agent session that raised `event` (payload id, else env)."""
     return session.session_key(event.runtime, event.conversation_id) or session.current_session_key()
@@ -401,7 +259,7 @@ def get_activity_trace_path(repo_root: str, key: Optional[str] = None) -> str:
 def load_activity_trace(repo_root: str, key: Optional[str] = None) -> Dict[str, Any]:
     trace_path = get_activity_trace_path(repo_root, key)
     if not os.path.isfile(trace_path):
-        return {"last_edit_time": None, "last_test_time": None, "edited_files": []}
+        return {"last_edit_time": None, "edited_files": []}
     try:
         raw = textio.read_text(trace_path, strict=False)
         data = json.loads(raw)
@@ -409,7 +267,7 @@ def load_activity_trace(repo_root: str, key: Optional[str] = None) -> Dict[str, 
             return data
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         pass
-    return {"last_edit_time": None, "last_test_time": None, "edited_files": []}
+    return {"last_edit_time": None, "edited_files": []}
 
 
 def save_activity_trace(repo_root: str, data: Dict[str, Any], key: Optional[str] = None) -> None:
@@ -794,12 +652,12 @@ def _exit_plan_mode_text(event: HookEvent) -> Optional[str]:
 
 
 def record_tool_activity(event: HookEvent, repo_root: str) -> Optional[str]:
-    """Record file modifications and test runs to track lifecycle state.
+    """Record file modifications to track lifecycle state (test runs are read from their records).
 
     Called by the engine only for events the gates allowed. An edit counts on PostToolUse,
     once the tool succeeded, so a write a gate (or the user) rejected is never attributed
-    to the session; a test run counts on PreToolUse, after the gates let the command
-    through. See [bug--hook-activation-and-gate-deadlock].
+    to the session. See [bug--hook-activation-and-gate-deadlock]. Command text is never read:
+    a test run is known from `testruns` [debt--gates-drop-command-parsing].
     """
     if not repo_root:
         return
@@ -872,7 +730,7 @@ def record_tool_activity(event: HookEvent, repo_root: str) -> Optional[str]:
         _record_write_targets(event, repo_root, trace, key, now_iso)
         save_activity_trace(repo_root, trace, key)
 
-    # Track test executions
+    # Shell commands: the tree is snapshotted before and the files it changed are attributed after.
     elif event.tool_name in ("run_command", "execute_command", "bash", "shell"):
         from . import turnstate
         if event.event_type == HookEventType.PRE_TOOL_USE:
@@ -896,51 +754,6 @@ def record_tool_activity(event: HookEvent, repo_root: str) -> Optional[str]:
                 save_activity_trace(repo_root, trace, key)
             return None
 
-        cmd = _extract_command(event)
-        if not cmd or event.event_type != HookEventType.PRE_TOOL_USE:
-            return
-        is_doc_cmd = bool(re.search(r"--doc(?:-tests)?\b", cmd))
-        if any(p.search(cmd) for p in LIFECYCLE_TEST_PATTERNS) or (
-                not has_lifecycle_test_hook(repo_root) and any(p.search(cmd) for p in TEST_COMMAND_PATTERNS)):
-            if is_doc_cmd:
-                trace["last_doc_test_time"] = now_iso
-            else:
-                trace["last_test_time"] = now_iso
-                trace["last_doc_test_time"] = now_iso
-                test_mode = "plain"
-                test_scope = ""
-                m_scope = re.search(r"--scope(?:=|\s+)([^\s]+)", cmd)
-                if m_scope:
-                    test_mode = "scoped"
-                    test_scope = m_scope.group(1).strip("\"'")
-                elif re.search(r"--affected\b", cmd):
-                    test_mode = "affected"
-                elif re.search(r"--full\b", cmd):
-                    test_mode = "full"
-                trace["last_test_mode"] = test_mode
-                trace["last_test_scope"] = test_scope
-
-                # Clear edited files when test run covers or is plain
-                bound_slug = None
-                ctx_root = repo_root
-                if key:
-                    res = session.resolve_bound(repo_root, key)
-                    if res:
-                        ctx_root, bound_slug = res
-                eff_policy = verify.load_effective_policy(ctx_root, bound_slug)
-                req_mode = eff_policy.hook_mode() if eff_policy.tests != verify.TESTS_NONE else "full"
-                req_scope = eff_policy.scope if req_mode == "scoped" else ""
-
-                if test_mode == "plain" or testruns.covers_run(test_mode, test_scope, req_mode, req_scope):
-                    trace["edited_files"] = []
-            save_activity_trace(repo_root, trace, key)
-        elif any(p.search(cmd) for p in TEST_COMMAND_PATTERNS):
-            trace["last_raw_test_time"] = now_iso
-            save_activity_trace(repo_root, trace, key)
-            return (
-                "[Along] This raw test run will not satisfy test_before_stop: this repository "
-                "has a lifecycle test hook. Run 'python .along/scripts/test.py' (or /along-test) instead."
-            )
         return None
 
 
@@ -1048,15 +861,6 @@ def is_rule_pack_path(rel: str) -> bool:
     """True for a managed rule pack: `.along/rules/**/*.md` (any `.along/`, any depth)."""
     return bool(RULE_PACK_PATH_RE.search(repo.normalize_posix(rel)))
 
-
-def has_lifecycle_test_hook(repo_root: str) -> bool:
-    """True when the repository ships `.along/scripts/test.py`."""
-    return os.path.isfile(os.path.join(repo.state_dir(repo_root), "scripts", "test.py"))
-
-
-# ---------------------------------------------------------------------------
-# Predicate Handlers
-# ---------------------------------------------------------------------------
 
 def check_typography(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
     """Validate content against forbidden non-ASCII typography."""
@@ -1259,15 +1063,6 @@ def check_doc_routing_compliance(event: HookEvent, repo_root: str, **kwargs: Any
     return None
 
 
-_ENTITY_DIR_PATTERN = re.compile(
-    r"\.along[/\\]+(?:ISSUES|DECISIONS|MILESTONES)(?:[/\\]|$)",
-    re.IGNORECASE,
-)
-_SHELL_DELETION_CMD_RE = re.compile(
-    r"(?:^|[|;&(\n\s])(?:git\s+(?:-\S+\s+)*rm|(?:rm|rmdir|del|erase|Remove-Item|ri|unlink)(?:\.exe)?)\b|"
-    r"(?:os\.(?:remove|unlink|rmdir)|shutil\.rmtree|\.unlink\(\))",
-    re.IGNORECASE,
-)
 _DELETE_TOOL_NAMES = frozenset({"delete_file", "remove_file", "unlink", "delete", "file_delete", "remove"})
 
 
@@ -1314,7 +1109,11 @@ def _is_protected_deletion_target(path: str) -> bool:
 
 
 def check_entity_deletion_protection(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
-    """Intercept file deletion tools and shell commands deleting issue/ADR/milestone files."""
+    """Intercept file deletion tools and patch deletions of issue / ADR / milestone files.
+
+    A shell command is never read: a delete from the shell is refused at pre-commit and in CI
+    (`gitgates.check_entity_deletions`). [debt--gates-drop-command-parsing]
+    """
     tool = (event.tool_name or "").lower()
 
     # 1. File deletion tools
@@ -1340,74 +1139,7 @@ def check_entity_deletion_protection(event: HookEvent, repo_root: str, **kwargs:
                     "Use 'along issue supersede' / 'along issue rename' (split: supersede into several keys)."
                 )
 
-    # 2. Shell commands
-    if tool in ("run_command", "execute_command", "bash", "shell"):
-        cmd = _extract_command(event)
-        if cmd and _ENTITY_DIR_PATTERN.search(cmd):
-            segments = shellparse.split_segments(cmd)
-            if segments is None:
-                segments = [cmd]
-            for seg in segments:
-                if _ENTITY_DIR_PATTERN.search(seg) and _SHELL_DELETION_CMD_RE.search(seg):
-                    words = shellparse.words(seg)
-                    for word in words:
-                        clean_word = word.strip("\"'")
-                        if _is_protected_deletion_target(clean_word):
-                            return (
-                                "Entity file deletion rejected by [gate: entity-deletion-protection]: "
-                                "Deleting an issue, ADR or milestone file is forbidden. "
-                                "Use 'along issue supersede' / 'along issue rename' (split: supersede into several keys)."
-                            )
-
     return None
-
-
-def _command_base_cwd(event: HookEvent, repo_root: str) -> str:
-    """Resolve the starting working directory for a shell tool event."""
-    from . import containment
-    args = event.tool_args or {}
-    cwd = next((str(args[k]) for k in containment.CWD_ARG_KEYS if args.get(k)), "") \
-        or event.workspace_root or repo_root or ""
-    if cwd and not os.path.isabs(cwd) and repo_root:
-        cwd = os.path.join(repo_root, cwd)
-    return cwd
-
-
-def check_destructive_command(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[Any]:
-    """Hold an explicit recursive delete or history rewrite that git could not undo.
-
-    ASK in interactive sessions, DENY in autonomous ones. See `alongkit.hooks.deletion`.
-    [debt--gate-simplification]
-    """
-    cmd = _extract_command(event)
-    if not cmd or not repo_root:
-        return None
-    from . import containment, deletion
-    cwd = _command_base_cwd(event, repo_root)
-    reason = deletion.find_problem(cmd, cwd, repo_root)
-    if not reason:
-        return None
-    decision = GateDecision.DENY if containment.is_autonomous(event) else GateDecision.ASK
-    return GateResult(decision=decision, reason=reason, gate_name="destructive_command",
-                      exit_code=2 if decision == GateDecision.DENY else 0)
-
-
-def check_head_switch(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[Any]:
-    """Hold a command that moves HEAD of a checkout other agents may share.
-
-    ASK in interactive sessions, DENY in autonomous ones. See `alongkit.hooks.headswitch`.
-    [feat--shared-checkout-branch-guard]
-    """
-    cmd = _extract_command(event)
-    if not cmd or not repo_root:
-        return None
-    from . import containment, headswitch
-    reason = headswitch.find_problem(cmd, _command_base_cwd(event, repo_root), repo_root)
-    if not reason:
-        return None
-    decision = GateDecision.DENY if containment.is_autonomous(event) else GateDecision.ASK
-    return GateResult(decision=decision, reason=reason, gate_name="head_switch_protection",
-                      exit_code=2 if decision == GateDecision.DENY else 0)
 
 
 def check_head_switch_drift(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
@@ -1430,177 +1162,7 @@ def check_head_switch_drift(event: HookEvent, repo_root: str, **kwargs: Any) -> 
             f"now on '{current}'. Switch back, or run 'along start {slug}' to accept the new branch.")
 
 
-def check_cli_safety(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
-    """Check command line for dangerous shell patterns and destructive commands."""
-    entity_err = check_entity_deletion_protection(event, repo_root, **kwargs)
-    if entity_err:
-        return entity_err
-
-    cmd = _extract_command(event)
-    if not cmd:
-        return None
-
-    for pattern, label in DANGEROUS_CLI_PATTERNS:
-        matched = False
-        if hasattr(pattern, "search_context"):
-            matched = pattern.search_context(cmd, repo_root=repo_root)
-        else:
-            matched = bool(pattern.search(cmd))
-        if matched:
-            return (
-                f"CLI Safety Gate Violation: {label} detected in command: {cmd.strip()[:100]}. "
-                "Use native file editing tools and Along lifecycle scripts instead."
-            )
-    return None
-
-
-#: Shared unanchored, word-bounded command pattern for every commit gate.
-GIT_COMMIT_RE = re.compile(
-    r"""\bgit(?:\.exe)?\s+(?:(?:-[Cc]\s*(?:"[^"]*"|'[^']*'|[^\s"']+)|--(?:git-dir|work-tree|namespace)(?:=|\s+)(?:"[^"]*"|'[^']*'|[^\s"']+)|--(?:no-pager|bare|paginate))\s+)*commit\b(?!-)"""
-)
-
 _CONFLICT_MARKER_LINE = re.compile(r"^(<{7} |={7}$|>{7} |<{7}$|>{7}$)")
-_COMMIT_ALL_FLAG = re.compile(r"(?:^|\s)(?:-[a-zA-Z]*a[a-zA-Z]*|--all)(?:\s|$)")
-_COMMIT_MSG_FILE_RE = re.compile(r"""(?:\s-F\s*|\s--file[=\s]\s*)(?:"([^"]+)"|'([^']+)'|([^\s'"]+))""")
-_COMMIT_VALUE_FLAGS = frozenset({
-    "-m", "--message", "-F", "--file", "-C", "--reuse-message",
-    "-c", "--reedit-message", "--fixup", "--squash", "-t", "--template",
-    "--author", "--date", "--cleanup", "--trailer", "--pathspec-from-file",
-    "-u", "--untracked-files", "-S", "--gpg-sign",
-})
-_COMMIT_SHORT_VALUE_FLAGS = frozenset({"m", "F", "C", "c", "t", "S", "u"})
-_SHELL_LEAD_KEYWORDS = frozenset({
-    "do", "then", "else", "elif", "if", "while", "until", "{", "(", "!",
-    "time", "command", "builtin", "exec", "sudo", "doas", "env", "nohup",
-})
-_SHELL_WRAPPER_NAMES = frozenset({"sh", "bash", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd"})
-_ENV_ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-_CD_COMMANDS = frozenset({"cd", "chdir", "pushd", "set-location", "sl"})
-
-
-def _has_commit_all_flag(commit_args: Sequence[str]) -> bool:
-    """True when `git commit` options include `-a` / `--all` (outside message/file values)."""
-    skip_next = False
-    for arg in commit_args:
-        if skip_next:
-            skip_next = False
-            continue
-        if arg == "--":
-            break
-        if arg == "--all":
-            return True
-        if arg.startswith("-") and not arg.startswith("--"):
-            chars = arg[1:]
-            for idx, ch in enumerate(chars):
-                if ch == "a":
-                    return True
-                if ch in _COMMIT_SHORT_VALUE_FLAGS:
-                    if idx == len(chars) - 1:
-                        skip_next = True
-                    break
-            continue
-        if arg in _COMMIT_VALUE_FLAGS:
-            skip_next = True
-    return False
-
-
-def _extract_nested_shell_script(exe: str, args: Sequence[str]) -> Optional[str]:
-    """Return inner command string for `sh -c ...`, `pwsh -Command ...`, or `cmd /c ...`."""
-    if exe in ("sh", "bash", "zsh", "dash", "ksh"):
-        for idx, arg in enumerate(args[:-1]):
-            if arg == "--":
-                break
-            if arg.startswith("-") and not arg.startswith("--") and "c" in arg[1:]:
-                return args[idx + 1]
-    elif exe in ("pwsh", "powershell"):
-        for idx, arg in enumerate(args[:-1]):
-            if arg.lower() in ("-c", "-command"):
-                return args[idx + 1]
-    elif exe == "cmd":
-        for idx, arg in enumerate(args[:-1]):
-            if arg.lower() in ("/c", "/k"):
-                return args[idx + 1]
-    return None
-
-
-def _extract_git_commit_invocations(
-    cmd: str, base_cwd: str = "", _depth: int = 0
-) -> List[Tuple[str, bool, str]]:
-    """Return `(commit_cwd, commit_all, segment)` for every real `git commit` in `cmd`."""
-    if not cmd or _depth >= 3 or not GIT_COMMIT_RE.search(cmd):
-        return []
-
-    segments = shellparse.split_segments(cmd)
-    if segments is None:
-        m = GIT_COMMIT_RE.search(cmd)
-        if not m:
-            return []
-        commit_cwd = base_cwd
-        head_words = shellparse.words(m.group(0))
-        if head_words:
-            commit_cwd, _ = shellparse.git_subcommand(head_words, base_cwd)
-        commit_all = bool(_COMMIT_ALL_FLAG.search(cmd[m.end():]))
-        return [(commit_cwd, commit_all, cmd)]
-
-    hits: List[Tuple[str, bool, str]] = []
-    cur_cwd = base_cwd
-
-    for seg in segments:
-        seg_words = shellparse.words(seg)
-        if seg_words is None:
-            m = GIT_COMMIT_RE.search(seg)
-            if m:
-                hits.append((cur_cwd, bool(_COMMIT_ALL_FLAG.search(seg[m.end():])), seg))
-            continue
-        if not seg_words:
-            continue
-
-        head = seg_words[0].lower()
-        if head in _CD_COMMANDS:
-            target_arg = None
-            for arg in seg_words[1:]:
-                low_arg = arg.lower()
-                if low_arg in ("-path", "-literalpath", "-lp", "-pspath", "/d") or arg.startswith("-"):
-                    continue
-                target_arg = arg
-                break
-            if target_arg:
-                expanded = os.path.expanduser(target_arg)
-                cur_cwd = os.path.normpath(os.path.join(cur_cwd, expanded)) if cur_cwd else os.path.normpath(expanded)
-            continue
-
-        if not GIT_COMMIT_RE.search(seg):
-            continue
-
-        idx = 0
-        while idx < len(seg_words):
-            tok = seg_words[idx]
-            low = tok.lower()
-            if low in _SHELL_LEAD_KEYWORDS or _ENV_ASSIGNMENT_RE.match(tok):
-                idx += 1
-                continue
-            break
-        if idx >= len(seg_words):
-            continue
-
-        exe = os.path.basename(seg_words[idx]).lower()
-        if exe.endswith(".exe"):
-            exe = exe[:-4]
-
-        if exe in _SHELL_WRAPPER_NAMES:
-            nested = _extract_nested_shell_script(exe, seg_words[idx + 1:])
-            if nested:
-                hits.extend(_extract_git_commit_invocations(nested, cur_cwd, _depth + 1))
-            continue
-
-        if exe != "git":
-            continue
-
-        git_cwd, sub = shellparse.git_subcommand(seg_words[idx:], cur_cwd)
-        if sub and sub[0] == "commit":
-            hits.append((git_cwd, _has_commit_all_flag(sub[1:]), seg))
-
-    return hits
 
 
 def find_added_conflict_markers(diff_text: str) -> List[str]:
@@ -1618,232 +1180,6 @@ def find_added_conflict_markers(diff_text: str) -> List[str]:
             if _CONFLICT_MARKER_LINE.match(added):
                 hits.append(f"{current}: {added.strip()[:20]}")
     return hits
-
-
-def _run_git_diff_for_commit(
-    diff_cmd: List[str], commit_cwd: str, repo_root: str
-) -> Optional[proc.CommandResult]:
-    """Run `diff_cmd` in `commit_cwd`, falling back to `repo_root` when `commit_cwd` is not a git repo."""
-    if commit_cwd and os.path.isdir(commit_cwd):
-        result = proc.run_capture(diff_cmd, cwd=commit_cwd)
-        if result.returncode == 0:
-            return result
-        if repo_root and os.path.isdir(repo_root) and not repo._same_path(commit_cwd, repo_root):
-            if not proc.run_capture(["git", "rev-parse", "--git-dir"], cwd=commit_cwd).ok:
-                return proc.run_capture(diff_cmd, cwd=repo_root)
-        return result
-    if repo_root and os.path.isdir(repo_root):
-        return proc.run_capture(diff_cmd, cwd=repo_root)
-    return None
-
-
-def check_commit_issue_binding(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[GateResult]:
-    """Allow non-commit commands whose text merely mentions `git commit`; pass real commits to regex_match."""
-    cmd = _extract_command(event)
-    if not cmd:
-        return GateResult(decision=GateDecision.ALLOW, gate_name="commit_issue_binding")
-    base_cwd = _command_base_cwd(event, repo_root)
-    if not _extract_git_commit_invocations(cmd, base_cwd):
-        return GateResult(decision=GateDecision.ALLOW, gate_name="commit_issue_binding")
-    return None
-
-
-def check_staged_conflict_markers(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
-    """Block `git commit` when the content it would record adds conflict markers.
-
-    Inspects `git diff --cached` (or `git diff HEAD` when the command commits all tracked
-    changes with `-a` / `--all`), not the command line. See
-    [bug--conflict-marker-gate-wrong-target].
-    """
-    cmd = _extract_command(event).strip()
-    if not cmd:
-        return None
-    base_cwd = _command_base_cwd(event, repo_root)
-    invocations = _extract_git_commit_invocations(cmd, base_cwd)
-    if not invocations:
-        return None
-    for commit_cwd, commit_all, _seg in invocations:
-        diff_cmd = ["git", "diff", "HEAD" if commit_all else "--cached", "-U0", "--no-color", "--no-ext-diff"]
-        result = _run_git_diff_for_commit(diff_cmd, commit_cwd, repo_root)
-        if result is None or result.returncode != 0:
-            continue
-        hits = find_added_conflict_markers(result.stdout or "")
-        if hits:
-            shown = "; ".join(hits[:5]) + (" ..." if len(hits) > 5 else "")
-            return (
-                "Git commit rejected by [gate: commit-no-conflict-markers]: unresolved merge conflict "
-                f"markers in staged content ({shown}). Resolve the conflicts and stage the files again."
-            )
-    return None
-
-
-def check_ai_coauthor(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
-    """Block `git commit` whose message carries an AI `Co-Authored-By:` trailer.
-
-    Looks at the command line (`-m`, heredoc) and at a message file passed with
-    `-F` / `--file`. Human co-authors pass. See [feat--suppress-ai-coauthor-attribution].
-    """
-    cmd = _extract_command(event)
-    base_cwd = _command_base_cwd(event, repo_root)
-    invocations = _extract_git_commit_invocations(cmd, base_cwd)
-    if not invocations or attribution.allow_ai_coauthor(repo_root or invocations[0][0]):
-        return None
-    trailer = attribution.find_ai_coauthor(cmd)
-    if trailer is None:
-        for commit_cwd, _commit_all, seg in invocations:
-            file_match = _COMMIT_MSG_FILE_RE.search(seg) or _COMMIT_MSG_FILE_RE.search(cmd)
-            if not file_match:
-                continue
-            raw_path = file_match.group(1) or file_match.group(2) or file_match.group(3)
-            if not raw_path or raw_path == "-":
-                continue
-            if os.path.isabs(raw_path):
-                candidates = [raw_path]
-            else:
-                candidates = [os.path.join(p, raw_path) for p in (commit_cwd, repo_root) if p] or [raw_path]
-            for msg_path in candidates:
-                if os.path.isfile(msg_path):
-                    try:
-                        trailer = attribution.find_ai_coauthor(textio.read_text(msg_path, strict=False))
-                    except OSError:
-                        trailer = None
-                    if trailer is not None:
-                        break
-            if trailer is not None:
-                break
-    if trailer is None:
-        return None
-    return (
-        f"Git commit rejected by [gate: commit-no-ai-coauthor]: '{trailer[:80]}' names an AI "
-        "agent as co-author. Remove the trailer; GitHub would list the vendor as a contributor."
-    )
-
-
-_APPROVAL_RECORD_SHELL_RE = re.compile(
-    r"""(?:\.along[\\/]\.session[\\/](?:bindings[\\/][^\s"']*|[^\\/\s"']+[\\/](?:state\.json|events\.jsonl)|plan-approvals\.jsonl)|\.along[\\/]diagnostics[\\/]activity[\\/][^\s"']*)""",
-    re.IGNORECASE,
-)
-
-_PWSH_RECORD_WRITERS = re.compile(
-    r"\b(?:Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|Remove-Item|New-Item|Clear-Content)\b",
-    re.IGNORECASE,
-)
-
-_DOTNET_IO_WRITE = re.compile(r"\[(?:System\.)?IO\.File\]::Write", re.IGNORECASE)
-
-_INLINE_INTERPRETER_RE = re.compile(
-    r"""(?:\b(?:python\d*|py)(?:\.exe)?\s+(?:-[a-zA-Z]*c\b)|\bnode(?:\.exe)?\s+(?:-[a-zA-Z]*e\b)|\bperl(?:\.exe)?\s+(?:-[a-zA-Z]*e\b)|\bruby(?:\.exe)?\s+(?:-[a-zA-Z]*e\b)|\b(?:pwsh|powershell)(?:\.exe)?\s+.*-(?:c|command)\b)""",
-    re.IGNORECASE,
-)
-
-
-def _extract_approval_record_token(seg: str) -> str:
-    tokens = shellwrite._lex(seg)
-    for tok_text, is_op in tokens:
-        if not is_op:
-            clean = shellwrite._unquote(tok_text)
-            if _APPROVAL_RECORD_SHELL_RE.search(clean):
-                return clean
-    m = _APPROVAL_RECORD_SHELL_RE.search(seg)
-    return m.group(0) if m else ".along/.session/state.json"
-
-
-def check_approval_record_shell_write(event: HookEvent, repo_root: str) -> Optional[str]:
-    """Deny shell commands that write to approval records before they run [REQ-2]."""
-    cmd = _extract_command(event)
-    if not cmd:
-        return None
-
-    segments = shellparse.split_segments(cmd)
-    if segments is None:
-        segments = [cmd]
-
-    for seg in segments:
-        m_rec = _APPROVAL_RECORD_SHELL_RE.search(seg)
-        if not m_rec:
-            continue
-        record_path = _extract_approval_record_token(seg)
-
-        # 1. Inline interpreters whose code names the record
-        if _INLINE_INTERPRETER_RE.search(seg):
-            return (
-                f"PLAN_REQUIRED [gate: require-plan-approval]: '{record_path}' is an approval record; "
-                "only the along CLI writes it."
-            )
-
-        # 2. PowerShell .NET IO reflection
-        if _DOTNET_IO_WRITE.search(seg):
-            return (
-                f"PLAN_REQUIRED [gate: require-plan-approval]: '{record_path}' is an approval record; "
-                "only the along CLI writes it."
-            )
-
-        # 3. PowerShell cmdlets that write/create/delete files
-        if _PWSH_RECORD_WRITERS.search(seg):
-            return (
-                f"PLAN_REQUIRED [gate: require-plan-approval]: '{record_path}' is an approval record; "
-                "only the along CLI writes it."
-            )
-
-        # 4. dd with of=<record>
-        if re.search(r"\bdd\b.*?\bof=[^\s]*\.along", seg, re.IGNORECASE):
-            return (
-                f"PLAN_REQUIRED [gate: require-plan-approval]: '{record_path}' is an approval record; "
-                "only the along CLI writes it."
-            )
-
-        # 5. sed -i / --in-place
-        if re.search(r"\bsed\b.*?(?:-i\b|--in-place\b)", seg, re.IGNORECASE):
-            return (
-                f"PLAN_REQUIRED [gate: require-plan-approval]: '{record_path}' is an approval record; "
-                "only the along CLI writes it."
-            )
-
-        tokens = shellwrite._lex(seg)
-
-        # 6. Redirections (> / >> / 1> / &> / *>) to the approval record
-        for idx, (tok_text, is_op) in enumerate(tokens):
-            if is_op and (tok_text.endswith(">") or tok_text.endswith(">>")):
-                if idx + 1 < len(tokens):
-                    target = shellwrite._unquote(tokens[idx + 1][0])
-                    m_target = _APPROVAL_RECORD_SHELL_RE.search(target)
-                    if m_target:
-                        return (
-                            f"PLAN_REQUIRED [gate: require-plan-approval]: '{target}' is an approval record; "
-                            "only the along CLI writes it."
-                        )
-
-        # 7. tee targeting the approval record
-        for idx, (tok_text, is_op) in enumerate(tokens):
-            if not is_op and tok_text.lower() == "tee":
-                for a_tok, a_op in tokens[idx + 1:]:
-                    if a_op:
-                        break
-                    clean = shellwrite._unquote(a_tok)
-                    if clean.startswith("-"):
-                        continue
-                    m_tee = _APPROVAL_RECORD_SHELL_RE.search(clean)
-                    if m_tee:
-                        return (
-                            f"PLAN_REQUIRED [gate: require-plan-approval]: '{clean}' is an approval record; "
-                            "only the along CLI writes it."
-                        )
-
-        # 8. Explicit file writing / deleting commands: cp, mv, install, rm, truncate, del, erase
-        for idx, (tok_text, is_op) in enumerate(tokens):
-            if not is_op:
-                bare = shellwrite._unquote(tok_text).lower().rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
-                if bare in ("cp", "mv", "install", "rm", "truncate", "del", "erase"):
-                    return (
-                        f"PLAN_REQUIRED [gate: require-plan-approval]: '{record_path}' is an approval record; "
-                        "only the along CLI writes it."
-                    )
-                if bare == "jq" and any(t[0] in ("-i", "--in-place") for t in tokens):
-                    return (
-                        f"PLAN_REQUIRED [gate: require-plan-approval]: '{record_path}' is an approval record; "
-                        "only the along CLI writes it."
-                    )
-    return None
 
 
 def is_unbound(repo_root: str, key: Optional[str]) -> bool:
@@ -2055,9 +1391,6 @@ def check_mutation_authorization(event: HookEvent, repo_root: str, options: Opti
     tool = event.tool_name
     if event.event_type == HookEventType.PRE_TOOL_USE:
         if tool in SHELL_TOOLS:
-            denial = check_approval_record_shell_write(event, repo_root)
-            if denial:
-                return denial
             if not _extract_target_files(event):
                 return None
         elif tool not in WRITE_TOOLS:
@@ -2485,9 +1818,12 @@ def check_unresolved_denials(event: HookEvent, repo_root: str, options: Optional
 
 def check_test_before_stop(event: HookEvent, repo_root: str, options: Optional[Dict[str, Any]] = None,
                            **kwargs: Any) -> Optional[str]:
-    """Ensure automated tests were run after code modifications before stopping turn.
+    """A test run is recorded after the last edit before the turn ends.
 
-    Quiet for sessions not bound to an issue (unless `enforce_unbound: true`).
+    Judged from the run records (`testruns`), never from command text
+    [debt--gates-drop-command-parsing]: a run started after the last edit whose mode covers the
+    approved policy, or a `targeted` run (D2), counts whatever its result (D1). Quiet for
+    sessions not bound to an issue (unless `enforce_unbound: true`).
     """
     if not repo_root:
         return None
@@ -2511,47 +1847,47 @@ def check_test_before_stop(event: HookEvent, repo_root: str, options: Optional[D
     req_scope = eff_policy.scope if req_mode == "scoped" else ""
 
     trace = load_activity_trace(repo_root, key)
-    edit_time = trace.get("last_edit_time")
-    doc_time = trace.get("last_doc_edit_time")
-    test_time = trace.get("last_test_time")
-    doc_test_time = trace.get("last_doc_test_time")
-    last_mode = trace.get("last_test_mode")
-    last_scope = trace.get("last_test_scope") or ""
-
-    last_covers = True
-    if last_mode and last_mode != "plain":
-        last_covers = testruns.covers_run(last_mode, last_scope, req_mode, req_scope)
-
-    # [feat--test-gate-cost-reduction] REQ-2: Doc-only edits under count_docs: true
-    # are satisfied by a scoped run of Markdown-facing tests.
+    edit_at = testruns.parse_time(trace.get("last_edit_time"))
+    # [feat--test-gate-cost-reduction] REQ-2: doc-only edits under count_docs: true are
+    # satisfied by a doc-scoped run.
     count_docs = bool((options or {}).get("count_docs"))
-    has_source_edits = (edit_time is not None) and (test_time is None or test_time < edit_time or not last_covers)
-
-    if count_docs and doc_time:
-        has_doc_edits = (test_time is None or doc_time > test_time) and (doc_test_time is None or doc_time > doc_test_time)
-    else:
-        has_doc_edits = False
-
-    if not has_source_edits and not has_doc_edits:
+    doc_at = testruns.parse_time(trace.get("last_doc_edit_time")) if count_docs else None
+    if edit_at is None and doc_at is None:
         return None
 
-    # [feat--test-gate-cost-reduction] REQ-1: if the working tree has a recorded green run,
-    # the gate passes without checking timestamps (covers clean / reverted trees and runs
-    # recorded by agent runs, commit, wrap, or closeout).
+    roots = testruns.context_roots(repo_root, ctx_root or repo_root)
+
+    def _covers(run: Dict[str, Any]) -> bool:
+        return testruns.covers_run(run.get("mode") or "full", run.get("scope") or "", req_mode, req_scope)
+
+    source_runs = testruns.runs_since(roots, edit_at) if edit_at is not None else []
+    source_ok = edit_at is None or any(
+        (r.get("mode") == testruns.MODE_TARGETED) or _covers(r) for r in source_runs)
+    doc_ok = doc_at is None or any(
+        r.get("mode") in (testruns.MODE_DOC, testruns.MODE_TARGETED) or _covers(r)
+        for r in testruns.runs_since(roots, doc_at))
+
+    if source_ok and edit_at is not None and trace.get("edited_files"):
+        trace["edited_files"] = []
+        save_activity_trace(repo_root, trace, key)
+    if source_ok and doc_ok:
+        return None
+
+    # [feat--test-gate-cost-reduction] REQ-1: a recorded green run of this working tree passes
+    # (clean or reverted trees, runs recorded by commit, wrap or closeout).
     tree = testruns.tree_hash(repo_root)
     if tree and testruns.green_run_for(repo_root, tree, mode=req_mode, scope=req_scope):
         return None
 
-    if has_source_edits:
-        raw = trace.get("last_raw_test_time")
-        hint = ""
-        if raw and raw >= edit_time:
-            hint = (" A raw test runner ran after the edit, but this repository has a lifecycle "
-                    "test hook, and only it counts.")
+    run_cmds = "Run 'along test' or 'python .along/scripts/test.py' before completing."
+    if not source_ok:
         non_covering_hint = ""
-        if test_time and test_time >= edit_time and not last_covers:
+        if source_runs:
+            last = source_runs[-1]
+            last_scope = last.get("scope") or ""
             scope_desc = f" ({last_scope})" if last_scope else ""
-            non_covering_hint = f" The last run was {last_mode}{scope_desc}; the approved policy needs {req_mode}."
+            non_covering_hint = (f" The last run after it was {last.get('mode') or 'full'}{scope_desc}; "
+                                 f"the approved policy needs {req_mode}.")
         edited = trace.get("edited_files", [])
         if edited:
             if len(edited) <= 5:
@@ -2561,25 +1897,15 @@ def check_test_before_stop(event: HookEvent, repo_root: str, options: Optional[D
         else:
             files_str = ""
         return (
-            f"Turn Completion Rejected [gate: test-before-stop]: Source files were modified in this session{files_str}, "
-            f"but automated tests have not been executed afterward.{hint}{non_covering_hint} "
-            "Run tests via 'along test' or 'python .along/scripts/test.py' before completing."
+            f"Turn Completion Rejected [gate: test-before-stop]: No test run is recorded after the last "
+            f"edit{files_str}.{non_covering_hint} {run_cmds}"
         )
 
-    if has_doc_edits:
-        raw = trace.get("last_raw_test_time")
-        hint = ""
-        if raw and raw >= doc_time:
-            hint = (" A raw test runner ran after the edit, but this repository has a lifecycle "
-                    "test hook, and only it counts.")
-        doc_hint = " (or doc-scoped tests via 'along test --doc')" if (options or {}).get("doc_tests") else ""
-        return (
-            "Turn Completion Rejected [gate: test-before-stop]: Documentation files were modified in this session, "
-            f"but automated tests have not been executed afterward.{hint} "
-            f"Run tests via 'along test'{doc_hint} before completing."
-        )
-
-    return None
+    doc_hint = " (or doc-scoped tests via 'along test --doc')" if (options or {}).get("doc_tests") else ""
+    return (
+        "Turn Completion Rejected [gate: test-before-stop]: No test run is recorded after the last "
+        f"documentation edit. Run tests via 'along test'{doc_hint} before completing."
+    )
 
 
 def check_wrap_before_stop(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
@@ -3022,7 +2348,7 @@ def check_workspace_containment(event: HookEvent, repo_root: str, options: Optio
     if not bad:
         return None
     access, path = bad[0]
-    what = {"write": "Write", "read": "Read", "cwd": "Shell working directory", "shell-read": "Shell read"}[access]
+    what = {"write": "Write", "read": "Read", "cwd": "Shell working directory"}[access]
     hint = ("declare it in read_roots (alias allowed_roots) via ~/.along/config.yaml, "
             ".along/rules/gates.yaml, issue frontmatter, or 'along start <slug> --read-root <path>'")
     if access == "write":
@@ -3068,82 +2394,6 @@ def _find_enclosing_git_root(path: str) -> Optional[str]:
         if parent == cur:
             return None
         cur = parent
-
-
-def _is_recovery_command(cmd: str) -> bool:
-    """Check if command is an Along governance, recovery, or diagnostic command."""
-    if not cmd or not cmd.strip():
-        return False
-    segments = shellparse.split_segments(cmd)
-    if not segments:
-        return False
-    for seg in segments:
-        words = shellparse.words(seg)
-        if not words:
-            continue
-        idx = 0
-        w0 = os.path.basename(words[0]).lower()
-        if w0 in ("python", "python3", "python.exe", "py", "py.exe"):
-            idx += 1
-            while idx < len(words) and words[idx].startswith("-") and not words[idx].endswith(".py"):
-                idx += 1
-            if idx < len(words) and words[idx].endswith(".py"):
-                script = os.path.basename(words[idx]).lower()
-                if script in ("along_exec.py", "along.py", "test.py", "build.py", "dev.py"):
-                    idx += 1
-        elif w0 in ("along", "along.exe", "along.bat", "along.ps1", "along.cmd"):
-            idx += 1
-
-        subwords = [w.lower() for w in words[idx:]]
-        if not subwords:
-            continue
-
-        if subwords[0] in ("doctor", "status", "help", "--help", "-h", "--version", "-v"):
-            return True
-        if subwords[0] == "gates" and len(subwords) > 1 and subwords[1] in ("ack", "stats", "denials", "check"):
-            return True
-        if subwords[0] == "plan" and len(subwords) > 1 and subwords[1] in ("status", "approve"):
-            return True
-        if subwords[0] == "worktree" and len(subwords) > 1 and subwords[1] in ("status", "list", "is_supported", "is-supported", "gc"):
-            return True
-        if subwords[0] in ("sanitize", "session", "issue", "wrap"):
-            return True
-
-    return False
-
-
-def _effective_command_dir(cmd: str, initial_cwd: str) -> Tuple[str, bool]:
-    """Parse shell command for leading directory changes and check if pure navigation."""
-    if not cmd or not cmd.strip():
-        return initial_cwd, True
-
-    segments = shellparse.split_segments(cmd)
-    if segments is None:
-        return initial_cwd, False
-
-    cur_dir = os.path.abspath(initial_cwd)
-    all_nav = True
-
-    for seg in segments:
-        words = shellparse.words(seg)
-        if not words:
-            continue
-        w0 = words[0].lower()
-        if w0 in ("cd", "chdir", "pushd", "set-location", "sl"):
-            target_arg = None
-            for arg in words[1:]:
-                if arg.startswith("/") or arg.startswith("-"):
-                    continue
-                target_arg = arg
-                break
-            if target_arg:
-                cur_dir = os.path.normpath(os.path.join(cur_dir, target_arg))
-        elif w0 in ("popd", "pwd", "dir", "ls", "get-location", "gl", "echo"):
-            pass
-        else:
-            all_nav = False
-
-    return cur_dir, all_nav
 
 
 def _is_workspace_root(directory: str) -> bool:
@@ -3248,35 +2498,27 @@ def _check_worktree_dir_readiness(check_dir: str, repo_root: str) -> Optional[st
 
 
 def check_worktree_env_readiness(event: HookEvent, repo_root: str, **kwargs: Any) -> Optional[str]:
-    """Verify that if operating inside a Git worktree, environment dependencies are linked."""
+    """Hold a file write inside a Git worktree whose environment dependencies are not linked.
+
+    Judges the write targets (or, for a write without one, the process cwd); shell commands are
+    not in the gate's tools, so the repair commands always run.
+    [debt--gates-drop-command-parsing]
+    """
     targets = _extract_target_files(event)
     cwd = os.getcwd()
     check_dirs: List[str] = []
     seen_dirs = set()
 
-    if targets:
-        for target in targets:
-            target_abs = target if os.path.isabs(target) else os.path.normpath(os.path.join(cwd, target))
-            enclosing = _find_enclosing_git_root(target_abs)
-            if enclosing and worktree.is_worktree(enclosing):
-                norm = os.path.normcase(os.path.abspath(enclosing))
-                if norm not in seen_dirs:
-                    seen_dirs.add(norm)
-                    check_dirs.append(enclosing)
-        if not check_dirs:
-            return None
-    else:
-        cmd = _extract_command(event)
-        if cmd:
-            if _is_recovery_command(cmd):
-                return None
-            eff_dir, is_nav = _effective_command_dir(cmd, cwd)
-            if is_nav:
-                return None
-            enclosing = _find_enclosing_git_root(eff_dir)
-            if not enclosing or not worktree.is_worktree(enclosing):
-                return None
-            check_dirs.append(enclosing)
+    for target in targets:
+        target_abs = target if os.path.isabs(target) else os.path.normpath(os.path.join(cwd, target))
+        enclosing = _find_enclosing_git_root(target_abs)
+        if enclosing and worktree.is_worktree(enclosing):
+            norm = os.path.normcase(os.path.abspath(enclosing))
+            if norm not in seen_dirs:
+                seen_dirs.add(norm)
+                check_dirs.append(enclosing)
+    if targets and not check_dirs:
+        return None
 
     if not check_dirs:
         enclosing = _find_enclosing_git_root(cwd)

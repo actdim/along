@@ -154,9 +154,9 @@ class TestAlongRunCliProxy(unittest.TestCase):
             self.assertEqual(res.returncode, 0)
             self.assertIn("proxy-test-ok", res.stdout)
 
-    def test_along_run_force_push_blocked_in_enforce_mode(self):
-        # A force-push is always held by destructive_command; the generic runtime cannot ask.
-        # If the gate ever let it through, the push fails harmlessly (no remote).
+    def test_along_run_force_push_is_not_judged_by_its_text(self):
+        # [debt--gates-drop-command-parsing]: no gate reads the command; the push itself fails
+        # harmlessly here (no repository, no remote).
         script_path = os.path.join(SCRIPTS_DIR, "along_exec.py")
         with tempfile.TemporaryDirectory() as tmp:
             along_dir = os.path.join(tmp, ".along")
@@ -168,8 +168,8 @@ class TestAlongRunCliProxy(unittest.TestCase):
                 cwd=tmp,
                 env=env,
             )
-            self.assertEqual(res.returncode, 2)
-            self.assertIn("destructive-command", res.stderr)
+            self.assertNotEqual(res.returncode, 2, res.stderr)
+            self.assertNotIn("destructive-command", res.stderr)
 
     def test_along_hook_run_benign_command(self):
         script_path = os.path.join(SCRIPTS_DIR, "along_hook.py")
@@ -323,12 +323,13 @@ class TestInstallCursorHooks(unittest.TestCase):
         script_path = os.path.join(SCRIPTS_DIR, "along_hook.py")
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, ".along", "ISSUES"), exist_ok=True)
-            payload = json.dumps({"tool_name": "run_command", "tool_args": {"CommandLine": "git commit -m \"feat: bad message\""}})
+            payload = json.dumps({"tool_name": "write_to_file", "tool_args": {
+                "TargetFile": os.path.join(tmp, ".along", "ISSUES.md"), "CodeContent": "# edited\n"}})
             res = proc.run_capture(
                 [sys.executable, script_path, "eval", "PreToolUse", payload, "--repo-root", tmp],
             )
             self.assertNotEqual(res.returncode, 0)
-            self.assertIn("commit-issue-binding", res.stderr + res.stdout)
+            self.assertIn("Projection Protection", res.stderr + res.stdout)
 
     def test_cli_along_hook_eval_stdin_pipe(self):
         script_path = os.path.join(SCRIPTS_DIR, "along_hook.py")

@@ -34,7 +34,6 @@ from alongkit.hooks.declarative import (
 )
 from alongkit.hooks.predicates import (
     check_active_issue,
-    check_cli_safety,
     check_entity_deletion_protection,
     check_projection_protection,
     check_test_before_stop,
@@ -244,7 +243,7 @@ class TestStatefulPredicates(unittest.TestCase):
         self.assertIsNotNone(err)
         self.assertIn("test-before-stop", err or "")
 
-        # Record test run
+        # A test command line alone is not a run [debt--gates-drop-command-parsing]
         test_event = HookEvent(
             event_type=HookEventType.PRE_TOOL_USE,
             tool_name="run_command",
@@ -252,8 +251,11 @@ class TestStatefulPredicates(unittest.TestCase):
             workspace_root=self.tmp,
         )
         record_tool_activity(test_event, repo_root=self.tmp)
+        self.assertIsNotNone(check_test_before_stop(stop_event, repo_root=self.tmp, options={"enforce_unbound": True}))
 
-        # Stop event after tests ran -> allowed
+        # A recorded run after the edit -> allowed
+        from alongkit import testruns
+        testruns.record_run(self.tmp, True, None, "test.py", mode="full")
         err = check_test_before_stop(stop_event, repo_root=self.tmp, options={"enforce_unbound": True})
         self.assertIsNone(err)
 
@@ -297,36 +299,19 @@ class TestStatefulPredicates(unittest.TestCase):
         err = check_entity_deletion_protection(event_unlink_tool, repo_root=self.tmp)
         self.assertIsNotNone(err)
 
-        # 4. shell command rm targeting untracked issue is denied
-        event_rm_cmd = HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": f"rm {untracked_issue}"},
-            workspace_root=self.tmp,
-        )
-        err = check_entity_deletion_protection(event_rm_cmd, repo_root=self.tmp)
-        self.assertIsNotNone(err)
-        self.assertIn("along issue supersede", err or "")
-
-        # 5. shell command git rm targeting untracked issue is denied
-        event_git_rm = HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="bash",
-            tool_args={"CommandLine": "git rm .along/ISSUES/bug--uncommitted-fix.md"},
-            workspace_root=self.tmp,
-        )
-        err = check_entity_deletion_protection(event_git_rm, repo_root=self.tmp)
-        self.assertIsNotNone(err)
-
-        # 6. PowerShell Remove-Item targeting entity is denied
-        event_pwsh_rm = HookEvent(
-            event_type=HookEventType.PRE_TOOL_USE,
-            tool_name="run_command",
-            tool_args={"CommandLine": "Remove-Item -Force .along\\DECISIONS\\ADR-1.md"},
-            workspace_root=self.tmp,
-        )
-        err = check_entity_deletion_protection(event_pwsh_rm, repo_root=self.tmp)
-        self.assertIsNotNone(err)
+        # 4-6. Shell commands are never read [debt--gates-drop-command-parsing]: a delete from
+        # the shell is refused at pre-commit and in CI, and a commit message quoting
+        # `rm -rf .along/ISSUES/...` no longer raises a denial.
+        for tool_name, cmd in (
+            ("run_command", f"rm {untracked_issue}"),
+            ("bash", "git rm .along/ISSUES/bug--uncommitted-fix.md"),
+            ("run_command", "Remove-Item -Force .along\\DECISIONS\\ADR-1.md"),
+            ("run_command", 'along commit -m "drop rm -rf .along/ISSUES/feat--x.md from docs"'),
+        ):
+            with self.subTest(cmd=cmd):
+                event = HookEvent(event_type=HookEventType.PRE_TOOL_USE, tool_name=tool_name,
+                                  tool_args={"CommandLine": cmd}, workspace_root=self.tmp)
+                self.assertIsNone(check_entity_deletion_protection(event, repo_root=self.tmp))
 
         # 7. Non-deletion command referencing issue file is allowed
         event_cat = HookEvent(
@@ -424,116 +409,55 @@ class TestStatefulPredicates(unittest.TestCase):
         self.assertEqual(stop_gate.defn.event_type, HookEventType.STOP)
 
 
-class TestCommitGateSharedPatternAndShapes(unittest.TestCase):
-    """Commit gates share GIT_COMMIT_RE and enforce plain, chained, piped, and -C invocations."""
+class TestCommitGatesAtGitAndCiOnly(unittest.TestCase):
+    """Commit gates judge the commit message and the staged diff at git and CI; a shell command
+    that commits is never read. [debt--gates-drop-command-parsing] REQ-2"""
 
-    UNBOUND_SHAPES = (
-        ("plain", 'git commit -m "x"'),
-        ("and_chain", 'cd /tmp && git commit -m "x"'),
-        ("semicolon_chain", 'cd /tmp; git commit -m "x"'),
-        ("pipe", "echo x | git commit -F -"),
-        ("dash_c", 'git -C /tmp commit -m "x"'),
-        ("dash_c_quoted", 'git -C "/tmp/my repo" commit -m "x"'),
-        ("nested_shell", 'bash -c "cd /tmp && git commit -m x"'),
+    SHAPES = (
+        'git commit -m "x"',
+        'cd /tmp && git commit -m "x"',
+        "echo x | git commit -F -",
+        'git -C /tmp commit -m "x"',
+        'bash -c "cd /tmp && git commit -m x"',
     )
 
-    BOUND_SHAPES = (
-        ("plain", 'git commit -m "[bug--x] msg"'),
-        ("and_chain", 'cd /tmp && git commit -m "[bug--x] msg"'),
-        ("semicolon_chain", 'cd /tmp; git commit -m "(refs #x) msg"'),
-        ("pipe", 'echo "feat: msg (refs #x)" | git commit -F -'),
-        ("dash_c", 'git -C /tmp commit -m "(refs #x) msg"'),
-        ("dash_c_quoted", 'git -C "/tmp/my repo" commit -m "[bug--x] msg"'),
-    )
+    def test_every_yaml_entry_loads(self):
+        from alongkit.hooks.declarative import DEFAULT_GATES_FILE, load_gate_definitions
+        from alongkit import bootstrap, textio
+        yaml = bootstrap.require("ruamel.yaml").YAML(typ="safe")
+        written = [e["id"] for e in yaml.load(textio.read_text(DEFAULT_GATES_FILE))["gates"]]
+        self.assertEqual([d.id for d in load_gate_definitions(DEFAULT_GATES_FILE)], written)
 
-    def test_resolve_pattern_imports_shared_ref_and_rejects_bad_ref(self):
-        from alongkit.hooks.declarative import resolve_pattern
-        from alongkit.hooks.predicates import GIT_COMMIT_RE
+    def test_commit_gates_are_git_and_ci_without_command_matchers(self):
+        from alongkit import gitgates
+        from alongkit.hooks.declarative import DEFAULT_GATES_FILE, load_gate_definitions
+        matrix = gitgates.enforcement_matrix()
+        defs = {d.id: d for d in load_gate_definitions(DEFAULT_GATES_FILE)}
+        for gid in ("commit_issue_binding", "commit_no_conflict_markers", "commit_no_ai_coauthor"):
+            self.assertEqual(matrix[gid], ["git", "ci"], gid)
+            self.assertEqual(defs[gid].match_args, {}, gid)
+            self.assertFalse(any(r.handler for r in defs[gid].rules), gid)
+        self.assertIsNotNone(gitgates._rule_pattern(gitgates._definitions("git"), "commit_issue_binding"))
 
-        self.assertIs(
-            resolve_pattern({"ref": "alongkit.hooks.predicates.GIT_COMMIT_RE"}),
-            GIT_COMMIT_RE,
-        )
-        with self.assertRaises(ValueError):
-            resolve_pattern({"ref": "alongkit.hooks.predicates.DOES_NOT_EXIST"})
+    def test_message_binding_still_enforced_at_git_and_ci(self):
+        from alongkit import gitgates
+        for layer in ("git", "ci"):
+            with self.subTest(layer=layer):
+                found = [v.gate for v in gitgates.check_message("feat: unbound work", None, layer)]
+                self.assertIn("commit_issue_binding", found)
+                self.assertEqual(gitgates.check_message("feat: bound (refs #x)", None, layer), [])
 
-    def test_catalogue_commit_gates_share_single_unanchored_pattern(self):
-        from alongkit.hooks.declarative import DEFAULT_GATES_FILE, load_gate_entries
-        from alongkit.hooks.predicates import GIT_COMMIT_RE
-
-        entries = {defn.id: (defn, raw) for defn, raw in load_gate_entries(DEFAULT_GATES_FILE)}
-        for gate_id in ("commit_issue_binding", "commit_no_conflict_markers"):
-            defn, raw = entries[gate_id]
-            self.assertIs(defn.match_args.get("CommandLine"), GIT_COMMIT_RE, gate_id)
-            self.assertEqual(
-                raw["match_args"]["CommandLine"],
-                {"ref": "alongkit.hooks.predicates.GIT_COMMIT_RE"},
-                gate_id,
-            )
-
-        for gid, (defn, _raw) in entries.items():
-            for arg_name, pat in defn.match_args.items():
-                self.assertFalse(
-                    pat.pattern.startswith("^git"),
-                    f"Gate '{gid}' match_args['{arg_name}'] must not reintroduce a ^git anchor",
-                )
-
-    def test_commit_issue_binding_denies_all_unbound_shapes(self):
-        from alongkit.hooks.declarative import DEFAULT_GATES_FILE, load_declarative_gates
-
-        gates = {g.name: g for g in load_declarative_gates(DEFAULT_GATES_FILE)}
-        binding_gate = gates["commit_issue_binding"]
-
+    def test_raw_commit_commands_pass_the_runtime_engine(self):
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, ".along", "ISSUES"), exist_ok=True)
             engine = HookEngine(repo_root=tmp)
-
-            for label, cmd in self.UNBOUND_SHAPES:
-                event = HookEvent(
-                    event_type=HookEventType.PRE_TOOL_USE,
-                    tool_name="run_command",
-                    tool_args={"CommandLine": cmd},
-                    workspace_root=tmp,
-                    runtime="generic",
-                )
-                with self.subTest(layer="gate", shape=label, cmd=cmd):
-                    res = binding_gate.evaluate(event)
-                    self.assertEqual(res.decision, GateDecision.DENY, f"{label} was admitted: {cmd}")
-                    self.assertIn("commit-issue-binding", res.reason or "")
-
-                with self.subTest(layer="engine", shape=label, cmd=cmd):
+            for cmd in self.SHAPES:
+                event = HookEvent(event_type=HookEventType.PRE_TOOL_USE, tool_name="run_command",
+                                  tool_args={"CommandLine": cmd}, workspace_root=tmp, runtime="generic")
+                with self.subTest(cmd=cmd):
                     res = engine.evaluate(event, repo_root=tmp)
-                    self.assertEqual(res.decision, GateDecision.DENY, f"{label} was admitted: {cmd}")
-                    self.assertIn("commit-issue-binding", res.reason or "")
-
-    def test_commit_issue_binding_allows_bound_shapes_and_non_commit_mentions(self):
-        from alongkit.hooks.declarative import DEFAULT_GATES_FILE, load_declarative_gates
-
-        gates = {g.name: g for g in load_declarative_gates(DEFAULT_GATES_FILE)}
-        binding_gate = gates["commit_issue_binding"]
-
-        for label, cmd in self.BOUND_SHAPES:
-            with self.subTest(bound=label, cmd=cmd):
-                event = HookEvent(
-                    event_type=HookEventType.PRE_TOOL_USE,
-                    tool_name="run_command",
-                    tool_args={"CommandLine": cmd},
-                )
-                self.assertEqual(binding_gate.evaluate(event).decision, GateDecision.ALLOW)
-
-        for cmd in (
-            'rg -n "git commit" docs/',
-            'git log --grep="git commit"',
-            'git commit-tree HEAD^{tree} -m "raw tree"',
-            'python -c "print(\'git commit\')"',
-        ):
-            with self.subTest(non_commit=cmd):
-                event = HookEvent(
-                    event_type=HookEventType.PRE_TOOL_USE,
-                    tool_name="run_command",
-                    tool_args={"CommandLine": cmd},
-                )
-                self.assertEqual(binding_gate.evaluate(event).decision, GateDecision.ALLOW)
+                    self.assertNotIn("commit-issue-binding", res.reason or "")
+                    self.assertNotIn("commit-no-conflict-markers", res.reason or "")
 
 
 if __name__ == "__main__":

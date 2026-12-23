@@ -39,7 +39,7 @@ class TestRedactorFastPath(unittest.TestCase):
     def test_has_candidates_negative(self) -> None:
         clean_samples = [
             "",
-            "cli_safety",
+            "projection_protection",
             "write_to_file",
             "run_shell",
             "allow",
@@ -81,7 +81,7 @@ class TestRedactorFastPath(unittest.TestCase):
                 self.assertTrue(Redactor.has_candidates(sample))
 
     def test_sanitize_text_fast_path_identity(self) -> None:
-        clean = "cli_safety_clean_tool_invocation"
+        clean = "projection_protection_clean_tool_invocation"
         sanitized = self.redactor.sanitize_text(clean)
         self.assertIs(clean, sanitized)
 
@@ -126,7 +126,7 @@ class TestHooksAuditScrubbing(unittest.TestCase):
         result = GateResult(
             decision=GateDecision.DENY,
             reason=sensitive_reason,
-            gate_name="cli_safety",
+            gate_name="projection_protection",
         )
 
         record_audit_entry(self.tmp, event, result, HookMode.ENFORCE)
@@ -154,7 +154,7 @@ class TestHooksAuditScrubbing(unittest.TestCase):
         self.assertEqual(list(record.keys()), expected_keys)
 
         # Verify values
-        self.assertEqual(record["gate"], "cli_safety")
+        self.assertEqual(record["gate"], "projection_protection")
         self.assertEqual(record["decision"], "deny")
         self.assertEqual(record["mode"], "enforce")
         self.assertEqual(record["runtime"], "antigravity")
@@ -184,7 +184,7 @@ class TestHooksAuditScrubbing(unittest.TestCase):
         result = GateResult(
             decision=GateDecision.DENY,
             reason="Command denied",
-            gate_name="cli_safety",
+            gate_name="projection_protection",
         )
 
         record_audit_entry(self.tmp, event, result, HookMode.ENFORCE)

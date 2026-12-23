@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: gates-drop-command-parsing
 type: debt
-status: open
+status: in-progress
 priority: high
 created: 2026-12-23
 updated: 2026-12-23
@@ -53,10 +53,10 @@ Supersedes `bug--entity-deletion-gate-quoted-text` (that ticket proposed better 
 - REQ-9: A new ADR MUST supersede ADR-2026-10-17 points 1 and 3 and record REQ-1.
 
 ## Acceptance Criteria
-- [ ] Test: a sweep of shell commands (deletes, heredocs, `git checkout`, `git push --force`, `cat` of a secret path, a quoted `rm -rf` in a commit message) through `HookEngine` yields no deny / ask / warn
-- [ ] Test: pre-commit and CI refuse a staged deletion of `.along/ISSUES/<key>.md`; a move into `done/` passes
-- [ ] Test: `test_before_stop` passes after a recorded green run and holds after an edit with no run
-- [ ] Test: a config naming a removed gate id loads; `along doctor` warns once
-- [ ] Removed gates absent from `default_gates.yaml`, AGENTS.md core, PROTOCOL.md and docs
-- [ ] ADR recorded
-- [ ] Automated tests passing
+- [x] Test: a sweep of shell commands (deletes, heredocs, `git checkout`, `git push --force`, `cat` of a secret path, a quoted `rm -rf` in a commit message) through `HookEngine` yields no deny / ask / warn
+- [x] Test: pre-commit and CI refuse a staged deletion of `.along/ISSUES/<key>.md`; a move into `done/` passes
+- [x] Test: `test_before_stop` passes after a recorded green run and holds after an edit with no run
+- [x] Test: a config naming a removed gate id loads; `along doctor` warns once
+- [x] Removed gates absent from `default_gates.yaml`, AGENTS.md core, PROTOCOL.md and docs
+- [x] ADR recorded
+- [x] Automated tests passing

@@ -440,43 +440,38 @@ class TestWorktreeIsolation(unittest.TestCase):
         finally:
             os.chdir(old_cwd)
 
-    def test_16_recovery_commands_and_cd_allowed(self):
+    def test_16_shell_commands_pass_and_file_writes_are_held(self):
+        # [debt--gates-drop-command-parsing]: shell tools are not in the gate's tools; the
+        # command is never read, so repair commands always run.
+        from alongkit.hooks.declarative import get_all_declarative_gates
         os.makedirs(os.path.join(self.root, "node_modules"), exist_ok=True)
         info = worktree.create_worktree(self.root, "feat-recovery-cmds")
         worktree.unlink_directory(os.path.join(info.path, "node_modules"))
+        (gate,) = [g for g in get_all_declarative_gates(repo_root=self.root) if g.name == "worktree_env_readiness"]
+        self.assertFalse(set(gate.defn.tools) & {"run_command", "execute_command", "bash", "shell"})
 
         old_cwd = os.getcwd()
         try:
             os.chdir(info.path)
-
-            recovery_commands = [
-                "along gates ack d-123 --note 'disclosed'",
-                "along doctor",
-                "along plan status",
-                "along status",
-                "along gates stats",
-                "along worktree status",
-                "cd ..",
-                "pwd",
-                "dir",
-            ]
-            for cmd in recovery_commands:
+            for cmd in ("along worktree status", "pnpm install", "cd ..", "npm test"):
                 event = models.HookEvent(
                     event_type=models.HookEventType.PRE_TOOL_USE,
                     tool_name="run_command",
                     tool_args={"CommandLine": cmd},
+                    workspace_root=self.root,
                 )
-                violation = predicates.check_worktree_env_readiness(event, repo_root=self.root)
-                self.assertIsNone(violation, f"Recovery command '{cmd}' was unexpectedly denied: {violation}")
+                with self.subTest(cmd=cmd):
+                    self.assertTrue(gate.evaluate(event).is_allowed, cmd)
 
-            # Non-recovery command requiring dependencies MUST still be blocked
-            event_bad = models.HookEvent(
+            write = models.HookEvent(
                 event_type=models.HookEventType.PRE_TOOL_USE,
-                tool_name="run_command",
-                tool_args={"CommandLine": "npm test"},
+                tool_name="write_to_file",
+                tool_args={"TargetFile": os.path.join(info.path, "file.py"), "CodeContent": "pass\n"},
+                workspace_root=self.root,
             )
-            violation_bad = predicates.check_worktree_env_readiness(event_bad, repo_root=self.root)
-            self.assertIsNotNone(violation_bad, "npm test in unlinked worktree must be blocked")
+            held = gate.evaluate(write)
+            self.assertFalse(held.is_allowed)
+            self.assertIn("mklink /J", held.reason or "")
         finally:
             os.chdir(old_cwd)
 
@@ -536,19 +531,6 @@ class TestWorktreeIsolation(unittest.TestCase):
         meta = worktree.inspect_git_dir(fake_wt)
         self.assertEqual(meta.get("kind"), "worktree")
         self.assertEqual(meta.get("primary_repo"), "/var/repos/main")
-
-    def test_20_recovery_command_with_python_flags(self):
-        # Recovery command with Python interpreter flags (-u, -B)
-        cmd1 = "python -u -B scripts/along_exec.py gates ack d-123 --note 'ok'"
-        self.assertTrue(predicates._is_recovery_command(cmd1))
-
-        # Governance command
-        cmd2 = "along sanitize"
-        self.assertTrue(predicates._is_recovery_command(cmd2))
-
-        # Regular command
-        cmd3 = "python -u test_script.py"
-        self.assertFalse(predicates._is_recovery_command(cmd3))
 
     def test_21_immediate_child_workspace_detection(self):
         ws_root = hermetic.make_repo_fixture(prefix="along-test-ws-child-", test=self)
