@@ -11,6 +11,7 @@ sources:
   - path: scripts/alongkit/repochecks.py
   - path: scripts/alongkit/hooks/engine.py
   - path: scripts/along_hook.py
+  - path: scripts/alongkit/hooks/transcript.py
   - path: scripts/alongkit/hookpreflight.py
   - path: scripts/alongkit/repo.py
   - path: scripts/alongkit/hooks/adapters/claude.py
@@ -440,3 +441,29 @@ Active profile resolves through the following precedence order:
 - `along doctor`: Reports active profile, resolution source, strictness counts, and the complete gate strictness matrix.
 - `along hook verify`: Shows active profile in the traceability report header and annotates each gate with its active strictness mode (`[BLOCK]`, `[WARN]`, `[OFF]`).
 - `along init --profile <p>`: Scaffolds `AGENTS.md` with rules tailored to the selected profile.
+
+---
+
+## 7. Hook Transcript (opt-in)
+
+`hooks_audit.jsonl` keeps only non-allow decisions, the session event ledger only edits, denials and approvals, and ACP run transcripts only `along run` sessions. The hook transcript records every call the gate pipeline judged, so a session can be read back offline ([feat--hook-transcript-stream]).
+
+- **Switches** (any one): `hooks.record_transcript: true` in `.along/config.yaml`, `along_hook.py --transcript` in a hook command, or `ALONG_HOOK_TRANSCRIPT=1` in the runtime's environment. Off by default.
+- **Where**: `.along/diagnostics/transcripts/<slug>.jsonl`, `<slug>` being the issue the calling session is bound to (`session.resolve_bound`), `_unbound.jsonl` when none is. The diagnostics directory ignores itself, so nothing reaches Git. Past 5 MB a stream rotates to `<slug>.1.jsonl`; one older generation is kept.
+- **Line** (`schema: along.hook-transcript/1`): `ts`, `slug`, `runtime`, `session`, `event`, `tool` (the adapter's normalized name, for example `run_command` for Claude's `Bash`), `target` (command or path, cut to 200 chars), `decision` the runtime received, `mode`, `gate` and `reason` (cut to 300 chars), `duration_ms` (time spent in `evaluate_event`), `subagent`. Strings go through the audit `Redactor`, so tokens and home paths are masked.
+- **Reading**: `along transcript list`, `along transcript view [<slug>] [--limit N] [--json]` (last 50 calls by default), `along transcript stats [<slug>] [--json]` (calls per tool, event, decision and blocking gate, deny/ask rate, p50/p95 hook time). `<slug>` defaults to the bound issue; an issue key (`feat--x`) works too.
+- **Not recorded**: calls the preflight fast path answers before the pipeline loads (anything outside an Along context, workspace reads), and shadow-mode violations as such: the runtime got `allow`, which is what the line says; the would-be block stays in `hooks_audit.jsonl` as `warn`.
+- **Failure**: recording is fail-open. A write error is logged at debug level and the hook's answer is unchanged. Test runs never write into this checkout (`testenv.refuses_repo_write`).
+
+---
+
+## 8. Trade-offs
+
+| Choice | Taken | Cost accepted | Rejected alternative |
+| :--- | :--- | :--- | :--- |
+| Gate failure behavior | Fail-open on infrastructure faults (missing deps, crashes, no Along context) | A broken install silently stops enforcing; `along doctor` and the hook heartbeat are how it is noticed | Fail-closed: one bad interpreter path blocks every tool in every session (seen on Windows Git Bash) |
+| Rollout of a new gate | Shadow mode first, enforce after `along gates stats` shows few false positives | Violations pass during the shadow period | Enforce on day one: false positives stop real work and teach agents to route around gates |
+| What a gate reads | Tool arguments, file results and session state; never shell command text | Shell commands that read caches or delete files are bounded by the runtime's own prompts, not Along | Command parsing: quoting, wrappers and scripts defeat it, and its false positives blocked legitimate commits |
+| Hook latency | One Python process per tool call; reads answered by the preflight fast path without loading dependencies | A Python start-up plus gate evaluation on every gated call (`along transcript stats` shows the evaluation part) | A resident daemon: faster, but one more process to install, supervise and keep in sync with the repo |
+| Transcript | Opt-in, local, redacted, rotated at 5 MB | Off by default, so a session that went wrong has no transcript unless it was switched on beforehand; preflight-answered reads are missing | Always on: disk growth and a record of every command in every repo by default |
+| Runtime coverage tests | Fixture-based adapter tests (recorded payloads per runtime) plus `along doctor` probes | A runtime that changes its hook payload format or stops calling hooks is caught only when a user notices or `along doctor` reports no heartbeat | A live E2E runner driving installed runtimes: needs signed-in CLIs and real model calls, is nondeterministic, and would skip in CI. Dropped in [feat--hook-transcript-stream] |

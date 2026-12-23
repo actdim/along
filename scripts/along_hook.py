@@ -376,6 +376,12 @@ def main() -> int:
         default=None,
         help="Path to repository root (auto-detected if omitted)",
     )
+    parser.add_argument(
+        "--transcript",
+        action="store_true",
+        help="Append this call to .along/diagnostics/transcripts/<slug>.jsonl "
+             "(also: hooks.record_transcript, ALONG_HOOK_TRANSCRIPT=1)",
+    )
     args = parser.parse_args()
 
     raw_input = _read_stdin()
@@ -386,7 +392,21 @@ def main() -> int:
         runtime=args.runtime,
         repo_root=args.repo_root,
         mode=args.mode,
+        transcript=args.transcript,
     )
+
+
+def _record_transcript(effective_root: str, event, result, config: HooksConfig,
+                       duration_ms: float) -> None:
+    """Opt-in transcript line for this call; fail-open. [feat--hook-transcript-stream]"""
+    from alongkit import session
+    from alongkit.hooks import transcript as hook_transcript
+    from alongkit.hooks.predicates import event_session_key
+    try:
+        _ctx, slug = session.resolve_bound(effective_root, event_session_key(event))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        slug = None
+    hook_transcript.record(effective_root, event, result, config.mode, duration_ms, slug)
 
 
 def _evaluate_and_respond(
@@ -395,6 +415,7 @@ def _evaluate_and_respond(
     runtime: str = "antigravity",
     repo_root: str | None = None,
     mode: str | None = None,
+    transcript: bool = False,
 ) -> int:
     raw_input = raw_input.lstrip("\ufeff")
 
@@ -447,6 +468,8 @@ def _evaluate_and_respond(
         for k in config.gates:
             config.gates[k] = mode
 
+    import time
+    started = time.perf_counter()
     try:
         result = evaluate_event(event, repo_root=effective_root, config=config)
     except (OSError, UnicodeDecodeError, ValueError, KeyError, AttributeError) as exc:
@@ -457,6 +480,11 @@ def _evaluate_and_respond(
             reason=f"Along Runtime Gate Error: {exc}",
             exit_code=2,
         )
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+
+    from alongkit.hooks import transcript as hook_transcript
+    if hook_transcript.enabled(config, transcript):
+        _record_transcript(effective_root, event, result, config, elapsed_ms)
 
     if getattr(result, "decision", None) and result.decision.value != "deny":
         # After evaluate_event succeeds, record telemetry if in a runner session

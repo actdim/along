@@ -48,6 +48,7 @@ from alongkit.commands import (
     handle_status_command,
     handle_team_command,
     handle_telemetry_command,
+    handle_transcript_command,
     handle_worktree_command,
 )
 from alongkit.commands.lifecycle import _cli_approval_or_exit
@@ -192,6 +193,7 @@ Entity Management Commands:
   permissions    Permission rules along commands need under auto mode (list [--format claude-settings], rule -- <words>)
   telemetry status Check pending WAL telemetry spool and endpoint connectivity (--json)
   telemetry flush  Flush spooled telemetry spans to OTLP endpoint (--endpoint <url>)
+  transcript     Read the opt-in hook transcript (view|stats|list [<slug>] [--limit N] [--json])
   run            Execute command behind runtime gate pipeline (along run <cmd...>)
                  Or launch Antigravity supervisor (along run antigravity [options])
 
@@ -342,6 +344,7 @@ def main():
         "inference": handle_inference_command,
         "doctor": handle_doctor_command,
         "telemetry": handle_telemetry_command,
+        "transcript": handle_transcript_command,
         "issue": handle_issue_command,
         "milestone": handle_milestone_command,
         "milestones": handle_milestone_command,

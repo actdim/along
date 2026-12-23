@@ -801,6 +801,19 @@ Runs the commit-time gate subset (catalogue entries with `git` or `ci` in `enfor
   along gates ack d-1a2b3c --note "force push not done: held by the gate, left to the user"
   ```
 
+### `along transcript`
+Reads the opt-in hook transcript: one line per tool call the runtime hooks judged, in `.along/diagnostics/transcripts/<slug>.jsonl` (gitignored). Recording is off until `hooks.record_transcript: true` is set in `.along/config.yaml`, a hook command passes `along_hook.py --transcript`, or the runtime runs with `ALONG_HOOK_TRANSCRIPT=1`. See [Runtime Lifecycle Hooks & Mechanical Gates](./topic--runtime-hooks-and-gates.md), section 7.
+- **Subcommands**:
+  - `along transcript list [--json]`: Streams present, newest first, with call counts.
+  - `along transcript view [<slug>] [--limit N] [--json]`: Last N calls (default 50; `0` for all): time, event, tool, decision with the blocking gate, hook time, redacted target.
+  - `along transcript stats [<slug>] [--json]`: Calls per tool, event, decision and blocking gate, deny/ask rate, p50/p95 hook time.
+- `<slug>` defaults to the issue this session is bound to; an issue key (`feat--x`) works; `_unbound` holds calls made with no issue bound. Exit `0`, `1` when no slug is given or bound, `2` on a usage error.
+- **Usage**:
+  ```bash
+  along transcript stats
+  along transcript view hook-transcript-stream --limit 20
+  ```
+
 ### `along lint`
 Alias of `along gates check`: runs the commit-time checks on demand (typography, anti-stub, AI co-author trailers, code fence languages, portable links, stable entry point, Windows-safe filenames, tracked secrets). The same checks run in pre-commit / commit-msg hooks and CI, not while the agent works. Takes the same options as `along gates check`.
 - **Usage**:

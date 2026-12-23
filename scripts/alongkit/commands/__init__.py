@@ -42,6 +42,7 @@ from .question import handle_question_command
 from .scratch import handle_scratch_command
 from .session import handle_session_command
 from .telemetry import handle_telemetry_command
+from .transcript import handle_transcript_command
 from .worktree import handle_worktree_command
 
 __all__ = [
@@ -74,5 +75,6 @@ __all__ = [
     "handle_status_command",
     "handle_team_command",
     "handle_telemetry_command",
+    "handle_transcript_command",
     "handle_worktree_command",
 ]
