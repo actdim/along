@@ -1,10 +1,9 @@
 # Active Issues
 
 ## Active
-<!-- No active issues -->
+- [ ] `(feat)` [gate-denial-lifecycle](ISSUES/feat--gate-denial-lifecycle.md) - plan approved
 
 ## Backlog
-- [ ] `(feat)` [gate-denial-lifecycle](ISSUES/feat--gate-denial-lifecycle.md) - plan approved
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
 - [ ] `(feat)` [autonomous-multi-runtime-mvp](ISSUES/feat--autonomous-multi-runtime-mvp.md) - plan approved
 - [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved
@@ -34,7 +33,8 @@
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
-<!-- 37 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
+<!-- 36 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [gates-drop-command-parsing](ISSUES/done/debt--gates-drop-command-parsing.md)

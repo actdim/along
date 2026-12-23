@@ -111,3 +111,118 @@ ADR-2026-10-23).
 - Retroactive `path` / `existed` for denials recorded before this change: they never settle
   as target-gone.
 - Changing who may settle a denial (that is `bug--gates-ack-approve-confusion`).
+
+## Revision 2 (2026-12-23T12:31:01Z, along plan revise)
+
+Reason: Align with the landed ack/approve wording and the removal of command parsing: drop the shell-denial test, use DENIAL_SETTLE_HINT, show gate-removed like target-gone.
+
+# Plan: gate denials get an owner session, settle when the target is gone, show at start
+
+## Execution Mode
+Role-Based
+
+Crosses the hook recorder (`hooks/predicates.py`), the ledger model (`session.py`), the
+`start` and `gates` CLIs, the Stop attribution check and docs; routed to `along-team` per
+AGENTS.md.
+
+Revision 2 (2026-12-23), after `bug--gates-ack-approve-confusion` and
+`debt--gates-drop-command-parsing` landed: no gate reads shell command text any more, so a
+shell denial has no path to settle and the "Bash denial never settles as target-gone" test is
+dropped; settle commands are printed with `session.DENIAL_SETTLE_HINT`; the `gate-removed`
+settlement (`via: gate-removed`, done by the removal ticket) is shown like `target-gone`;
+line numbers re-checked.
+
+## Decisions taken with the user (2026-12-23)
+- Denials of ended sessions **keep blocking** closeout: no lifetime, no exemption. They are
+  marked inherited and shown at `along start`, so the question reaches the user at the start
+  of work. Target-gone settlement removes the stale ones.
+- The Stop hook attributing another session's edits to this one is fixed here (REQ-5).
+
+## Facts verified in code (re-checked for Revision 2)
+- Deny events: `predicates._record_denial_event` -> `session.record_event(repo_root, key, "deny", extra)`;
+  the event carries `session`, `ts`, `target` (redacted `audit_target`: a file path for file
+  tools; a command line for a shell tool held by a path gate such as containment's `Cwd`),
+  `tool`, `gate`, `procedural`. No raw path, no "did the file exist" flag.
+- File paths of an event: `predicates._extract_target_files(event)`.
+- Settling today: retry on the same digest (`_resolve_retried_denials`), `approve` event for
+  procedural gates, `settle_projection_denials` for `projection_protection`,
+  `gates approve` / `gates ack`, Stop denials `stop-passed`, and denials of a removed gate
+  (`denial_status` marks them `resolved` with `via: gate-removed`).
+- `session.DENIAL_SETTLE_HINT` is the one wording of `ack` / `approve`; `denial_blockers`,
+  the Stop message (`predicates.py` ~1815) and `lifecycle.py` ~1968 use it.
+- Bindings: `session.load_binding(root, key)` (field `slug`); removed by wrap, replaced on
+  rebind, garbage-collected after `BINDING_MAX_AGE_HOURS`.
+- `commands/lifecycle.py` `handle_start_command`: no denial output. `gates denials`: id, ts,
+  gate, state, target, note; no session.
+- Stop attribution (`predicates.py`): `UserPromptSubmit` resets `trace["turn_writes"] = []`
+  (~685); at Stop (~1443-1490) a change is excused only when another session's **current**
+  `turn_writes` holds it. A session that wrote the file and then began a new turn no longer
+  lists it, and the change is attributed to this session. Likely cause; Step 5 starts with a
+  failing test.
+
+## Steps
+
+### Step 1: record path facts (`predicates._record_denial_event`)
+For events with file targets (`_extract_target_files`, shell tools excluded) add to the deny
+event `paths` (workspace-relative POSIX; repo paths, not redacted) and `existed` (list of
+booleans, `os.path.exists` at denial time, same order). Nothing for shell tools.
+
+### Step 2: target-gone settlement (`session.py`)
+New `settle_gone_targets(ctx, slug, root, key) -> List[str]`: for each open (or acked,
+unverified), non-procedural denial whose recorded `paths` all existed and none exists now
+under the workspace root, append `resolve` with `via: "target-gone"`,
+`note: "<path> no longer exists"`. Called from `denial_blockers` callers' entry points (wrap,
+`issue done`, closeout via `denial_blockers`), `along start` (Step 4) and `gates denials`.
+Idempotent. A denied create (`existed` false) and shell denials are never settled this way.
+
+### Step 3: owner session (`session.py`, `denial_status`)
+Add `owner_active: bool` per item: a binding for `item["session"]` exists and names this
+slug; the current session key counts as active. `inherited = not owner_active`.
+`denial_blockers` keeps blocking on all open / waiting items; its message tags inherited
+ones (`inherited from session <short key>, <age>`). The session log "Disclosed Gate Denials"
+section shows the same tag.
+
+### Step 4: show at start (`commands/lifecycle.py`)
+After binding: run `settle_gone_targets`, then list the unsettled denials. When non-empty
+print `-> <n> unsettled gate denial(s) on this issue (they block wrap):`, per item
+`<id> [<gate>] <target>  (session <short key>, <age>, active|inherited)`, then
+`Settle each by a retry within the gate's rules, or with <DENIAL_SETTLE_HINT>.`
+
+### Step 5: Stop attribution (`predicates.py`)
+1. Failing test first: sessions A and B; A's prompt sets its baseline; B writes `src/x.py`
+   (PostToolUse), then B gets a new prompt; A's Stop -> today holds A with PLAN_REQUIRED for
+   `src/x.py`. Expected: not held.
+2. Fix: on `UserPromptSubmit` move `turn_writes` into `trace["prev_turn_writes"]` with
+   `prev_turn_end` (now) before resetting; at Stop also count another session's
+   `prev_turn_writes` when its `prev_turn_end` is after this turn's start. One previous turn
+   only; this session's own writes always count.
+3. If the test shows a different cause, revise the plan before fixing.
+
+### Step 6: `gates denials` output (`commands/gates.py`)
+Per item add `session <short key> (active|inherited)`; the state of a settled item reads
+`resolved (<via>)` (`target-gone`, `gate-removed`, `retry`, ...); `--json` gains
+`owner_active`, `paths`, `existed`.
+
+### Step 7: tests
+- denial on an existing file, file deleted -> `resolved (target-gone)`, wrap passes;
+- denied write of a new file never created -> still open, wrap refuses;
+- denial whose owner binding was removed -> listed as inherited, wrap still refuses, message
+  says inherited;
+- `along start` on an issue with an open denial prints it, says it blocks wrap, and names
+  `ack` / `approve` in the `DENIAL_SETTLE_HINT` wording;
+- `gates denials` shows `resolved (gate-removed)` for a removed gate's denial;
+- Step 5's two-session test.
+
+### Step 8: docs
+`docs/topic--runtime-hooks-and-gates.md` ("Gate denials": target-gone, inherited, start
+output; "At turn end": previous-turn writes); `docs/topic--cli-reference.md` (`start`,
+`gates denials`). No new ADR unless the settlement rule changes a recorded decision
+(target-gone is one more `resolve` source within ADR-2026-10-23).
+
+### Step 9: verify
+`python .along/scripts/test.py`.
+
+## Out of scope
+- Retroactive `paths` / `existed` for denials recorded before this change: they never settle
+  as target-gone.
+- Changing who may settle a denial (`bug--gates-ack-approve-confusion`, done).

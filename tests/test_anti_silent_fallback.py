@@ -735,5 +735,78 @@ class TestStopLoop(_BoundSession):
         self.assertLess(elapsed, 10.0)
 
 
+class TestDenialLifecycle(_BoundSession):
+    """Target-gone settlement, inherited denials, denials shown at start. [feat--gate-denial-lifecycle]"""
+
+    def _deny_write(self, rel: str, create: bool) -> str:
+        path = os.path.join(self.root, *rel.split("/"))
+        if create:
+            _write_text(path, "x = 1\n")
+        engine = self._engine(_DenyTarget("write_guard", os.path.basename(rel)))
+        self.assertFalse(engine.evaluate(self._write(path)).is_allowed)
+        (item,) = session.denial_status(self.root, SLUG)
+        return item["id"]
+
+    def _closeout_reasons(self):
+        (item,) = [i for i in closeout.closeout_status(self.root)["items"] if i["slug"] == SLUG]
+        return [r for r in item["reasons"] if "denial" in r]
+
+    def test_deleted_target_settles_as_target_gone(self):
+        did = self._deny_write("src/old.py", create=True)
+        (item,) = session.denial_status(self.root, SLUG)
+        self.assertEqual((item["paths"], item["existed"]), (["src/old.py"], [True]))
+        self.assertTrue(session.denial_blockers(self.root, SLUG))
+        os.remove(os.path.join(self.root, "src", "old.py"))
+        self.assertEqual(session.denial_blockers(self.root, SLUG), [])
+        (item,) = session.denial_status(self.root, SLUG)
+        self.assertEqual((item["id"], item["state"], item["via"]), (did, "resolved", "target-gone"))
+        self.assertIn("src/old.py no longer exists", item["note"])
+        self.assertEqual(self._closeout_reasons(), [])
+        self.assertEqual(self._cli(gates_cmd._handle_denials, self.root, "denials", []), 0)
+        self.assertIn("resolved (target-gone)", self.output)
+
+    def test_denied_create_stays_open(self):
+        self._deny_write("src/new.py", create=False)
+        (item,) = session.denial_status(self.root, SLUG)
+        self.assertEqual((item["paths"], item["existed"]), (["src/new.py"], [False]))
+        self.assertEqual(session.settle_gone_targets(self.root, SLUG), [])
+        self.assertTrue(any("unresolved" in r for r in session.denial_blockers(self.root, SLUG)))
+        code = self._cli(lifecycle.execute_wrap, self.root, f"feat--{SLUG}")
+        self.assertEqual(code, 2)
+        self.assertIn("gate denials", self.output)
+
+    def test_denial_of_an_ended_session_is_inherited_and_still_blocks(self):
+        self._deny_write("src/keep.py", create=True)
+        (item,) = session.denial_status(self.root, SLUG)
+        self.assertTrue(item["owner_active"])
+        other = session.session_key("claude", "sess-2")
+        with mock.patch.dict(os.environ, {"ALONG_SESSION_KEY": other}):
+            os.remove(os.path.join(session.bindings_dir(self.root), f"{self.key}.json"))
+            (item,) = session.denial_status(self.root, SLUG)
+            self.assertTrue(item["inherited"])
+            reasons = session.denial_blockers(self.root, SLUG)
+            self.assertTrue(any("inherited from session claude--sess-1" in r for r in reasons), reasons)
+            self.assertEqual(self._cli(gates_cmd._handle_denials, self.root, "denials", ["--slug", SLUG]), 0)
+            self.assertIn("inherited", self.output)
+            text = session.render_blackboard_markdown(self.root, SLUG)
+            self.assertIn("never resolved, inherited from session claude--sess-1", text)
+
+    def test_start_prints_unsettled_denials(self):
+        from alongkit.commands import lifecycle as lifecycle_cmd
+        did = self._deny_write("src/new.py", create=False)
+        self.assertEqual(self._cli(lifecycle_cmd.handle_start_command, self.root, [SLUG]), 0)
+        self.assertIn("1 unsettled gate denial(s) on this issue (they block wrap)", self.output)
+        self.assertIn(f"{did} [write_guard]", self.output)
+        self.assertIn("session claude--sess-1", self.output)
+        self.assertIn("along gates ack", self.output)
+        self.assertIn("along gates approve", self.output)
+
+    def test_removed_gate_denial_shows_gate_removed(self):
+        engine = self._engine(_DenyTarget("cli_safety", "git push"))
+        self.assertFalse(engine.evaluate(self._cmd("git push --force")).is_allowed)
+        self.assertEqual(self._cli(gates_cmd._handle_denials, self.root, "denials", []), 0)
+        self.assertIn("resolved (gate-removed)", self.output)
+
+
 if __name__ == "__main__":
     unittest.main()

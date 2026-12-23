@@ -34,6 +34,23 @@ def _cli_approval_or_exit(repo_root: str, slug: str) -> str:
     return via
 
 
+def _print_unsettled_denials(ctx: str, slug: str, key: Optional[str]) -> None:
+    """The issue's unsettled gate denials, so the agent asks the user at the start of work,
+    not at wrap. Gone targets are settled first. [feat--gate-denial-lifecycle] REQ-3"""
+    session.settle_gone_targets(ctx, slug, key)
+    items = [d for d in session.denial_status(ctx, slug) if d["state"] != session.DENIAL_RESOLVED]
+    if not items:
+        return
+    print(f"-> {len(items)} unsettled gate denial(s) on this issue (they block wrap):")
+    for d in items:
+        target = str(d.get("target") or d.get("tool") or "")
+        target = target if len(target) <= 80 else target[:77] + "..."
+        waiting = ", acknowledged, awaiting the user's reply" if d["state"] == session.DENIAL_ACKED else ""
+        print(f"   {d['id']} [{d.get('gate')}] {target}  ({session.denial_owner_text(d)}{waiting})")
+    print(f"   Ask the user about them now. Settle each by a retry within the gate's rules, "
+          f"or with {session.DENIAL_SETTLE_HINT}.")
+
+
 def handle_start_command(repo_root: str, args: List[str]):
     if not args or args[0] in ("-h", "--help", "help"):
         print("Usage: along start <slug> [--approved] [--worktree] [--profile <strict|standard|light>] [--read-root <path>]... [--allow-root <path>]... [--write-scope <path>]...")
@@ -318,6 +335,7 @@ def handle_start_command(repo_root: str, args: List[str]):
             f"(run 'along plan draft {issue['slug']}'), show that path, then run 'along plan approve {issue['slug']}' "
             "after the user's explicit yes (or EnterPlanMode / ExitPlanMode). Do not keep plans in temp/scratch dirs."
         )
+    _print_unsettled_denials(repo_root, issue["slug"], key)
 
     if "--worktree" in args:
         from alongkit import worktree

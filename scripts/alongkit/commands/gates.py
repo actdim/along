@@ -267,10 +267,12 @@ def _handle_denials(repo_root: str, subcmd: str, args: List[str]) -> int:
                 what = f"issue '{slug}' has no blackboard"
                 print(f"[Error] No gate denials to read: {what} (along start <slug>, or --slug).", file=sys.stderr)
                 return 2
+            session.settle_gone_targets(ctx, slug, key)
             items = session.denial_status(ctx, slug)
         else:
             ctx, slug = _denials_target(repo_root, None)
             if ctx and slug:
+                session.settle_gone_targets(ctx, slug, key)
                 items = session.denial_status(ctx, slug)
             stop_items = predicates.stop_denials(repo_root, key)
             known_ids = {d["id"] for d in items}
@@ -298,7 +300,8 @@ def _handle_denials(repo_root: str, subcmd: str, args: List[str]) -> int:
                          None: "acked (unverified)"}.get(d.get("verified"), "acked")
             agent = d.get("subagent_role") or d.get("agent") or d.get("subagent")
             agent_str = f"  (subagent: {agent})" if agent else ""
-            print(f"{d['id']}  {str(d.get('ts', ''))[:19]}  [{d['gate']}]{agent_str}  {state}")
+            owner_str = f"  {session.denial_owner_text(d)}" if "owner_active" in d else ""
+            print(f"{d['id']}  {str(d.get('ts', ''))[:19]}  [{d['gate']}]{agent_str}  {state}{owner_str}")
             print(f"    {d.get('target') or d.get('tool') or ''}")
             if d.get("note"):
                 print(f"    note: {d['note']}")

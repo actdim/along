@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: gate-denial-lifecycle
 type: feat
-status: open
+status: in-progress
 priority: medium
 created: 2026-12-23
 updated: 2026-12-23
@@ -51,10 +51,10 @@ session and asks it to `ack` a denial for work it did not do.
 - REQ-5: The Stop check of [gate: require-plan-approval] MUST NOT attribute to the current session a change another session wrote during the current turn, also when that session has started a new turn since (today its `turn_writes` is reset on each of its prompts, `hooks/predicates.py` around lines 827 and 2110-2150). Observed 2026-12-23: a session reading code was told it changed `scripts/along_kb_sync.py` and `scripts/alongkit/provenance.py`, which another session edited and committed (`4ecb82f0`) during that turn.
 
 ## Acceptance Criteria
-- [ ] Test: denial on a file that is then deleted -> settled as `target-gone`, wrap passes
-- [ ] Test: denied create of a new file, never created -> stays open
-- [ ] Test: denial from an ended session -> listed as inherited, still blocks wrap
-- [ ] Test: `along start` on an issue with an open denial prints it
-- [ ] Test: two sessions; B writes a file, starts a new turn; A's Stop does not hold A for it
-- [ ] `docs/` topic on gates / denials updated
-- [ ] Automated tests passing
+- [x] Test: denial on a file that is then deleted -> settled as `target-gone`, wrap passes
+- [x] Test: denied create of a new file, never created -> stays open
+- [x] Test: denial from an ended session -> listed as inherited, still blocks wrap
+- [x] Test: `along start` on an issue with an open denial prints it
+- [x] Test: two sessions; B writes a file, starts a new turn; A's Stop does not hold A for it
+- [x] `docs/` topic on gates / denials updated
+- [x] Automated tests passing

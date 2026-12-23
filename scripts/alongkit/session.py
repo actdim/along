@@ -1384,7 +1384,7 @@ EVENT_KINDS: Tuple[str, ...] = ("edit", "test", "tool", "plan", "approve", "deny
 #: [feat--anti-silent-fallback-gate]
 EVENT_EXTRA_FIELDS: Tuple[str, ...] = (
     "id", "gate", "tool", "target", "reason", "procedural", "via", "note",
-    "agent", "subagent", "subagent_id", "subagent_role",
+    "agent", "subagent", "subagent_id", "subagent_role", "paths", "existed",
 )
 PATH_KINDS: Tuple[str, ...] = ("source", "docs", "state")
 #: Events kept per issue; when exceeded, the oldest edit events go first.
@@ -1616,9 +1616,76 @@ def _gate_removed(gate: Any) -> bool:
     return is_removed_gate(gate)
 
 
+#: `via` of a denial whose file target existed when denied and is gone now. [feat--gate-denial-lifecycle]
+DENIAL_VIA_TARGET_GONE = "target-gone"
+
+
+def _owner_active(ctx: str, owner: str, slug: str, current: Optional[str]) -> bool:
+    """The session that recorded a denial is still working on `slug`: it is this session, or
+    its binding still names the issue. [feat--gate-denial-lifecycle] REQ-2"""
+    if not owner:
+        return False
+    if current and owner == current:
+        return True
+    binding = load_binding(ctx, owner)
+    return bool(binding and _bare_slug(str(binding.get("slug") or "")) == _bare_slug(slug))
+
+
+def short_session(key: Optional[str]) -> str:
+    """`<runtime>--<first 8 of the id>` of a session key, for listings."""
+    text = str(key or "")
+    if not text:
+        return "unknown"
+    prefix, sep, rest = text.partition("--")
+    return f"{prefix}--{rest[:8]}" if sep else text[:16]
+
+
+def denial_age(ts: Any, now: Optional[datetime] = None) -> str:
+    """Age of a denial as `12m`, `5h` or `3d` ('?' when the time cannot be read)."""
+    at = _iso_to_epoch(str(ts or ""))
+    if at is None:
+        return "?"
+    secs = max(0.0, (now or datetime.now(timezone.utc)).timestamp() - at)
+    if secs < 3600:
+        return f"{int(secs // 60)}m"
+    if secs < 86400:
+        return f"{int(secs // 3600)}h"
+    return f"{int(secs // 86400)}d"
+
+
+def denial_owner_text(d: Dict[str, Any]) -> str:
+    """`session <short key>, <age>, active|inherited` of a denial item."""
+    state = "active" if d.get("owner_active") else "inherited"
+    return f"session {short_session(d.get('session'))}, {denial_age(d.get('ts'))}, {state}"
+
+
+def settle_gone_targets(ctx: str, slug: str, key: Optional[str] = None) -> List[str]:
+    """Settle the open denials whose file targets all existed when denied and none exists now
+    (`resolve` via `target-gone`). A denied create and a denial without recorded paths (shell
+    tools, denials recorded before paths were) never settle this way. Idempotent.
+    [feat--gate-denial-lifecycle] REQ-1"""
+    settled: List[str] = []
+    key = key or current_session_key()
+    for d in denial_status(ctx, slug):
+        paths, existed = d.get("paths") or [], d.get("existed") or []
+        if (d["state"] == DENIAL_RESOLVED or d.get("procedural") or not paths
+                or len(existed) != len(paths) or not all(existed)):
+            continue
+        if any(os.path.lexists(os.path.join(ctx, *p.split("/"))) for p in paths):
+            continue
+        append_event(ctx, slug, key, "resolve", extra={
+            "id": d["id"], "via": DENIAL_VIA_TARGET_GONE,
+            "note": f"{', '.join(paths)} no longer exist{'s' if len(paths) == 1 else ''}",
+        })
+        settled.append(d["id"])
+    return settled
+
+
 def denial_status(ctx: str, slug: str) -> List[Dict[str, Any]]:
     """Every gate denial of `slug`, oldest first: id, gate, tool, target, reason, ts, session,
-    state (open | resolved | acked), via (retry | approve), note, and for an ack `verified`
+    paths / existed (file targets at denial time), owner_active / inherited (the recording
+    session still works on the issue, or not), state (open | resolved | acked), via (retry |
+    approve | target-gone | gate-removed | ...), note, and for an ack `verified`
     (True: the user replied after it; False: not yet; None: the runtime records no user
     messages, so the ack is allowed unverified, as for bypasses)."""
     denials: Dict[str, Dict[str, Any]] = {}
@@ -1639,6 +1706,8 @@ def denial_status(ctx: str, slug: str) -> List[Dict[str, Any]]:
                             "subagent_id": event.get("subagent_id"),
                             "subagent_role": event.get("subagent_role"),
                             "ts": event.get("ts"), "session": event.get("session"),
+                            "paths": [p for p in event.get("paths") or [] if isinstance(p, str)],
+                            "existed": [bool(e) for e in event.get("existed") or []],
                             "procedural": bool(event.get("procedural")), "idx": idx,
                             "state": DENIAL_OPEN, "via": None, "note": None, "verified": None,
                             "ack_ts": None, "ack_session": None}
@@ -1649,8 +1718,15 @@ def denial_status(ctx: str, slug: str) -> List[Dict[str, Any]]:
             denials[did].update(state=DENIAL_ACKED, note=event.get("note"),
                                 ack_ts=event.get("ts"), ack_session=event.get("session"))
     out: List[Dict[str, Any]] = []
+    owners: Dict[str, bool] = {}
+    current = current_session_key()
     for did in order:
         item = denials[did]
+        owner = str(item.get("session") or "")
+        if owner not in owners:
+            owners[owner] = _owner_active(ctx, owner, slug, current)
+        item["owner_active"] = owners[owner]
+        item["inherited"] = not owners[owner]
         if item["state"] != DENIAL_RESOLVED and item["procedural"] and any(a > item["idx"] for a in approvals):
             item.update(state=DENIAL_RESOLVED, via="approve")
         if item["state"] != DENIAL_RESOLVED and _gate_removed(item.get("gate")):
@@ -1671,22 +1747,26 @@ def denial_status(ctx: str, slug: str) -> List[Dict[str, Any]]:
 
 
 def denial_blockers(ctx: str, slug: str) -> List[str]:
-    """Why `slug` cannot close because of its gate denials (empty when nothing holds it)."""
+    """Why `slug` cannot close because of its gate denials (empty when nothing holds it).
+    Denials whose file target is gone are settled first; inherited ones still block, tagged."""
+    settle_gone_targets(ctx, slug)
     items = denial_status(ctx, slug)
     open_items = [d for d in items if d["state"] == DENIAL_OPEN]
     waiting = [d for d in items if d["state"] == DENIAL_ACKED and d["verified"] is False]
     reasons: List[str] = []
     if open_items:
-        reasons.append(f"{len(open_items)} gate denial(s) unresolved ({format_denials(open_items, 3)}): "
+        reasons.append(f"{len(open_items)} gate denial(s) unresolved ({format_denials(open_items, 3, owner=True)}): "
                        f"retry within the gate's rules, or {DENIAL_SETTLE_HINT}")
     if waiting:
         reasons.append(f"{len(waiting)} acknowledged gate denial(s) awaiting the user's reply "
-                       f"({format_denials(waiting, 3)})")
+                       f"({format_denials(waiting, 3, owner=True)})")
     return reasons
 
 
-def format_denials(items: List[Dict[str, Any]], limit: int = 5, include_slug: bool = False) -> str:
-    """`id [gate] target` for the first `limit` denials, `; `-separated."""
+def format_denials(items: List[Dict[str, Any]], limit: int = 5, include_slug: bool = False,
+                   owner: bool = False) -> str:
+    """`id [gate] target` for the first `limit` denials, `; `-separated; with `owner`, a denial
+    recorded by a session that has ended is tagged `inherited from session <key>, <age>`."""
     parts = []
     for d in items[:limit]:
         target = str(d.get("target") or d.get("tool") or "")
@@ -1694,7 +1774,10 @@ def format_denials(items: List[Dict[str, Any]], limit: int = 5, include_slug: bo
         agent = d.get("subagent_role") or d.get("agent") or d.get("subagent")
         by_agent = f" by subagent '{agent}'" if agent else ""
         issue_part = f" (issue: {d['slug']})" if include_slug and d.get("slug") else ""
-        parts.append(f"{d['id']} [{d.get('gate')}]{by_agent} {target}{issue_part}".rstrip())
+        inherited = ""
+        if owner and d.get("inherited"):
+            inherited = f" (inherited from session {short_session(d.get('session'))}, {denial_age(d.get('ts'))})"
+        parts.append(f"{d['id']} [{d.get('gate')}]{by_agent} {target}{issue_part}".rstrip() + inherited)
     if len(items) > limit:
         parts.append(f"+{len(items) - limit} more")
     return "; ".join(parts)
@@ -2159,6 +2242,8 @@ def render_blackboard_markdown(repo_root: str, slug: str, reason: Optional[str] 
         out.append("### Disclosed Gate Denials\n")
         for d in unsettled:
             state = "acknowledged" if d["state"] == DENIAL_ACKED else "never resolved"
+            if d.get("inherited"):
+                state += f", inherited from session {short_session(d.get('session'))}"
             out.append(f"- {d['id']} [{d.get('gate')}] {d.get('target') or d.get('tool') or ''} "
                        f"({state}){': ' + str(d['note']) if d.get('note') else ''}")
         out.append("")

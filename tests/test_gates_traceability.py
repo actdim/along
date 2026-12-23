@@ -462,6 +462,23 @@ class TestStopUntracedChanges(unittest.TestCase):
         from alongkit.hooks.models import HookEventType
         self._activity(HookEventType.USER_PROMPT_SUBMIT)
 
+    def test_other_session_write_excused_after_it_starts_a_new_turn(self):
+        # [feat--gate-denial-lifecycle] REQ-5: B writes during A's turn, then B gets a new prompt;
+        # A's Stop must not hold A for B's file.
+        from alongkit.hooks.models import HookEvent, HookEventType
+        from alongkit.hooks.predicates import record_tool_activity
+        self._prompt()
+        self._own_write("b_file.py", conversation_id="sess-2")
+        record_tool_activity(HookEvent(event_type=HookEventType.USER_PROMPT_SUBMIT, workspace_root=self.tmp,
+                                       runtime="claude", conversation_id="sess-2"), self.tmp)
+        self.assertIsNone(self._stop())
+        # A file nobody recorded still counts.
+        self._untraced_write("nobody.py")
+        res = self._stop()
+        self.assertIsNotNone(res)
+        self.assertIn("src/nobody.py", str(res).replace("\\", "/"))
+        self.assertNotIn("b_file.py", str(res))
+
     def test_untraced_change_counts_when_session_wrote_nothing(self):
         self._prompt()
         self._untraced_write("first.py")

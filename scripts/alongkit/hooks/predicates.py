@@ -328,6 +328,26 @@ def record_gate_denial(event: HookEvent, repo_root: Optional[str], gate: str, re
         _record_stop_denial(repo_root, key, gate, first)
 
 
+def _denial_path_facts(event: HookEvent, repo_root: str,
+                       ctx: Optional[str]) -> Optional[Tuple[List[str], List[bool]]]:
+    """(paths relative to the issue's context root, POSIX; whether each existed) of a file-tool
+    event; None for shell tools and events without file targets. [feat--gate-denial-lifecycle]"""
+    if event.tool_name in SHELL_TOOLS:
+        return None
+    base = event.workspace_root or repo_root
+    anchor = os.path.realpath(ctx or repo_root)
+    paths: List[str] = []
+    existed: List[bool] = []
+    for raw in _extract_target_files(event):
+        abs_p = os.path.realpath(raw if os.path.isabs(raw) else os.path.join(base, raw))
+        rel = repo.safe_relpath(abs_p, anchor)
+        if os.path.isabs(rel):  # another drive
+            continue
+        paths.append(rel.replace(os.sep, "/"))
+        existed.append(os.path.exists(abs_p))
+    return (paths, existed) if paths else None
+
+
 def _record_denial_event(event: HookEvent, repo_root: str, key: Optional[str], gate: str,
                          reason: str, procedural: bool) -> None:
     import hashlib
@@ -379,6 +399,9 @@ def _record_denial_event(event: HookEvent, repo_root: str, key: Optional[str], g
         extra["subagent_id"] = redactor.sanitize_text(event.subagent_id)
     if event.subagent_role:
         extra["subagent_role"] = redactor.sanitize_text(event.subagent_role)
+    facts = _denial_path_facts(event, repo_root, ctx)
+    if facts:
+        extra["paths"], extra["existed"] = facts
     record = session.record_event(repo_root, key, "deny", extra=extra)
     if not record:
         return
@@ -682,6 +705,10 @@ def record_tool_activity(event: HookEvent, repo_root: str) -> Optional[str]:
         from . import turnstate
         trace = load_activity_trace(repo_root, trace_key)
         trace["turn_baseline"] = turnstate.snapshot(repo_root)
+        # Keep the previous turn's writes: a session still inside its turn must not be held for
+        # a file this session wrote before its new prompt. [feat--gate-denial-lifecycle] REQ-5
+        trace["prev_turn_writes"] = list(trace.get("turn_writes") or [])[-500:]
+        trace["prev_turn_end"] = session._utc_now_iso()
         trace["turn_writes"] = []
         trace.pop("shell_pending", None)
 
@@ -1478,6 +1505,11 @@ def check_mutation_authorization(event: HookEvent, repo_root: str, options: Opti
                         other_trace = load_activity_trace(repo_root, fname[:-5])
                         for p in other_trace.get("turn_writes") or []:
                             other_writes.add(_norm_k(p))
+                        # Its previous turn too, when that turn ended inside this one.
+                        prev_end = session._iso_to_epoch(str(other_trace.get("prev_turn_end") or ""))
+                        if prev_end is not None and (turn_epoch is None or prev_end > turn_epoch):
+                            for p in other_trace.get("prev_turn_writes") or []:
+                                other_writes.add(_norm_k(p))
             foreign = [p for p in turn_changes
                        if _norm_k(p) in other_writes and _norm_k(p) not in mine_keys]
             turn_changes = [p for p in turn_changes if p not in foreign]
