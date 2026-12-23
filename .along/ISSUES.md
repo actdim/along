@@ -2,7 +2,6 @@
 
 ## Active
 - [ ] `(bug)` [destructive-test-home-dependent](ISSUES/bug--destructive-test-home-dependent.md) - plan approved
-- [ ] `(bug)` [gates-ack-approve-confusion](ISSUES/bug--gates-ack-approve-confusion.md) - plan approved
 
 ## Backlog
 - [ ] `(bug)` [entity-deletion-gate-quoted-text](ISSUES/bug--entity-deletion-gate-quoted-text.md)
@@ -42,5 +41,5 @@
 - [x] `(bug)` [redactor-sk-pattern-mangles-slugs](ISSUES/done/bug--redactor-sk-pattern-mangles-slugs.md)
 - [x] `(bug)` [provenance-accept-basename-ambiguity](ISSUES/done/bug--provenance-accept-basename-ambiguity.md)
 - [x] `(bug)` [kb-help-runs-search](ISSUES/done/bug--kb-help-runs-search.md)
-- [x] `(task)` [require-python-311](ISSUES/done/task--require-python-311.md)
-<!-- 451 older completed issue(s) archived in .along/ISSUES/done/ -->
+- [x] `(bug)` [gates-ack-approve-confusion](ISSUES/done/bug--gates-ack-approve-confusion.md)
+<!-- 452 older completed issue(s) archived in .along/ISSUES/done/ -->
