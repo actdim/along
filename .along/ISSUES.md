@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(bug)` [redactor-sk-word-in-slug](ISSUES/bug--redactor-sk-word-in-slug.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(bug)` [ci-python-docker-tests-red](ISSUES/bug--ci-python-docker-tests-red.md)
@@ -42,4 +42,4 @@
 - [x] `(feat)` [gate-denial-lifecycle](ISSUES/done/feat--gate-denial-lifecycle.md)
 - [x] `(feat)` [ci-job-selection](ISSUES/done/feat--ci-job-selection.md)
 - [x] `(debt)` [session-start-token-target](ISSUES/done/debt--session-start-token-target.md)
-<!-- 464 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 465 older completed issue(s) archived in .along/ISSUES/done/ -->
