@@ -281,6 +281,7 @@ class TestWebDevOrchestratorE2E(unittest.TestCase):
         )
         session.init_session(self.repo, slug, title="Interactive Pause Resume")
         session.record_plan(self.repo, slug, "# Plan\n- Step 1: Verify\n", "test")
+        session.update_state(self.repo, slug, plan_approved=True)
 
         compile_calls = 0
 

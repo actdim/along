@@ -359,6 +359,7 @@ def _item(ctx: str, slug: str, bindings: List[Dict[str, Any]], prefix: str,
     last_test = {"ts": str(events[test_at]["ts"]), "ok": bool(events[test_at].get("ok"))} if test_at >= 0 else None
     criteria = entities.acceptance_criteria(_issue_body(issue)) if issue else (0, 0)
     plan = has_blackboard and session.plan_recorded(ctx, slug)
+    plan_approved = bool(plan) and session.plan_approved_for_close(ctx, slug)
     ledger_error = session.ledger_errors(ctx).get(slug)
 
     reasons: List[str] = []
@@ -373,6 +374,8 @@ def _item(ctx: str, slug: str, bindings: List[Dict[str, Any]], prefix: str,
         reasons.append("no blackboard: nothing was recorded (along start)")
     elif not plan:
         reasons.append("no plan recorded")
+    elif not plan_approved:
+        reasons.append("plan not approved")
     if edit_at > test_at:
         reasons.append("no test run after the last edit")
     elif last_test and not last_test["ok"]:
@@ -390,7 +393,7 @@ def _item(ctx: str, slug: str, bindings: List[Dict[str, Any]], prefix: str,
         "sessions": sessions, "files": files,
         "changed_files": sorted(changed_keys[path_key(p)] for p in files if path_key(p) in changed_keys),
         "last_edit": last_edit, "last_test": last_test, "criteria": list(criteria),
-        "plan_recorded": plan, "ledger_errors": ledger_error,
+        "plan_recorded": plan, "plan_approved": plan_approved, "ledger_errors": ledger_error,
         "verdict": "blocked" if reasons else "ready", "reasons": reasons,
     }
 

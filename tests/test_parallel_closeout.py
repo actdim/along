@@ -347,13 +347,15 @@ class CloseoutFixture(GitFixture):
         self.key_a = session.session_key("claude", "sess-a")
         self.key_b = session.session_key("claude", "sess-b")
 
-    def start(self, slug: str, sid: str, body: str = AC_DONE, plan: bool = True) -> None:
+    def start(self, slug: str, sid: str, body: str = AC_DONE, plan: bool = True, approved: bool = True) -> None:
         _closeout_issue(self.root, slug, body=body)
         session.init_session(self.root, slug)
         key = session.session_key("claude", sid)
         session.bind_session(self.root, slug, key=key)
         if plan:
             session.record_plan(self.root, slug, "1. plan", "test", key=key)
+            if approved:
+                session.update_state(self.root, slug, plan_approved=True)
 
     def edit(self, rel: str, sid: str, text: str = "x = 1\n") -> None:
         _co_put(self.root, rel, text)
@@ -457,6 +459,15 @@ class TestReadiness(CloseoutFixture):
         self.assertIn("acceptance criteria 1/2 ticked", alpha["reasons"])
         self.assertIn("no plan recorded", beta["reasons"])
         self.assertIn("last test run failed", beta["reasons"])
+
+    def test_unapproved_plan_blocks(self):
+        # [bug--wrap-ignores-plan-approval] REQ-3
+        self.start("alpha", "sess-a", approved=False)
+        alpha = self.item(self.status(), "feat--alpha")
+        self.assertEqual(alpha["verdict"], "blocked")
+        self.assertIn("plan not approved", alpha["reasons"])
+        self.assertTrue(alpha["plan_recorded"])
+        self.assertFalse(alpha["plan_approved"])
 
     def test_test_before_the_last_edit_does_not_count(self):
         self.start("alpha", "sess-a")
@@ -627,6 +638,7 @@ class TestReopenAndDoctor(unittest.TestCase):
         slug = "fixture-sample-task"
         session.init_session(self.root, slug)
         session.record_plan(self.root, slug, "1. Plan", "test")
+        session.update_state(self.root, slug, plan_approved=True)
         session.append_event(self.root, slug, "sess-1", "edit", "src/work.py")
         os.makedirs(os.path.join(self.root, "src"), exist_ok=True)
         textio.write_text(os.path.join(self.root, "src", "work.py"), "code = 1\n")
@@ -691,6 +703,7 @@ class TestCloseoutScenario(unittest.TestCase):
         session.init_session(self.root, slug)
         session.bind_session(self.root, slug, key=key)
         session.record_plan(self.root, slug, f"1. implement {slug}", "test", key=key)
+        session.update_state(self.root, slug, plan_approved=True)
         for rel in files:
             path = os.path.join(self.root, *rel.split("/"))
             old = textio.read_text(path) if os.path.isfile(path) else ""
@@ -898,6 +911,7 @@ class TestWrapCommitsPackageIndex(GitFixture):
         _closeout_issue(self.root, slug, status="in-progress", body="## Acceptance Criteria\n- [x] Done\n")
         session.init_session(self.root, slug, execution_mode="direct")
         session.record_plan(self.root, slug, "1. Plan", "test")
+        session.update_state(self.root, slug, plan_approved=True)
         session.approve_issue_plan(self.root, slug, via="cli-unverified")
 
         # Edit topic title so package index changes

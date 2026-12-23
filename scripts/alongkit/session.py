@@ -1970,6 +1970,17 @@ def issue_plan_state(repo_root: str, slug: str) -> Optional[str]:
     return PLAN_READY if plan_approval_confirmed(repo_root, slug) else PLAN_UNCONFIRMED
 
 
+def plan_approved_for_close(repo_root: str, slug: str) -> bool:
+    """The issue's plan was approved through a recorded approval, by any session.
+
+    Closing reads no session key: an approval given in an earlier session still counts.
+    `plan_status: approved` without an approval event (`unconfirmed`) does not.
+    [bug--wrap-ignores-plan-approval]
+    """
+    st = load_state(repo_root, slug) or {}
+    return bool(st.get("plan_approved")) or issue_plan_state(repo_root, slug) == PLAN_READY
+
+
 def approve_issue_plan(repo_root: str, slug: str, via: str, key: Optional[str] = None,
                        verify: Optional[Dict[str, Any]] = None) -> bool:
     """Mark the ticket's plan approved and log the approval. False when there is no ticket."""

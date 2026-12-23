@@ -1509,6 +1509,7 @@ class TestDeepSeekTimeoutAndTelemetryIntegration(unittest.TestCase):
         from alongkit.commands.doctor import handle_doctor_command
 
         session.record_plan(self.repo, self.slug, "1. Plan telemetry verification.", "test")
+        session.update_state(self.repo, self.slug, plan_approved=True)
         iso_env = hermetic.isolated_home_env()
 
         # Graceful no-op in doctor when no usage records exist
@@ -1543,6 +1544,7 @@ class TestDeepSeekTimeoutAndTelemetryIntegration(unittest.TestCase):
         self.addCleanup(shutil.rmtree, repo2, ignore_errors=True)
         session.init_session(repo2, self.slug, title="Populated Telemetry Task")
         session.record_plan(repo2, self.slug, "1. Plan populated telemetry.", "test")
+        session.update_state(repo2, self.slug, plan_approved=True)
 
         handoff.create_run_record(repo2, self.slug, "run-ds-1", "implementer", "deepseek")
         handoff.finish_run_record(

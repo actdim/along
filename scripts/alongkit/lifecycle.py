@@ -1873,6 +1873,20 @@ def execute_wrap(
         if not _force_allowed():
             return 2
         forced.append(f"Wrapped without a recorded plan: {force_reason}")
+    # [bug--wrap-ignores-plan-approval] a delivered issue closes only on an approved plan.
+    if has_blackboard and status in entities.DELIVERED_ISSUE_STATUSES \
+            and session.plan_recorded(repo_root, clean_slug) \
+            and not session.plan_approved_for_close(repo_root, clean_slug):
+        plan_state = session.plan_status(repo_root, clean_slug) or "none"
+        if not force_reason:
+            _check_failed()
+            print(f"[Error] Wrap aborted: the plan of '{clean_slug}' is not approved (plan_status: {plan_state}).\n"
+                  f"  Show it to the user and run 'along plan approve {clean_slug}' after their yes, "
+                  "or pass --force-reason \"...\".", file=sys.stderr)
+            return 2
+        if not _force_allowed():
+            return 2
+        forced.append(f"Wrapped with an unapproved plan (plan_status: {plan_state}): {force_reason}")
 
     # [feat--worktree-lifecycle-hardening]
     wt_blockers = worktree.close_blockers(repo_root, clean_slug)

@@ -63,6 +63,7 @@ class TestStartGuard(unittest.TestCase):
         slug = "fixture-sample-task"
         session.init_session(self.root, slug)
         session.record_plan(self.root, slug, "1. Plan", "test")
+        session.update_state(self.root, slug, plan_approved=True)
         session.append_event(self.root, slug, "sess-1", "edit", "src/work.py")
         os.makedirs(os.path.join(self.root, "src"), exist_ok=True)
         textio.write_text(os.path.join(self.root, "src", "work.py"), "code = 1\n")
@@ -101,6 +102,7 @@ class TestStartGuard(unittest.TestCase):
         textio.write_text(task1, "---\nslug: task-one\ntype: feat\nstatus: in-progress\n---\n# Task 1\n")
         session.init_session(self.root, "task-one")
         session.record_plan(self.root, "task-one", "1. Plan", "test")
+        session.update_state(self.root, "task-one", plan_approved=True)
         session.append_event(self.root, "task-one", "sess-1", "edit", "src/active.py")
         os.makedirs(os.path.join(self.root, "src"), exist_ok=True)
         textio.write_text(os.path.join(self.root, "src", "active.py"), "active = 1\n")
@@ -132,6 +134,7 @@ class TestStartGuard(unittest.TestCase):
         slug = "fixture-sample-task"
         session.init_session(self.root, slug)
         session.record_plan(self.root, slug, "1. Plan", "test")
+        session.update_state(self.root, slug, plan_approved=True)
         session.append_event(self.root, slug, "sess-1", "edit", "src/work.py")
         os.makedirs(os.path.join(self.root, "src"), exist_ok=True)
         textio.write_text(os.path.join(self.root, "src", "work.py"), "code = 1\n")
@@ -144,6 +147,7 @@ class TestStartGuard(unittest.TestCase):
         textio.write_text(task_x, "---\nslug: task-x\ntype: feat\nstatus: in-progress\n---\n# Task X\n")
         session.init_session(self.root, "task-x")
         session.record_plan(self.root, "task-x", "1. Plan", "test")
+        session.update_state(self.root, "task-x", plan_approved=True)
         session.append_event(self.root, "task-x", "sess-x", "edit", "src/work.py")
 
         with mock.patch("sys.stdout", new_callable=io.StringIO):

@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: wrap-ignores-plan-approval
 type: bug
-status: open
+status: in-progress
 priority: high
 created: 2026-12-23
 updated: 2026-12-23
@@ -43,8 +43,8 @@ issue's `plan_status`. `closeout.py` reports `plan_recorded` the same way, so
 - REQ-4: Closing as `cancelled` / `superseded` / `duplicate` MUST NOT require an approved plan.
 
 ## Acceptance Criteria
-- [ ] Test: plan written, approve refused, `along wrap` -> exit 2 with an "plan not approved" reason
-- [ ] Test: same with `--force-reason` -> wraps, reason recorded
-- [ ] Test: approved plan -> wraps as before
-- [ ] Closeout verdict lists the unapproved plan
-- [ ] Automated tests passing
+- [x] Test: plan written, approve refused, `along wrap` -> exit 2 with an "plan not approved" reason
+- [x] Test: same with `--force-reason` -> wraps, reason recorded
+- [x] Test: approved plan -> wraps as before
+- [x] Closeout verdict lists the unapproved plan
+- [x] Automated tests passing

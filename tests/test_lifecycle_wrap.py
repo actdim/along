@@ -23,6 +23,7 @@ if not os.environ.get("ALONG_TEST_RUNNER"):
         "    python .along/scripts/test.py"
     )
 
+import glob
 import io
 import json
 import shutil
@@ -54,6 +55,7 @@ class TestLifecycleWrap(unittest.TestCase):
         )
         # Wrap refuses a scaffold-only plan [bug--session-records-not-captured] REQ-5.
         session.record_plan(self.root, "fixture-sample-task", "1. Fixture plan.", "test")
+        session.update_state(self.root, "fixture-sample-task", plan_approved=True)
         self.assertTrue(
             os.path.isdir(session.get_session_dir(self.root, "fixture-sample-task"))
         )
@@ -1149,6 +1151,7 @@ class TestLifecycleWrap(unittest.TestCase):
 
         session.init_session(sub_root, "sub-task", title="Sub Task")
         session.record_plan(sub_root, "sub-task", "1. Sub plan.", "test")
+        session.update_state(sub_root, "sub-task", plan_approved=True)
         # Record path relative to workspace root (`binding_root` == self.root), as hooks do.
         textio.write_text(os.path.join(sub_root, "src.py"), "x = 1\n")
         session.append_event(sub_root, "sub-task", "antigravity--sub", "edit", "packages/subpkg/src.py")
@@ -1222,6 +1225,57 @@ class TestLifecycleWrap(unittest.TestCase):
         out2 = buf2.getvalue()
         self.assertIn("docs/decisions/ADR-2026-11-28--owned.md", out2)
         self.assertNotIn("     docs/decisions/INDEX.md", out2)
+
+
+class TestWrapRequiresApprovedPlan(unittest.TestCase):
+    """A delivered issue closes only on an approved plan [bug--wrap-ignores-plan-approval]."""
+
+    SLUG = "fixture-sample-task"
+
+    def setUp(self):
+        self.root = hermetic.make_repo_fixture(test=self)
+        session.init_session(self.root, self.SLUG, title="Fixture Task")
+        session.record_plan(self.root, self.SLUG, "1. Fixture plan.", "test")
+
+    def _wrap(self, **kwargs):
+        with patch("sys.stderr", new_callable=io.StringIO) as err:
+            code = lifecycle.execute_wrap(self.root, self.SLUG, no_verify=True, decisions=[], **kwargs)
+        return code, err.getvalue()
+
+    def _done_issue(self):
+        return os.path.join(self.root, ".along", "ISSUES", "done", f"task--{self.SLUG}.md")
+
+    def test_unapproved_plan_refuses_wrap(self):
+        code, err = self._wrap(status="done")
+        self.assertEqual(code, 2)
+        self.assertIn("is not approved", err)
+        self.assertIn(f"along plan approve {self.SLUG}", err)
+        self.assertFalse(os.path.isfile(self._done_issue()))
+
+    def test_front_matter_alone_does_not_approve(self):
+        session.set_plan_status(self.root, self.SLUG, "approved")
+        code, err = self._wrap(status="done")
+        self.assertEqual(code, 2)
+        self.assertIn("is not approved", err)
+
+    def test_force_reason_wraps_and_records_the_reason(self):
+        code, _ = self._wrap(status="done", force_reason="user accepted the unapproved plan")
+        self.assertEqual(code, 0)
+        self.assertTrue(os.path.isfile(self._done_issue()))
+        logs = glob.glob(os.path.join(self.root, ".along", "SESSIONS", "*", f"*--{self.SLUG}.md"))
+        self.assertTrue(logs)
+        text = textio.read_text(logs[0])
+        self.assertIn("Wrapped with an unapproved plan", text)
+        self.assertIn("user accepted the unapproved plan", text)
+
+    def test_approved_plan_wraps(self):
+        session.update_state(self.root, self.SLUG, plan_approved=True)
+        code, _ = self._wrap(status="done")
+        self.assertEqual(code, 0)
+
+    def test_cancelled_does_not_need_approval(self):
+        code, _ = self._wrap(status="cancelled")
+        self.assertEqual(code, 0)
 
 
 if __name__ == "__main__":

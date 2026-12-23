@@ -461,6 +461,7 @@ class TestWrapBeforeStop(ArchiveFixture):
 
         session.init_session(self.root, self.SLUG)
         session.record_plan(self.root, self.SLUG, "1. Plan", "test")
+        session.update_state(self.root, self.SLUG, plan_approved=True)
         session.append_event(self.root, self.SLUG, "sess-1", "edit", "src/file.py")
         os.makedirs(os.path.join(self.root, "src"), exist_ok=True)
         textio.write_text(os.path.join(self.root, "src", "file.py"), "code = 1\n")
@@ -631,6 +632,7 @@ class TestWrapRecord(ArchiveFixture):
     def test_failed_wrap_keeps_the_blackboard(self):
         from alongkit import lifecycle, transaction
         session.record_plan(self.root, self.SLUG, "1. plan", "test")
+        session.update_state(self.root, self.SLUG, plan_approved=True)
         with mock.patch.object(transaction.FileTransaction, "commit", side_effect=OSError("disk full")):
             code = lifecycle.execute_wrap(self.root, self.SLUG, no_verify=True, decisions=[])
         self.assertEqual(code, 1)

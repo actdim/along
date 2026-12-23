@@ -801,6 +801,7 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
         )
         session.init_session(self.repo, slug, title="Wrap Compat")
         session.record_plan(self.repo, slug, "# Plan\n- Step 1: Run pipeline\n", "test")
+        session.update_state(self.repo, slug, plan_approved=True)
 
         with tempfile.TemporaryDirectory() as out_dir:
             spec = {
@@ -851,6 +852,7 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
         )
         session.init_session(self.repo, slug, title="Worker Thread")
         session.record_plan(self.repo, slug, "# Plan\n- Step 1: Execute\n", "test")
+        session.update_state(self.repo, slug, plan_approved=True)
         session.approve_plan(self.repo, slug)
 
         def _run_cross_in_worker():

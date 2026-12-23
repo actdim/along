@@ -609,6 +609,7 @@ class TestWorktreeLifecycleHardening(unittest.TestCase):
         from alongkit import session
         session.init_session(self.root, slug)
         session.record_plan(self.root, slug, "# Living Plan\n1. Do work\n", "test")
+        session.update_state(self.root, slug, plan_approved=True)
         return slug
 
     def test_close_blockers_empty_when_no_worktree(self):

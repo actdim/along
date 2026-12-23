@@ -120,6 +120,7 @@ class _BoundSession(unittest.TestCase):
         session.init_session(self.root, SLUG)
         session.bind_session(self.root, SLUG, key=self.key)
         _write_text(session.plan_path(self.root, SLUG), "# Living Plan: work\n\nDo the work.\n")
+        session.update_state(self.root, SLUG, plan_approved=True)
         self.env = mock.patch.dict(os.environ, {"ALONG_SESSION_KEY": self.key})
         self.env.start()
         session.record_user_prompt(self.root, self.key, when=PAST)
