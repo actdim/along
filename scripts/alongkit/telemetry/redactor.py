@@ -22,14 +22,19 @@ RE_PRIVATE_KEY = re.compile(
     r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----[\s\S]+?-----END (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"
 )
 
+# Key prefixes need a left boundary: `sk-` inside a word (`task--long-issue-slug`,
+# `desk-...`) is not a key [bug--redactor-sk-pattern-mangles-slugs]. `-` stays allowed
+# before a key so `--key sk-...` and `KEY=sk-...` still match.
+_KEY_LEFT_BOUNDARY = r"(?<![A-Za-z0-9_])"
+
 # Anthropic API keys (must be evaluated before generic sk- OpenAI keys)
 RE_ANTHROPIC_KEY = re.compile(
-    r"sk-ant-(?:api03-)?[a-zA-Z0-9_\-]{20,}"
+    _KEY_LEFT_BOUNDARY + r"sk-ant-(?:api03-)?[a-zA-Z0-9_\-]{20,}"
 )
 
 # OpenAI API keys (excludes sk-ant-)
 RE_OPENAI_KEY = re.compile(
-    r"sk-(?!ant-)(?:proj-)?[a-zA-Z0-9_\-]{20,}"
+    _KEY_LEFT_BOUNDARY + r"sk-(?!ant-)(?:proj-)?[a-zA-Z0-9_\-]{20,}"
 )
 
 # GitHub tokens (personal access, oauth, server, user, fine-grained)

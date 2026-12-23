@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: redactor-sk-pattern-mangles-slugs
 type: bug
-status: open
+status: in-progress
 priority: high
 created: 2026-12-23
 updated: 2026-12-23
@@ -48,7 +48,7 @@ Callers: `hooks/predicates.py` `_record_denial_event` / `_record_stop_denial` (t
 - REQ-3: Denial targets recorded by the gates MUST keep the full issue key for paths under `.along/ISSUES/<type>--<slug>/`.
 
 ## Acceptance Criteria
-- [ ] `task--app-core-extraction`, `desk-very-long-component-name` pass through unchanged
-- [ ] Existing secret-redaction tests still pass; new cases for REQ-1 and REQ-2 added
-- [ ] A recorded denial on `.along/ISSUES/task--<long-slug>/plan.md` shows the full path in `along gates denials`
-- [ ] Automated tests passing
+- [x] `task--app-core-extraction`, `desk-very-long-component-name` pass through unchanged
+- [x] Existing secret-redaction tests still pass; new cases for REQ-1 and REQ-2 added
+- [x] A recorded denial on `.along/ISSUES/task--<long-slug>/plan.md` shows the full path in `along gates denials`
+- [x] Automated tests passing

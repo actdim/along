@@ -94,6 +94,35 @@ class TestRedactorTokensAndKeys(unittest.TestCase):
                 self.assertEqual(sanitized, "Certificate config:\n[REDACTED_PRIVATE_KEY]\nEnd of config.")
 
 
+class TestKeyPatternBoundary(unittest.TestCase):
+    """`sk-` inside a word is not a key [bug--redactor-sk-pattern-mangles-slugs]."""
+
+    BODY = "abcdefghij0123456789ABCD"
+
+    def setUp(self) -> None:
+        self.redactor = Redactor()
+
+    def test_words_ending_in_sk_pass_unchanged(self) -> None:
+        for text in (".along/ISSUES/task--app-core-extraction/plans/x.md",
+                     "desk-very-long-component-name-here",
+                     "disk-0123456789abcdefghij",
+                     "my_sk-ant-0123456789abcdefghijkl"):
+            with self.subTest(text=text):
+                self.assertEqual(self.redactor.sanitize_text(text), text)
+
+    def test_openai_keys_after_a_boundary_are_redacted(self) -> None:
+        for prefix in ("", " ", "KEY=", '"', "key: ", "--key "):
+            for key in (f"sk-{self.BODY}", f"sk-proj-{self.BODY}"):
+                with self.subTest(prefix=prefix, key=key):
+                    sanitized = self.redactor.sanitize_text(prefix + key)
+                    self.assertNotIn(self.BODY, sanitized)
+                    self.assertIn("[REDACTED]", sanitized)
+
+    def test_anthropic_key_after_a_boundary_is_redacted(self) -> None:
+        sanitized = self.redactor.sanitize_text(f"token sk-ant-api03-{self.BODY}")
+        self.assertEqual(sanitized, "token sk-ant-[REDACTED]")
+
+
 class TestRedactorGenericAssignmentsAndPaths(unittest.TestCase):
     def setUp(self) -> None:
         self.redactor = Redactor()

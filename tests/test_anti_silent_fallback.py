@@ -194,6 +194,18 @@ class TestRecording(_BoundSession):
         self.assertEqual(session.denial_status(self.root, SLUG), [])
 
 
+class TestDenialTargetKeepsIssueKey(_BoundSession):
+    def test_task_issue_path_is_not_redacted(self):
+        # [bug--redactor-sk-pattern-mangles-slugs]: `ta` + `sk-` + 20 chars read as an OpenAI key.
+        target = os.path.join(self.root, ".along", "ISSUES", "task--app-core-extraction", "plan.md")
+        self._engine(_DenyTarget("plan_guard", "app-core")).evaluate(self._write(target))
+        (item,) = session.denial_status(self.root, SLUG)
+        self.assertIn("task--app-core-extraction", item["target"])
+        self.assertNotIn("[REDACTED]", item["target"])
+        self.assertEqual(self._cli(gates_cmd.handle_gates_command, self.root, ["denials", "--issue", SLUG]), 0)
+        self.assertIn("task--app-core-extraction", self.output)
+
+
 class TestResolution(_BoundSession):
     def test_allowed_retry_of_the_same_command_resolves(self):
         did = self._deny_push()

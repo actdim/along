@@ -2,9 +2,9 @@
 
 ## Active
 - [ ] `(bug)` [destructive-test-home-dependent](ISSUES/bug--destructive-test-home-dependent.md) - plan approved
+- [ ] `(bug)` [redactor-sk-pattern-mangles-slugs](ISSUES/bug--redactor-sk-pattern-mangles-slugs.md) - plan approved
 
 ## Backlog
-- [ ] `(bug)` [redactor-sk-pattern-mangles-slugs](ISSUES/bug--redactor-sk-pattern-mangles-slugs.md) - plan approved
 - [ ] `(bug)` [wrap-ignores-plan-approval](ISSUES/bug--wrap-ignores-plan-approval.md) - plan approved
 - [ ] `(bug)` [gates-ack-approve-confusion](ISSUES/bug--gates-ack-approve-confusion.md) - plan approved
 - [ ] `(feat)` [gate-denial-lifecycle](ISSUES/feat--gate-denial-lifecycle.md) - plan approved
@@ -34,7 +34,8 @@
 - [ ] `(feat)` [subagent-queue-and-session-binding](ISSUES/feat--subagent-queue-and-session-binding.md) - plan approved
 - [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md) - plan: needs approval
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
-<!-- 40 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
+<!-- 39 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(bug)` [provenance-accept-basename-ambiguity](ISSUES/done/bug--provenance-accept-basename-ambiguity.md)
