@@ -37,9 +37,9 @@
 <!-- 36 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(spike)` [strata-vs-llamacpp-speed](ISSUES/done/spike--strata-vs-llamacpp-speed.md)
 - [x] `(feat)` [gate-denial-lifecycle](ISSUES/done/feat--gate-denial-lifecycle.md)
 - [x] `(debt)` [gates-drop-command-parsing](ISSUES/done/debt--gates-drop-command-parsing.md)
 - [x] `(debt)` [commit-deletions-dead-escalation](ISSUES/done/debt--commit-deletions-dead-escalation.md)
 - [x] `(bug)` [wrap-ignores-plan-approval](ISSUES/done/bug--wrap-ignores-plan-approval.md)
-- [x] `(bug)` [webdev-turnkey-test-home-dependent](ISSUES/done/bug--webdev-turnkey-test-home-dependent.md)
-<!-- 458 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 459 older completed issue(s) archived in .along/ISSUES/done/ -->
