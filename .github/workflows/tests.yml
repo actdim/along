@@ -11,7 +11,8 @@ name: Tests
 #   `[ci: python, gates, dashboard-ui]` (or a manual run with that list).
 # - workflow_dispatch: the `jobs` input decides (default `all`), e.g.
 #   `gh workflow run tests.yml --ref main -f jobs="python docker"`.
-# - An unknown name fails the `select` job.
+# - A marker holds only names, commas and spaces; other bracket text (a placeholder) is ignored.
+#   An unknown name in a marker or the input fails the `select` job.
 
 on:
   push:
@@ -74,7 +75,14 @@ jobs:
                   ["git", "log", "-1", "--format=%B"],
                   capture_output=True, text=True, check=True,
               ).stdout
-              chunks = re.findall(r"\[ci:([^\]]*)\]", message, flags=re.IGNORECASE)
+              # A marker holds only job names, commas and whitespace; other bracket text
+              # (a placeholder such as <names> or an ellipsis) is ignored with a notice.
+              chunks = []
+              for span in re.findall(r"\[ci:([^\]]*)\]", message, flags=re.IGNORECASE):
+                  if re.fullmatch(r"[A-Za-z0-9,\s-]*", span):
+                      chunks.append(span)
+                  else:
+                      print(f"::notice::Ignored ci marker-like text: [ci:{span}]")
 
           names = set()
           for chunk in chunks:
