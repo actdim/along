@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(debt)` [commit-deletions-dead-escalation](ISSUES/debt--commit-deletions-dead-escalation.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -39,7 +39,7 @@
 ## Done (recent)
 - [x] `(feat)` [gate-denial-lifecycle](ISSUES/done/feat--gate-denial-lifecycle.md)
 - [x] `(debt)` [gates-drop-command-parsing](ISSUES/done/debt--gates-drop-command-parsing.md)
+- [x] `(debt)` [commit-deletions-dead-escalation](ISSUES/done/debt--commit-deletions-dead-escalation.md)
 - [x] `(bug)` [wrap-ignores-plan-approval](ISSUES/done/bug--wrap-ignores-plan-approval.md)
 - [x] `(bug)` [webdev-turnkey-test-home-dependent](ISSUES/done/bug--webdev-turnkey-test-home-dependent.md)
-- [x] `(bug)` [redactor-sk-pattern-mangles-slugs](ISSUES/done/bug--redactor-sk-pattern-mangles-slugs.md)
-<!-- 457 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 458 older completed issue(s) archived in .along/ISSUES/done/ -->
