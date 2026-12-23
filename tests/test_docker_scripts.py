@@ -215,6 +215,43 @@ class TestDockerScriptsStructural(unittest.TestCase):
         self.assertIn("No host config at", entry_text)
         self.assertIn("continuing with defaults", entry_text)
 
+    def test_dockerfile_along_invocations_accepted_by_router(self):
+        """Every `along <arg>` a RUN step executes is accepted by the router (bug--dockerfile-version-check-fails)."""
+        df_path = os.path.join(REPO_ROOT, "docker", "Dockerfile")
+        with open(df_path, "r", encoding="utf-8") as fh:
+            df_text = fh.read()
+
+        steps, current = [], None
+        for line in df_text.splitlines():
+            stripped = line.strip()
+            if current is None:
+                if not stripped.startswith("RUN "):
+                    continue
+                current = stripped[len("RUN "):]
+            else:
+                current += " " + stripped
+            if current.endswith("\\"):
+                current = current[:-1]
+                continue
+            steps.append(current)
+            current = None
+
+        invocation = re.compile(r"(?:^|&&|\|\||;|\|)\s*along\s+(\S+)")
+        args = sorted({m.group(1) for step in steps for m in invocation.finditer(step)})
+        self.assertIn("--version", args, "docker/Dockerfile build check should run 'along --version'")
+
+        router = os.path.join(SCRIPTS_DIR, "along_exec.py")
+        workdir = tempfile.mkdtemp(prefix="along-dockerfile-args-")
+        self.addCleanup(shutil.rmtree, workdir, True)
+        for arg in args:
+            argv = [sys.executable, router, arg] if arg.startswith("-") else [sys.executable, router, arg, "--help"]
+            res = subprocess.run(argv, cwd=workdir, capture_output=True, text=True, timeout=60)
+            self.assertEqual(
+                res.returncode, 0,
+                f"docker/Dockerfile runs 'along {arg}', which the router rejects:\n{res.stdout}{res.stderr}",
+            )
+            self.assertNotIn("Unknown command", res.stderr)
+
 
 @unittest.skipUnless(_real_bash(), "A functional bash shell is required for harness tests")
 class TestDockerScriptsHarness(unittest.TestCase):

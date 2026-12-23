@@ -33,6 +33,11 @@ CURRENT_VERSION = "4.9.5"
 __version__ = CURRENT_VERSION
 
 
+def version_line() -> str:
+    """The `along --version` output line, shared by every CLI entry point."""
+    return f"along {CURRENT_VERSION} (protocol v{CURRENT_PROTOCOL_VERSION})"
+
+
 def protocol_version() -> str:
     """The protocol version this toolchain implements."""
     return CURRENT_PROTOCOL_VERSION

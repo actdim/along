@@ -46,6 +46,11 @@ subcommand, before a `--` separator, prints the usage for that subcommand, exits
 nothing. `run`, `kb`, `graph`, the tool engines and the lifecycle hooks pass `--help` on to the
 command they run. Entity names that start with `-` are rejected with exit code 2.
 
+`along --version` (or `-V`) prints `along <toolchain version> (protocol v<protocol version>)` and
+exits 0. It works the same through every invocation path above, including the file-install shims
+(`along`, `along.cmd`, `along.ps1`) that call `along_exec.py` directly; `docker/Dockerfile` uses it
+as a build-time check.
+
 ---
 
 ## 2. Project Lifecycle Hooks

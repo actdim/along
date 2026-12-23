@@ -34,6 +34,35 @@ import hermetic
 from alongkit import proc
 
 
+class TestAlongVersionFlag(unittest.TestCase):
+    """`along --version` / `-V` work through the router and the wheel entry point alike."""
+
+    def setUp(self):
+        from alongkit.version import CURRENT_PROTOCOL_VERSION, CURRENT_VERSION
+        self.expected = f"along {CURRENT_VERSION} (protocol v{CURRENT_PROTOCOL_VERSION})"
+        self.along_exec = os.path.join(SCRIPTS_DIR, "along_exec.py")
+        self.workdir = hermetic.temp_dir(self, "version-flag")
+
+    def test_router_prints_version(self):
+        for flag in ("--version", "-V"):
+            with self.subTest(flag=flag):
+                res = proc.run_capture([sys.executable, self.along_exec, flag], cwd=self.workdir)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(res.stdout.strip(), self.expected)
+
+    def test_router_help_lists_version_flag(self):
+        res = proc.run_capture([sys.executable, self.along_exec, "--help"], cwd=self.workdir)
+        self.assertIn("-V, --version", res.stdout)
+
+    def test_wheel_entry_point_prints_same_line(self):
+        from alongkit import cli
+        buf = io.StringIO()
+        with patch("sys.stdout", buf):
+            rc = cli.main(["--version"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(buf.getvalue().strip(), self.expected)
+
+
 class TestAlongTelemetryCli(unittest.TestCase):
     def setUp(self):
         self.repo = hermetic.make_repo_fixture(prefix="along-exec-telemetry-test-")

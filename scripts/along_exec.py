@@ -18,6 +18,7 @@ bootstrap.ensure_deps()
 from alongkit import entities, frontmatter, gates, lifecycle, proc, repo
 from alongkit.exceptions import AlongError, CommandError, ValidationError
 from alongkit.cliargs import _handle_chdir_options
+from alongkit.version import version_line
 from alongkit.commands import (
     handle_brief_command,
     handle_budget_command,
@@ -122,6 +123,7 @@ Usage:
 
 Global Options:
   -C <dir>, --chdir <dir>   Run as if Along was started in <dir> instead of the current working directory
+  -V, --version             Print the toolchain and protocol version and exit
 
 Lifecycle Commands (project hooks):
   build          Execute project build (.along/scripts/build.py or auto-detected)
@@ -332,6 +334,10 @@ def main():
 
     if not remaining or remaining[0] in ("-h", "--help", "help"):
         print_help()
+        sys.exit(0)
+
+    if remaining[0] in ("--version", "-V"):
+        print(version_line())
         sys.exit(0)
 
     cmd = remaining[0].lower().strip()

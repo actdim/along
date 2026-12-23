@@ -3,10 +3,10 @@ protocol: along
 protocol_version: "4.9.1"
 slug: dockerfile-version-check-fails
 type: bug
-status: open
+status: in-progress
 priority: high
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 agent: claude-code
 tags: [docker, regression]
 blocked_by: []
@@ -38,9 +38,16 @@ Side note: building from the working tree also failed on `open .pytest_cache: Ac
 - REQ-3: `.dockerignore` MUST exclude `.pytest_cache/`, so `docker build` from the working tree does not fail on unreadable cache files.
 
 ## Acceptance Criteria
-- [ ] `docker build -f docker/Dockerfile .` succeeds on a `git archive HEAD` copy
+- [x] `docker build -f docker/Dockerfile .` succeeds on a `git archive HEAD` copy
 - [ ] Opt-in container suite passes locally: `ALONG_DOCKER_TESTS=1` with `tests/test_docker_image_integration.py` (the live-inference class stays skipped without `ALONG_LIVE_INFERENCE=1`)
-- [ ] Static test covers the Dockerfile's `along` invocations
-- [ ] `.dockerignore` lists `.pytest_cache/`
+- [x] Static test covers the Dockerfile's `along` invocations
+- [x] `.dockerignore` lists `.pytest_cache/`
 - [ ] After push, the `docker` job of `.github/workflows/tests.yml` is green on GitHub (needs `gh`, not installed on this machine yet; once `feat--ci-job-selection` lands, start it with `[ci: docker]` or `-f jobs=docker`)
-- [ ] Automated tests passing
+- [x] Automated tests passing
+
+## Outcome (2026-12-24)
+- `along --version` / `-V` now work in `along_exec.py`, so the file-install shims print the same line as the wheel entry point (`version.version_line()`, shared with `alongkit.cli`). Help lists the flag; `docs/topic--cli-reference.md` documents it.
+- Image build: `docker build -f docker/Dockerfile .` on a `git archive HEAD` copy plus these changes exits 0; the build step prints `along 4.9.5 (protocol v4.9.1)`.
+- Container suite: 14 passed, 5 live-inference skipped, 1 failed. The failure is `test_config_mount_and_env_file_config_show`, which reads `inference show --json` endpoints as a map while the CLI prints a list. It is unrelated to this fix and could not run before because the image did not build; filed as `bug--docker-test-endpoint-list-shape`, which carries that criterion.
+- GitHub `docker` job: not checked; this machine has no `gh`, and nothing was pushed.
+- Tests: `tests/test_along_exec.py` (`TestAlongVersionFlag`), `tests/test_docker_scripts.py` (`test_dockerfile_along_invocations_accepted_by_router`); full suite 2915 passed, 24 skipped.
