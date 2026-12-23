@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(bug)` [start-stale-done-leftovers](ISSUES/bug--start-stale-done-leftovers.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(bug)` [dockerfile-version-check-fails](ISSUES/bug--dockerfile-version-check-fails.md) - plan approved
@@ -42,4 +42,4 @@
 - [x] `(feat)` [gate-denial-lifecycle](ISSUES/done/feat--gate-denial-lifecycle.md)
 - [x] `(feat)` [ci-job-selection](ISSUES/done/feat--ci-job-selection.md)
 - [x] `(debt)` [session-start-token-target](ISSUES/done/debt--session-start-token-target.md)
-<!-- 466 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 467 older completed issue(s) archived in .along/ISSUES/done/ -->
