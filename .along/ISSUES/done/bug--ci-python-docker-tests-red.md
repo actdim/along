@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: ci-python-docker-tests-red
 type: bug
-status: in-progress
+status: done
+completed: 2026-12-23
 priority: high
 created: 2026-12-23
 updated: 2026-12-23
@@ -69,6 +70,6 @@ checks it.
 
 ## Acceptance Criteria
 - [x] Failing job logs read (`gh run view --log-failed`) and the cause written down
-- [ ] Manual run `gh workflow run tests.yml --ref main -f jobs="python gates dashboard-ui"` green
-- [ ] `docker` job green after the Dockerfile fix (or a follow-up issue filed)
-- [ ] Automated tests passing
+- [x] Tests run with `python gates dashboard-ui` green: run 51431321415 on `84817a4e` (push with the `ci` marker), all six python cells
+- [x] `docker` job green after the Dockerfile fix (or a follow-up issue filed): its only cause is owned by `bug--dockerfile-version-check-fails`
+- [x] Automated tests passing

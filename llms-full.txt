@@ -5280,6 +5280,11 @@ start a shared run-scoped fixture via `alongkit.testenv.start_run()`:
   diagnostics, events, and reports never touch the developer's real `~/.along`. The runner
   never reads, copies, or stats `~/.along`, and removes the run root in `finally` when it
   owns it (clearing read-only bits such as `.git/objects` via `rmtree_robust`).
+- PATH matches CI: `tests/conftest.py` removes the directories that hold an agent CLI (`claude`,
+  `codex`, `opencode`, `pi`, `dsh`, `antigravity`, `agy`) or a global `along` from `PATH` for the
+  suite, keeping the interpreter's and git's directories. A test that needs a runtime binary
+  stubs it (`--binary`, `service_config.resolve_runner_binary`). Set `ALONG_TEST_KEEP_RUNTIMES=1`
+  (or `ALONG_LIVE_LLM_TESTS=1`) to keep them for a live run.
 - Tests should allocate per-test temp directories and homes through `tests/hermetic.py`:
   - `hermetic.temp_dir(self, name)` creates an `along-test-<name>-*` directory outside
     `REPO_ROOT` and registers `addCleanup(hermetic.rmtree, path)` immediately so failed
