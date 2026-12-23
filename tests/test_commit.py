@@ -11,9 +11,11 @@ Covers REQ-1 through REQ-6 of bug--commit-binds-arbitrary-active-issue:
 - REQ-6: Zero, one, multiple in-progress issues, and strict mode.
 """
 
+import io
 import os
 import sys
 import unittest
+from contextlib import redirect_stderr
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
@@ -277,6 +279,41 @@ class TestAlongCommitStaging(unittest.TestCase):
             status = proc.git(["status", "--porcelain", "-u"], cwd=root)
             self.assertNotIn("file_e.txt", status.stdout)
             self.assertIn("?? file_f.txt", status.stdout)
+
+    def _commit_paths(self, root: str, *paths: str):
+        orig_cwd = os.getcwd()
+        try:
+            os.chdir(root)
+            along_commit.main(["chore: drop init", "--paths", *paths, "-n", "--reason", "fixture"])
+        finally:
+            os.chdir(orig_cwd)
+
+    def test_12a_paths_commit_a_staged_deletion(self):
+        # [debt--commit-deletions-dead-escalation] REQ-1: `git rm` first, then --paths names it.
+        with repo_fixture() as root:
+            self._init_git_repo(root)
+            proc.git(["rm", "-q", "init.txt"], cwd=root)
+            self._commit_paths(root, "init.txt")
+            self.assertEqual(proc.git(["ls-tree", "--name-only", "HEAD"], cwd=root).stdout.strip(), "")
+            self.assertEqual(proc.git(["diff", "--cached", "--name-only"], cwd=root).stdout.strip(), "")
+
+    def test_12b_paths_commit_a_deletion_from_disk(self):
+        with repo_fixture() as root:
+            self._init_git_repo(root)
+            os.remove(os.path.join(root, "init.txt"))
+            self._commit_paths(root, "init.txt")
+            self.assertEqual(proc.git(["ls-tree", "--name-only", "HEAD"], cwd=root).stdout.strip(), "")
+
+    def test_12c_paths_misspelled_still_fails_in_git(self):
+        # REQ-2
+        with repo_fixture() as root:
+            self._init_git_repo(root)
+            err = io.StringIO()
+            with redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+                self._commit_paths(root, "inti.txt")
+            self.assertNotEqual(ctx.exception.code, 0)
+            self.assertIn("did not match any files", err.getvalue())
+            self.assertIn("init.txt", proc.git(["ls-tree", "--name-only", "HEAD"], cwd=root).stdout)
 
     def test_12_nothing_staged_aborts_with_error(self):
         with repo_fixture() as root:

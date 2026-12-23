@@ -2,12 +2,12 @@
 """
 alongkit.hooks.escalation - Escalation transport for autonomous execution.
 
-An escalation (`route_escalation`) is dispatched to an escalation handler (e.g. Telegram Live
-Status Card, or file requests under ALONG_ESCALATION_DIR). If no handler is configured or if the
-escalation times out, the operation is denied deterministically and recorded in the session run
-record. Nothing here decides from a shell command's text which operations escalate: the command
-classifier was removed (ADR-2026-12-23--gates-never-read-command-text); irreversible actions are
-bounded by the runtime's own permissions and the container.
+File transport for escalation requests: a request record under ALONG_ESCALATION_DIR, an
+operator decision record, polling, withdrawal and listing. Its users are the ACP permission
+bridge, the daemon and Telegram. The hook layer no longer routes escalations: the command
+classifier was removed (ADR-2026-12-23--gates-never-read-command-text) and with it the handler
+registry and `route_escalation` [debt--commit-deletions-dead-escalation]; irreversible actions
+are bounded by the runtime's own permissions and the container.
 """
 
 from __future__ import annotations
@@ -18,7 +18,6 @@ if __name__ == "__main__":
         "Run: along doctor   (or: python scripts/along_exec.py doctor)"
     )
 
-from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -26,11 +25,10 @@ import re
 import threading
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
-from .. import session, textio
+from .. import textio
 from ..telemetry.redactor import Redactor
-from .models import GateDecision, GateResult, HookEvent
 
 DEFAULT_ESCALATION_TIMEOUT: float = 120.0
 ESCALATION_POLL_INTERVAL: float = 0.25
@@ -39,79 +37,6 @@ ESCALATION_DECISIONS: Tuple[str, ...] = ("approve", "reject")
 _SAFE_REQ_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _RE_ESC_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 _ESC_REDACTOR = Redactor()
-
-EscalationHandler = Callable[[HookEvent, str, str, str], Optional[GateResult]]
-
-_GLOBAL_ESCALATION_HANDLER: Optional[EscalationHandler] = None
-
-
-def set_escalation_handler(handler: Optional[EscalationHandler]) -> None:
-    """Register a custom escalation handler (for Telegram approval, daemon runner, or tests)."""
-    global _GLOBAL_ESCALATION_HANDLER
-    _GLOBAL_ESCALATION_HANDLER = handler
-
-
-def get_escalation_handler() -> Optional[EscalationHandler]:
-    """Retrieve the currently registered escalation handler."""
-    return _GLOBAL_ESCALATION_HANDLER
-
-
-def reset_escalation_handler() -> None:
-    """Reset escalation handler to default None."""
-    global _GLOBAL_ESCALATION_HANDLER
-    _GLOBAL_ESCALATION_HANDLER = None
-
-
-def record_escalation_outcome(
-    repo_root: str,
-    operation: str,
-    outcome: str,
-    detail: str,
-    slug: Optional[str] = None,
-) -> None:
-    """Record escalation decision / timeout in session run record and activity trace."""
-    effective_slug = slug
-    if not effective_slug:
-        effective_slug, _ = session.resolve_active_session(repo_root)
-    if not effective_slug:
-        candidates = session.in_progress_slugs(repo_root)
-        if len(candidates) == 1:
-            effective_slug = candidates[0]
-
-    timestamp = session._utc_now_iso()
-    entry = {
-        "operation": operation,
-        "outcome": outcome,
-        "detail": detail,
-        "timestamp": timestamp,
-    }
-
-    # 1. Update latest run record if available
-    if effective_slug:
-        try:
-            from .. import handoff
-            records = handoff.list_run_records(repo_root, effective_slug)
-            if records:
-                latest = records[-1]
-                latest_id = str(latest.get("run_id", ""))
-                rec = handoff.load_run_record(repo_root, effective_slug, latest_id)
-                if rec:
-                    rec.setdefault("escalations", []).append(entry)
-                    if outcome == "timeout":
-                        rec["outcome"] = "timeout"
-                    handoff.save_run_record(repo_root, effective_slug, rec)
-        except (OSError, UnicodeDecodeError, ValueError, KeyError, AttributeError):
-            pass
-
-    # 2. Append to activity trace
-    try:
-        from .predicates import load_activity_trace, save_activity_trace
-        trace = load_activity_trace(repo_root)
-        trace.setdefault("escalations", []).append(entry)
-        save_activity_trace(repo_root, trace)
-    except (OSError, UnicodeDecodeError, ValueError, KeyError, AttributeError):
-        pass
-
 
 def _utc_iso_after(seconds: float = 0.0) -> str:
     dt = datetime.now(timezone.utc) + timedelta(seconds=float(seconds))
@@ -343,120 +268,3 @@ def list_escalations(directory: str, now: Optional[datetime] = None) -> List[Dic
         items.append(data)
 
     return items
-
-
-class FileEscalationHandler:
-    """File-based escalation handler polling `<ALONG_ESCALATION_DIR>/<req_id>.decision.json`."""
-
-    def __init__(self, directory: str, timeout: float = DEFAULT_ESCALATION_TIMEOUT) -> None:
-        self.directory = str(directory)
-        self.timeout = float(timeout)
-
-    def __call__(
-        self,
-        event: HookEvent,
-        op_type: str,
-        detail: str,
-        repo_root: str,
-    ) -> GateResult:
-        from .predicates import event_session_key
-
-        key = event_session_key(event)
-        slug, _ = session.resolve_active_session(repo_root, key=key)
-        if not slug:
-            candidates = session.in_progress_slugs(repo_root)
-            if len(candidates) == 1:
-                slug = candidates[0]
-        raw_cmd = ""
-        if isinstance(event.tool_args, dict):
-            raw_cmd = str(event.tool_args.get("command") or event.tool_args.get("cmd") or "")
-        req_id = write_escalation_request(self.directory, {
-            "run_id": os.environ.get("ALONG_DAEMON_RUN_ID") or os.environ.get("ALONG_RUN_ID") or "",
-            "issue_slug": slug or "",
-            "source": "hook",
-            "kind": "tool",
-            "op_type": op_type,
-            "tool_name": event.tool_name or "",
-            "redacted_detail": detail,
-            "redacted_command": raw_cmd,
-            "options": [
-                {"optionId": "allow_once", "kind": "allow_once"},
-                {"optionId": "reject_once", "kind": "reject_once"},
-            ],
-            "timeout_seconds": self.timeout,
-        })
-        decision = await_escalation_decision(self.directory, req_id, self.timeout)
-        if decision is None:
-            raise TimeoutError(f"escalation {req_id} timed out after {self.timeout:.1f}s")
-        verdict = str(decision.get("decision") or "").strip().lower()
-        if verdict in ("allow", "approve", "allow_once"):
-            return GateResult(
-                decision=GateDecision.ALLOW,
-                reason=f"Escalation {req_id} approved",
-                gate_name="escalation",
-                exit_code=0,
-            )
-        return GateResult(
-            decision=GateDecision.DENY,
-            reason=f"Escalation {req_id} rejected: {verdict or 'denied'}",
-            gate_name="escalation",
-            exit_code=2,
-        )
-
-
-def route_escalation(
-    event: HookEvent,
-    op_type: str,
-    detail: str,
-    repo_root: str,
-    original_reason: Optional[str] = None,
-) -> GateResult:
-    """Route an escalation operation to registered handler, or deny deterministically."""
-    from .predicates import event_session_key
-    key = event_session_key(event)
-    slug, _ = session.resolve_active_session(repo_root, key=key)
-    if not slug:
-        candidates = session.in_progress_slugs(repo_root)
-        if len(candidates) == 1:
-            slug = candidates[0]
-
-    handler = get_escalation_handler()
-    if handler is None:
-        esc_dir = os.environ.get("ALONG_ESCALATION_DIR")
-        if esc_dir and str(esc_dir).strip():
-            handler = FileEscalationHandler(str(esc_dir).strip(), _escalation_timeout_from_env())
-    if handler is not None:
-        try:
-            res = handler(event, op_type, detail, repo_root)
-            if isinstance(res, GateResult):
-                outcome = "allow" if res.is_allowed else "denied"
-                record_escalation_outcome(repo_root, op_type, outcome, detail, slug=slug)
-                return res
-        except TimeoutError:
-            record_escalation_outcome(repo_root, op_type, "timeout", detail, slug=slug)
-            return GateResult(
-                decision=GateDecision.DENY,
-                reason=f"Escalation timed out: {detail} was not approved within timeout window.",
-                gate_name="escalation",
-                exit_code=2,
-            )
-        except (OSError, ValueError, RuntimeError, TypeError) as exc:
-            record_escalation_outcome(repo_root, op_type, "error", f"{detail} error: {exc}", slug=slug)
-            return GateResult(
-                decision=GateDecision.DENY,
-                reason=f"Escalation handler error: {exc}",
-                gate_name="escalation",
-                exit_code=2,
-            )
-
-    # Default autonomous behavior: no handler configured -> deterministic deny
-    reason = f"Autonomous escalation denied: {detail} requires operator approval (escalation handler not configured)."
-    if original_reason:
-        reason = f"{reason} Details: {original_reason}"
-    record_escalation_outcome(repo_root, op_type, "unhandled", detail, slug=slug)
-    return GateResult(
-        decision=GateDecision.DENY,
-        reason=reason,
-        gate_name="escalation",
-        exit_code=2,
-    )

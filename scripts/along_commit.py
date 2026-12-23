@@ -69,6 +69,20 @@ def _exit_restoring(repo_root: str, code: int) -> NoReturn:
     sys.exit(code)
 
 
+def _paths_to_add(repo_root: str, paths) -> list:
+    """The named paths `git add -A` must stage: a path gone from disk whose deletion is already
+    staged is left out (git has no pathspec match for it); every other path is passed, so a
+    misspelled one still fails in git. [debt--commit-deletions-dead-escalation]"""
+    out = []
+    for p in paths:
+        if not os.path.lexists(os.path.join(repo_root, p)):
+            res = proc.git(["diff", "--cached", "--name-only", "--diff-filter=D", "--", p], cwd=repo_root)
+            if res.ok and (res.stdout or "").strip():
+                continue
+        out.append(p)
+    return out
+
+
 def _abort(repo_root, message):
     """Abort the commit; the failure is what a later `-n --reason` bypass must follow."""
     bypass.record_failure(repo_root, bypass.PRE_COMMIT)
@@ -266,8 +280,9 @@ def main(argv=None):
             _exit_restoring(repo_root, 1)
     elif parsed.paths:
         print(f"-> Staging specified paths: {' '.join(parsed.paths)}...")
-        staged = proc.git(["add", "--", *parsed.paths], cwd=repo_root)
-        if not staged.ok:
+        to_add = _paths_to_add(repo_root, parsed.paths)
+        staged = proc.git(["add", "-A", "--", *to_add], cwd=repo_root) if to_add else None
+        if staged is not None and not staged.ok:
             sys.stdout.flush()
             print(f"[Error] Git staging failed: {staged.stderr.strip()}", file=sys.stderr)
             _exit_restoring(repo_root, 1)

@@ -34,7 +34,7 @@ from alongkit import frontmatter, handoff, profiles, session, textio
 from alongkit.hooks import config as hook_config
 from alongkit.hooks import escalation
 from alongkit.hooks.engine import HookEngine
-from alongkit.hooks.models import GateDecision, GateResult, HookEvent, HookEventType
+from alongkit.hooks.models import GateDecision, HookEvent, HookEventType
 from hermetic import make_repo_fixture
 
 CLEAN_ENV = {
@@ -120,10 +120,8 @@ class TestDeterministicAllowDenyBehavior(unittest.TestCase):
         self.env = mock.patch.dict(os.environ, dict(CLEAN_ENV, ALONG_SESSION_ID="sess-auto-eval"), clear=True)
         self.env.start()
         self.root = make_repo_fixture(prefix="along-auto-eval-", with_docs=False)
-        escalation.reset_escalation_handler()
 
     def tearDown(self):
-        escalation.reset_escalation_handler()
         self.env.stop()
         shutil.rmtree(self.root, ignore_errors=True)
 
@@ -245,8 +243,8 @@ class TestDeterministicAllowDenyBehavior(unittest.TestCase):
 
 
 class TestEscalationListOperations(unittest.TestCase):
-    """No operation escalates from a command's text; the transport (`route_escalation`,
-    handlers, run-record outcomes) stays. [debt--gates-drop-command-parsing]"""
+    """No operation escalates from a command's text, and the hook layer has no escalation
+    routing left. [debt--gates-drop-command-parsing] [debt--commit-deletions-dead-escalation]"""
 
     def setUp(self):
         self.env = mock.patch.dict(
@@ -257,10 +255,8 @@ class TestEscalationListOperations(unittest.TestCase):
         self.env.start()
         self.root = make_repo_fixture(prefix="along-auto-esc-", with_docs=False)
         self.key = session.session_key("generic", "sess-auto-esc")
-        escalation.reset_escalation_handler()
 
     def tearDown(self):
-        escalation.reset_escalation_handler()
         self.env.stop()
         shutil.rmtree(self.root, ignore_errors=True)
 
@@ -270,7 +266,11 @@ class TestEscalationListOperations(unittest.TestCase):
                          conversation_id="sess-auto-esc")
 
     def test_classifier_is_gone(self):
-        self.assertFalse(hasattr(escalation, "classify_escalation"))
+        for name in ("classify_escalation", "route_escalation", "set_escalation_handler",
+                     "FileEscalationHandler", "record_escalation_outcome"):
+            self.assertFalse(hasattr(escalation, name), name)
+        for name in ("write_escalation_request", "await_escalation_decision", "list_escalations"):
+            self.assertTrue(hasattr(escalation, name), name)
 
     def test_autonomous_engine_does_not_escalate_from_command_text(self):
         session.init_session(self.root, "esc-test")
@@ -284,44 +284,10 @@ class TestEscalationListOperations(unittest.TestCase):
         rec = handoff.load_run_record(self.root, "esc-test", "run-101")
         self.assertEqual(rec.get("escalations", []), [])
 
-    def test_route_escalation_default_denies_and_records(self):
-        session.init_session(self.root, "esc-route")
-        session.bind_session(self.root, "esc-route", key=self.key, approved=True)
-        handoff.create_run_record(self.root, "esc-route", "run-103", "implementer", "generic")
-        res = escalation.route_escalation(self._cmd("x"), "operator_request", "operator request", self.root)
-        self.assertEqual(res.decision, GateDecision.DENY)
-        self.assertIn("Autonomous escalation denied", res.reason or "")
-        rec = handoff.load_run_record(self.root, "esc-route", "run-103")
-        self.assertEqual(rec["escalations"][0]["operation"], "operator_request")
-        self.assertEqual(rec["escalations"][0]["outcome"], "unhandled")
-
-    def test_route_escalation_handler_approval_and_timeout(self):
-        session.init_session(self.root, "esc-handler")
-        session.bind_session(self.root, "esc-handler", key=self.key, approved=True)
-        handoff.create_run_record(self.root, "esc-handler", "run-102", "implementer", "generic")
-        event = self._cmd("x")
-
-        escalation.set_escalation_handler(
-            lambda ev, op, detail, root: GateResult(decision=GateDecision.ALLOW, gate_name="telegram_approval"))
-        self.assertEqual(escalation.route_escalation(event, "operator_request", "req", self.root).decision,
-                         GateDecision.ALLOW)
-
-        def mock_handler_timeout(ev, op, detail, root):
-            raise TimeoutError("Approval request expired after 30 seconds.")
-
-        escalation.set_escalation_handler(mock_handler_timeout)
-        res_timeout = escalation.route_escalation(event, "operator_request", "req", self.root)
-        self.assertEqual(res_timeout.decision, GateDecision.DENY)
-        self.assertIn("Escalation timed out", res_timeout.reason or "")
-        rec = handoff.load_run_record(self.root, "esc-handler", "run-102")
-        self.assertEqual(rec.get("outcome"), "timeout")
-
-    def test_containment_deny_stays_deny_even_when_escalation_handler_allows(self):
-        escalation.set_escalation_handler(
-            lambda ev, op, detail, root: GateResult(decision=GateDecision.ALLOW, gate_name="telegram_approval"))
+    def test_containment_deny_holds_in_autonomous_profile(self):
         engine = HookEngine(config=hook_config.HooksConfig(profile="autonomous"), repo_root=self.root)
         res = engine.evaluate(self._cmd("git push origin main", Cwd=os.path.expanduser("~/.ssh")))
-        self.assertFalse(res.is_allowed, "Containment denial must not be overridden by escalation handler")
+        self.assertFalse(res.is_allowed, "Containment denial holds")
         self.assertIn("containment", (res.reason or "").lower())
 
 
