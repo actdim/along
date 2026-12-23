@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: entity-deletion-gate-quoted-text
 type: bug
-status: open
+status: superseded
+completed: 2026-12-23
 priority: medium
 created: 2026-12-23
 updated: 2026-12-23
@@ -11,6 +12,7 @@ agent: claude-code
 tags: [gates, false-positive]
 blocked_by: []
 related: []
+superseded_by: debt--gates-drop-command-parsing
 ---
 
 # entity_deletion_protection holds a command whose quoted argument mentions rm -rf next to an issue path
@@ -27,6 +29,6 @@ On 2026-12-23 `along commit "... for the rm -rf ~ case ..." -i destructive-test-
 - REQ-3: Existing true positives (`rm .along/ISSUES/x.md`, `Remove-Item ...`, `del ...`, `git rm ...`) MUST still be held.
 
 ## Acceptance Criteria
-- [ ] Test: `along commit "... rm -rf ~ ..." --paths .along/ISSUES/bug--x.md` is allowed
-- [ ] Test: the existing deletion cases are still held
-- [ ] Automated tests passing
+- [x] Test: `along commit "... rm -rf ~ ..." --paths .along/ISSUES/bug--x.md` is allowed
+- [x] Test: the existing deletion cases are still held
+- [x] Automated tests passing
