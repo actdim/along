@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(feat)` [gate-denial-lifecycle](ISSUES/feat--gate-denial-lifecycle.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -37,9 +37,9 @@
 <!-- 36 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(feat)` [gate-denial-lifecycle](ISSUES/done/feat--gate-denial-lifecycle.md)
 - [x] `(debt)` [gates-drop-command-parsing](ISSUES/done/debt--gates-drop-command-parsing.md)
 - [x] `(bug)` [wrap-ignores-plan-approval](ISSUES/done/bug--wrap-ignores-plan-approval.md)
 - [x] `(bug)` [redactor-sk-pattern-mangles-slugs](ISSUES/done/bug--redactor-sk-pattern-mangles-slugs.md)
 - [x] `(bug)` [provenance-accept-basename-ambiguity](ISSUES/done/bug--provenance-accept-basename-ambiguity.md)
-- [x] `(bug)` [kb-help-runs-search](ISSUES/done/bug--kb-help-runs-search.md)
-<!-- 455 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 456 older completed issue(s) archived in .along/ISSUES/done/ -->
