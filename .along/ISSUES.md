@@ -1,6 +1,7 @@
 # Active Issues
 
 ## Active
+- [ ] `(bug)` [webdev-turnkey-test-home-dependent](ISSUES/bug--webdev-turnkey-test-home-dependent.md) - plan approved
 - [ ] `(debt)` [commit-deletions-dead-escalation](ISSUES/debt--commit-deletions-dead-escalation.md) - plan approved
 
 ## Backlog

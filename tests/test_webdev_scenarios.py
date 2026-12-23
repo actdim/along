@@ -495,6 +495,12 @@ class TestScenarioValidatorAndTurnkeyFolders(unittest.TestCase):
         pipe_path = os.path.join(smoke_dir, "pipeline.yaml")
         isolated_pipe = os.path.join(self.temp_repo, "pipeline.yaml")
         shutil.copy2(pipe_path, isolated_pipe)
+        # The agent stage needs the along-webdev skill: bring the repository's copy, so it
+        # resolves from the temp repo whatever the home directory holds.
+        # [bug--webdev-turnkey-test-home-dependent]
+        skill_dst = os.path.join(self.temp_repo, "skills", "along-webdev")
+        os.makedirs(skill_dst, exist_ok=True)
+        shutil.copy2(os.path.join(repo_root, "skills", "along-webdev", "SKILL.md"), skill_dst)
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("ALONG_OPENCODE_MODEL", None)
             os.environ.pop("ALONG_PIPELINE_RUNTIME", None)
