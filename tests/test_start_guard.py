@@ -25,7 +25,7 @@ if SCRIPTS_DIR not in sys.path:
 from alongkit import bootstrap
 bootstrap.ensure_deps()
 
-from alongkit import lifecycle, proc, session, textio
+from alongkit import closeout, lifecycle, proc, session, textio
 from hermetic import make_repo_fixture
 
 
@@ -179,6 +179,78 @@ class TestStartGuard(unittest.TestCase):
                 except SystemExit as cm:
                     code = cm.code
                 self.assertEqual(code or 0, 0)
+
+
+class TestStartGuardClosingCommit(unittest.TestCase):
+    """[bug--start-stale-done-leftovers]: the start guard uses `closeout.done_leftovers`."""
+
+    SLUG = "fixture-sample-task"
+
+    def setUp(self):
+        self.root = make_repo_fixture(prefix="along-start-closing-", with_docs=False)
+        for args in (["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "T"]):
+            proc.run_capture(["git", *args], cwd=self.root)
+        self.git_commit("init")
+        # A closed issue whose ledger names src/work.py; the wrap itself commits nothing.
+        session.init_session(self.root, self.SLUG)
+        session.record_plan(self.root, self.SLUG, "1. Plan", "test")
+        session.update_state(self.root, self.SLUG, plan_approved=True)
+        session.append_event(self.root, self.SLUG, "sess-1", "edit", "src/work.py")
+        os.makedirs(os.path.join(self.root, "src"), exist_ok=True)
+        textio.write_text(os.path.join(self.root, "src", "work.py"), "code = 1\n")
+        code = lifecycle.execute_wrap(self.root, self.SLUG, status="done", no_verify=True, decisions=[], no_commit=True)
+        self.assertEqual(code, 0)
+        textio.write_text(os.path.join(self.root, ".along", "ISSUES", "feat--task-next.md"),
+                          "---\nslug: task-next\ntype: feat\nstatus: open\n---\n# Next\n")
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def git_commit(self, message, *paths):
+        proc.run_capture(["git", "add", "-A", *paths], cwd=self.root)
+        proc.run_capture(["git", "commit", "-q", "--allow-empty", "-m", message], cwd=self.root)
+
+    def start(self, *extra):
+        from along_exec import handle_start_command
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+            try:
+                code = handle_start_command(self.root, ["task-next", *extra])
+            except SystemExit as exc:
+                code, err_text = exc.code, str(exc)
+            except Exception as exc:  # CommandError carries exit_code
+                code, err_text = getattr(exc, "exit_code", 1), str(exc)
+            else:
+                err_text = ""
+        return code or 0, err.getvalue() + err_text
+
+    def test_path_committed_after_closing_does_not_block(self):
+        """REQ-1, REQ-3"""
+        self.git_commit(f"fix: close {self.SLUG} (refs #{self.SLUG})")
+        textio.write_text(os.path.join(self.root, "src", "work.py"), "code = 2\n")
+        self.git_commit("feat: later work (refs #other-work)")
+        textio.write_text(os.path.join(self.root, "src", "work.py"), "code = 3\n")  # someone else, now
+
+        self.assertEqual(closeout.closeout_status(self.root)["repository"]["wrapped"], {})
+        code, err = self.start()
+        self.assertEqual(code, 0, err)
+        self.assertIsNotNone(session.load_state(self.root, "task-next"))
+
+    def test_path_not_committed_since_closing_still_blocks(self):
+        """REQ-2, REQ-3: the closing commit left src/work.py out, so it is still the issue's work."""
+        proc.run_capture(["git", "add", "-A", "--", ".", ":(exclude)src/work.py"], cwd=self.root)
+        proc.run_capture(["git", "commit", "-q", "-m", f"fix: close {self.SLUG} (refs #{self.SLUG})"], cwd=self.root)
+
+        wrapped = closeout.closeout_status(self.root)["repository"]["wrapped"]
+        self.assertEqual(sorted(wrapped), [f"task--{self.SLUG}"])
+        code, err = self.start()
+        self.assertEqual(code, 1)
+        self.assertIn("uncommitted changes from completed (wrapped) issue", err)
+        for dkey in wrapped:
+            self.assertIn(dkey, err)
+
+        code, err = self.start("--allow-dirty")
+        self.assertEqual(code, 0, err)
 
 
 if __name__ == "__main__":

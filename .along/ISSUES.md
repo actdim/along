@@ -1,11 +1,10 @@
 # Active Issues
 
 ## Active
-<!-- No active issues -->
+- [ ] `(bug)` [start-stale-done-leftovers](ISSUES/bug--start-stale-done-leftovers.md) - plan approved
 
 ## Backlog
 - [ ] `(bug)` [dockerfile-version-check-fails](ISSUES/bug--dockerfile-version-check-fails.md) - plan approved
-- [ ] `(bug)` [start-stale-done-leftovers](ISSUES/bug--start-stale-done-leftovers.md) - plan approved
 - [ ] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/debt--release-ci-precondition-skipped-jobs.md)
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
 - [ ] `(feat)` [autonomous-multi-runtime-mvp](ISSUES/feat--autonomous-multi-runtime-mvp.md) - plan approved
@@ -34,7 +33,8 @@
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
-<!-- 37 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
+<!-- 36 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(spike)` [strata-vs-llamacpp-speed](ISSUES/done/spike--strata-vs-llamacpp-speed.md)

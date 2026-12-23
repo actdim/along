@@ -214,15 +214,13 @@ def handle_start_command(repo_root: str, args: List[str]):
                 all_belong_to_issue = all(closeout.path_key(p) in hierarchy_claimed for p in changes)
 
                 # 1. Hard block if uncommitted files from previously completed (wrapped) issues exist
-                done_attr = closeout.done_issues_attribution(repo_root)
-                wrapped_groups: Dict[str, List[str]] = {}
-                for dkey, dinfo in done_attr.items():
-                    if _is_hierarchy_member(dkey):
-                        continue
-                    all_dpaths = {closeout.path_key(p) for p in list(dinfo["files"].keys()) + dinfo["entity_files"]}
-                    matched = [p for p in unattributed_candidates if closeout.path_key(p) in all_dpaths]
-                    if matched:
-                        wrapped_groups[dkey] = sorted(matched)
+                # Same leftover rule as `along session list` and the Stop hook: a path committed at
+                # or after the issue's closing commit is later work, not a leftover.
+                # [bug--start-stale-done-leftovers] REQ-1..REQ-3
+                done_attr = {dkey: dinfo for dkey, dinfo in closeout.done_issues_attribution(repo_root).items()
+                             if not _is_hierarchy_member(dkey)}
+                wrapped_groups: Dict[str, List[str]] = closeout.done_leftovers(
+                    repo_root, done_attr, unattributed_candidates)
                 if wrapped_groups and not allow_dirty and not all_belong_to_issue:
                     msg_lines = ["Working tree has uncommitted changes from completed (wrapped) issue(s):"]
                     for dkey, wpaths in sorted(wrapped_groups.items()):

@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: start-stale-done-leftovers
 type: bug
-status: open
+status: in-progress
 priority: medium
 created: 2026-12-23
 updated: 2026-12-23
@@ -38,7 +38,7 @@ and needs `--allow-dirty`, while `along session list` and the Stop hook report n
 - REQ-3: The closed issues `along start` blocks on MUST be the same set `along session list` reports as wrapped leftovers for the same tree (one helper, `closeout.done_leftovers`).
 
 ## Acceptance Criteria
-- [ ] Regression test: path committed after the closing commit and dirty now -> `along start` succeeds (REQ-1).
-- [ ] Control test: path last committed before the closing commit and dirty now -> `along start` fails with the wrapped-issues message; `--allow-dirty` passes (REQ-2).
-- [ ] The block uses `closeout.done_leftovers`; no second copy of the matching rule remains in `commands/lifecycle.py` (REQ-3).
-- [ ] Automated tests passing
+- [x] Regression test: path committed after the closing commit and dirty now -> `along start` succeeds (REQ-1). Evidence: `tests/test_start_guard.py` `test_path_committed_after_closing_does_not_block`, fails on the old code.
+- [x] Control test: path last committed before the closing commit and dirty now -> `along start` fails with the wrapped-issues message; `--allow-dirty` passes (REQ-2). Evidence: `test_path_not_committed_since_closing_still_blocks` (closing commit left the path out); `test_start_blocks_on_wrapped_uncommitted_files` (no closing commit) unchanged and green.
+- [x] The block uses `closeout.done_leftovers`; no second copy of the matching rule remains in `commands/lifecycle.py` (REQ-3). Evidence: both new tests compare the block with `closeout_status()["repository"]["wrapped"]`.
+- [x] Automated tests passing. Evidence: full suite in the commit gate.
