@@ -5566,7 +5566,10 @@ runs, but its jobs run only when selected (see below):
 | `docker` | Builds `docker/Dockerfile` and runs `tests/test_docker_image_integration.py` with `ALONG_DOCKER_TESTS=1` (the live-inference class stays skipped). |
 
 **Job selection.** Valid names: `python`, `gates`, `dashboard-ui`, `docker`, and `all` for every job.
-Names are separated by commas and/or spaces; an unknown name fails the `select` job.
+Names are separated by commas and/or spaces; an unknown name fails the `select` job. A marker holds
+only job names, commas and spaces: bracket text with other characters (a placeholder in angle
+brackets, an ellipsis) is not a marker and is ignored with a notice in the `select` log, so a commit
+message may describe the syntax. A misspelt name in a real marker still fails.
 
 - **Push and pull request**: only a `[ci: <names>]` marker in the head commit message starts jobs,
   for example `[ci: python, gates]` or `[ci: all]` (case-insensitive; several markers are merged).

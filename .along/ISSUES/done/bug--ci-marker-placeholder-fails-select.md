@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: ci-marker-placeholder-fails-select
 type: bug
-status: in-progress
+status: done
+completed: 2026-12-23
 priority: medium
 created: 2026-12-23
 updated: 2026-12-23
@@ -28,6 +29,6 @@ same happens with an ellipsis placeholder (commit `25fba002` had one, before the
 - REQ-2: A marker that matches REQ-1 and names an unknown job (a typo such as `pyhton`) MUST still fail the `select` job, as before.
 
 ## Acceptance Criteria
-- [ ] Local selector harness: the 13 earlier cases still pass; placeholder `<names>` and `...` spans are ignored (no jobs, exit 0, notice printed); a placeholder next to a real marker leaves the real marker in effect; a typo still exits 2.
-- [ ] `docs/topic--setup-and-workflow.md` states the allowed marker characters.
-- [ ] Automated tests passing
+- [x] Local selector harness: the 13 earlier cases still pass; placeholder `<names>` and `...` spans are ignored (no jobs, exit 0, notice printed); a placeholder next to a real marker leaves the real marker in effect; a typo still exits 2. Evidence: 18/18 cases (also `[ci: python; gates]` ignored with a notice).
+- [x] `docs/topic--setup-and-workflow.md` states the allowed marker characters.
+- [x] Automated tests passing. Evidence: the `along commit` gate for 9013aeae ran the suite green.
