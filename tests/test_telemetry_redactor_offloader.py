@@ -122,6 +122,26 @@ class TestKeyPatternBoundary(unittest.TestCase):
         sanitized = self.redactor.sanitize_text(f"token sk-ant-api03-{self.BODY}")
         self.assertEqual(sanitized, "token sk-ant-[REDACTED]")
 
+    def test_sk_as_a_slug_word_passes_unchanged(self) -> None:
+        """[bug--redactor-sk-word-in-slug] REQ-1"""
+        for text in ("bug--sk-key-handling-in-the-redactor",
+                     ".along/ISSUES/task--fix-sk-proj-key-leak-in-logs/plan.md",
+                     ".along/ISSUES/bug--sk-key-handling-in-the-redactor/plan.md",
+                     "feat--x-sk-another-long-slug-with-words",
+                     "bug--sk-ant-handling-in-the-redactor-long"):
+            with self.subTest(text=text):
+                self.assertEqual(self.redactor.sanitize_text(text), text)
+
+    def test_keys_in_every_listed_context_are_still_redacted(self) -> None:
+        """[bug--redactor-sk-word-in-slug] REQ-2"""
+        for prefix in ("", " ", "=", ":", "k: ", '"', "'", "\t", "--key ", "--", "x --", "/", "("):
+            for key, placeholder in ((f"sk-proj-{self.BODY}", "sk-[REDACTED]"),
+                                     (f"sk-ant-api03-{self.BODY}", "sk-ant-[REDACTED]")):
+                with self.subTest(prefix=prefix, key=key):
+                    sanitized = self.redactor.sanitize_text(prefix + key)
+                    self.assertNotIn(self.BODY, sanitized)
+                    self.assertIn(placeholder, sanitized)
+
 
 class TestRedactorGenericAssignmentsAndPaths(unittest.TestCase):
     def setUp(self) -> None:

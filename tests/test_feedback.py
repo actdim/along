@@ -65,6 +65,20 @@ class TestAlongFeedbackEngine(unittest.TestCase):
         self.assertIn("Bearer [REDACTED]", clean)
         self.assertIn("password=[REDACTED]", clean)
 
+    def test_01b_sanitizer_keeps_slugs_and_redacts_sk_keys(self):
+        """[bug--redactor-sk-word-in-slug] REQ-3: same sk- rules as the telemetry redactor."""
+        for text in (".along/ISSUES/task--app-core-extraction-long-slug/plan.md",
+                     "desk-very-long-component-name-here",
+                     "bug--sk-key-handling-in-the-redactor",
+                     ".along/ISSUES/task--fix-sk-proj-key-leak-in-logs/plan.md"):
+            with self.subTest(text=text):
+                self.assertEqual(along_feedback.Redactor.sanitize_text(text), text)
+        body = "abcdefghij0123456789ABCD"
+        clean = along_feedback.Redactor.sanitize_text(f"key=sk-proj-{body} and token sk-ant-api03-{body}")
+        self.assertNotIn(body, clean)
+        self.assertIn("key=sk-[REDACTED]", clean)
+        self.assertIn("token sk-ant-[REDACTED]", clean)
+
     def test_02_record_and_list_incidents(self):
         """Verify recording an incident creates event file and updates REPORT.md."""
         incident = along_feedback.DiagnosticsStore.record_incident(

@@ -30,3 +30,16 @@ Execution Mode: Direct (one concern, the `sk-` patterns: one new tiny module, tw
 - A real key glued to a word by a hyphen (`token-sk-...`) is no longer redacted. Keys are emitted after `=`, `:`, whitespace, quotes or flags, so this is accepted; the comment states it.
 - Diagnostics output for `sk-` keys changes from one placeholder form to the telemetry one only if they differ; both use `sk-[REDACTED]`. New: Anthropic keys in diagnostics become `sk-ant-[REDACTED]` instead of `sk-[REDACTED]`.
 - `alongkit/secret_patterns.py` is a new helper module in `scripts/alongkit/`, where helpers belong (`tests/test_alongkit.py` checks placement).
+
+## Revision 2 (2026-12-23T18:18:31Z, along plan revise)
+
+Reason: diagnostics already loads telemetry through telegram.py; the import-isolation test is out of scope
+
+Correction made during the work (2026-12-23):
+
+Step 6 (test that `alongkit.diagnostics` imports without loading `alongkit.telemetry`) is dropped.
+`alongkit/telegram.py:31` already imports `alongkit.telemetry.redactor`, and `diagnostics` imports
+`telegram`, so the telemetry package was loaded before this issue and still is. Changing
+`telegram.py` is outside this issue. The shared `alongkit/secret_patterns.py` still keeps
+`diagnostics` from depending on `telemetry` directly; the transitive load through `telegram` is
+reported to the user and not fixed here.

@@ -114,6 +114,7 @@ Prior to buffering or exporting any span attributes, span events, or payload tex
 - Private Cryptographic Keys: Scans for PEM blocks (`-----BEGIN RSA/EC/OPENSSH/DSA PRIVATE KEY-----`) and replaces them with `[REDACTED_PRIVATE_KEY]`.
 - Anthropic API Keys: Detects `sk-ant-(api03-)?...` keys and replaces them with `sk-ant-[REDACTED]`.
 - OpenAI API Keys: Detects `sk-...` and `sk-proj-...` keys and replaces them with `sk-[REDACTED]`.
+- Key boundary: both `sk-` patterns live in `alongkit/secret_patterns.py`, shared with the diagnostics redactor (`along feedback`). A key must not follow a word character, `<word>-` or `<word>--`, so issue slugs where `sk` is a word or a word ending (`bug--sk-key-handling-...`, `task--...`, `desk-...`) stay intact; keys at line start or after whitespace, `=`, `:`, quotes, `/`, `(` or a bare `--` are redacted. A key glued to a word by hyphens (`token-sk-...`) is not.
 - GitHub Access Tokens: Detects `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, and fine-grained `github_pat_` tokens, replacing them with `[REDACTED_GITHUB_TOKEN]`.
 - AWS Access Keys: Detects `AKIA...` and `ASIA...` 20-character keys, replacing them with `[REDACTED_AWS_KEY]`.
 - Bearer Authorization Headers: Detects `Bearer <token>` HTTP headers and masks values.

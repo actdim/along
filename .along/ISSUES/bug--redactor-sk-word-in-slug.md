@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: redactor-sk-word-in-slug
 type: bug
-status: open
+status: in-progress
 priority: low
 created: 2026-12-23
 updated: 2026-12-23
@@ -37,6 +37,6 @@ Denial targets, session logs and diagnostics then lose the issue key for such sl
 - REQ-3: The diagnostics redactor (`alongkit/diagnostics.py`) MUST apply the same `sk-` / `sk-ant-` rules as the telemetry redactor, from one shared definition.
 
 ## Acceptance Criteria
-- [ ] Both examples above pass unchanged
-- [ ] Existing redaction tests still pass
-- [ ] Automated tests passing
+- [x] Both examples above pass unchanged. Evidence: `test_sk_as_a_slug_word_passes_unchanged` (telemetry) and `test_01b_sanitizer_keeps_slugs_and_redacts_sk_keys` (diagnostics); both fail on the old code.
+- [x] Existing redaction tests still pass. Evidence: `test_telemetry_redactor_offloader.py`, `test_feedback.py`, `test_hooks_audit_scrubbing.py` green; keys redacted after 13 prefixes (`test_keys_in_every_listed_context_are_still_redacted`).
+- [x] Automated tests passing. Evidence: full suite in the commit gate.

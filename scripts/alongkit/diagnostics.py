@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import hostconfig, repo, telegram, textio, version
+from . import hostconfig, repo, secret_patterns, telegram, textio, version
 
 CURRENT_VERSION = version.CURRENT_VERSION
 
@@ -204,7 +204,9 @@ class Redactor:
         (re.compile(r'(?i)(password\s*[:=]\s*)[^\s,;&]+'), r'\1[REDACTED]'),
         (re.compile(r'ghp_[a-zA-Z0-9]{20,}'), 'ghp_[REDACTED]'),
         (re.compile(r'github_pat_[a-zA-Z0-9_]{30,}'), 'github_pat_[REDACTED]'),
-        (re.compile(r'sk-[a-zA-Z0-9_\-]{20,}'), 'sk-[REDACTED]'),
+        # `sk-` / `sk-ant-` keys: the definition the telemetry redactor uses, Anthropic first;
+        # issue slugs with `sk` as a word stay intact. [bug--redactor-sk-word-in-slug] REQ-3
+        *secret_patterns.KEY_PATTERNS,
         (re.compile(r'AKIA[0-9A-Z]{16}'), 'AKIA[REDACTED]'),
         (re.compile(r'xox[baprs]-[0-9a-zA-Z]{10,}'), 'xox-[REDACTED]'),
     ]
