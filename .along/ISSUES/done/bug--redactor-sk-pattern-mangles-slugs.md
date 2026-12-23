@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: redactor-sk-pattern-mangles-slugs
 type: bug
-status: in-progress
+status: done
+completed: 2026-12-23
 priority: high
 created: 2026-12-23
 updated: 2026-12-23

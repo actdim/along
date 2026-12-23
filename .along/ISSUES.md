@@ -2,10 +2,10 @@
 
 ## Active
 - [ ] `(bug)` [destructive-test-home-dependent](ISSUES/bug--destructive-test-home-dependent.md) - plan approved
-- [ ] `(bug)` [redactor-sk-pattern-mangles-slugs](ISSUES/bug--redactor-sk-pattern-mangles-slugs.md) - plan approved
 
 ## Backlog
 - [ ] `(bug)` [wrap-ignores-plan-approval](ISSUES/bug--wrap-ignores-plan-approval.md) - plan approved
+- [ ] `(bug)` [entity-deletion-gate-quoted-text](ISSUES/bug--entity-deletion-gate-quoted-text.md)
 - [ ] `(bug)` [gates-ack-approve-confusion](ISSUES/bug--gates-ack-approve-confusion.md) - plan approved
 - [ ] `(feat)` [gate-denial-lifecycle](ISSUES/feat--gate-denial-lifecycle.md) - plan approved
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -34,13 +34,12 @@
 - [ ] `(feat)` [subagent-queue-and-session-binding](ISSUES/feat--subagent-queue-and-session-binding.md) - plan approved
 - [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md) - plan: needs approval
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
-- [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
-<!-- 39 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+<!-- 40 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(bug)` [redactor-sk-pattern-mangles-slugs](ISSUES/done/bug--redactor-sk-pattern-mangles-slugs.md)
 - [x] `(bug)` [provenance-accept-basename-ambiguity](ISSUES/done/bug--provenance-accept-basename-ambiguity.md)
 - [x] `(bug)` [kb-help-runs-search](ISSUES/done/bug--kb-help-runs-search.md)
 - [x] `(task)` [require-python-311](ISSUES/done/task--require-python-311.md)
 - [x] `(feat)` [shared-checkout-branch-guard](ISSUES/done/feat--shared-checkout-branch-guard.md)
-- [x] `(feat)` [doctor-detect-protocol-leak](ISSUES/done/feat--doctor-detect-protocol-leak.md)
-<!-- 449 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 450 older completed issue(s) archived in .along/ISSUES/done/ -->
