@@ -1505,9 +1505,11 @@ def check_mutation_authorization(event: HookEvent, repo_root: str, options: Opti
                         other_trace = load_activity_trace(repo_root, fname[:-5])
                         for p in other_trace.get("turn_writes") or []:
                             other_writes.add(_norm_k(p))
-                        # Its previous turn too, when that turn ended inside this one.
+                        # Its previous turn too, when that turn ended inside this one. `>=`: both
+                        # stamps have whole-second precision, so an end in this turn's first
+                        # second equals its start. [bug--ci-python-docker-tests-red]
                         prev_end = session._iso_to_epoch(str(other_trace.get("prev_turn_end") or ""))
-                        if prev_end is not None and (turn_epoch is None or prev_end > turn_epoch):
+                        if prev_end is not None and (turn_epoch is None or prev_end >= turn_epoch):
                             for p in other_trace.get("prev_turn_writes") or []:
                                 other_writes.add(_norm_k(p))
             # A path attributed to another live session's issue is that session's work, whatever

@@ -475,7 +475,8 @@ def _as_text(value, *, normalize_newlines: bool = False) -> str:
 def spawn_group_kwargs(hide_window: bool = True) -> Dict[str, Any]:
     """Return subprocess.Popen keyword arguments to start the child in a new process group."""
     if os.name == "nt":
-        flags = subprocess.CREATE_NEW_PROCESS_GROUP
+        # getattr: tests that fake `os.name = "nt"` run this on POSIX, where the constant is absent.
+        flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
         if hide_window:
             flags |= getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         return {"creationflags": flags}

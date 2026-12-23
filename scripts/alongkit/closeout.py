@@ -497,6 +497,11 @@ WRAP_STATE_PROJECTION_FILES: Tuple[str, ...] = (
     ".along/PROTOCOL.md",
 )
 
+#: `path_key` forms of HISTORY.md and PROTOCOL.md for suffix checks. Built with `path_key`, not
+#: lowercased by hand: keys keep their case off Windows. [bug--ci-python-docker-tests-red]
+HISTORY_KEY_SUFFIX: str = path_key(".along/HISTORY.md")
+PROTOCOL_KEY_SUFFIX: str = path_key(".along/PROTOCOL.md")
+
 #: File names `along kb-sync` / `along decision sync` compile at any level (root,
 #: subproject, package doc root). [bug--stop-gate-false-positives] REQ-1
 COMPILED_PROJECTION_NAMES: Tuple[str, ...] = ("llms.txt", "llms-full.txt")
@@ -1235,17 +1240,17 @@ def run_closeout(repo_root: str, keys: Optional[List[str]] = None, ready: bool =
         state_candidates = [changed_keys[path_key(p)] for p in state_projs + dirty_managed if path_key(p) in changed_keys]
         # HISTORY.md and PROTOCOL.md are decided below, not as wrap byproducts.
         kb_candidates = [changed_keys[path_key(p)] for p in byproducts if path_key(p) in changed_keys
-                         and not path_key(p).endswith((".along/history.md", ".along/protocol.md"))]
+                         and not path_key(p).endswith((HISTORY_KEY_SUFFIX, PROTOCOL_KEY_SUFFIX))]
         safe_state: List[str] = []
         history_rel: Optional[str] = None
         for cand in state_candidates:
             ck = path_key(cand)
-            if ck.endswith(".along/protocol.md"):
+            if ck.endswith(PROTOCOL_KEY_SUFFIX):
                 ok, why = protocol_reference_safe(real_root, top, current_changes, committed_base + state_candidates)
                 if not ok:
                     print(f"[Notice] Excluded '{cand}' from wrap commit: {why}.")
                     continue
-            if ck.endswith(".along/history.md"):
+            if ck.endswith(HISTORY_KEY_SUFFIX):
                 history_rel = cand
                 continue
             safe_state.append(cand)

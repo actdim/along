@@ -375,7 +375,9 @@ def _validate_service(val: Any, errors: List[str]) -> None:
 
 def _is_abs_or_tilde(path: str) -> bool:
     s = path.strip()
-    return bool(s) and (s.startswith("~") or os.path.isabs(s))
+    # A rooted path ("/opt/x", "\\share") counts as absolute on every platform; Python 3.13's
+    # `os.path.isabs` on Windows no longer says so for a rooted path without a drive.
+    return bool(s) and (s.startswith(("~", "/", "\\")) or os.path.isabs(s))
 
 
 def _validate_path_list(val: Any, prefix: str, errors: List[str]) -> None:

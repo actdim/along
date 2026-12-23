@@ -32,6 +32,17 @@ from alongkit.commands.orchestrator import handle_orchestrate_command
 from alongkit.runner import BaseRunner, RunResult
 
 
+def _which_runtime_stub(name, *args, **kwargs):
+    """`shutil.which` stand-in: runtime binaries resolve to a fake path, but `along` does not.
+
+    A global `along` on the host would otherwise keep shell stages (`along webdev ...`) off the
+    in-repo `along_exec.py`; CI installs no global Along, so the stub must not invent one.
+    """
+    if os.path.splitext(os.path.basename(str(name)))[0].lower() == "along":
+        return None
+    return f"/mock/{name}"
+
+
 class E2EWebDevScriptedRunner(BaseRunner):
     """Hermetic scripted runner for E2E webdev-verify and team-loop pipeline scenarios."""
 
@@ -328,7 +339,7 @@ class TestWebDevOrchestratorE2E(unittest.TestCase):
         hostconfig.clear_cache()
 
         # 1. Autonomous profile MUST fail fast without retry when verify_browser hits exit 3
-        with mock.patch("shutil.which", return_value="/mock/claude"), \
+        with mock.patch("shutil.which", side_effect=_which_runtime_stub), \
              mock.patch("alongkit.inference.health", return_value=True), \
              mock.patch("alongkit.orchestrator.get_runner", side_effect=lambda runtime, **kw: E2EWebDevScriptedRunner(_wait_script, **kw)), \
              mock.patch.dict(os.environ, {"ALONG_WEBDEV_HERMETIC": "1", "ALONG_PROFILE": "autonomous"}, clear=False):
@@ -350,7 +361,7 @@ class TestWebDevOrchestratorE2E(unittest.TestCase):
         # 2. Interactive run (not autonomous) pauses on verify_browser with exit 3 + issue checkpoint
         compile_calls = 0
         env_clean = {"ALONG_WEBDEV_HERMETIC": "1", "ALONG_PROFILE": "standard", "ALONG_AUTONOMOUS": ""}
-        with mock.patch("shutil.which", return_value="/mock/claude"), \
+        with mock.patch("shutil.which", side_effect=_which_runtime_stub), \
              mock.patch("alongkit.inference.health", return_value=True), \
              mock.patch("alongkit.orchestrator.get_runner", side_effect=lambda runtime, **kw: E2EWebDevScriptedRunner(_wait_script, **kw)), \
              mock.patch.dict(os.environ, env_clean, clear=False):

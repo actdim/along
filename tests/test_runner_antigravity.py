@@ -257,11 +257,15 @@ class TestCliDispatchAntigravity(unittest.TestCase):
         self.assertIn('"issue_slug": "agy-feature"', proc.stdout)
 
     def test_along_run_fails_fast_on_missing_issue(self) -> None:
+        # An explicit stand-in binary passes the runtime preflight: the host PATH may have no
+        # Antigravity (CI does not), and the issue check under test comes after that preflight.
         cmd = [
             sys.executable,
             os.path.join(SCRIPTS_DIR, "along_exec.py"),
             "run",
             "antigravity",
+            "--binary",
+            sys.executable,
         ]
         proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=self.repo_root)
         self.assertEqual(proc.returncode, 1)

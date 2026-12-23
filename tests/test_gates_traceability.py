@@ -479,6 +479,22 @@ class TestStopUntracedChanges(unittest.TestCase):
         self.assertIn("src/nobody.py", str(res).replace("\\", "/"))
         self.assertNotIn("b_file.py", str(res))
 
+    def test_other_session_write_excused_when_its_turn_ends_in_the_same_second(self):
+        # [bug--ci-python-docker-tests-red] Turn stamps have whole-second precision: on a fast
+        # machine A's prompt and B's next prompt share one second. Pin every stamp to the current
+        # second so the test does not depend on the clock crossing a boundary.
+        from datetime import datetime, timezone
+        from unittest import mock
+        from alongkit.hooks.models import HookEvent, HookEventType
+        from alongkit.hooks.predicates import record_tool_activity
+        second = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with mock.patch("alongkit.session._utc_now_iso", return_value=second):
+            self._prompt()
+            self._own_write("b_file.py", conversation_id="sess-2")
+            record_tool_activity(HookEvent(event_type=HookEventType.USER_PROMPT_SUBMIT, workspace_root=self.tmp,
+                                           runtime="claude", conversation_id="sess-2"), self.tmp)
+            self.assertIsNone(self._stop())
+
     def test_untraced_change_counts_when_session_wrote_nothing(self):
         self._prompt()
         self._untraced_write("first.py")

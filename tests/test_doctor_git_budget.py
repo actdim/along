@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -159,7 +160,13 @@ class DoctorGitBudgetTests(unittest.TestCase):
         for call in popen_mock.call_args_list:
             argv = call.args[0] if call.args else call.kwargs.get("args")
             if isinstance(argv, (list, tuple)) and argv:
-                exe = os.path.normcase(os.path.abspath(str(argv[0])))
+                program = str(argv[0])
+                if not os.path.dirname(program):
+                    # POSIX passes a bare `git` (only Windows resolves it first): look it up on the
+                    # PATH the child got, as Popen does.
+                    env = call.kwargs.get("env") or os.environ
+                    program = shutil.which(program, path=env.get("PATH")) or program
+                exe = os.path.normcase(os.path.abspath(program))
                 if os.path.dirname(exe) == shim_dir:
                     count += 1
         return count

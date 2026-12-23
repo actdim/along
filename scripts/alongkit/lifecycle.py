@@ -1302,13 +1302,13 @@ def _auto_commit_wrapped_work(
             pk = closeout.path_key(top_rel)
             if pk in changed_keys:
                 cand = changed_keys[pk]
-                if pk.endswith(".along/protocol.md"):
+                if pk.endswith(closeout.PROTOCOL_KEY_SUFFIX):
                     ok, why = closeout.protocol_reference_safe(
                         repo_root, top, changes, dirty_attributed + dirty_entities)
                     if not ok:
                         print(f"[Notice] Excluded '{cand}' from wrap commit: {why}.")
                         continue
-                if pk.endswith(".along/history.md"):
+                if pk.endswith(closeout.HISTORY_KEY_SUFFIX):
                     history_rel = cand
                     continue
                 state_projections.append(cand)

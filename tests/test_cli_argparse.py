@@ -162,6 +162,10 @@ class TestCliArgparse(unittest.TestCase):
                 continue
 
             sub_args = parts[2:]
+            if "--" in sub_args:
+                # Handlers pass everything after `--` to the child untouched (`inference launch`);
+                # argparse never sees it (Python 3.11 rejects `-x` after `--` as unrecognized).
+                sub_args = sub_args[:sub_args.index("--")]
             with self.subTest(cmd=cmd_str):
                 p = parsers[router]
                 try:

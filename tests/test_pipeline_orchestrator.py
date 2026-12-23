@@ -1213,8 +1213,10 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
                     newline="\n",
                 )
                 hostconfig.clear_cache()
-                # 1. Run until step_two pauses with needs-input (CLI exit 3)
+                # 1. Run until step_two pauses with needs-input (CLI exit 3). The runtime preflight
+                # resolves a stand-in binary: the host PATH may have no 'claude' (CI does not).
                 with mock.patch("alongkit.inference.health", return_value=True), \
+                     mock.patch("alongkit.service_config.resolve_runner_binary", return_value=sys.executable), \
                      mock.patch("alongkit.orchestrator.get_runner", side_effect=lambda runtime, **kw: ScriptedPipelineRunner(
                          lambda **kw2: {"outcome": "needs-input", "text": "waiting for user"}, **kw
                      )):
@@ -1236,6 +1238,7 @@ class TestPipelineOrchestratorEngine(unittest.TestCase):
                 seen_prompts: list[str] = []
                 buf_res = io.StringIO()
                 with mock.patch("alongkit.inference.health", return_value=True), \
+                     mock.patch("alongkit.service_config.resolve_runner_binary", return_value=sys.executable), \
                      mock.patch("alongkit.orchestrator.get_runner", side_effect=lambda runtime, **kw: ScriptedPipelineRunner(
                          lambda brief, **kw2: (seen_prompts.append(brief), {"outcome": "done", "text": "ok"})[1], **kw
                      )):
