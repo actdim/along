@@ -2478,8 +2478,8 @@ def check_unresolved_denials(event: HookEvent, repo_root: str, options: Optional
     return (
         f"Turn Completion Rejected [gate: unresolved-gate-denial]: {len(held)} tool call(s) denied by a gate "
         f"in this turn are unresolved: {session.format_denials(held, include_slug=include_slug)}. Either redo the work within the "
-        "gate's rules, or tell the user plainly what was not done and why, then record it with "
-        f"'along gates ack <id> --note \"...\"' (or --all). Do not report the task as complete."
+        "gate's rules, or tell the user plainly what was not done and why, then settle it with "
+        f"{session.DENIAL_SETTLE_HINT}. Do not report the task as complete."
     )
 
 

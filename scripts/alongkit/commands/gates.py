@@ -137,8 +137,11 @@ def handle_gates_command(repo_root: str, args: List[str]):
         print("       along gates denials [--slug SLUG] [--json]")
         print("  Gate denials of the bound issue: open, resolved (retry / approve) and acknowledged.")
         print("       along gates ack (ID... | --all) --note \"...\" [--slug SLUG]")
-        print("  Record that the user was told what a denied tool call left undone; closeout")
-        print("  accepts the acknowledgement once the user has replied after it.")
+        print("  You told the user what a denied tool call left undone. Settles once the user")
+        print("  has replied after the denial (before or after the ack).")
+        print("       along gates approve (ID... | --all) [--reason \"...\"] [--slug SLUG]")
+        print("  The user already accepted the denial. Settles now; needs a user message after")
+        print("  the denial (unverified where the runtime records no user messages).")
         return 0
 
     subcmd = args[0].lower()
@@ -340,6 +343,20 @@ def _handle_denials(repo_root: str, subcmd: str, args: List[str]) -> int:
             print(f"-> No pending gate denials to approve for '{target_name}'.")
             return 0
 
+        # [bug--gates-ack-approve-confusion] approve records the user's decision, so the user
+        # must have written after the denial; unverified where the runtime keeps no prompts.
+        prompt = session.last_user_prompt_at(repo_root, key)
+        via = "user-approval" if prompt is not None else "user-approval-unverified"
+        if prompt is not None:
+            p_at = session._iso_to_epoch(prompt)
+            early = [d for d in chosen
+                     if p_at is None or (session._iso_to_epoch(str(d.get("ts") or "")) or 0) >= p_at]
+            if early:
+                print(f"[Error] Not approved: {session.format_denials(early)} was raised after the user's last "
+                      "message. Tell the user, wait for their reply, then approve; or record that you told "
+                      "them with 'along gates ack <id> --note \"...\"'.", file=sys.stderr)
+                return 2
+
         from collections import defaultdict
         by_slug = defaultdict(list)
         stop_ids = {d["id"] for d in predicates.stop_denials(repo_root, key)}
@@ -349,7 +366,7 @@ def _handle_denials(repo_root: str, subcmd: str, args: List[str]) -> int:
             else:
                 d_ctx = d.get("ctx") or (ctx if 'ctx' in locals() else repo_root)
                 d_slug = d.get("slug") or (slug if 'slug' in locals() else "")
-                session.append_event(d_ctx, d_slug, key, "resolve", extra={"id": d["id"], "via": "user-approval", "note": reason})
+                session.append_event(d_ctx, d_slug, key, "resolve", extra={"id": d["id"], "via": via, "note": reason})
             session.trace_event(repo_root, key, f"approved denial {d['id']} [{d['gate']}]: {reason}")
             d_slug = d.get("slug") or (slug if 'slug' in locals() else "") or "current session"
             by_slug[d_slug].append(d)

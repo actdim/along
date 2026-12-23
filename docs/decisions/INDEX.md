@@ -13,7 +13,7 @@ tags: [adr, architecture, decisions, index]
 This directory contains the project's Architectural Decision Records.
 Decisions are authored and maintained in `.along/DECISIONS/` and published here as first-class documentation.
 
-## Active Decisions (61)
+## Active Decisions (62)
 
 - **[along-v200-rebranding-and-namespace-isolation](./ADR-2026-08-27--along-v200-rebranding-and-namespace-isolation.md)** - Along v2.0.0: Rebranding, Isolated .along/ Directory, along-* Skill Prefixes, and protocol: along Metadata
 - **[autonomous-multi-mode-dashboard-and-analytics-engine](./ADR-2026-08-27--autonomous-multi-mode-dashboard-and-analytics-engine.md)** - Autonomous Multi-Mode Repository Dashboard & Analytics Engine
@@ -76,6 +76,7 @@ Decisions are authored and maintained in `.along/DECISIONS/` and published here 
 - **[unified-host-config-yaml](./ADR-2026-12-14--unified-host-config-yaml.md)** - Host settings live in one YAML file; secrets only in .env by reference
 - **[typed-history-entries](./ADR-2026-12-19--typed-history-entries.md)** - Typed HISTORY entries and a managed CHANGELOG journal block
 - **[unified-repo-config-yaml](./ADR-2026-12-19--unified-repo-config-yaml.md)** - Repository settings live in .along/config.yaml; host and repo share one YAML/migration engine
+- **[denial-ack-and-approve-settlement](./ADR-2026-12-23--denial-ack-and-approve-settlement.md)** - Denial settlement: ack counts a reply after the denial, approve needs one
 
 ## Superseded & Retired Decisions (8)
 

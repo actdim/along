@@ -273,7 +273,7 @@ gates:
     rule:
       type: predicate
       handler: alongkit.hooks.predicates.check_unresolved_denials
-      error: "Turn completion rejected by [gate: unresolved-gate-denial]: a denied tool call is unresolved. Redo it within the gate's rules, or tell the user and run 'along gates ack'."
+      error: "Turn completion rejected by [gate: unresolved-gate-denial]: a denied tool call is unresolved. Redo it within the gate's rules, or tell the user and run 'along gates ack <id>' (you told the user) or 'along gates approve <id>' (the user already accepted it)."
 
   - id: wrap_before_stop
     profiles:

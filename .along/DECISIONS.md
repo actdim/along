@@ -1,8 +1,9 @@
 <!-- Generated projection from .along/DECISIONS/*.md. Do not edit by hand. Run: along decision sync -->
 # Decisions (ADR Projection Board)
 
-## Active Decisions (61, newest 30 shown)
+## Active Decisions (62, newest 30 shown)
 
+- [Denial settlement: ack counts a reply after the denial, approve needs one](DECISIONS/ADR-2026-12-23--denial-ack-and-approve-settlement.md)
 - [Repository settings live in .along/config.yaml; host and repo share one YAML/migration engine](DECISIONS/ADR-2026-12-19--unified-repo-config-yaml.md)
 - [Typed HISTORY entries and a managed CHANGELOG journal block](DECISIONS/ADR-2026-12-19--typed-history-entries.md)
 - [Host settings live in one YAML file; secrets only in .env by reference](DECISIONS/ADR-2026-12-14--unified-host-config-yaml.md)
@@ -32,9 +33,8 @@
 - [Opt-in git hooks and CI supersede the Zero Git Hooks invariant](DECISIONS/ADR-2026-09-29--opt-in-git-hooks-supersede-zero-git-hooks.md)
 - [Decouple code-review-graph from MCP to Direct CLI Execution](DECISIONS/ADR-2026-09-27--decouple-code-review-graph-from-mcp-to-direct-cli.md)
 - [Telegram Remote Operational Gateway & Semi-Autonomous Mode vs Interactive IDE](DECISIONS/ADR-2026-09-23--telegram-remote-operational-gateway-and-semi-autonomous-mode.md)
-- [One-Liner Self-Bootstrapping Installer and Update Harmonization Over Binary Distribution](DECISIONS/ADR-2026-09-21--oneliner-installer-bootstrap-over-binary-dist.md)
 
-Older decisions (31): docs/decisions/INDEX.md
+Older decisions (32): docs/decisions/INDEX.md
 
 ## Superseded & Retired Decisions (8)
 

@@ -154,9 +154,14 @@ class TestWrapAtomicityAndGateResilience(unittest.TestCase):
         self.assertEqual(len(status_before), 1)
         self.assertEqual(status_before[0]["state"], session.DENIAL_OPEN)
 
+        # The user accepted it in a message after the denial [bug--gates-ack-approve-confusion].
+        session.record_user_prompt(self.tmp, key, when="2999-01-01T00:00:00Z")
+
         # Run approve via commands.gates
+        from unittest import mock
         from alongkit.commands import gates as cmd_gates
-        code = cmd_gates.handle_gates_command(self.tmp, ["approve", "denial-101", "--slug", slug, "--reason", "Approved by user"])
+        with mock.patch.dict(os.environ, {"ALONG_SESSION_KEY": key}):
+            code = cmd_gates.handle_gates_command(self.tmp, ["approve", "denial-101", "--slug", slug, "--reason", "Approved by user"])
         self.assertEqual(code, 0)
 
         status_after = session.denial_status(self.tmp, slug)

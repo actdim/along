@@ -2,10 +2,10 @@
 
 ## Active
 - [ ] `(bug)` [destructive-test-home-dependent](ISSUES/bug--destructive-test-home-dependent.md) - plan approved
+- [ ] `(bug)` [gates-ack-approve-confusion](ISSUES/bug--gates-ack-approve-confusion.md) - plan approved
 
 ## Backlog
 - [ ] `(bug)` [entity-deletion-gate-quoted-text](ISSUES/bug--entity-deletion-gate-quoted-text.md)
-- [ ] `(bug)` [gates-ack-approve-confusion](ISSUES/bug--gates-ack-approve-confusion.md) - plan approved
 - [ ] `(feat)` [gate-denial-lifecycle](ISSUES/feat--gate-denial-lifecycle.md) - plan approved
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
 - [ ] `(feat)` [autonomous-multi-runtime-mvp](ISSUES/feat--autonomous-multi-runtime-mvp.md) - plan approved
@@ -34,7 +34,8 @@
 - [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md) - plan: needs approval
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
-<!-- 39 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
+<!-- 38 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(bug)` [wrap-ignores-plan-approval](ISSUES/done/bug--wrap-ignores-plan-approval.md)

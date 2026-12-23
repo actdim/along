@@ -1599,6 +1599,14 @@ DENIAL_RESOLVED: str = "resolved"
 DENIAL_ACKED: str = "acked"
 
 
+#: How to settle a denial that cannot be retried; one meaning per command [bug--gates-ack-approve-confusion].
+DENIAL_SETTLE_HINT = (
+    "'along gates ack <id> --note \"...\"' (you told the user what was not done; "
+    "settles once they replied after the denial) or 'along gates approve <id>' "
+    "(the user already accepted it; needs their message after the denial)"
+)
+
+
 def denial_status(ctx: str, slug: str) -> List[Dict[str, Any]]:
     """Every gate denial of `slug`, oldest first: id, gate, tool, target, reason, ts, session,
     state (open | resolved | acked), via (retry | approve), note, and for an ack `verified`
@@ -1637,12 +1645,14 @@ def denial_status(ctx: str, slug: str) -> List[Dict[str, Any]]:
         if item["state"] != DENIAL_RESOLVED and item["procedural"] and any(a > item["idx"] for a in approvals):
             item.update(state=DENIAL_RESOLVED, via="approve")
         if item["state"] == DENIAL_ACKED:
+            # The user's reply must follow the denial, not the ack: a decision the user gave
+            # before the agent ran `ack` counts too [bug--gates-ack-approve-confusion].
             prompt = last_user_prompt_at(ctx, item["ack_session"])
             if prompt is None:
                 item["verified"] = None
             else:
-                p_at, a_at = _iso_to_epoch(prompt), _iso_to_epoch(str(item["ack_ts"]))
-                item["verified"] = bool(p_at is not None and a_at is not None and p_at > a_at)
+                p_at, d_at = _iso_to_epoch(prompt), _iso_to_epoch(str(item["ts"]))
+                item["verified"] = bool(p_at is not None and d_at is not None and p_at > d_at)
         del item["idx"]
         out.append(item)
     return out
@@ -1656,7 +1666,7 @@ def denial_blockers(ctx: str, slug: str) -> List[str]:
     reasons: List[str] = []
     if open_items:
         reasons.append(f"{len(open_items)} gate denial(s) unresolved ({format_denials(open_items, 3)}): "
-                       "retry within the gate's rules, or tell the user and run 'along gates ack'")
+                       f"retry within the gate's rules, or {DENIAL_SETTLE_HINT}")
     if waiting:
         reasons.append(f"{len(waiting)} acknowledged gate denial(s) awaiting the user's reply "
                        f"({format_denials(waiting, 3)})")

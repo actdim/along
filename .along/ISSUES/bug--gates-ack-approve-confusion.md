@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: gates-ack-approve-confusion
 type: bug
-status: open
+status: in-progress
 priority: medium
 created: 2026-12-23
 updated: 2026-12-23
@@ -41,7 +41,7 @@ messages the agent could not tell what `ack` and `approve` each mean or which on
 - REQ-4: The `.along/PROTOCOL.md` procedure for denials MUST describe `ack` vs `approve`.
 
 ## Acceptance Criteria
-- [ ] Test: help output contains `approve`
-- [ ] Test: user reply after denial, then `ack` -> wrap not blocked (or `ack` points to `approve`)
-- [ ] Gate messages name both commands
-- [ ] Automated tests passing
+- [x] Test: help output contains `approve`
+- [x] Test: user reply after denial, then `ack` -> wrap not blocked (or `ack` points to `approve`)
+- [x] Gate messages name both commands
+- [x] Automated tests passing

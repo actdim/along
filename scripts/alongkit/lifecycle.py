@@ -1910,7 +1910,8 @@ def execute_wrap(
             _check_failed()
             print(f"[Error] Wrap aborted: gate denials of '{clean_slug}' are not settled:\n"
                   + "\n".join(f"  - {r}" for r in denial_reasons)
-                  + f"\n  See 'along gates denials', run 'along gates approve --issue {clean_slug} --all', or pass --force-reason \"...\".", file=sys.stderr)
+                  + f"\n  See 'along gates denials --issue {clean_slug}'. Settle each with {session.DENIAL_SETTLE_HINT}, "
+                  "or pass --force-reason \"...\".", file=sys.stderr)
             return 2
         if not _force_allowed():
             return 2

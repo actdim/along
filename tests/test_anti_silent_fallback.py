@@ -22,6 +22,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
 from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -295,6 +296,7 @@ class TestStopGate(_BoundSession):
         reason = check_unresolved_denials(self._stop(), self.root)
         self.assertIn(did, reason or "")
         self.assertIn("along gates ack", reason)
+        self.assertIn("along gates approve", reason)
 
     def test_denial_before_the_users_last_message_does_not_hold_the_turn(self):
         self._deny_push()
@@ -342,6 +344,44 @@ class TestCloseout(_BoundSession):
         self.assertTrue(any("awaiting the user's reply" in r for r in self._reasons()))
         session.record_user_prompt(self.root, self.key, when=FUTURE)
         self.assertEqual(self._reasons(), [])
+
+    def _reply_after(self, did, seconds=1):
+        """The user replies `seconds` after the denial."""
+        (item,) = [d for d in session.denial_status(self.root, SLUG) if d["id"] == did]
+        at = datetime.fromtimestamp(session._iso_to_epoch(item["ts"]) + seconds, timezone.utc)
+        session.record_user_prompt(self.root, self.key, when=at.strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+    def test_reply_before_the_ack_counts(self):
+        # [bug--gates-ack-approve-confusion]: the user decided, then the agent ran ack.
+        did = self._deny_push()
+        self._reply_after(did)
+        self._cli(gates_cmd._handle_denials, self.root, "ack", [did, "--note", "told the user"])
+        self.assertEqual(self._reasons(), [])
+
+    def test_reply_before_the_denial_does_not_count(self):
+        did = self._deny_push()
+        self._reply_after(did, seconds=-5)
+        self._cli(gates_cmd._handle_denials, self.root, "ack", [did, "--note", "told the user"])
+        self.assertTrue(any("awaiting the user's reply" in r for r in self._reasons()))
+
+    def test_approve_needs_a_reply_after_the_denial(self):
+        did = self._deny_push()
+        self.assertEqual(self._cli(gates_cmd._handle_denials, self.root, "approve", [did]), 2)
+        self.assertIn("after the user's last message", self.output)
+        self.assertTrue(any("unresolved" in r for r in self._reasons()))
+        self._reply_after(did)
+        self.assertEqual(self._cli(gates_cmd._handle_denials, self.root, "approve", [did]), 0)
+        (item,) = session.denial_status(self.root, SLUG)
+        self.assertEqual((item["state"], item["via"]), ("resolved", "user-approval"))
+        self.assertEqual(self._reasons(), [])
+
+    def test_messages_name_ack_and_approve(self):
+        self._deny_push()
+        reasons = self._reasons()
+        self.assertTrue(any("along gates ack" in r and "along gates approve" in r for r in reasons))
+        self.assertEqual(self._cli(gates_cmd.handle_gates_command, self.root, ["--help"]), 0)
+        self.assertIn("along gates approve", self.output)
+        self.assertIn("along gates ack", self.output)
 
     def test_resolved_denial_does_not_block(self):
         self._deny_push()
