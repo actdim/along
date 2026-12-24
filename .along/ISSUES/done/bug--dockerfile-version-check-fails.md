@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: dockerfile-version-check-fails
 type: bug
-status: in-progress
+status: done
+completed: 2026-12-24
 priority: high
 created: 2026-12-23
 updated: 2026-12-24
@@ -39,10 +40,10 @@ Side note: building from the working tree also failed on `open .pytest_cache: Ac
 
 ## Acceptance Criteria
 - [x] `docker build -f docker/Dockerfile .` succeeds on a `git archive HEAD` copy
-- [ ] Opt-in container suite passes locally: `ALONG_DOCKER_TESTS=1` with `tests/test_docker_image_integration.py` (the live-inference class stays skipped without `ALONG_LIVE_INFERENCE=1`)
+- Moved to `bug--docker-test-endpoint-list-shape` (closed with the user's approval, 2026-12-24): Opt-in container suite passes locally: `ALONG_DOCKER_TESTS=1` with `tests/test_docker_image_integration.py` (the live-inference class stays skipped without `ALONG_LIVE_INFERENCE=1`)
 - [x] Static test covers the Dockerfile's `along` invocations
 - [x] `.dockerignore` lists `.pytest_cache/`
-- [ ] After push, the `docker` job of `.github/workflows/tests.yml` is green on GitHub (needs `gh`, not installed on this machine yet; once `feat--ci-job-selection` lands, start it with `[ci: docker]` or `-f jobs=docker`)
+- Not checked (closed with the user's approval, 2026-12-24; no `gh` here, nothing pushed): After push, the `docker` job of `.github/workflows/tests.yml` is green on GitHub (needs `gh`, not installed on this machine yet; once `feat--ci-job-selection` lands, start it with `[ci: docker]` or `-f jobs=docker`)
 - [x] Automated tests passing
 
 ## Outcome (2026-12-24)
