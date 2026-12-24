@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(bug)` [docker-test-endpoint-list-shape](ISSUES/bug--docker-test-endpoint-list-shape.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -39,7 +39,7 @@
 ## Done (recent)
 - [x] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/done/debt--release-ci-precondition-skipped-jobs.md)
 - [x] `(bug)` [dockerfile-version-check-fails](ISSUES/done/bug--dockerfile-version-check-fails.md)
+- [x] `(bug)` [docker-test-endpoint-list-shape](ISSUES/done/bug--docker-test-endpoint-list-shape.md)
 - [x] `(spike)` [strata-vs-llamacpp-speed](ISSUES/done/spike--strata-vs-llamacpp-speed.md)
 - [x] `(feat)` [hook-transcript-stream](ISSUES/done/feat--hook-transcript-stream.md)
-- [x] `(feat)` [gate-denial-lifecycle](ISSUES/done/feat--gate-denial-lifecycle.md)
-<!-- 469 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 470 older completed issue(s) archived in .along/ISSUES/done/ -->
