@@ -10,26 +10,32 @@ updated: 2026-12-24
 agent: claude-code
 tags: [wrap, gates]
 blocked_by: []
-related: [bug--dockerfile-version-check-fails]
+related: [bug--dockerfile-version-check-fails, debt--unify-lifecycle-decisions]
+plan_status: needs-approval
 ---
 
-# along wrap --force-reason exits 0 but its commit is refused by the stub gate on unchecked criteria
+# along wrap --force-reason past unchecked criteria cannot commit: the commit stub gate re-checks them without the reason
 
 Seen on 2026-12-24 closing `bug--dockerfile-version-check-fails`. The issue had two unchecked acceptance criteria, so plain `along wrap` refused (as designed). With the user's approval it was rerun as `along wrap <slug> --summary "..." --no-decisions --force-reason "..."`:
 
-- wrap moved the issue to `ISSUES/done/`, wrote the session log and the HISTORY line, synced `ISSUES.md`, ran the pre-commit quality gate, printed `Staging specified paths: ...`, and exited **0**;
-- no commit was created, and the closing files were left uncommitted in the working tree;
-- wrap printed no error and no `committed <sha>` line.
+- wrap moved the issue to `ISSUES/done/`, wrote the session log and the HISTORY line, synced `ISSUES.md`, and started its closing commit (`Staging specified paths: ...`);
+- no commit was created, and the closing files were left uncommitted in the working tree.
 
-Running the same commit by hand (`along commit -i <slug> --paths ...`) showed the cause: the Pre-Commit Quality Gate "Issue Stub Detected" rejects `ISSUES/done/<key>.md` because of the same unchecked `- [ ]` items. `--force-reason` lifts wrap's own completion validation, but not this commit-time check, and wrap drops the refusal silently.
+Correction (2026-12-24, after reading the code): the first report said wrap exited 0 and printed no error. That came from the caller's `... 2>&1 | tail -15`: the 0 was `tail`'s exit code, and wrap's error lines (stderr, unbuffered, written before the buffered stdout) fell outside the last 15 lines. `_auto_commit_wrapped_work` (`scripts/alongkit/lifecycle.py`) does print the commit refusal and returns its non-zero code; `execute_wrap` then prints `Wrap updated entity state ... but auto-commit failed` and returns it.
 
-Effect: the issue looks closed (file in `done/`, HISTORY line), but nothing is committed. The Stop gate or the next `along start` then trips over the leftovers, and the caller believes wrap succeeded.
+The real defect: `--force-reason` lifts wrap's own completion check (`entities.validate_issue_completion`, `lifecycle.py:2009`), and the reason is recorded only in the blackboard / session log. The closing commit runs `along_commit.py`, whose Issue Stub gate (`along_commit.py:350-379`) calls the same `validate_issue_completion` on `ISSUES/done/<key>.md`, sees the same unchecked `- [ ]` items, knows nothing of the reason, and aborts. So a forced wrap past unchecked criteria can never commit, and it leaves the issue moved to `done/` with nothing committed. `tests/test_lifecycle_wrap.py` (`test_23`) does not catch it because it wraps with `no_verify=True`, which skips the commit gates.
+
+Running the commit by hand showed the same refusal; it was committed (64f25bfd) after rewriting the two unchecked items as plain notes.
 
 ## Requirements
-- REQ-1: When `along wrap` cannot create its closing commit, it MUST exit non-zero and print the commit refusal verbatim.
-- REQ-2: A wrap that passes `--force-reason` MUST either have its closing commit accepted by the stub gate for the unchecked criteria it forced past (the reason recorded), or refuse before it changes any file.
+- REQ-1: A wrap that forces past unchecked acceptance criteria MUST record the reason in the closed issue's front matter, and the commit-time Issue Stub gate MUST accept unchecked criteria on a done issue that carries that record, so the closing commit succeeds without `-n`.
+- REQ-2: The record MUST waive only unchecked checklist items; scaffold placeholders, a missing `## Acceptance Criteria` section or a section with no items still fail the commit gate, and wrap MUST refuse `--force-reason` for those before it changes any file.
+- REQ-3: When wrap's closing commit fails, wrap MUST keep returning non-zero and printing the refusal (already true; covered by a test).
 
 ## Acceptance Criteria
-- [ ] A test reproduces wrap with `--force-reason` on an issue with an unchecked criterion and asserts a commit is made, or a non-zero exit with the gate message and no moved files
-- [ ] A test asserts that a refused wrap commit yields a non-zero exit
+- [ ] Test: forced wrap past an unchecked criterion, with commit gates on (no `no_verify`), creates the closing commit and the done issue records the reason
+- [ ] Test: the commit gate still refuses a done issue with unchecked items and no record, and one that is a scaffold stub even with the record
+- [ ] Test: wrap with `--force-reason` on a scaffold-stub issue refuses before moving any file
+- [ ] Test: a refused wrap commit yields a non-zero exit and the refusal text
+- [ ] `docs/topic--domain-model.md` documents the new front-matter field
 - [ ] Automated tests passing

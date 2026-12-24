@@ -5,7 +5,7 @@
 
 ## Backlog
 - [ ] `(debt)` [unify-lifecycle-decisions](ISSUES/debt--unify-lifecycle-decisions.md)
-- [ ] `(bug)` [wrap-force-commit-silent-fail](ISSUES/bug--wrap-force-commit-silent-fail.md)
+- [ ] `(bug)` [wrap-force-commit-silent-fail](ISSUES/bug--wrap-force-commit-silent-fail.md) - plan: needs approval
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
 - [ ] `(feat)` [autonomous-multi-runtime-mvp](ISSUES/feat--autonomous-multi-runtime-mvp.md) - plan approved
 - [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved
