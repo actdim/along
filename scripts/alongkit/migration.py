@@ -71,6 +71,55 @@ BACKUP_KEEP = 1
 #: applying run slow. [bug--update-maintenance-friction]
 BACKUP_SKIP = (BACKUP_DIRNAME, "diagnostics", ".session", "artifacts", "worktrees")
 
+#: Entries at the top of a state directory that are not this context's state: what Along
+#: writes there on its own (`repo.RUNTIME_ONLY_ENTRIES`: worktrees, session blackboards,
+#: diagnostics, ...). A worktree is a whole checkout of another branch; a migration that
+#: walked into one rewrote files of other work. [bug--migration-walks-worktrees]
+STATE_SKIP = frozenset(repo.RUNTIME_ONLY_ENTRIES) | {BACKUP_DIRNAME}
+
+#: Folders no migration scan enters, at any depth: other people's packages and tool state.
+FOREIGN_DIRNAMES = frozenset({"node_modules", ".git", ".venv", "venv", "__pycache__",
+                              ".pnpm-store", ".tox"})
+
+
+def _is_other_checkout(path: str) -> bool:
+    """True for a folder with its own `.git` (a nested repository, a submodule or a
+    worktree): its files belong to that checkout, not to the one being migrated."""
+    return os.path.lexists(os.path.join(path, ".git"))
+
+
+def state_files(state_dir: str, suffix: str = ".md"):
+    """Yield the files of `state_dir` a migration may read or rewrite.
+
+    The one scan of a state directory: every step that needs "all files of the state" calls
+    it, so no step can wander into a worktree, a package folder or another checkout.
+    """
+    for root, dirs, files in os.walk(state_dir):
+        at_top = os.path.normcase(os.path.abspath(root)) == os.path.normcase(os.path.abspath(state_dir))
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in FOREIGN_DIRNAMES
+            and not (at_top and d in STATE_SKIP)
+            and not _is_other_checkout(os.path.join(root, d)))
+        for name in sorted(files):
+            if name.endswith(suffix):
+                yield os.path.join(root, name)
+
+
+def context_files(repo_root: str, filename: str):
+    """Yield every `filename` of this checkout (`AGENTS.md` and the like): the root's and
+    those of its folders, without package folders, state directories' machine-local parts
+    and other checkouts nested in it."""
+    for root, dirs, files in os.walk(repo_root):
+        in_state = os.path.basename(root) in (".along", ".agents")
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in FOREIGN_DIRNAMES
+            and not (in_state and d in STATE_SKIP)
+            and not _is_other_checkout(os.path.join(root, d)))
+        if filename in files:
+            yield os.path.join(root, filename)
+
 
 def backup_root(state_dir: str) -> str:
     """Create `<state_dir>/.migration-backup/` with its self-ignore file and return it.

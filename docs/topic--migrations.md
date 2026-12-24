@@ -8,7 +8,7 @@ updated: 2026-11-25
 tags: [migrations, upgrade, protocol, changelog, versioning, data-safety]
 sources:
   - path: scripts/migrate_protocol.py
-    hash: "ecc8e3eb360a97474db0035111b06580f6062f5c7f4b42585c2b323ae2bed5d2"
+    hash: "e753dc917f3512bf3e8eb0dc7aed44d5a0d9c744279de0c5428b77cc593aa80e"
 ---
 
 # Protocol & Repository Migrations Guide
@@ -50,7 +50,7 @@ The engine used to move legacy content by deleting whatever occupied the destina
 (`os.remove(dst)` followed by `shutil.move`). A repository holding both a legacy
 `.agents/` and an already-started `.along/` - a partial migration, or two branches
 migrating separately - therefore lost the newer `DECISIONS.md` and `HISTORY.md`, which
-are append-only by protocol and so irrecoverable. Four rules now hold, each with a
+are append-only by protocol and so irrecoverable. Five rules now hold, each with a
 behavioral test in `tests/test_migration.py`:
 
 1. **A destination file is never deleted.** What happens on a collision depends on the
@@ -76,6 +76,23 @@ behavioral test in `tests/test_migration.py`:
 4. **Undecodable files are skipped and reported.** Markdown was read with
    `errors="ignore"` and written back, which deleted every byte that was not valid UTF-8.
    Reads are strict; a file that fails to decode is listed in the report and left alone.
+   The same holds for a file that cannot be opened at all (a path over the platform's
+   length limit, a lock): it is listed as skipped and the run goes on.
+5. **A migration stays inside its own state.** Steps that need "every file of the state"
+   or "every `AGENTS.md` of the repository" get them from two scans in
+   `scripts/alongkit/migration.py` (`state_files`, `context_files`) and never walk a folder
+   themselves; a structural test enforces it. The scans do not enter:
+   - the machine-local entries at the top of `.along/` (`worktrees/`, `.session/`,
+     `diagnostics/`, `artifacts/`, `scripts/`, `.drafts/`, the backup folder). A worktree
+     under `.along/worktrees/` is a whole checkout of another branch, with its own state
+     and packages;
+   - `node_modules`, `.git`, `.venv`, `venv`, `__pycache__`, `.pnpm-store`, `.tox` at any
+     depth;
+   - any folder with its own `.git`: a nested repository, a submodule, a worktree.
+
+   A legacy `.agents/` makes the version chain run only while it holds something Along
+   would move (`ISSUES`, `DECISIONS.md`, ...). `.agents/` is also another tools' convention;
+   a folder with only their files is left alone and is no reason to migrate again.
 
 `.along/.protocol-version` records the version the repository was last migrated to, so a
 second run reports `already at v<version>; nothing to do` instead of re-executing eight

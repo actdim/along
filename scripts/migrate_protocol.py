@@ -352,14 +352,27 @@ def step_migrate_v1_5_entity_ecosystem(mig, repo_root, working_dir):
 # ----------------------------------------------------------------------
 # Step 4: v1.5.7 -> v2.0.0 (Transition to Along & .along/ Directory)
 # ----------------------------------------------------------------------
+#: What a legacy `.agents/` can hold that is Along's and moves to `.along/`. Anything else in
+#: that folder belongs to another tool (`.agents/` is also a third-party convention).
+LEGACY_AGENTS_FILES = (
+    "ISSUES.md", "DECISIONS.md", "HISTORY.md", "CONTEXT.md",
+    "GLOSSARY.md", "VISION.md", "DASHBOARD.md", "dashboard.html", "TASKS.md",
+)
+LEGACY_AGENTS_DIRS = (
+    "ISSUES", "MILESTONES", "RISKS", "SPIKES", "CHECKLISTS", "SESSIONS", "KB", "TASKS",
+)
+
+
+def legacy_agents_entries(agents_dir):
+    """Names in `agents_dir` the migration would move. An `.agents/` with none of them is
+    left where it is and is no reason to run the version chain again."""
+    return [name for name in LEGACY_AGENTS_FILES + LEGACY_AGENTS_DIRS
+            if os.path.exists(os.path.join(agents_dir, name))]
+
+
 def _v2_0_adopt_agents_directory(mig, agents_dir, along_dir):
-    recognized_files = [
-        "ISSUES.md", "DECISIONS.md", "HISTORY.md", "CONTEXT.md",
-        "GLOSSARY.md", "VISION.md", "DASHBOARD.md", "dashboard.html", "TASKS.md"
-    ]
-    recognized_dirs = [
-        "ISSUES", "MILESTONES", "RISKS", "SPIKES", "CHECKLISTS", "SESSIONS", "KB", "TASKS"
-    ]
+    recognized_files = LEGACY_AGENTS_FILES
+    recognized_dirs = LEGACY_AGENTS_DIRS
 
     moved_count = 0
     if os.path.exists(agents_dir):
@@ -386,34 +399,37 @@ def _v2_0_adopt_agents_directory(mig, agents_dir, along_dir):
     return moved_count
 
 
+def _read_or_skip(mig, path):
+    """The text of `path`, or None when it cannot be read: the file is recorded as skipped
+    and the migration goes on. One unreadable file (a path over the platform limit, a lock,
+    bytes that are not UTF-8) never ends a run. [bug--migration-walks-worktrees]"""
+    try:
+        return textio.read_text(path)
+    except UnicodeDecodeError as exc:
+        reason = f"not valid UTF-8 ({exc.reason})"
+    except OSError as exc:
+        reason = f"cannot be read ({exc.strerror or type(exc).__name__})"
+    mig.note_skipped(path, reason)
+    print(f"   [WARN] {path}: {reason}; skipped.", file=sys.stderr)
+    return None
+
+
 def _v2_0_inject_protocol_frontmatter(along_dir, mig):
     if os.path.exists(along_dir):
-        for root, dirs, files in os.walk(along_dir):
-            dirs[:] = [d for d in dirs if d != migration.BACKUP_DIRNAME]
-            for f in files:
-                if f.endswith(".md"):
-                    fpath = os.path.join(root, f)
-                    try:
-                        content = textio.read_text(fpath)
-                    except UnicodeDecodeError as exc:
-                        mig.note_skipped(fpath, f"not valid UTF-8 ({exc.reason})")
-                        print(f"   [WARN] {fpath} is not valid UTF-8 ({exc.reason}); skipped.",
-                              file=sys.stderr)
-                        continue
-                    fields, _ = parse_yaml_frontmatter(content, path=fpath)
-                    if fields and fields.get('protocol') != 'along':
-                        updated = frontmatter.update(content, {'protocol': 'along'}, path=fpath)
-                        mig.write(fpath, updated, detail="protocol: along injected")
+        for fpath in migration.state_files(along_dir):
+            content = _read_or_skip(mig, fpath)
+            if content is None:
+                continue
+            fields, _ = parse_yaml_frontmatter(content, path=fpath)
+            if fields and fields.get('protocol') != 'along':
+                updated = frontmatter.update(content, {'protocol': 'along'}, path=fpath)
+                mig.write(fpath, updated, detail="protocol: along injected")
 
 
 def _v2_0_update_agents_protocol_markers(repo_root, mig):
-    agents_md_files = glob.glob(os.path.join(repo_root, "**", "AGENTS.md"), recursive=True)
-    for amd in agents_md_files:
-        try:
-            content = textio.read_text(amd)
-        except UnicodeDecodeError as exc:
-            mig.note_skipped(amd, f"not valid UTF-8 ({exc.reason})")
-            print(f"   [WARN] {amd} is not valid UTF-8 ({exc.reason}); skipped.", file=sys.stderr)
+    for amd in migration.context_files(repo_root, "AGENTS.md"):
+        content = _read_or_skip(mig, amd)
+        if content is None:
             continue
         original = content
 
@@ -717,23 +733,17 @@ def step_repair_legacy_frontmatter_colons(mig, target_dir, detected_version):
         return 0
 
     repaired_count = 0
-    for root, dirs, files in os.walk(target_dir):
-        dirs[:] = [d for d in dirs if d != migration.BACKUP_DIRNAME]
-        for f in files:
-            if not f.endswith(".md"):
-                continue
-            fpath = os.path.join(root, f)
-            try:
-                content = textio.read_text(fpath)
-            except UnicodeDecodeError:
-                continue
+    for fpath in migration.state_files(target_dir):
+        content = _read_or_skip(mig, fpath)
+        if content is None:
+            continue
 
-            fields, _, error = frontmatter.try_parse(content, path=fpath)
-            if error:
-                repaired_content, _ = repair_unquoted_frontmatter_scalars(content, path=fpath)
-                if repaired_content is not None:
-                    mig.write(fpath, repaired_content, detail="repaired unquoted front-matter colons", announce=True)
-                    repaired_count += 1
+        fields, _, error = frontmatter.try_parse(content, path=fpath)
+        if error:
+            repaired_content, _ = repair_unquoted_frontmatter_scalars(content, path=fpath)
+            if repaired_content is not None:
+                mig.write(fpath, repaired_content, detail="repaired unquoted front-matter colons", announce=True)
+                repaired_count += 1
     if repaired_count > 0:
         verb = "would repair" if mig.dry_run else "Repaired"
         print(f"   {verb} unquoted front-matter colons in {repaired_count} entity file(s).")
@@ -813,7 +823,7 @@ def _should_run_migrations(repo_root, along_dir, agents_dir, recorded_version, f
                 break
 
     if (recorded_version == CURRENT_PROTOCOL_VERSION
-            and not os.path.exists(agents_dir)
+            and not legacy_agents_entries(agents_dir)
             and not needs_modular_decisions
             and not has_spurious_hooks
             and not force):

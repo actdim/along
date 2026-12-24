@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: migration-walks-worktrees
 type: bug
-status: open
+status: in-progress
 priority: high
 created: 2026-12-25
 updated: 2026-12-25

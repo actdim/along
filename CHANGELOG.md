@@ -41,6 +41,9 @@ All notable changes to this project, newest first.
   - **Migration**: run `along config set --scope host --runtime claude-code` (or set `--scope repo` per project) to restore the previous default.
 - **Repo-over-host operational precedence & `along config` CLI**: Unified operational resolution (`runtime`, `model`, `effort`, `roles.<role>.*`) with low-to-high precedence: `~/.along/config.yaml` (`host-config`) < explicit `--config` / `ALONG_SERVICE_CONFIG` (`host-override`) < repo `along.*` / `.along/config.*` < host `repos.<repo_key>` (`host-repo`) < `ALONG_PIPELINE_{RUNTIME,MODEL,EFFORT}` < CLI/UI/API overrides. Security keys (`REPO_FORBIDDEN_SECURITY_KEYS`) remain strictly host-only. Added `along config [show|set|unset|migrate]` and `along doctor` host config / Execution runtime diagnostics.
 
+### Fixes
+- **A migration stays inside its own state** (`bug--migration-walks-worktrees`): the version chain walked the whole `.along/` and globbed `<repo>/**/AGENTS.md`, so it read and could rewrite files of a worktree under `.along/worktrees/`, of a nested repository and of packages in `node_modules`, and it ended with a traceback on a path over the Windows length limit. Steps now get their files from `migration.state_files` / `migration.context_files`, which keep out of machine-local state folders, package folders and any folder with its own `.git`; a file that cannot be opened is reported as skipped. A legacy `.agents/` re-runs the chain only while it holds Along entities, so a repository whose `.agents/` belongs to another tool is no longer migrated from scratch on every `along update`.
+
 ## v4.9.5 - 2026-12-04
 
 - feat: Add minimal workspace root hygiene guards in hermetic tests, doctor, and wrap (refs #workspace-root-hygiene-guards)

@@ -426,6 +426,134 @@ class TestAnAlreadyCurrentRepositoryIsLeftAlone(unittest.TestCase):
                              "a genuinely duplicated marker must still be collapsed")
 
 
+class TestMigrationStaysInItsOwnState(unittest.TestCase):
+    """[bug--migration-walks-worktrees] A migration reads and rewrites this context's state
+    and nothing else: not a worktree under `.along/worktrees/`, not a package folder, not
+    another checkout nested in the repository."""
+
+    OLD_MARKER = ("<!-- BEGIN ACTDIM-AGENTS-PROTOCOL root -->\n"
+                  "# ACTDIM-AGENTS-PROTOCOL v1.0.0\n"
+                  "<!-- END ACTDIM-AGENTS-PROTOCOL -->\n")
+    FRONT_MATTER = "---\ntitle: someone else's page\n---\n\n# Page\n"
+
+    def _write(self, path: str, text: str) -> str:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        textio.write_text(path, text)
+        return path
+
+    def _foreign(self, root: str) -> list[str]:
+        """Folders that are not this context's state, each with files a scan would rewrite."""
+        along = os.path.join(root, ".along")
+        worktree = os.path.join(along, "worktrees", "other-branch")
+        self._write(os.path.join(worktree, ".git"), "gitdir: elsewhere\n")
+        self._write(os.path.join(worktree, "AGENTS.md"), self.OLD_MARKER)
+        self._write(os.path.join(worktree, ".along", "ISSUES", "task--other-work.md"),
+                    self.FRONT_MATTER)
+        self._write(os.path.join(worktree, "node_modules", "pkg", "docs", "page.md"),
+                    self.FRONT_MATTER)
+        packages_in_state = os.path.join(along, "notes", "node_modules")
+        self._write(os.path.join(packages_in_state, "pkg", "page.md"), self.FRONT_MATTER)
+        packages = os.path.join(root, "node_modules")
+        self._write(os.path.join(packages, "pkg", "AGENTS.md"), self.OLD_MARKER)
+        nested = os.path.join(root, "vendor", "nested-repo")
+        self._write(os.path.join(nested, ".git", "HEAD"), "ref: refs/heads/main\n")
+        self._write(os.path.join(nested, "AGENTS.md"), self.OLD_MARKER)
+        session = os.path.join(along, ".session")
+        self._write(os.path.join(session, "some-slug", "notes.md"), self.FRONT_MATTER)
+        return [worktree, packages_in_state, packages, nested, session]
+
+    def test_a_forced_migration_leaves_foreign_folders_untouched(self):
+        with hermetic.repo_fixture(prefix="along-foreign-") as root:
+            foreign = self._foreign(root)
+            own_page = self._write(os.path.join(root, ".along", "notes", "own-page.md"),
+                                   self.FRONT_MATTER)
+            own_guide = self._write(os.path.join(root, "src", "AGENTS.md"), self.OLD_MARKER)
+            before = [tree_digest(path) for path in foreign]
+
+            result = migrate(root, "--apply", "--force")
+
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual([tree_digest(path) for path in foreign], before,
+                             "the migration changed a file outside this context's state")
+            self.assertIn("protocol: along", read(own_page),
+                          "the scan must still reach this context's own files")
+            self.assertIn("ALONG-PROTOCOL", read(own_guide))
+            self.assertNotIn("ACTDIM-AGENTS-PROTOCOL", read(own_guide))
+
+    def test_the_scans_do_not_yield_foreign_files(self):
+        with hermetic.repo_fixture(prefix="along-foreign-scan-") as root:
+            foreign = [os.path.normcase(path) for path in self._foreign(root)]
+            own = self._write(os.path.join(root, ".along", "KB", "own-page.md"), self.FRONT_MATTER)
+            found = list(migration.state_files(os.path.join(root, ".along")))
+            found += list(migration.context_files(root, "AGENTS.md"))
+            for path in found:
+                self.assertFalse(
+                    any(os.path.normcase(path).startswith(prefix + os.sep) for prefix in foreign),
+                    f"a migration scan entered a foreign folder: {path}")
+            self.assertIn(own, found)
+            self.assertIn(os.path.join(root, "AGENTS.md"), found)
+
+    def test_a_file_that_cannot_be_opened_is_skipped_and_the_run_goes_on(self):
+        from unittest import mock
+        import migrate_protocol
+        with hermetic.repo_fixture(prefix="along-unreadable-") as root:
+            along = os.path.join(root, ".along")
+            blocked = self._write(os.path.join(along, "KB", "a-blocked.md"), self.FRONT_MATTER)
+            later = self._write(os.path.join(along, "KB", "b-later.md"), self.FRONT_MATTER)
+            real = textio.read_text
+
+            def read_text(path, *args, **kwargs):
+                if os.path.normcase(path) == os.path.normcase(blocked):
+                    raise FileNotFoundError(2, "No such file or directory", path)
+                return real(path, *args, **kwargs)
+
+            mig = migration.Migration(root, dry_run=False, state_dir=along, backup=False)
+            with mock.patch.object(migrate_protocol.textio, "read_text", side_effect=read_text):
+                migrate_protocol._v2_0_inject_protocol_frontmatter(along, mig)
+
+            self.assertEqual(mig.errors, [])
+            self.assertTrue(any("a-blocked.md" in path and "cannot be read" in reason
+                                for path, reason in mig.skipped), mig.skipped)
+            self.assertIn("protocol: along", read(later), "the run stopped at the unreadable file")
+
+    def test_a_foreign_file_in_dot_agents_does_not_rerun_the_chain(self):
+        with hermetic.repo_fixture(prefix="along-foreign-agents-") as root:
+            foreign = self._write(os.path.join(root, ".agents", "skills", "other-tool", "SKILL.md"),
+                                  "# Another tool's skill\n")
+            layout = migration.layout_revision_path(os.path.join(root, ".along"))
+            if os.path.exists(layout):
+                os.unlink(layout)
+            self.assertEqual(migrate(root, "--apply").returncode, 0)
+
+            result = migrate(root, "--apply")
+
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn("Step 4", result.stdout)
+            self.assertIn("nothing to do", result.stdout)
+            self.assertTrue(migration.layout_revision_recorded(os.path.join(root, ".along")))
+            self.assertEqual(read(foreign), "# Another tool's skill\n")
+
+    def test_a_legacy_dot_agents_with_along_entities_still_migrates(self):
+        import migrate_protocol
+        with hermetic.repo_fixture(prefix="along-legacy-agents-") as root:
+            agents = os.path.join(root, ".agents")
+            self._write(os.path.join(agents, "hooks.json"), "{}\n")
+            self.assertEqual(migrate_protocol.legacy_agents_entries(agents), [])
+            self._write(os.path.join(agents, "ISSUES", "task--old-one.md"), self.FRONT_MATTER)
+            self.assertEqual(migrate_protocol.legacy_agents_entries(agents), ["ISSUES"])
+
+    def test_no_step_scans_a_whole_state_directory_or_repository_by_itself(self):
+        source = read(ENGINE)
+        forbidden = ("os.walk(along_dir", "os.walk(target_dir", "os.walk(repo_root",
+                     "os.walk(working_dir", 'os.path.join(repo_root, "**"',
+                     'os.path.join(along_dir, "**"', 'os.path.join(working_dir, "**"')
+        self.assertEqual(
+            [text for text in forbidden if text in source], [],
+            "scan a state directory with migration.state_files and a repository with "
+            "migration.context_files: they keep out of worktrees, package folders and other "
+            "checkouts")
+
+
 class TestNoRawFileOperations(unittest.TestCase):
     """The engine may not reach past `alongkit.migration` to the filesystem.
 
