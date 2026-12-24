@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(debt)` [done-archive-month-partition](ISSUES/debt--done-archive-month-partition.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(feat)` [inline-issue-plan](ISSUES/feat--inline-issue-plan.md)
@@ -39,7 +39,7 @@
 ## Done (recent)
 - [x] `(debt)` [unify-lifecycle-decisions](ISSUES/done/2026/12/debt--unify-lifecycle-decisions.md)
 - [x] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/done/2026/12/debt--release-ci-precondition-skipped-jobs.md)
+- [x] `(debt)` [done-archive-month-partition](ISSUES/done/2026/12/debt--done-archive-month-partition.md)
 - [x] `(bug)` [wrap-force-commit-silent-fail](ISSUES/done/2026/12/bug--wrap-force-commit-silent-fail.md)
 - [x] `(bug)` [dockerfile-version-check-fails](ISSUES/done/2026/12/bug--dockerfile-version-check-fails.md)
-- [x] `(bug)` [docker-test-endpoint-list-shape](ISSUES/done/2026/12/bug--docker-test-endpoint-list-shape.md)
-<!-- 472 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 473 older completed issue(s) archived in .along/ISSUES/done/ -->

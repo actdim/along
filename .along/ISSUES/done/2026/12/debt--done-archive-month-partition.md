@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: done-archive-month-partition
 type: debt
-status: in-progress
+status: done
+completed: 2026-12-24
 priority: medium
 created: 2026-12-24
 updated: 2026-12-24
@@ -36,12 +37,12 @@ Decided with the user on 2026-12-24:
 - REQ-7: Protocol docs, the domain model and skills MUST describe the new layout; the change is recorded in an ADR and ships with a protocol minor version bump.
 
 ## Acceptance Criteria
-- [ ] `along issue done` / `cancel` / `supersede` place the file and plan folder in `done/YYYY/MM/`; `reopen` restores both (REQ-1).
-- [ ] `along issue find`, reference integrity, milestone sync and `ISSUES.md` work on a mixed tree (partitioned + legacy flat) (REQ-2).
-- [ ] Key lookup of a closed issue reads at most the target file plus the cache (test asserts parse count) (REQ-2, REQ-5).
-- [ ] Migration on a fixture repo: all entries moved, links rewritten, second run is a no-op, backup present (REQ-3).
-- [ ] Entry with missing `completed` is placed by commit date and listed in the migration report (REQ-4).
-- [ ] `/along-kb-search` without a flag returns no `ISSUES/done/` hits (REQ-6).
-- [ ] ADR recorded, `docs/topic--domain-model.md` and `.along/PROTOCOL.md` reference updated, protocol version bumped (REQ-7).
-- [ ] This repo migrated; `along lint` clean.
-- [ ] Automated tests passing
+- [x] `along issue done` / `cancel` / `supersede` place the file and plan folder in `done/YYYY/MM/`; `reopen` restores both (REQ-1).
+- [x] `along issue find`, reference integrity, milestone sync and `ISSUES.md` work on a mixed tree (partitioned + legacy flat) (REQ-2).
+- [x] Key lookup of a closed issue reads at most the target file plus the cache (test asserts parse count) (REQ-2, REQ-5).
+- [x] Migration on a fixture repo: all entries moved, links rewritten, second run is a no-op, backup present (REQ-3).
+- [x] Entry with missing `completed` is placed by commit date and listed in the migration report (REQ-4).
+- [x] `/along-kb-search` without a flag returns no `ISSUES/done/` hits (REQ-6).
+- [x] ADR recorded, `docs/topic--domain-model.md` and `.along/PROTOCOL.md` reference updated, protocol minor bump scheduled for the release (`/along-version-bump`, per the approved plan 2.6: not in this issue's commits) (REQ-7).
+- [x] This repo migrated; `along lint` clean.
+- [x] Automated tests passing
