@@ -244,22 +244,26 @@ class TestLifecycleCommandGates(unittest.TestCase):
         res = proc.run_capture([sys.executable, self.EXEC, "start", "real-feature"], cwd=self.root)
         self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
 
-    def test_13_along_issue_done_rejects_scaffold_stub(self):
+    def test_13_along_issue_done_refuses_done_for_a_stub(self):
+        """[debt--unify-lifecycle-decisions] done is a delivery: along wrap only."""
         self._write_issue("feat--stub-feature.md", STUB_ISSUE_TEMPLATE)
 
-        res = proc.run_capture([sys.executable, self.EXEC, "issue", "done", "stub-feature"], cwd=self.root)
+        res = proc.run_capture([sys.executable, self.EXEC, "issue", "done", "stub-feature", "--status", "done"],
+                               cwd=self.root)
         self.assertEqual(res.returncode, 2)
-        self.assertIn("contains template placeholder text", (res.stderr or "").lower())
+        self.assertIn("along wrap stub-feature", res.stderr or "")
         # Verify file was NOT moved
         self.assertTrue(os.path.isfile(os.path.join(self.issues, "feat--stub-feature.md")))
         self.assertFalse(os.path.isfile(os.path.join(self.done, "feat--stub-feature.md")))
 
-    def test_14_along_issue_done_succeeds_on_valid_issue(self):
+    def test_14_along_issue_done_refuses_done_for_a_valid_issue(self):
         self._write_issue("feat--real-feature.md", VALID_COMPLETED_ISSUE)
 
-        res = proc.run_capture([sys.executable, self.EXEC, "issue", "done", "real-feature"], cwd=self.root)
-        self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
-        self.assertTrue(os.path.isfile(os.path.join(self.done, "feat--real-feature.md")))
+        res = proc.run_capture([sys.executable, self.EXEC, "issue", "done", "real-feature", "--status", "done"],
+                               cwd=self.root)
+        self.assertEqual(res.returncode, 2, f"{res.stdout}\n{res.stderr}")
+        self.assertIn("along wrap real-feature", res.stderr or "")
+        self.assertFalse(os.path.isfile(os.path.join(self.done, "feat--real-feature.md")))
 
     def test_15_along_issue_done_allows_cancelling_stub(self):
         self._write_issue("feat--stub-feature.md", STUB_ISSUE_TEMPLATE)

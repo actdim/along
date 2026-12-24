@@ -221,6 +221,9 @@ def done_issues_attribution(repo_root: str) -> Dict[str, Dict[str, Any]]:
             continue
         ctx_prefix = repo.canonical_relpath(ctx, top)
         ctx_prefix = "" if ctx_prefix in ("", ".") else ctx_prefix
+        # Ledger paths and a log's `files:` are workspace paths, relative to the binding root,
+        # as `_item` reads them [debt--unify-lifecycle-decisions] D1.
+        ws_root = os.path.realpath(os.path.abspath(session.binding_root(ctx)))
 
         sessions_dir = os.path.join(sdir, "SESSIONS")
         logs_by_slug: Dict[str, List[str]] = {}
@@ -252,7 +255,7 @@ def done_issues_attribution(repo_root: str) -> Dict[str, Dict[str, Any]]:
             files: Dict[str, Dict[str, Any]] = {}
             if session.load_state(ctx, slug) is not None:
                 for p, info in session.attributed_files(ctx, slug).items():
-                    top_p = repo.canonical_relpath(os.path.join(ctx, p), top)
+                    top_p = repo.canonical_relpath(os.path.join(ws_root, p), top)
                     files[top_p] = info
 
             log_files = sorted(logs_by_slug.get(slug, []), reverse=True)
@@ -263,7 +266,7 @@ def done_issues_attribution(repo_root: str) -> Dict[str, Dict[str, Any]]:
                     continue
                 parsed_files = _session_log_files(ltext)
                 for p, info in parsed_files.items():
-                    top_p = repo.canonical_relpath(os.path.join(ctx, p), top)
+                    top_p = repo.canonical_relpath(os.path.join(ws_root, p), top)
                     if top_p not in files:
                         files[top_p] = info
 
@@ -414,6 +417,38 @@ def closeout_status(repo_root: str,
     return {"repository": repository, "items": items}
 
 
+def done_issue_item(repo_root: str, name: str, status: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """A closed issue named for `along session close`, as a ready item whose changed files
+    are exactly its leftovers in `status` (the `closeout_status` snapshot): paths no live item
+    claims and not committed since the issue's closing commit. None when `name` is no done
+    issue. [bug--wrapped-work-left-uncommitted] REQ-3, [debt--unify-lifecycle-decisions] D7
+    """
+    real_root = os.path.realpath(os.path.abspath(repo_root))
+    _clean_type, clean_slug = entities.parse_key(name)
+    slug_candidate = clean_slug or name
+    done_item = next((dinfo for dkey, dinfo in done_issues_attribution(real_root).items()
+                      if dkey == name or dinfo["slug"] == slug_candidate), None)
+    if not done_item:
+        return None
+    changed_files = sorted((status["repository"].get("wrapped") or {}).get(done_item["key"], []))
+    return {
+        "key": done_item["key"],
+        "slug": done_item["slug"],
+        "context": done_item["context"],
+        "status": "done",
+        "sessions": [],
+        "files": done_item["files"],
+        "changed_files": changed_files,
+        "last_edit": None,
+        "last_test": {"ts": "carried-over", "ok": True},
+        "criteria": [1, 1],
+        "plan_recorded": True,
+        "ledger_errors": None,
+        "verdict": "ready",
+        "reasons": [],
+    }
+
+
 def _item(ctx: str, slug: str, bindings: List[Dict[str, Any]], prefix: str,
           changed_keys: Dict[str, str]) -> Dict[str, Any]:
     issue = entities.find_issue_by_slug(ctx, slug)
@@ -436,7 +471,8 @@ def _item(ctx: str, slug: str, bindings: List[Dict[str, Any]], prefix: str,
     last_test = {"ts": str(events[test_at]["ts"]), "ok": bool(events[test_at].get("ok"))} if test_at >= 0 else None
     criteria = entities.acceptance_criteria(_issue_body(issue)) if issue else (0, 0)
     plan = has_blackboard and session.plan_recorded(ctx, slug)
-    plan_approved = bool(plan) and session.plan_approved_for_close(ctx, slug)
+    from . import decisions
+    plan_approved = bool(plan) and decisions.plan_approval(ctx, slug, decisions.PURPOSE_CLOSE).ok
     ledger_error = session.ledger_errors(ctx).get(slug)
 
     reasons: List[str] = []
@@ -1045,35 +1081,10 @@ def run_closeout(repo_root: str, keys: Optional[List[str]] = None, ready: bool =
             for name in keys or []:
                 item = by_key.get(name) or by_slug.get(entities.parse_key(name)[1])
                 if not item:
-                    # Check if name is a wrapped/done issue [bug--wrapped-work-left-uncommitted] REQ-3
-                    clean_type, clean_slug = entities.parse_key(name)
-                    slug_candidate = clean_slug or name
-                    done_attr = done_issues_attribution(real_root)
-                    done_item = None
-                    for dkey, dinfo in done_attr.items():
-                        if dkey == name or dinfo["slug"] == slug_candidate:
-                            done_item = dinfo
-                            break
-                    if done_item:
-                        changed_keys = {path_key(p): p for p in git_changes(real_root)}
-                        dfiles = done_item["files"]
-                        changed_files = sorted(changed_keys[path_key(p)] for p in dfiles if path_key(p) in changed_keys)
-                        item = {
-                            "key": done_item["key"],
-                            "slug": done_item["slug"],
-                            "context": done_item["context"],
-                            "status": "done",
-                            "sessions": [],
-                            "files": dfiles,
-                            "changed_files": changed_files,
-                            "last_edit": None,
-                            "last_test": {"ts": "carried-over", "ok": True},
-                            "criteria": [1, 1],
-                            "plan_recorded": True,
-                            "ledger_errors": None,
-                            "verdict": "ready",
-                            "reasons": [],
-                        }
+                    # A wrapped/done issue [bug--wrapped-work-left-uncommitted] REQ-3, with the
+                    # same leftover rule as session list [debt--unify-lifecycle-decisions] D7.
+                    item = done_issue_item(real_root, name, status)
+                    if item:
                         status["items"].append(item)
                     else:
                         print(f"[Error] '{name}' is not in progress, bound or on a blackboard here.", file=sys.stderr)

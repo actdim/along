@@ -19,7 +19,7 @@ import sys
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from .. import entities, frontmatter, history, lifecycle, repo, session, textio
+from .. import decisions, entities, frontmatter, history, lifecycle, repo, session, textio
 from ..exceptions import CommandError, ValidationError
 from .common import flag_value, require_entity_name
 
@@ -143,11 +143,11 @@ def handle_start_command(repo_root: str, args: List[str]):
     if issue_path and os.path.isfile(issue_path):
         try:
             content = textio.read_text(issue_path, strict=False)
-            is_stub, stub_reasons = entities.is_issue_stub(content)
-            if is_stub:
+            stub = decisions.issue_stub(content)
+            if not stub.ok:
                 raise ValidationError(
                     f"Cannot start work on issue '{slug}': issue contains unfilled scaffold placeholders:\n"
-                    + "\n".join(f"  - {r}" for r in stub_reasons)
+                    + "\n".join(f"  - {r}" for r in stub.reasons)
                     + f"\nPopulate '{repo.safe_relpath(issue_path, repo_root)}' with actual requirements and context before starting work.",
                     exit_code=2,
                 )
@@ -166,62 +166,17 @@ def handle_start_command(repo_root: str, args: List[str]):
         top = closeout.git_top(repo_root)
         if top:
             changes = closeout.git_changes(repo_root)
-            if changes:
-                target_fm = issue.get("frontmatter") or {}
-                target_children = [entities.parse_key(entities._ref_key(c)[1])[1] for c in (target_fm.get("children") or [])]
-                target_parent = entities.parse_key(entities._ref_key(target_fm.get("parent") or "")[1])[1] if target_fm.get("parent") else None
-
-                def _is_hierarchy_member(c_slug: str, c_fm: Optional[Dict[str, Any]] = None) -> bool:
-                    if c_slug == issue["slug"]:
-                        return True
-                    if c_slug in target_children:
-                        return True
-                    if target_parent and c_slug == target_parent:
-                        return True
-                    if c_fm:
-                        c_ch = [entities.parse_key(entities._ref_key(c)[1])[1] for c in (c_fm.get("children") or [])]
-                        if issue["slug"] in c_ch:
-                            return True
-                        c_p = entities.parse_key(entities._ref_key(c_fm.get("parent") or "")[1])[1] if c_fm.get("parent") else None
-                        if c_p and c_p == issue["slug"]:
-                            return True
-                    return False
-
-                in_progress = [i for i in entities.scan_issues(repo_root) if i.get("status") == "in-progress"]
-                if issue.get("status") != "in-progress":
-                    in_progress.append(issue)  # the issue being started may hold earlier edit events
-                claimed = set()
-                for ip in in_progress:
-                    for p in session.attributed_files(repo_root, ip["slug"]):
-                        claimed.add(closeout.path_key(repo.canonical_relpath(os.path.join(repo_root, p), top)))
-                unattributed_candidates = [p for p in changes if closeout.path_key(p) not in claimed]
-
-                # Check if all modifications in the working tree belong to the issue or its umbrella hierarchy [REQ-2]
-                hierarchy_slugs = {issue["slug"]} | set(target_children)
-                if target_parent:
-                    hierarchy_slugs.add(target_parent)
-                hierarchy_claimed = set()
-                for h_slug in hierarchy_slugs:
-                    for p in session.attributed_files(repo_root, h_slug):
-                        hierarchy_claimed.add(closeout.path_key(repo.canonical_relpath(os.path.join(repo_root, p), top)))
-                    for p in changes:
-                        pk = closeout.path_key(p)
-                        if f"/{h_slug}" in pk or f"--{h_slug}" in pk or pk.startswith(f".along/issues/{h_slug}"):
-                            hierarchy_claimed.add(pk)
-                for proj in closeout.PROJECTION_FILES:
-                    hierarchy_claimed.add(closeout.path_key(proj))
-
-                all_belong_to_issue = all(closeout.path_key(p) in hierarchy_claimed for p in changes)
+            if changes and not allow_dirty:
+                # One leftover rule with `along session list`, doctor and the Stop hook: live
+                # issues claim their ledger paths, a closed issue keeps what was not committed
+                # since its closing commit, and the target's hierarchy (ledgers, entity files,
+                # projections) is its own work. [bug--start-stale-done-leftovers],
+                # [debt--unify-lifecycle-decisions] D2-D4
+                report = decisions.uncommitted_leftovers(repo_root, target=issue["slug"])
 
                 # 1. Hard block if uncommitted files from previously completed (wrapped) issues exist
-                # Same leftover rule as `along session list` and the Stop hook: a path committed at
-                # or after the issue's closing commit is later work, not a leftover.
-                # [bug--start-stale-done-leftovers] REQ-1..REQ-3
-                done_attr = {dkey: dinfo for dkey, dinfo in closeout.done_issues_attribution(repo_root).items()
-                             if not _is_hierarchy_member(dkey)}
-                wrapped_groups: Dict[str, List[str]] = closeout.done_leftovers(
-                    repo_root, done_attr, unattributed_candidates)
-                if wrapped_groups and not allow_dirty and not all_belong_to_issue:
+                wrapped_groups: Dict[str, List[str]] = report.wrapped
+                if wrapped_groups:
                     msg_lines = ["Working tree has uncommitted changes from completed (wrapped) issue(s):"]
                     for dkey, wpaths in sorted(wrapped_groups.items()):
                         msg_lines.append(f"  - {dkey}:")
@@ -234,30 +189,19 @@ def handle_start_command(repo_root: str, args: List[str]):
                     raise CommandError("\n".join(msg_lines), exit_code=1)
 
                 # 2. Block if active in-progress issue exists with uncommitted working tree changes
-                active_others = [i for i in in_progress if not _is_hierarchy_member(i.get("slug", ""), i.get("frontmatter"))]
-                if active_others and not allow_dirty and not all_belong_to_issue:
-                    changed_keys = {closeout.path_key(p): p for p in changes}
-                    active_with_changes = []
-                    for other in active_others:
-                        other_slug = other["slug"]
-                        attr_files = session.attributed_files(repo_root, other_slug)
-                        other_top_paths = [repo.canonical_relpath(os.path.join(repo_root, p), top) for p in attr_files]
-                        dirty_for_other = [changed_keys[closeout.path_key(p)] for p in other_top_paths if closeout.path_key(p) in changed_keys]
-                        if dirty_for_other:
-                            active_with_changes.append((other["slug"], dirty_for_other))
-
-                    if active_with_changes:
-                        msg_lines = ["Active in-progress issue(s) exist with uncommitted working tree changes:"]
-                        for os_slug, os_paths in active_with_changes:
-                            msg_lines.append(f"  - {os_slug}:")
-                            for op in os_paths[:5]:
-                                msg_lines.append(f"      {op}")
-                            if len(os_paths) > 5:
-                                msg_lines.append(f"      ... and {len(os_paths) - 5} more")
-                        msg_lines.append(f"To work on '{issue['slug']}' in parallel without dirtying this tree, use:")
-                        msg_lines.append(f"  along start {issue['slug']} --worktree")
-                        msg_lines.append(f"Or commit the current changes first, or pass --allow-dirty to proceed anyway: along start {issue['slug']} --allow-dirty")
-                        raise CommandError("\n".join(msg_lines), exit_code=1)
+                active_with_changes = sorted(report.others_dirty.items())
+                if active_with_changes:
+                    msg_lines = ["Active in-progress issue(s) exist with uncommitted working tree changes:"]
+                    for os_slug, os_paths in active_with_changes:
+                        msg_lines.append(f"  - {os_slug}:")
+                        for op in os_paths[:5]:
+                            msg_lines.append(f"      {op}")
+                        if len(os_paths) > 5:
+                            msg_lines.append(f"      ... and {len(os_paths) - 5} more")
+                    msg_lines.append(f"To work on '{issue['slug']}' in parallel without dirtying this tree, use:")
+                    msg_lines.append(f"  along start {issue['slug']} --worktree")
+                    msg_lines.append(f"Or commit the current changes first, or pass --allow-dirty to proceed anyway: along start {issue['slug']} --allow-dirty")
+                    raise CommandError("\n".join(msg_lines), exit_code=1)
 
     updates: Dict[str, Any] = {"status": "in-progress", "updated": today}
     read_root_args = scope_flags["--read-root"] + scope_flags["--allow-root"]
@@ -300,7 +244,8 @@ def handle_start_command(repo_root: str, args: List[str]):
         session.append_trace(repo_root, issue["slug"],
                              f"plan approved (approved issue plan; approved_via: {session.APPROVED_VIA_ISSUE_PLAN})")
         session.append_event(repo_root, issue["slug"], key, "approve")
-    approved = "--approved" in args or ready or session.is_plan_approved(repo_root, slug=issue["slug"], key=key)
+    approved = "--approved" in args or ready or decisions.plan_approval(
+        repo_root, issue["slug"], decisions.PURPOSE_SESSION, key=key).ok
     st = session.set_session_phase(repo_root, "execution" if approved else "planning",
                                    slug=issue["slug"], plan_approved=approved)
     print(f"-> Initialized session blackboard: {sdir} "
@@ -396,12 +341,12 @@ def _validate_plan_issue_not_stub(
         iss_txt = textio.read_text(issue["file_path"], strict=False)
     except OSError:
         return
-    is_stub, stub_reasons = entities.is_issue_stub(iss_txt)
-    if is_stub:
+    stub = decisions.issue_stub(iss_txt)
+    if not stub.ok:
         rel = repo.normalize_posix(repo.safe_relpath(issue["file_path"], repo_root))
         raise ValidationError(
             f"{action} refused: issue '{slug}' contains unfilled scaffold placeholders:\n"
-            + "\n".join(f"  - {r}" for r in stub_reasons)
+            + "\n".join(f"  - {r}" for r in stub.reasons)
             + f"\n  Populate '{rel}' with actual requirements first.",
             exit_code=2,
         )
@@ -790,7 +735,7 @@ def handle_plan_command(repo_root: str, args: List[str]):
         print(f"Session key: {key or 'none (no session id in environment)'}")
         print(f"Issue:       {slug or '-'} ({how})")
         print(f"Phase:       {session.get_session_phase(ctx, slug=slug, key=key)}")
-        print(f"Approved:    {str(session.is_plan_approved(ctx, slug=slug, key=key)).lower()}")
+        print(f"Approved:    {str(decisions.plan_approval(ctx, slug, decisions.PURPOSE_SESSION, key=key).ok).lower()}")
         if slug and session.issue_file(ctx, slug):
             state = session.issue_plan_state(ctx, slug)
             shown = {session.PLAN_READY: "approved (ready; confirmed on this machine)",

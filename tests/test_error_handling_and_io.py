@@ -84,7 +84,7 @@ class TestCliErrorHandlingAndIo(unittest.TestCase):
             f.write(issue_content)
 
         res = proc.run_capture(
-            [sys.executable, self.EXEC, "issue", "done", "bom-strip-test"],
+            [sys.executable, self.EXEC, "issue", "done", "bom-strip-test", "--status", "cancelled"],
             cwd=self.repo,
         )
         self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")

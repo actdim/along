@@ -147,7 +147,7 @@ Entity Management Commands:
   issue update   <slug> [--milestone <name>] [--priority <priority>] [--status <status>] [--tags <tags>] [--title <title>]
   issue show     <slug> [--json]
   issue sync     Recompile .along/ISSUES.md projection deterministically from entity files
-  issue done     <slug>
+  issue done     <slug> --status superseded|duplicate|cancelled  (done closes via along wrap)
   issue list     List active issues in terminal
   issue rename   <old-key> <new-key>  Rename an issue and rewrite every inbound reference
   issue supersede <old-key> --by <new-key>  Close as superseded (file kept) and move references to the successor

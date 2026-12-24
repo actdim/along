@@ -17,7 +17,7 @@ import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
-from .. import closeout, entities, frontmatter, kb, proc, repo, sanitizer, session, testruns, textio, typography, verify, worktree
+from .. import closeout, decisions, entities, frontmatter, kb, proc, repo, sanitizer, session, testruns, textio, typography, verify, worktree
 from .models import GateDecision, GateResult, HookEvent, HookEventType
 
 
@@ -1027,7 +1027,7 @@ def _check_doc_manual_lock_target(event: HookEvent, target: str, repo_root: str)
                             is_targeted = True
                 except (OSError, UnicodeDecodeError, ValueError):
                     pass
-        if is_targeted and session.is_plan_approved(repo_root, slug=active_slug, key=key):
+        if is_targeted and decisions.plan_approval(repo_root, active_slug, decisions.PURPOSE_SESSION, key=key).ok:
             return None
     elif not key:
         # In test environments or runtimes without session tracking, verify an active doc issue exists
@@ -1535,15 +1535,9 @@ def check_mutation_authorization(event: HookEvent, repo_root: str, options: Opti
     if not _enforce_unbound(options) and is_unbound(repo_root, key):
         return None
     slug, how = session.resolve_active_session(repo_root, key)
-    if session.is_plan_approved(repo_root, slug=slug, key=key):
-        phase = session.get_session_phase(repo_root, slug=slug, key=key)
-        if phase in session.EDIT_PHASES or not slug:
-            return None
-        if phase == session.DEFAULT_PHASE and session.issue_plan_state(repo_root, slug) == session.PLAN_READY:
-            return None
-        from .. import profiles
-        if profiles.autonomous_from_env():
-            return None
+    # One edit-approval rule for PreToolUse and Stop [debt--unify-lifecycle-decisions].
+    if decisions.plan_approval(repo_root, slug, decisions.PURPOSE_EDIT, key=key).ok:
+        return None
 
     target = f"issue '{slug}'" if slug else "this session"
     if how == "ambiguous":
@@ -2034,8 +2028,9 @@ def check_uncommitted_wrap_before_stop(event: HookEvent, repo_root: str, **kwarg
     done_attr = closeout.done_issues_attribution(repo_root)
     # The same leftovers `along session list` reports as "wrapped": paths attributed to a live
     # issue are that issue's work, and a path committed since the issue closed is later work.
-    # [bug--stop-hook-uncommitted-false-positives] REQ-1, REQ-4
-    wrapped = closeout.closeout_status(repo_root, done_attr=done_attr)["repository"]["wrapped"]
+    # [bug--stop-hook-uncommitted-false-positives] REQ-1, REQ-4, [debt--unify-lifecycle-decisions]
+    report = decisions.uncommitted_leftovers(repo_root, done_attr=done_attr)
+    wrapped = report.wrapped
 
     # Only this session's issues are listed in full; other sessions' leftovers collapse to
     # one line. [bug--stop-hook-shadow-list-scope]
@@ -2048,8 +2043,10 @@ def check_uncommitted_wrap_before_stop(event: HookEvent, repo_root: str, **kwarg
 
     mine: List[str] = []
     others: List[str] = []
+    # A token of an issue still open (wrap --keep-open) counts only when that issue has
+    # changed attributed paths now: a token alone is not uncommitted work. D5
     for tok in tokens:
-        if not any(info["slug"] == tok for info in done_attr.values()):
+        if not any(info["slug"] == tok for info in done_attr.values()) and report.others_dirty.get(tok):
             mine.append(tok)
     for dkey, dinfo in done_attr.items():
         if dkey not in wrapped:

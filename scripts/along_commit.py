@@ -29,7 +29,7 @@ from alongkit import bootstrap
 bootstrap.ensure_deps()
 
 
-from alongkit import attribution, bypass, entities, gates, gitgates, proc, repo, session, textio, verify
+from alongkit import attribution, bypass, decisions, entities, gates, gitgates, proc, repo, session, textio, verify
 
 
 # Both gates live in alongkit.gates, shared with the release engine, which used to
@@ -360,16 +360,14 @@ def main(argv=None):
                 iss_content = idx_read(norm_p)
                 if iss_content is None:
                     continue
+                # One completion rule with wrap and doctor [debt--unify-lifecycle-decisions]:
+                # a done ticket is judged as done (its forced_close waiver included), an
+                # open one only for scaffold placeholders.
                 if "/done/" in norm_p or norm_p.startswith(".along/ISSUES/done/"):
-                    comp_ok, comp_reasons = entities.validate_issue_completion(iss_content, "done")
-                    if not comp_ok:
-                        for r in comp_reasons:
-                            staged_issue_violations.append((path, r))
+                    verdict = decisions.issue_completion(iss_content, "done")
                 else:
-                    is_stub, stub_reasons = entities.is_issue_stub(iss_content)
-                    if is_stub:
-                        for r in stub_reasons:
-                            staged_issue_violations.append((path, r))
+                    verdict = decisions.issue_stub(iss_content)
+                staged_issue_violations.extend((path, r) for r in verdict.reasons)
         if staged_issue_violations:
             sys.stdout.flush()
             print("[Error] [Pre-Commit Quality Gate: Issue Stub Detected]", file=sys.stderr)

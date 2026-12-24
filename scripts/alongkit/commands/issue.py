@@ -20,10 +20,13 @@ import re
 import sys
 from typing import Any, Dict, List
 
-from alongkit import entities, frontmatter, gates, lifecycle, repo, session, textio, transaction
+from alongkit import decisions, entities, frontmatter, gates, lifecycle, repo, session, textio, transaction
 from alongkit.exceptions import CommandError, ValidationError
 from alongkit.version import CURRENT_PROTOCOL_VERSION
 from .common import check_unknown_args, require_entity_name
+
+_ISSUE_DONE_USAGE = ("Usage: along issue done <slug> --status superseded|duplicate|cancelled "
+                     "[--superseded-by <key>] [--duplicate-of <key>] [--force-reason \"...\"]")
 
 RECENT_DONE_LIMIT = entities.RECENT_DONE_LIMIT
 BACKLOG_BOARD_LIMIT = entities.BACKLOG_BOARD_LIMIT
@@ -186,12 +189,12 @@ related: []
 
 def _issue_done(repo_root: str, args: List[str], issues_dir: str, done_dir: str, today: str):
     if len(args) < 2:
-        raise CommandError("Usage: along_exec.py issue done <slug> [--status done|superseded|cancelled|duplicate] [--superseded-by <key>] [--duplicate-of <key>] [--force-reason \"...\"]", exit_code=1)
-    require_entity_name(args[1].lower(), "along issue done|cancel <slug> [--status ...]")
+        raise CommandError(_ISSUE_DONE_USAGE, exit_code=1)
+    require_entity_name(args[1].lower(), "along issue done|cancel <slug> --status superseded|duplicate|cancelled")
 
     parser = argparse.ArgumentParser(prog="along issue done", allow_abbrev=False)
     parser.add_argument("slug")
-    parser.add_argument("--status", "-s", default="done")
+    parser.add_argument("--status", "-s", default=None)
     parser.add_argument("--superseded-by", default=None)
     parser.add_argument("--duplicate-of", default=None)
     parser.add_argument("--force-reason", default=None)
@@ -199,12 +202,26 @@ def _issue_done(repo_root: str, args: List[str], issues_dir: str, done_dir: str,
     check_unknown_args(extra, "along issue done")
 
     islug = parsed.slug.lower()
+    if not parsed.status:
+        raise CommandError("along issue done needs an explicit --status (superseded, duplicate or cancelled).\n"
+                           + _ISSUE_DONE_USAGE + "\n  Delivered work closes as done with: "
+                           + decisions.wrap_command(entities.parse_key(islug)[1]), exit_code=1)
     target_status = parsed.status.lower()
     superseded_by = parsed.superseded_by.strip() if parsed.superseded_by else None
     duplicate_of = parsed.duplicate_of.strip() if parsed.duplicate_of else None
 
     if target_status not in entities.CLOSED_ISSUE_STATUSES:
         raise CommandError(f"Invalid closing status '{target_status}'. Allowed statuses: {', '.join(entities.CLOSED_ISSUE_STATUSES)}", exit_code=1)
+    # [debt--unify-lifecycle-decisions] done is a delivery: it closes only through along wrap,
+    # which records the summary, the decisions answer and the commit, and checks the plan.
+    if decisions.close_route(target_status) == decisions.ROUTE_WRAP:
+        raise ValidationError(
+            f"Closing '{islug}' as {target_status} is a delivery: use\n"
+            f"  {decisions.wrap_command(entities.parse_key(islug)[1])}\n"
+            "  Work done under another ticket closes with --status superseded --superseded-by <key> "
+            "(or duplicate --duplicate-of <key>); dropped work with --status cancelled.",
+            exit_code=2,
+        )
 
     found_file = None
     for f in os.listdir(issues_dir):
@@ -235,16 +252,15 @@ def _issue_done(repo_root: str, args: List[str], issues_dir: str, done_dir: str,
             "[IO.File]::WriteAllText(path, text, (New-Object System.Text.UTF8Encoding($false)))."
         )
 
-    if target_status in entities.DELIVERED_ISSUE_STATUSES:
-        comp_ok, comp_reasons = entities.validate_issue_completion(content, target_status)
-        if not comp_ok:
-            raise ValidationError(
-                f"Cannot close issue '{islug}' as {target_status}:\n"
-                + "\n".join(f"  - {r}" for r in comp_reasons)
-                + f"\n  Update '{repo.safe_relpath(found_file, repo_root)}' before marking it done, "
-                + "or cancel with '--status cancelled'.",
-                exit_code=2,
-            )
+    completion = decisions.issue_completion(content, target_status)
+    if not completion.ok:
+        raise ValidationError(
+            f"Cannot close issue '{islug}' as {target_status}:\n"
+            + "\n".join(f"  - {r}" for r in completion.reasons)
+            + f"\n  Update '{repo.safe_relpath(found_file, repo_root)}' first, "
+            + "or cancel with '--status cancelled'.",
+            exit_code=2,
+        )
 
     updates = {"status": target_status, "updated": today, "completed": today}
     if superseded_by:
@@ -287,19 +303,22 @@ def _issue_done(repo_root: str, args: List[str], issues_dir: str, done_dir: str,
             raise ValidationError(f"issue done failed: blackboard '{bare_slug}' contains unknown non-scaffold file(s):\n{details}", exit_code=2)
     # [feat--anti-silent-fallback-gate]: a denied tool call is redone or disclosed to the user;
     # --force-reason passes under the bypass rules (reason, the user's reply after the failure).
-    if has_blackboard and target_status in entities.DELIVERED_ISSUE_STATUSES:
+    # `superseded` claims the work is done elsewhere, so it is held like a delivery (as the CLI
+    # reference documents); `done` itself closes only through wrap. cancelled / duplicate are not held.
+    if has_blackboard and target_status in ("done", "superseded"):
         denial_reasons = session.denial_blockers(repo_root, bare_slug)
         if denial_reasons:
             from alongkit import bypass
-            if not parsed.force_reason:
-                bypass.record_failure(repo_root, bypass.WRAP_CHECKS)
+            grant = decisions.bypass_for(repo_root, bypass.WRAP_CHECKS, parsed.force_reason, slug=bare_slug)
+            if not grant:
+                grant.failed()
                 raise ValidationError(
                     f"Cannot close issue '{islug}' as {target_status}: gate denials are not settled:\n"
                     + "\n".join(f"  - {r}" for r in denial_reasons)
                     + "\n  See 'along gates denials', or pass --force-reason \"...\".",
                     exit_code=2,
                 )
-            if bypass.guard(repo_root, bypass.WRAP_CHECKS, parsed.force_reason, slug=bare_slug) is None:
+            if not grant.use():
                 raise ValidationError("Bypass authorization refused.", exit_code=2)
     tx = transaction.FileTransaction(repo_root, label=f"issue-done-{bare_slug}")
     try:

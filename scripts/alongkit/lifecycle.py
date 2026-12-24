@@ -31,6 +31,7 @@ import sys
 import tempfile
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
+from . import decisions as decide  # `decisions` is execute_wrap's ADR-list parameter
 from . import closeout, entities, frontmatter, gates, history, markdown, proc, repo, session, testruns, textio, transaction, typography, verify, worktree
 
 LIFECYCLE_ACTIONS: tuple = ("build", "test", "dev", "debug")
@@ -1887,18 +1888,17 @@ def execute_wrap(
     forced: List[str] = []
     forced_close = ""  # reason written to the closed issue when unchecked criteria were forced
     from . import bypass
-    guarded = {"done": False}
+    # One grant per wrap: every check --force-reason passes reads it, so the bypass is
+    # authorised and recorded once (REQ-3 of [debt--unify-lifecycle-decisions]).
+    grant = decide.bypass_for(repo_root, bypass.WRAP_CHECKS, force_reason, slug=clean_slug,
+                              guarded=guard_bypass, dry_run=dry_run)
 
     def _check_failed() -> None:
-        if guard_bypass and not dry_run:
-            bypass.record_failure(repo_root, bypass.WRAP_CHECKS)
+        grant.failed()
 
     def _force_allowed() -> bool:
         """A check is about to be forced: the CLI holds --force-reason to the bypass rules once."""
-        if not guard_bypass or dry_run or guarded["done"]:
-            return True
-        guarded["done"] = True
-        return bypass.guard(repo_root, bypass.WRAP_CHECKS, force_reason, slug=clean_slug) is not None
+        return grant.use()
 
     if guard_bypass and no_verify and not dry_run:
         if not bypass.guard(repo_root, bypass.TESTS, bypass_reason or force_reason, slug=clean_slug):
@@ -1918,7 +1918,28 @@ def execute_wrap(
         forced.append(f"Wrapped with open steps ({'; '.join(problems)}): {force_reason}")
     # [bug--session-records-not-captured] REQ-5: a blackboard is never archived without its plan.
     has_blackboard = session.load_state(repo_root, clean_slug) is not None
-    if has_blackboard and not session.plan_recorded(repo_root, clean_slug):
+    delivery = status in entities.DELIVERED_ISSUE_STATUSES and not keep_open
+    # [debt--unify-lifecycle-decisions] done is a delivery: a recorded plan approved through a
+    # recorded approval, with or without a blackboard (a plan approved ahead counts).
+    close_plan = decide.plan_approval(repo_root, clean_slug, decide.PURPOSE_CLOSE) if delivery else None
+    if close_plan is not None and not close_plan.ok:
+        if not force_reason:
+            _check_failed()
+            print(f"[Error] Wrap aborted: closing '{clean_slug}' as {status} needs an approved plan: "
+                  + "; ".join(close_plan.reasons) + ".\n"
+                  f"  Write the plan into .along/ISSUES/<key>/plan.md ('along plan draft {clean_slug}'), show it "
+                  f"to the user and run 'along plan approve {clean_slug}' after their yes; or close without "
+                  "delivery (--status superseded|duplicate|cancelled); or pass --force-reason \"...\".",
+                  file=sys.stderr)
+            return 2
+        if not _force_allowed():
+            return 2
+        if not session.plan_recorded(repo_root, clean_slug):
+            forced.append(f"Wrapped without a recorded plan: {force_reason}")
+        else:
+            plan_state = session.plan_status(repo_root, clean_slug) or "none"
+            forced.append(f"Wrapped with an unapproved plan (plan_status: {plan_state}): {force_reason}")
+    if close_plan is None and has_blackboard and not session.plan_recorded(repo_root, clean_slug):
         if not force_reason:
             _check_failed()
             print(f"[Error] Wrap aborted: no plan recorded for '{clean_slug}' (.along/ISSUES/<key>/plan.md "
@@ -1929,20 +1950,7 @@ def execute_wrap(
         if not _force_allowed():
             return 2
         forced.append(f"Wrapped without a recorded plan: {force_reason}")
-    # [bug--wrap-ignores-plan-approval] a delivered issue closes only on an approved plan.
-    if has_blackboard and status in entities.DELIVERED_ISSUE_STATUSES \
-            and session.plan_recorded(repo_root, clean_slug) \
-            and not session.plan_approved_for_close(repo_root, clean_slug):
-        plan_state = session.plan_status(repo_root, clean_slug) or "none"
-        if not force_reason:
-            _check_failed()
-            print(f"[Error] Wrap aborted: the plan of '{clean_slug}' is not approved (plan_status: {plan_state}).\n"
-                  f"  Show it to the user and run 'along plan approve {clean_slug}' after their yes, "
-                  "or pass --force-reason \"...\".", file=sys.stderr)
-            return 2
-        if not _force_allowed():
-            return 2
-        forced.append(f"Wrapped with an unapproved plan (plan_status: {plan_state}): {force_reason}")
+    # [bug--wrap-ignores-plan-approval] the approval half of the close decision above.
 
     # [feat--worktree-lifecycle-hardening]
     wt_blockers = worktree.close_blockers(repo_root, clean_slug)
@@ -2007,7 +2015,8 @@ def execute_wrap(
     # Verify that issue acceptance criteria checklist items are completed and issue is not a stub
     src_content = textio.read_text(src_file, strict=False)
     if status in entities.DELIVERED_ISSUE_STATUSES:
-        comp_ok, comp_reasons = entities.validate_issue_completion(src_content, status)
+        completion = decide.issue_completion(src_content, status)
+        comp_ok, comp_reasons = completion.ok, list(completion.reasons)
         if not comp_ok:
             if not force_reason:
                 _check_failed()
@@ -2018,7 +2027,7 @@ def execute_wrap(
                     file=sys.stderr,
                 )
                 return 2
-            if not entities.completion_waivable(comp_reasons):
+            if not completion.waivable:
                 # Only unchecked items can be forced: the commit gate re-checks the rest
                 # [bug--wrap-force-commit-silent-fail].
                 _check_failed()

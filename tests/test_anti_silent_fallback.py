@@ -398,7 +398,10 @@ class TestCloseout(_BoundSession):
 
 class TestWrapAndIssueDone(_BoundSession):
     def _issue_done(self, *extra: str) -> int:
-        return self._cli(issue_cmd.handle_issue_command, self.root, ["done", SLUG, *extra])
+        # `issue done` closes without delivery only [debt--unify-lifecycle-decisions]; superseded
+        # (work claimed done elsewhere) is the status held on open denials.
+        status = [] if "--status" in extra else ["--status", "superseded"]
+        return self._cli(issue_cmd.handle_issue_command, self.root, ["done", SLUG, *status, *extra])
 
     def test_wrap_refuses_open_denials(self):
         self._deny_push()

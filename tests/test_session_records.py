@@ -351,22 +351,23 @@ class TestArchiveAndPurge(ArchiveFixture):
         self.assertIn("second record", log)
         self.assertIn("## Blackboard Record (2, ", log)
 
-    def test_issue_done_archives_the_blackboard_and_records_completion(self):
+    def test_issue_done_archives_the_blackboard(self):
         session.record_plan(self.root, self.SLUG, "1. done plan", "test")
-        res = self.run_exec(["issue", "done", self.SLUG])
+        res = self.run_exec(["issue", "done", self.SLUG, "--status", "superseded",
+                             "--superseded-by", "task--fixture-sample-task"])
         self.assertTrue(res.ok, res.stderr)
         self.assertFalse(os.path.isdir(self.sdir))
         log = self.log_text()
         self.assertIn("task--fixture-sample-task", log)
         self.assertIn("archived by issue done", log)
 
-    def test_issue_done_without_blackboard_still_logs_completion(self):
+    def test_issue_done_refuses_done_and_writes_no_log(self):
+        """[debt--unify-lifecycle-decisions] done is a delivery: only along wrap closes it."""
         shutil.rmtree(self.sdir)
-        res = self.run_exec(["issue", "done", self.SLUG])
-        self.assertTrue(res.ok, res.stderr)
-        from alongkit import frontmatter
-        fm, _body = frontmatter.parse(self.log_text())
-        self.assertEqual(fm["issues_completed"], ["task--fixture-sample-task"])
+        res = self.run_exec(["issue", "done", self.SLUG, "--status", "done"])
+        self.assertFalse(res.ok)
+        self.assertIn(f"along wrap {self.SLUG}", res.stderr)
+        self.assertEqual(self.log_text(), "")
 
     def test_edited_research_is_preserved_in_session_log(self):
         session.record_plan(self.root, self.SLUG, "1. plan with research", "test")
@@ -404,7 +405,7 @@ class TestArchiveAndPurge(ArchiveFixture):
         session.record_plan(self.root, self.SLUG, "1. plan", "test")
         mystery_file = os.path.join(self.sdir, "mystery.txt")
         textio.write_text(mystery_file, "untracked mystery content\n")
-        res = self.run_exec(["issue", "done", self.SLUG])
+        res = self.run_exec(["issue", "done", self.SLUG, "--status", "cancelled"])
         self.assertFalse(res.ok)
         self.assertTrue(os.path.isdir(self.sdir))
         self.assertIn("unknown non-scaffold file", res.stderr)

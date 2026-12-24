@@ -78,7 +78,7 @@ Every way a blackboard leaves the repository writes it into the issue's session 
 | Command | Session log | Blackboard |
 | --- | --- | --- |
 | `along wrap <slug> --no-decisions -m "..."` | record, `issues_completed`, decisions | purged after the wrap committed |
-| `along issue done <slug>` | record (if any), `issues_completed` for `done` | purged after the move committed |
+| `along issue done <slug> --status superseded\|duplicate\|cancelled` | record (if any); `done` is refused (wrap only) | purged after the move committed |
 | `along scratch purge <slug> [--force --reason "..."]` | record, with the reason when forced | purged after the log is written |
 | `along session gc` | record, for unbound blackboards whose issue is closed | purged after the log is written |
 

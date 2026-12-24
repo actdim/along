@@ -104,9 +104,10 @@ def promote(repo_root: str, slug: str) -> str:
     if err or not fm:
         raise ValidationError(f"Draft '{slug}' has invalid frontmatter: {err or 'Missing frontmatter'}")
 
-    is_stub, reasons = entities.is_issue_stub(content)
-    if is_stub:
-        raise ValidationError(f"Draft '{slug}' contains placeholder content: {'; '.join(reasons)}")
+    from . import decisions
+    stub = decisions.issue_stub(content)
+    if not stub.ok:
+        raise ValidationError(f"Draft '{slug}' contains placeholder content: {'; '.join(stub.reasons)}")
 
     clean_slug = fm.get("slug") or (slug.split("--", 1)[1] if "--" in slug else slug)
     existing = entities.find_issue_by_slug(repo_root, clean_slug)

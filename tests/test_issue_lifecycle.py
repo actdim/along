@@ -281,8 +281,10 @@ class TestIssueDoneCommand(unittest.TestCase):
         return path
 
     def _run_done(self, slug):
+        # `issue done` closes without delivery only [debt--unify-lifecycle-decisions]; the
+        # mechanics tested here (header, BOM, links) are the same for every closing status.
         return proc.run_capture(
-            [sys.executable, self.EXEC, "issue", "done", slug], cwd=self.repo)
+            [sys.executable, self.EXEC, "issue", "done", slug, "--status", "cancelled"], cwd=self.repo)
 
     def test_11_unparseable_frontmatter_fails_loudly_and_moves_nothing(self):
         src = self._write("task--broken-header.md", "# No front-matter here\n\nstatus: open\n")
@@ -314,7 +316,7 @@ class TestIssueDoneCommand(unittest.TestCase):
 
         text = raw.decode("utf-8")
         fm = text.split("---", 2)[1]
-        self.assertIn("status: done", fm)
+        self.assertIn("status: cancelled", fm)
         self.assertIn("completed:", fm)
 
     def test_13_issue_sync_emits_portable_relative_links(self):

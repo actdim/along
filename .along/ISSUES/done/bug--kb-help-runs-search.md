@@ -9,7 +9,7 @@ priority: low
 created: 2026-12-22
 updated: 2026-12-23
 agent: claude-code
-tags: []
+tags: [kb]
 milestone: v5.1.0-language-ecosystem-expansion
 blocked_by: []
 related: [debt--skill-docs-engine-path-fallbacks]

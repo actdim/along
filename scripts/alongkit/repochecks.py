@@ -248,7 +248,8 @@ def check_issue_lifecycle(paths: Sequence[str], read: Reader,
         in_done = bool(match.group(1))
         if not in_done and status in _CLOSED_STATUSES:
             findings.append((path, f"status '{status}' but the file is not in ISSUES/done/; "
-                                   "run `along issue done <slug>`"))
+                                   + ("run `along wrap <slug>`" if status == "done"
+                                      else f"run `along issue done <slug> --status {status}`")))
         elif in_done and status in _ACTIVE_STATUSES:
             findings.append((path, f"status '{status}' but the file is in ISSUES/done/; "
                                    "move it back or close it"))
