@@ -306,5 +306,167 @@ class TestReleaseCiCheck(ReleaseCiCheckFixtureCase):
         self.assertIn("broken relative Markdown links", str(ctx.exception))
 
 
+_RELEASE_WORKFLOW = """name: Tests
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        type: string
+        default: all
+jobs:
+  select:
+    name: Select jobs
+    runs-on: ubuntu-latest
+  python:
+    name: Python ${{ matrix.python }} / ${{ matrix.os }}
+    needs: select
+    runs-on: ubuntu-latest
+  gates:
+    name: Typography and links
+    needs: [select]
+    runs-on: ubuntu-latest
+  dashboard-ui:
+    name: Dashboard UI type check
+    needs: select
+    runs-on: ubuntu-latest
+  docker:
+    name: Docker image & firewall integration
+    needs: select
+    runs-on: ubuntu-latest
+"""
+
+_PY_CELLS = ("Python 3.11 / ubuntu-latest", "Python 3.13 / windows-latest")
+
+
+def _job(name, conclusion="success", status="completed"):
+    return {"name": name, "status": status, "conclusion": conclusion, "url": f"https://ci/{name}"}
+
+
+def _jobs(python="success", gates="success", ui="success", docker="success"):
+    """Jobs of one Tests run; a `skipped` matrix job keeps its unexpanded name, as on GitHub."""
+    jobs = [_job("Select jobs")]
+    if python == "skipped":
+        jobs.append(_job("Python ${{ matrix.python }} / ${{ matrix.os }}", "skipped"))
+    else:
+        jobs += [_job(n, python) for n in _PY_CELLS]
+    jobs += [_job("Typography and links", gates), _job("Dashboard UI type check", ui),
+             _job("Docker image & firewall integration", docker)]
+    return jobs
+
+
+class TestReleaseCiJobs(ReleaseCiCheckFixtureCase):
+    """[debt--release-ci-precondition-skipped-jobs]: listed release jobs must have run and passed."""
+
+    def setUp(self):
+        super().setUp()
+        textio.write_text(self.workflow_file, _RELEASE_WORKFLOW)
+        self.write_config({"ci_workflow": "Tests", "ci_jobs": ["python", "dashboard-ui"]})
+        self.which = patch("shutil.which", return_value="/usr/bin/gh")
+        self.which.start()
+        self.addCleanup(self.which.stop)
+        self.git = patch("alongkit.proc.git", side_effect=lambda args, cwd=None: (
+            proc.Result(args, 0, "origin\n", "") if "remote" in args
+            else proc.Result(args, 0, "main\n", "") if "--abbrev-ref" in args
+            else proc.Result(args, 0, self.head_sha, "")))
+        self.git.start()
+        self.addCleanup(self.git.stop)
+
+    def run_check(self, runs):
+        """runs: [(created_at, event, jobs)]; gh run list / gh run view are answered from it."""
+        listed = [{"databaseId": 100 + i, "workflowName": "Tests", "name": "Tests", "status": "completed",
+                   "conclusion": "success", "url": f"https://ci/run/{100 + i}", "createdAt": created,
+                   "event": event} for i, (created, event, _) in enumerate(runs)]
+        by_id = {str(100 + i): jobs for i, (_, _, jobs) in enumerate(runs)}
+
+        def fake(cmd, cwd=None, **_):
+            if cmd[:3] == ["gh", "run", "list"]:
+                return proc.Result(cmd, 0, json.dumps(listed), "")
+            if cmd[:3] == ["gh", "run", "view"]:
+                return proc.Result(cmd, 0, json.dumps({"jobs": by_id[cmd[3]]}), "")
+            raise AssertionError(f"unexpected command {cmd}")
+
+        with patch("alongkit.proc.run_capture", side_effect=fake), \
+                patch("sys.stdout", new_callable=io.StringIO) as out:
+            check_ci_precondition(self.root, head_sha=self.head_sha)
+        return out.getvalue()
+
+    def assert_aborts(self, runs, *fragments):
+        with self.assertRaises(ReleaseAborted) as ctx:
+            self.run_check(runs)
+        for fragment in fragments:
+            self.assertIn(fragment, str(ctx.exception))
+        return str(ctx.exception)
+
+    def test_all_skipped_run_is_rejected(self):
+        msg = self.assert_aborts(
+            [("2026-12-23T10:00:00Z", "push", _jobs("skipped", "skipped", "skipped", "skipped"))],
+            "Not run (skipped or absent): python, dashboard-ui",
+            'gh workflow run tests.yml --ref main -f jobs="python gates dashboard-ui"')
+        self.assertNotIn("docker", msg)
+
+    def test_gates_and_python_only_names_dashboard_ui(self):
+        msg = self.assert_aborts(
+            [("2026-12-23T10:00:00Z", "push", _jobs("success", "success", "skipped", "skipped"))],
+            "Not run (skipped or absent): dashboard-ui")
+        self.assertNotIn("python,", msg)
+
+    def test_release_list_with_skipped_docker_passes(self):
+        out = self.run_check([("2026-12-23T10:00:00Z", "push", _jobs(docker="skipped"))])
+        self.assertIn("python, dashboard-ui passed", out)
+
+    def test_failed_docker_does_not_block(self):
+        self.run_check([("2026-12-23T10:00:00Z", "push", _jobs(docker="failure"))])
+
+    def test_gates_is_not_required(self):
+        """REQ-3"""
+        self.run_check([("2026-12-23T10:00:00Z", "push", _jobs(gates="skipped", docker="skipped"))])
+
+    def test_skipped_push_run_plus_green_dispatch_passes(self):
+        """REQ-2"""
+        self.run_check([
+            ("2026-12-23T10:00:00Z", "push", _jobs("skipped", "skipped", "skipped", "skipped")),
+            ("2026-12-23T11:00:00Z", "workflow_dispatch", _jobs(docker="skipped")),
+        ])
+
+    def test_newest_run_that_ran_a_job_decides(self):
+        self.run_check([
+            ("2026-12-23T10:00:00Z", "push", _jobs(python="failure")),
+            ("2026-12-23T11:00:00Z", "workflow_dispatch", _jobs(docker="skipped")),
+        ])
+        self.assert_aborts([
+            ("2026-12-23T10:00:00Z", "workflow_dispatch", _jobs(docker="skipped")),
+            ("2026-12-23T11:00:00Z", "push", _jobs(python="failure")),
+        ], "Failed: Python 3.11 / ubuntu-latest")
+
+    def test_failed_python_cell_is_named(self):
+        jobs = _jobs(docker="skipped")
+        jobs[2]["conclusion"] = "failure"  # Python 3.13 / windows-latest
+        msg = self.assert_aborts([("2026-12-23T10:00:00Z", "push", jobs)],
+                                 "Failed: Python 3.13 / windows-latest: https://ci/Python 3.13 / windows-latest")
+        self.assertNotIn("Python 3.11", msg)
+
+    def test_running_job_is_not_finished(self):
+        jobs = _jobs(docker="skipped")
+        jobs[-2] = _job("Dashboard UI type check", conclusion="", status="in_progress")
+        self.assert_aborts([("2026-12-23T10:00:00Z", "push", jobs)],
+                           "Not finished: Dashboard UI type check")
+
+    def test_unknown_job_id_is_a_config_error(self):
+        self.write_config({"ci_workflow": "Tests", "ci_jobs": ["python", "web"]})
+        self.assert_aborts([("2026-12-23T10:00:00Z", "push", _jobs())],
+                           "release.ci_jobs names job(s) not in tests.yml: web")
+
+    def test_ci_jobs_without_workflow_is_a_config_error(self):
+        self.write_config({"ci_jobs": ["python"]})
+        self.assert_aborts([("2026-12-23T10:00:00Z", "push", _jobs())], "needs release.ci_workflow")
+
+    def test_without_ci_jobs_an_all_skipped_run_is_rejected(self):
+        self.write_config({"ci_workflow": "Tests"})
+        self.assert_aborts([("2026-12-23T10:00:00Z", "push", _jobs("skipped", "skipped", "skipped", "skipped"))],
+                           "CI ran no jobs on commit 12345678")
+        self.run_check([("2026-12-23T10:00:00Z", "push", _jobs(docker="skipped"))])
+
+
 if __name__ == "__main__":
     unittest.main()

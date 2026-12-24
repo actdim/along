@@ -525,13 +525,15 @@ From VS Code (`.vscode/tasks.json`, needs the GitHub CLI `gh`, signed in): **CI:
 latest run** (`gh run watch`). Each run task asks for the ref, `main` by default.
 
 A green `Tests` run on the release commit is the precondition for `/along-version-bump`: the
-local gates see only one interpreter and one operating system. The precondition counts skipped
-jobs as green, so the commit being released must carry the release list
-`[ci: python, gates, dashboard-ui]`, or start that list by hand
-(`gh workflow run tests.yml --ref main -f jobs="python gates dashboard-ui"`, or the **release**
-entry of **CI: run job on GitHub**) and wait for it before bumping. The release list is named
-explicitly, not `all`: the `docker` job is not part of the release check (it stays in `all`). Making the
-release check require jobs that actually ran is tracked in `debt--release-ci-precondition-skipped-jobs`.
+local gates see only one interpreter and one operating system. `.along/config.yaml` names the
+release jobs (`release.ci_jobs: [python, dashboard-ui]`): every python matrix cell and
+`dashboard-ui` must have run and passed on that commit, and a skipped job counts as not run. So
+the commit being released carries the release list `[ci: python, gates, dashboard-ui]`, or you
+start that list by hand (`gh workflow run tests.yml --ref main -f jobs="python gates dashboard-ui"`,
+or the **release** entry of **CI: run job on GitHub**) and wait for it before bumping; the abort
+message prints that command. Any run on the commit counts, a manual dispatch included. `gates`
+and `docker` are not release jobs: `docker` stays in `all`, and neither blocks a release when
+skipped or red.
 
 ---
 

@@ -99,7 +99,8 @@
       "type": "object",
       "properties": {
         "require_ci": { "type": "boolean" },
-        "ci_workflow": { "type": "string" }
+        "ci_workflow": { "type": "string" },
+        "ci_jobs": { "type": "array", "items": { "type": "string", "minLength": 1 } }
       }
     },
     "subproject": {

@@ -31,6 +31,8 @@ version: 1
 # budget: {}
 # release:
 #   require_ci: false
+#   ci_workflow: Tests          # the workflow whose runs the release CI check reads
+#   ci_jobs: [python]           # job ids that must have run and passed (skipped = not run)
 # subproject:
 #   intentional: false
 # orchestration: {}

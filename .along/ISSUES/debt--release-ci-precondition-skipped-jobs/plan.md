@@ -68,3 +68,20 @@ Judge jobs, not runs, when the repository names its release jobs.
   keeps working because the pattern is read from the same file.
 - While `bug--ci-python-docker-tests-red` is open, the python cells are red, so releases stay
   blocked until that is fixed or `--skip-ci --reason` is used. This is the intended effect.
+
+## Revision 2 (2026-12-24T00:17:00Z, along plan revise)
+
+Reason: schema and example config must carry the new key; gating jobs excluded from the all-skipped guard; real gh check results
+
+Corrections made during the work (2026-12-24):
+
+1. `release.ci_jobs` is also added to `config/along-repo-config.schema.json` and
+   `config/along-repo-config.example.yaml`: `tests/test_repoconfig.py` requires the example file
+   to equal `repoconfig.EXAMPLE_TEMPLATE` and the schema to cover the validated keys.
+2. The all-skipped guard used without `ci_jobs` ignores gating jobs: jobs that another job of the
+   same workflow lists in `needs` (in this repository `select`, which always runs). Without that
+   the guard never fires, because the selector job succeeds in every run.
+3. Real check with `gh` (installed during the work), read-only, against this repository:
+   all-skipped run on `cec0d26f` and failed `select` on `297eda08` -> "Not run: python,
+   dashboard-ui" with the dispatch command; full red run on `25fba002` -> the six failed python
+   cells with job URLs; last green commit `32a94228` -> accepted.

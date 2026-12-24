@@ -153,6 +153,8 @@ version: 1
 # budget: {}
 # release:
 #   require_ci: false
+#   ci_workflow: Tests          # the workflow whose runs the release CI check reads
+#   ci_jobs: [python]           # job ids that must have run and passed (skipped = not run)
 # subproject:
 #   intentional: false
 # orchestration: {}
@@ -771,6 +773,11 @@ def validate_repo_config(raw: Any) -> List[str]:
             if "ci_workflow" in release and release["ci_workflow"] is not None:
                 if not isinstance(release["ci_workflow"], str):
                     errors.append("release.ci_workflow must be a string.")
+            if "ci_jobs" in release and release["ci_jobs"] is not None:
+                ci_jobs = release["ci_jobs"]
+                if (not isinstance(ci_jobs, (list, tuple))
+                        or not all(isinstance(j, str) and j.strip() for j in ci_jobs)):
+                    errors.append("release.ci_jobs must be a list of job ids.")
 
     subproject = raw.get("subproject")
     if subproject is not None:

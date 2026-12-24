@@ -469,10 +469,19 @@ def check_ci_precondition(repo_root, head_sha=None, skip_ci=False, skip_reason=N
         return
 
     short_sha = head_sha[:8]
+    ci_workflow = release_cfg.get("ci_workflow")
+    ci_jobs = [str(j).strip() for j in (release_cfg.get("ci_jobs") or []) if str(j).strip()]
+    job_patterns = None
+    workflow_file = None
+    if ci_jobs:
+        if not ci_workflow:
+            raise ReleaseAborted("release.ci_jobs needs release.ci_workflow: the workflow whose jobs are listed")
+        workflow_file, job_patterns = _workflow_job_patterns(workflows_dir, workflow_files, ci_workflow, ci_jobs)
+
     cmd = [
         "gh", "run", "list",
         "--commit", head_sha,
-        "--json", "status,conclusion,name,url,workflowName",
+        "--json", "databaseId,status,conclusion,name,url,workflowName,createdAt,event",
     ]
     res = proc.run_capture(cmd, cwd=repo_root)
     if not res.ok:
@@ -488,7 +497,6 @@ def check_ci_precondition(repo_root, head_sha=None, skip_ci=False, skip_reason=N
     if not isinstance(runs, list):
         runs = []
 
-    ci_workflow = release_cfg.get("ci_workflow")
     if ci_workflow:
         target_wf = ci_workflow.strip().lower()
         relevant_runs = [
@@ -510,6 +518,10 @@ def check_ci_precondition(repo_root, head_sha=None, skip_ci=False, skip_reason=N
             f"commit {short_sha} has no CI runs for workflow '{ci_workflow}' "
             f"(found {len(runs)} other run(s)). Push commit to trigger it or use --skip-ci --reason \"...\""
         )
+
+    if job_patterns is not None:
+        _check_release_jobs(repo_root, relevant_runs, job_patterns, workflow_file, short_sha)
+        return
 
     failed_conclusions = {"failure", "cancelled", "timed_out", "action_required", "startup_failure"}
     for run in relevant_runs:
@@ -535,7 +547,168 @@ def check_ci_precondition(repo_root, head_sha=None, skip_ci=False, skip_reason=N
                 "Wait for CI to pass or use --skip-ci --reason \"...\""
             )
 
+    # A green run in which every job was skipped tested nothing (job selection by commit marker).
+    # [debt--release-ci-precondition-skipped-jobs]
+    # Jobs other jobs `need` (a selector, a build step) gate the rest and do not count as tested.
+    ran_any = False
+    for run in relevant_runs:
+        jobs = _run_jobs(repo_root, run)
+        if jobs is None:
+            ran_any = True
+            break
+        gating = _gating_job_patterns(workflows_dir, workflow_files,
+                                      run.get("workflowName") or run.get("name") or "")
+        if any((j.get("conclusion") or "").lower() != "skipped"
+               and not any(p.fullmatch(str(j.get("name") or "")) for p in gating) for j in jobs):
+            ran_any = True
+            break
+    if not ran_any:
+        raise ReleaseAborted(
+            f"CI ran no jobs on commit {short_sha}: every job of {len(relevant_runs)} run(s) was skipped. "
+            "Start the workflow with its jobs or use --skip-ci --reason \"...\""
+        )
+
     print(f"-> [OK] Release CI precondition satisfied: {len(relevant_runs)} run(s) green for commit {short_sha}.")
+
+
+def _run_jobs(repo_root, run):
+    """Jobs of a workflow run via `gh run view <id> --json jobs`; None when they cannot be read."""
+    run_id = run.get("databaseId")
+    if not run_id:
+        return None
+    res = proc.run_capture(["gh", "run", "view", str(run_id), "--json", "jobs"], cwd=repo_root)
+    if not res.ok:
+        raise ReleaseAborted(
+            f"failed to query jobs of CI run {run_id} via gh ({res.returncode}): {(res.stderr or res.stdout).strip()}"
+        )
+    try:
+        data = json.loads(res.stdout) if res.stdout.strip() else {}
+    except (ValueError, TypeError) as exc:
+        raise ReleaseAborted(f"invalid JSON from gh run view {run_id}: {exc}")
+    jobs = data.get("jobs") if isinstance(data, dict) else None
+    return [j for j in jobs if isinstance(j, dict)] if isinstance(jobs, list) else []
+
+
+def _job_name_pattern(job_id, job_def):
+    """Regex for the display names of a job: `${{ ... }}` in its `name:` matches any text."""
+    name = job_def.get("name") if isinstance(job_def, dict) else None
+    if not isinstance(name, str) or not name.strip():
+        return re.compile(re.escape(job_id) + r"(?: \(.+\))?")
+    parts = re.split(r"\$\{\{.*?\}\}", name.strip())
+    return re.compile(".+".join(re.escape(p) for p in parts))
+
+
+def _load_workflow(path):
+    """Parsed workflow file, or None when it cannot be read or parsed."""
+    from ruamel.yaml import YAML
+    from ruamel.yaml.error import YAMLError
+
+    try:
+        data = YAML(typ="safe").load(textio.read_text(path))
+    except (OSError, ValueError, YAMLError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _workflow_job_patterns(workflows_dir, workflow_files, ci_workflow, ci_jobs):
+    """(workflow file name, {job id: display-name regex}) for the listed release jobs."""
+    target = ci_workflow.strip().lower()
+    for fname in sorted(workflow_files):
+        data = _load_workflow(os.path.join(workflows_dir, fname))
+        if data is None:
+            continue
+        wf_name = str(data.get("name") or os.path.splitext(fname)[0]).strip().lower()
+        if wf_name != target and os.path.splitext(fname)[0].lower() != target:
+            continue
+        jobs = data.get("jobs") if isinstance(data.get("jobs"), dict) else {}
+        unknown = [j for j in ci_jobs if j not in jobs]
+        if unknown:
+            raise ReleaseAborted(
+                f"release.ci_jobs names job(s) not in {fname}: {', '.join(unknown)} "
+                f"(jobs there: {', '.join(sorted(jobs)) or 'none'})"
+            )
+        return fname, {j: _job_name_pattern(j, jobs[j]) for j in ci_jobs}
+    raise ReleaseAborted(f"release.ci_workflow '{ci_workflow}' matches no file in .github/workflows/")
+
+
+def _gating_job_patterns(workflows_dir, workflow_files, workflow_name):
+    """Display-name regexes of the jobs that other jobs of the named workflow list in `needs`."""
+    target = str(workflow_name).strip().lower()
+    for fname in sorted(workflow_files):
+        data = _load_workflow(os.path.join(workflows_dir, fname))
+        if not data or str(data.get("name") or os.path.splitext(fname)[0]).strip().lower() != target:
+            continue
+        jobs = data.get("jobs") if isinstance(data.get("jobs"), dict) else {}
+        needed = set()
+        for job_def in jobs.values():
+            needs = job_def.get("needs") if isinstance(job_def, dict) else None
+            needed.update([needs] if isinstance(needs, str) else needs if isinstance(needs, list) else [])
+        return [_job_name_pattern(j, jobs[j]) for j in sorted(needed) if j in jobs]
+    return []
+
+
+def _workflow_has_jobs_input(workflows_dir, workflow_file):
+    data = _load_workflow(os.path.join(workflows_dir, workflow_file))
+    triggers = data.get("on") if data else None
+    dispatch = triggers.get("workflow_dispatch") if isinstance(triggers, dict) else None
+    inputs = dispatch.get("inputs") if isinstance(dispatch, dict) else None
+    return isinstance(inputs, dict) and "jobs" in inputs
+
+
+def _check_release_jobs(repo_root, runs, job_patterns, workflow_file, short_sha):
+    """Every listed job must have run and passed on the commit; skipped means not run.
+
+    Over all runs of the workflow on the commit, the newest run that ran a job decides it, so a
+    manual dispatch counts when the push run skipped everything. Jobs not listed do not count.
+    [debt--release-ci-precondition-skipped-jobs] REQ-1..REQ-3
+    """
+    ordered = sorted(runs, key=lambda r: str(r.get("createdAt") or ""), reverse=True)
+    run_jobs = [(run, _run_jobs(repo_root, run) or []) for run in ordered]
+    missing, failed, pending = [], [], []
+    for job_id, pattern in job_patterns.items():
+        decided = False
+        for run, jobs in run_jobs:
+            ran = [j for j in jobs if pattern.fullmatch(str(j.get("name") or ""))
+                   and (j.get("conclusion") or "").lower() != "skipped"]
+            if not ran:
+                continue
+            decided = True
+            for job in ran:
+                status = (job.get("status") or "").lower()
+                conclusion = (job.get("conclusion") or "").lower()
+                url = job.get("url") or run.get("url") or ""
+                label = f"{job.get('name')}{': ' + url if url else ''}"
+                if status != "completed":
+                    pending.append(f"{label} ({status or 'queued'})")
+                elif conclusion != "success":
+                    failed.append(f"{label} ({conclusion or 'failed'})")
+            break
+        if not decided:
+            missing.append(job_id)
+
+    if missing or failed or pending:
+        lines = [f"Release CI precondition: required job(s) not green on commit {short_sha}."]
+        if missing:
+            lines.append(f"  Not run (skipped or absent): {', '.join(missing)}")
+        for item in failed:
+            lines.append(f"  Failed: {item}")
+        for item in pending:
+            lines.append(f"  Not finished: {item}")
+        if missing:
+            workflows_dir = os.path.join(repo_root, ".github", "workflows")
+            branch = proc.git(["rev-parse", "--abbrev-ref", "HEAD"], cwd=repo_root)
+            ref = branch.out.strip() if branch.ok and branch.out.strip() and branch.out.strip() != "HEAD" else "<branch>"
+            if _workflow_has_jobs_input(workflows_dir, workflow_file):
+                names = list(job_patterns)
+                if "gates" not in names:
+                    names.insert(1 if names else 0, "gates")
+                lines.append(f"  Start them: gh workflow run {workflow_file} --ref {ref} -f jobs=\"{' '.join(names)}\"")
+            else:
+                lines.append(f"  Start {workflow_file} with those jobs on {ref}.")
+        lines.append("Or use --skip-ci --reason \"...\"")
+        raise ReleaseAborted("\n".join(lines))
+
+    print(f"-> [OK] Release CI precondition satisfied: {', '.join(job_patterns)} passed on commit {short_sha}.")
 
 
 def release_preflight(repo_root, skip_verify=False, fix_typography=False,

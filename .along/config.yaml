@@ -1,0 +1,7 @@
+version: 1
+# Release CI check (/along-version-bump): these jobs of the Tests workflow must have run and
+# passed on the release commit; a skipped job counts as not run. gates and docker are not
+# release jobs. [debt--release-ci-precondition-skipped-jobs]
+release:
+  ci_workflow: Tests
+  ci_jobs: [python, dashboard-ui]

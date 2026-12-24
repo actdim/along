@@ -3,15 +3,15 @@ protocol: along
 protocol_version: "4.9.1"
 slug: release-ci-precondition-skipped-jobs
 type: debt
-status: open
+status: in-progress
 priority: medium
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 agent: claude-code
 tags: [risk, ci, release]
 blocked_by: [feat--ci-job-selection]
 related: [feat--ci-job-selection]
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Release CI precondition accepts a Tests run whose jobs were all skipped
@@ -27,5 +27,5 @@ run concludes `success`. `/along-version-bump` then releases a commit that no CI
 - REQ-3: `gates` MUST NOT be required by this check: it checks commits, not code, and runs locally at commit time.
 
 ## Acceptance Criteria
-- [ ] Unit tests cover: all-skipped run rejected; run with only `gates` and `python` rejected (names `dashboard-ui`); run with `python`, `gates`, `dashboard-ui` and skipped `docker` accepted; skipped push run plus successful dispatch run accepted; failed job rejected.
-- [ ] Automated tests passing
+- [x] Unit tests cover: all-skipped run rejected; run with only `gates` and `python` rejected (names `dashboard-ui`); run with `python`, `gates`, `dashboard-ui` and skipped `docker` accepted; skipped push run plus successful dispatch run accepted; failed job rejected. Evidence: `tests/test_release_ci_check.py` `TestReleaseCiJobs` (12 tests, also failed docker accepted, gates not required, newest run decides, running job, config errors, all-skipped guard without `ci_jobs`). Real check with `gh` against this repository: all-skipped `cec0d26f` rejected with the dispatch command, red `25fba002` rejected naming the six python cells, green `32a94228` accepted.
+- [x] Automated tests passing. Evidence: full suite in the commit gate.
