@@ -44,9 +44,9 @@ elif re.match(r'^\d{1,3}[-_]', orig_filename) and not re.match(r'^\d{4}-\d{2}-\d
 Any markdown link whose filename begins with one to three digits plus `-` or `_` is
 rewritten into `docs/topic--<name>.md`. Concretely affected conventions:
 
-- `[ADR 001](./001-use-postgres.md)` - the Nygard/MADR ADR convention, which
+- `[ADR 001](../../001-use-postgres.md)` - the Nygard/MADR ADR convention, which
   `.along/DECISIONS.md` itself cites as prior art in `ADR-2026-08-15--single-file-append-only-decisions`;
-- `[Intro](./01-intro.md)`, `[API](./3-api.md)` - ordered documentation chapters;
+- `[Intro](../../01-intro.md)`, `[API](../../3-api.md)` - ordered documentation chapters;
 - numbered RFC and proposal directories.
 
 So Along rewrites the exact convention its own ADR discusses, in repositories that never

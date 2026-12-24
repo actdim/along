@@ -19,7 +19,7 @@ commit: unknown
 **Date**: 2026-09-21
 **Agent**: antigravity
 **Status**: Completed
-**Active Issue**: [bug--preserve-runtime-dirs-and-doc-version-sync](../../ISSUES/done/bug--preserve-runtime-dirs-and-doc-version-sync.md)
+**Active Issue**: [bug--preserve-runtime-dirs-and-doc-version-sync](../../ISSUES/done/2026/09/bug--preserve-runtime-dirs-and-doc-version-sync.md)
 
 ## Summary of Accomplishments
 

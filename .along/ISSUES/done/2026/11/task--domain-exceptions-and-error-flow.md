@@ -21,7 +21,7 @@ Establish a domain exception hierarchy in `scripts/alongkit/exceptions.py`, make
 
 ## Context and Problem Statement
 
-Measured 2026-11-08 (see [plan.md](./task--domain-exceptions-and-error-flow/plan.md)):
+Measured 2026-11-08 (see [plan.md](task--domain-exceptions-and-error-flow/plan.md)):
 - 358 `sys.exit(` calls in `scripts/`; about 273 are inside `scripts/alongkit/commands/` (lifecycle 52, issue 49, env 34, ops 32, scratch 31, worktree 15, gates 15, session 13, milestone 12, decision 8, telemetry 7, doctor 5). The remainder are engine `main()` exits and stay.
 - 195 `except ...: pass` blocks in `scripts/`.
 - 11 test files assert `SystemExit` from command handlers.

@@ -47,7 +47,7 @@ This issue implements a semantic documentation conflict resolution engine:
 
 ### Stage 2.3: Link Verification & Knowledge Base Recompilation
 - Execute link integrity gate via `alongkit.markdown.find_broken_links`:
-  - Checks every merged markdown file for dangling anchor links (`#heading-anchor`) or nonexistent file links (`[doc](./topic--other.md)`).
+  - Checks every merged markdown file for dangling anchor links (`#heading-anchor`) or nonexistent file links (`[doc](../../topic--other.md)`).
   - Automatically flags or fixes renamed topic references.
 - Recompile Knowledge Base:
   - Automatically triggers `along kb sync` to update `docs/INDEX.md` and refresh document tags.

@@ -19,7 +19,7 @@ commit: unknown
 **Date**: 2026-09-21
 **Agent**: antigravity
 **Status**: Completed
-**Active Issue**: [bug--update-engine-deadlock-and-cli-hardening](../../ISSUES/done/bug--update-engine-deadlock-and-cli-hardening.md)
+**Active Issue**: [bug--update-engine-deadlock-and-cli-hardening](../../ISSUES/done/2026/09/bug--update-engine-deadlock-and-cli-hardening.md)
 
 ## Summary of Accomplishments
 

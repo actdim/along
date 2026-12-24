@@ -21,7 +21,7 @@ plan_status: approved
 
 `along init` and `along update` force-scaffold `docs/topic--along-protocol.md` inside `docs/`. When `along kb-sync` executes, it indexes all `topic--*.md` articles and registers `Along Protocol Reference` in `docs/INDEX.md`:
 1. In the public Mermaid graph: `T_ALONG_PROTOCOL["Along Protocol Reference"]`.
-2. In the public article catalog: `- **[Along Protocol Reference](./topic--along-protocol.md)**`.
+2. In the public article catalog: `- **[Along Protocol Reference](../../topic--along-protocol.md)**`.
 
 Static site documentation builders (VitePress, MkDocs, Docusaurus) deployed on GitHub Pages (e.g. `@actdim/utico`, `@actdim/dynstruct`, `@actdim/msgmesh`, `mempart`) compile `docs/INDEX.md` into the site landing page (`index.html`). As a result, public library consumers see internal AI agent orchestration regulations (gates, sessions, blackboard, wrap flow) on the public documentation portal.
 

@@ -30,7 +30,7 @@ Key technical constraints (verified 2026-11-08):
 4. CSS integration: `src/index.css` (Tailwind v4) imports `@actdim/ui-core/theme.css`; hardcoded colours are replaced with existing `ui-core` tokens (`surface-*`, `fg-*`, `line-*`). `tw()` from `@actdim/ui-core/theme` is adopted in the two tested components only.
 5. Testing: Vitest + happy-dom component tests for `IssuesKanbanView` and `SearchModal`.
 
-Detailed execution steps are defined in [plan.md](./task--integrate-actdim-ui-core-runtime/plan.md).
+Detailed execution steps are defined in [plan.md](task--integrate-actdim-ui-core-runtime/plan.md).
 
 ## Acceptance Criteria & Execution Checklist
 

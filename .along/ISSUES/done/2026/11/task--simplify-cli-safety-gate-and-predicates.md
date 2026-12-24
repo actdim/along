@@ -20,7 +20,7 @@ Keep the `cli_safety` gate and its mode as they are, and fix the measured false 
 
 ## Context and Problem Statement
 
-The original framing (switch to shadow mode, strip the writer patterns, streamline `shellwrite.py` / `shellparse.py`) was withdrawn after the 2026-11-08 review (see [plan.md](./task--simplify-cli-safety-gate-and-predicates/plan.md)):
+The original framing (switch to shadow mode, strip the writer patterns, streamline `shellwrite.py` / `shellparse.py`) was withdrawn after the 2026-11-08 review (see [plan.md](task--simplify-cli-safety-gate-and-predicates/plan.md)):
 - `cli_safety` is already non-blocking: `default_gates.yaml` sets `warn` in every profile, `config.py` maps `warn` to `HookMode.SHADOW`, and `test_warns_by_default` asserts it.
 - PowerShell writers, `sed -i` and `perl -i` already match only in command position.
 - The writer patterns are the only signal for the AGENTS.md rule `[gate: cli_safety] file content via file tools, never heredocs or python -c`.

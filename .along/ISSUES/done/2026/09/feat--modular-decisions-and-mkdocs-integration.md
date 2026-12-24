@@ -85,7 +85,7 @@ To make decisions first-class citizens of the public documentation site:
      ...
    ```
 3. **Internal Hyperlinks**: In `docs/topic--architecture.md`, rewrite outbound links from external GitHub URLs to local doc links:
-   `[ADR-typography](./decisions/ADR-2026-09-01--typography-rule-scope.md)`.
+   `[ADR-typography](../../decisions/ADR-2026-09-01--typography-rule-scope.md)`.
 4. **Hook Modernization**: Update `hooks/rewrite_links.py`: decision links are treated as native internal pages (Zone 1) with instant client-side search and full Material styling.
 
 ## 3. Implementation Plan & Migration Strategy

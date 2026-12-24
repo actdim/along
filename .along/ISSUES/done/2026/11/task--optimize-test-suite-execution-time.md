@@ -23,7 +23,7 @@ Make a fast local feedback loop possible without weakening the suite: measure wh
 
 The suite has 115 test files and runs sequentially; a full run takes several minutes on Windows, where process creation and git operations are expensive. Heavy tests (real git repositories, `uv` venv bootstrap, Docker) are not separated from fast unit tests.
 
-Constraints found in the 2026-11-08 review (see [plan.md](./task--optimize-test-suite-execution-time/plan.md)):
+Constraints found in the 2026-11-08 review (see [plan.md](task--optimize-test-suite-execution-time/plan.md)):
 - Per-test `@pytest.mark` decorators would make `import pytest` mandatory for the unittest runner. The integration list lives in one pytest-free registry read by both runners.
 - Under xdist every worker imports `test_zz_hermetic_suite.py` and takes its own baseline while other workers write; the hermetic test must run serially after the parallel run, against a baseline taken before it.
 - `tests/test_skills_and_scripts.py` has 50 `run_engine(` calls; `along_update.py` and `along_dash.py` have no `main()`, so in-process invocation needs production changes.

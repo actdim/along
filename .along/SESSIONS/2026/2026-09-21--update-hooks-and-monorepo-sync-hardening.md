@@ -19,7 +19,7 @@ commit: unknown
 **Date**: 2026-09-21
 **Agent**: antigravity
 **Status**: Completed
-**Active Issue**: [bug--update-hooks-and-monorepo-sync-hardening](../../ISSUES/done/bug--update-hooks-and-monorepo-sync-hardening.md)
+**Active Issue**: [bug--update-hooks-and-monorepo-sync-hardening](../../ISSUES/done/2026/09/bug--update-hooks-and-monorepo-sync-hardening.md)
 
 ## Summary of Accomplishments
 

@@ -18,7 +18,7 @@ related: [task--domain-exceptions-and-error-flow]
 
 Relocate `_handle_chdir_options` from `scripts/alongkit/cli.py` to a new standard-library-only module `scripts/alongkit/cliargs.py`, and remove the duplicate import in `scripts/along_exec.py` (lines 19 and 47 are identical).
 
-`scripts/alongkit/commands/common.py` is NOT a valid destination: importing it executes `scripts/alongkit/commands/__init__.py`, which imports every command router (and through them `entities`, `frontmatter`, `session`, `transaction`). `cli.py` is the thin `along` launcher; it runs before `bootstrap.ensure_deps()` and must stay light. See the 2026-11-08 revision note in [plan.md](./task--refactor-cli-chdir-common/plan.md).
+`scripts/alongkit/commands/common.py` is NOT a valid destination: importing it executes `scripts/alongkit/commands/__init__.py`, which imports every command router (and through them `entities`, `frontmatter`, `session`, `transaction`). `cli.py` is the thin `along` launcher; it runs before `bootstrap.ensure_deps()` and must stay light. See the 2026-11-08 revision note in [plan.md](task--refactor-cli-chdir-common/plan.md).
 
 ## Requirements
 - REQ-1: `_handle_chdir_options` MUST move from `scripts/alongkit/cli.py` to `scripts/alongkit/cliargs.py`, which imports only the standard library and carries the library-module guard.

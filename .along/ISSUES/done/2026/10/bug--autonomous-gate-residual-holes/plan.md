@@ -69,7 +69,7 @@ Facts the steps rely on (verified 2026-10-29):
     `check_mutation_authorization`'s PreToolUse branch for shell tools (`run_command`, `execute_command`,
     `bash`, `shell`; reuse `_extract_command`). Per segment (`shellparse.split_segments`), deny when the
     segment names an approval record (regex over `/` and `\`, quoted or not:
-    `.along[\\/].session[\\/](bindings[\\/]|[^\\/\s"']+[\\/](state\.json|events\.jsonl)|plan-approvals\.jsonl)`
+    `.along[\\/].session[\\/](bindings[/]|[^/s"']+[/](state/.json|events/.jsonl)|plan-approvals\.jsonl)`
     and `.along[\\/]diagnostics[\\/]activity[\\/]`) **and** has an explicit write form:
     redirection `>` / `>>` / `1>` / `&>` to that path, `tee`, `cp`, `mv`, `install`, `rm`, `truncate`,
     `sed -i`, `dd of=`, PowerShell `Set-Content` / `Add-Content` / `Out-File` / `Copy-Item` /

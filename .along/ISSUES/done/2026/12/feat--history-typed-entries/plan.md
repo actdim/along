@@ -51,7 +51,7 @@ Stale ticket text: none found; the ticket's description of three styles and the 
 <YYYY-MM-DD> - <slug> - <type> - <issue-key> - <runtime> - <summary> - <link>
 ```
 
-Example: `2026-12-20 - history-typed-entries - feat - feat--history-typed-entries - claude-code - Typed HISTORY lines and CHANGELOG journal - [Session Log](./SESSIONS/2026/2026-12-20--history-typed-entries.md)`
+Example: `2026-12-20 - history-typed-entries - feat - feat--history-typed-entries - claude-code - Typed HISTORY lines and CHANGELOG journal - [Session Log](SESSIONS/2026/2026-12-20--history-typed-entries.md)`
 
 - `type` in `HISTORY_TYPES = ("feat", "fix", "debt", "docs", "protocol", "gate", "migration", "release", "task")`.
 - `issue-key` is the canonical key of an existing issue (`<issue type>--<slug>`), checked with
@@ -327,7 +327,7 @@ Apply D7.
 | `test_history_cli_append_and_changelog` | `along_exec.py history append fixture-sample-task Some summary --type docs` exit 0 and the last line has type `docs`; `history append fixture-sample-task x --type chore` exit 2; `history changelog --check` exit 1 when CHANGELOG.md exists and the block is missing |
 
 `tests/test_lifecycle_wrap.py` `test_02_wrap_with_history_summary` (line ~139): the expected line becomes
-`f"{today} - fixture-sample-task - task - task--fixture-sample-task - test-agent - Completed fixture work cleanly - [Session Log](./SESSIONS/{year}/{today}--fixture-sample-task.md)"`.
+`f"{today} - fixture-sample-task - task - task--fixture-sample-task - test-agent - Completed fixture work cleanly - [Session Log](SESSIONS/{year}/{today}--fixture-sample-task.md)"`.
 This test is about the HISTORY format, which this ticket changes; no other existing test is edited.
 
 `tests/test_subcommand_help.py`: add `"history": ["append", "changelog"],` to `ROUTERS` (line ~33).

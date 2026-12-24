@@ -40,7 +40,7 @@ The current Along LLM-Wiki implementation (`along-kb-sync` and `docs/topic--*.md
   - Scan article prose (outside code fences and existing links) for exact or stemmed matches against the topic dictionary.
 - **Modes**:
   - `--crosslink-check`: Audit mode that lists missed cross-linking opportunities across existing documentation.
-  - `--crosslink-apply`: Safe deterministic insertion of relative Markdown links (`[Concept](./topic--slug.md)`), strictly bounded to first occurrence per section to prevent link stuffing.
+  - `--crosslink-apply`: Safe deterministic insertion of relative Markdown links (`[Concept](../../topic--slug.md)`), strictly bounded to first occurrence per section to prevent link stuffing.
 
 ### 2. AST and Symbol Grounding Gate (`along_kb_sync.py --check-symbols`)
 - **Code Symbol Inventory**:

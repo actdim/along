@@ -59,7 +59,7 @@ signal that the binding is a guess.
 
 ## Additional coupling defect
 
-The regex hard-codes the exact rendering of the projection (`- [ ] \`(feat)\` [slug](...)`).
+The regex hard-codes the exact rendering of the projection (`- [ ] \`(feat)\` [slug](../..)`).
 Any change to the board format in `issue sync` silently disables issue binding, with no
 test covering the pair. The projection generator and this parser are in different files
 with no shared contract.

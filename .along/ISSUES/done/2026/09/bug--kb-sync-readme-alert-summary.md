@@ -22,7 +22,7 @@ In `scripts/along_kb_sync.py`, `_extract_project_meta()` extracts project summar
 
 ## Scope & Acceptance Criteria
 - [x] In `scripts/along_kb_sync.py`, enhance `_extract_project_meta()` to extract the first valid text block (blockquote or paragraph) following the first H1 header in README.md.
-- [x] Skip HTML comments (`<!-- ... -->`), HTML block elements / badges (`<p ...>`, `<img ...>`, `<div>`), and markdown badge lines (`[![...](...)]`).
+- [x] Skip HTML comments (`<!-- ... -->`), HTML block elements / badges (`<p ...>`, `<img ...>`, `<div>`), and markdown badge lines (`[![...](../..)]`).
 - [x] Skip GitHub alert callout blocks (`> [!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)]` and continuation lines).
 - [x] Support blockquotes (`> text`) by stripping `>` and joining multiple lines.
 - [x] Support regular prose paragraphs if no clean blockquote is found, formatting the resulting summary as a clean single-line or blockquote summary.

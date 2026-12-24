@@ -26,7 +26,7 @@ related: [task--pytest-support-and-test-runner-filtering, task--optimize-test-su
 
 Status alone cannot separate a stat-cache flip from real damage: a test that reverts, stashes or deletes a developer's uncommitted file also makes it vanish. Dropping `vanished` from the report (the previous approach) would hide exactly the corruption the gate exists to catch. The gate also has a blind spot: a baseline-dirty file (`M`) modified further by the suite stays `M`, so `changed` never sees it.
 
-The fix classifies baseline-dirty entries by content hash. See [plan.md](./task--hermetic-suite-flaky-git-cache/plan.md).
+The fix classifies baseline-dirty entries by content hash. See [plan.md](task--hermetic-suite-flaky-git-cache/plan.md).
 
 ### Root Cause Analysis & Reproduction (Windows NTFS Stat-Cache)
 On Windows NTFS, high-frequency file touches immediately before suite runs leave timestamps within the stat-cache / index window ("racily clean"). Subsequent git index refreshes across the suite cause Git to re-stat files; if mtime matches, entries previously seen as dirty (" M") can vanish from porcelain output or flip status ("M " vs " M") despite zero content modification. Content digests definitively isolate stat-cache flips from real deletions/reverts.

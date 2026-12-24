@@ -25,3 +25,6 @@ __pycache__/
 
 # Additional critical exclusions appended by Along
 *node_modules*
+
+# Closed issues (search with --no-ignore / kb-search --archive) [Along]
+.along/ISSUES/done/
