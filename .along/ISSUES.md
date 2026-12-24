@@ -2,10 +2,10 @@
 
 ## Active
 - [ ] `(bug)` [affected-mode-test-live-tree](ISSUES/bug--affected-mode-test-live-tree.md) - plan approved
+- [ ] `(debt)` [installed-engine-drift](ISSUES/debt--installed-engine-drift.md) - plan approved
 
 ## Backlog
 - [ ] `(bug)` [worktree-remove-revokes-approval](ISSUES/bug--worktree-remove-revokes-approval.md) - plan approved
-- [ ] `(debt)` [installed-engine-drift](ISSUES/debt--installed-engine-drift.md)
 - [ ] `(bug)` [worktree-start-remove-gaps](ISSUES/bug--worktree-start-remove-gaps.md) - plan approved
 - [ ] `(feat)` [inline-issue-plan](ISSUES/feat--inline-issue-plan.md)
 - [ ] `(feat)` [standards-grounded-rules-and-review](ISSUES/feat--standards-grounded-rules-and-review.md)
@@ -34,7 +34,8 @@
 - [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md) - plan: needs approval
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
-<!-- 39 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
+<!-- 38 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [unify-lifecycle-decisions](ISSUES/done/2026/12/debt--unify-lifecycle-decisions.md)
