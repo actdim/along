@@ -629,7 +629,8 @@ class TestDockerImageRuntimes(unittest.TestCase):
         self.assertEqual(res_inf.returncode, 0, f"{res_inf.stdout}\n{res_inf.stderr}")
         payload = json.loads(res_inf.stdout)
         self.assertEqual(payload.get("default"), "docker-local")
-        endpoints = payload.get("endpoints") or {}
+        # `inference show --json` lists endpoints; index them by name.
+        endpoints = {ep.get("name"): ep for ep in payload.get("endpoints") or []}
         self.assertIn("host-local", endpoints)
         self.assertEqual(endpoints["host-local"].get("base_url"), "http://10.20.30.40:9999")
 

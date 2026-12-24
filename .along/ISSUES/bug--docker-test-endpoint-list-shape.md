@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: docker-test-endpoint-list-shape
 type: bug
-status: open
+status: in-progress
 priority: medium
 created: 2026-12-24
 updated: 2026-12-24
@@ -11,6 +11,7 @@ agent: claude-code
 tags: [docker, tests]
 blocked_by: []
 related: [bug--dockerfile-version-check-fails]
+plan_status: approved
 ---
 
 # Container test expects along inference show --json endpoints as a map, the CLI prints a list
@@ -34,5 +35,9 @@ Open question for the plan: fix the test (look endpoints up by `name`) or decide
 - REQ-1: `test_config_mount_and_env_file_config_show` MUST find the `host-local` endpoint and check its `base_url` with the shape `along inference show --json` actually prints.
 
 ## Acceptance Criteria
-- [ ] `ALONG_DOCKER_TESTS=1 python .along/scripts/test.py tests/test_docker_image_integration.py` passes locally (live-inference class still skipped)
-- [ ] Automated tests passing
+- [x] `ALONG_DOCKER_TESTS=1 python .along/scripts/test.py tests/test_docker_image_integration.py` passes locally (live-inference class still skipped)
+- [x] Automated tests passing
+
+## Outcome (2026-12-24)
+- The test now indexes the `endpoints` list by `name`; the CLI keeps the list shape that `tests/test_inference_cli.py` asserts.
+- Container suite: 20 run, 15 passed, 5 live-inference skipped. Full suite: 2927 passed, 24 skipped.
