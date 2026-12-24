@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(debt)` [unify-lifecycle-decisions](ISSUES/debt--unify-lifecycle-decisions.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(debt)` [done-archive-month-partition](ISSUES/debt--done-archive-month-partition.md) - plan approved
@@ -37,9 +37,9 @@
 <!-- 37 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(debt)` [unify-lifecycle-decisions](ISSUES/done/debt--unify-lifecycle-decisions.md)
 - [x] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/done/debt--release-ci-precondition-skipped-jobs.md)
 - [x] `(bug)` [wrap-force-commit-silent-fail](ISSUES/done/bug--wrap-force-commit-silent-fail.md)
 - [x] `(bug)` [dockerfile-version-check-fails](ISSUES/done/bug--dockerfile-version-check-fails.md)
 - [x] `(bug)` [docker-test-endpoint-list-shape](ISSUES/done/bug--docker-test-endpoint-list-shape.md)
-- [x] `(spike)` [strata-vs-llamacpp-speed](ISSUES/done/spike--strata-vs-llamacpp-speed.md)
-<!-- 471 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 472 older completed issue(s) archived in .along/ISSUES/done/ -->

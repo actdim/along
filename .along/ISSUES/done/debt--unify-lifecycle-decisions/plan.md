@@ -58,13 +58,13 @@ One module, four public functions, each returning a small frozen `Decision` reco
 4. `BypassGrant` + `bypass_for(repo_root, name, reason, slug)` - authorises and records once per operation; checks receive the grant instead of the raw reason; wrap's `--force-reason` (one grant per run) remains the only way past a failed `done` check, recorded once (B4 disappears with `close_route`: `issue done` no longer closes as `done`).
 
 ## Steps
-- [ ] 1. Characterisation tests: lock current behaviour of each entry point on shared fixtures (tests/test_lifecycle_decisions_contract.py), marking the known disagreements as expected-to-change.
-- [ ] 2. `decisions.py` with `Decision`, `close_route` + `issue_completion`; `along issue done` requires `--status`, refuses `done` with the wrap command; switch wrap, commit gate, start, plan, drafts, doctor; update skills/docs that tell agents to run `along issue done` for delivered work.
-- [ ] 3. `plan_approval(purpose)`; switch predicates (PreToolUse + Stop), start, plan status, wrap, closeout; wrap refuses `done` without a recorded, approved plan even when no blackboard exists.
-- [ ] 4. `uncommitted_leftovers`: path base fix, start rewired, Stop token fix, closeout fallback, single projection list.
-- [ ] 5. `BypassGrant`; rewire wrap `_force_allowed`, `issue done`, commit trailer.
-- [ ] 6. Contract tests flipped to "all entry points agree" per decision (REQ-4); full suite green.
-- [ ] 7. `docs/topic--runtime-hooks-and-gates.md`: new section "Shared lifecycle decisions"; `docs/topic--cli-reference.md` for `issue done`; ADR via `along decision`: "done is a delivery: wrap only, recorded and approved plan required; issue done closes without delivery".
+- [x] 1. Characterisation tests: lock current behaviour of each entry point on shared fixtures (tests/test_lifecycle_decisions_contract.py), marking the known disagreements as expected-to-change.
+- [x] 2. `decisions.py` with `Decision`, `close_route` + `issue_completion`; `along issue done` requires `--status`, refuses `done` with the wrap command; switch wrap, commit gate, start, plan, drafts, doctor; update skills/docs that tell agents to run `along issue done` for delivered work.
+- [x] 3. `plan_approval(purpose)`; switch predicates (PreToolUse + Stop), start, plan status, wrap, closeout; wrap refuses `done` without a recorded, approved plan even when no blackboard exists.
+- [x] 4. `uncommitted_leftovers`: path base fix, start rewired, Stop token fix, closeout fallback, single projection list.
+- [x] 5. `BypassGrant`; rewire wrap `_force_allowed`, `issue done`, commit trailer (commit already records one `-n` bypass and one trailer per commit; left as is).
+- [x] 6. Contract tests flipped to "all entry points agree" per decision (REQ-4); full suite green.
+- [x] 7. `docs/topic--runtime-hooks-and-gates.md`: new section "Shared lifecycle decisions"; `docs/topic--cli-reference.md` for `issue done`; ADR via `along decision`: "done is a delivery: wrap only, recorded and approved plan required; issue done closes without delivery".
 
 ## Out of scope (file as separate issues if wanted)
 - D9 shell-written files never reach the ledger (turn rule vs ledger rule).
@@ -149,13 +149,13 @@ One module, four public functions, each returning a small frozen `Decision` reco
 4. `BypassGrant` + `bypass_for(repo_root, name, reason, slug)` - authorises and records once per operation; checks receive the grant instead of the raw reason; wrap's `--force-reason` (one grant per run) remains the only way past a failed `done` check, recorded once (B4 disappears with `close_route`: `issue done` no longer closes as `done`).
 
 ## Steps
-- [ ] 1. Characterisation tests: lock current behaviour of each entry point on shared fixtures (tests/test_lifecycle_decisions_contract.py), marking the known disagreements as expected-to-change.
-- [ ] 2. `decisions.py` with `Decision`, `close_route` + `issue_completion`; `along issue done` requires `--status`, refuses `done` with the wrap command; switch wrap, commit gate, start, plan, drafts, doctor; update skills/docs that tell agents to run `along issue done` for delivered work.
-- [ ] 3. `plan_approval(purpose)`; switch predicates (PreToolUse + Stop), start, plan status, wrap, closeout; wrap refuses `done` without a recorded, approved plan even when no blackboard exists.
-- [ ] 4. `uncommitted_leftovers`: path base fix, start rewired, Stop token fix, closeout fallback, single projection list.
-- [ ] 5. `BypassGrant`; rewire wrap `_force_allowed`, `issue done`, commit trailer.
-- [ ] 6. Contract tests flipped to "all entry points agree" per decision (REQ-4); full suite green.
-- [ ] 7. `docs/topic--runtime-hooks-and-gates.md`: new section "Shared lifecycle decisions"; `docs/topic--cli-reference.md` for `issue done`; ADR via `along decision`: "done is a delivery: wrap only, recorded and approved plan required; issue done closes without delivery".
+- [x] 1. Characterisation tests: lock current behaviour of each entry point on shared fixtures (tests/test_lifecycle_decisions_contract.py), marking the known disagreements as expected-to-change.
+- [x] 2. `decisions.py` with `Decision`, `close_route` + `issue_completion`; `along issue done` requires `--status`, refuses `done` with the wrap command; switch wrap, commit gate, start, plan, drafts, doctor; update skills/docs that tell agents to run `along issue done` for delivered work.
+- [x] 3. `plan_approval(purpose)`; switch predicates (PreToolUse + Stop), start, plan status, wrap, closeout; wrap refuses `done` without a recorded, approved plan even when no blackboard exists.
+- [x] 4. `uncommitted_leftovers`: path base fix, start rewired, Stop token fix, closeout fallback, single projection list.
+- [x] 5. `BypassGrant`; rewire wrap `_force_allowed`, `issue done`, commit trailer (commit already records one `-n` bypass and one trailer per commit; left as is).
+- [x] 6. Contract tests flipped to "all entry points agree" per decision (REQ-4); full suite green.
+- [x] 7. `docs/topic--runtime-hooks-and-gates.md`: new section "Shared lifecycle decisions"; `docs/topic--cli-reference.md` for `issue done`; ADR via `along decision`: "done is a delivery: wrap only, recorded and approved plan required; issue done closes without delivery".
 
 ## Out of scope (file as separate issues if wanted)
 - D9 shell-written files never reach the ledger (turn rule vs ledger rule).

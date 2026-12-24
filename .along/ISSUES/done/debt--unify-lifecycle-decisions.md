@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: unify-lifecycle-decisions
 type: debt
-status: in-progress
+status: done
+completed: 2026-12-24
 priority: high
 created: 2026-12-24
 updated: 2026-12-24
@@ -39,8 +40,8 @@ Each lifecycle entry point answers the same questions on its own: is this issue 
 - REQ-4: A contract test per decision MUST run each entry point on the same fixture and assert they agree.
 
 ## Acceptance Criteria
-- [ ] Audit table in the plan (REQ-1)
-- [ ] Shared decision functions in place; callers switched (REQ-2, REQ-3)
-- [ ] Cross-entry-point agreement tests (REQ-4)
-- [ ] `docs/topic--runtime-hooks-and-gates.md` describes the shared decisions
-- [ ] Automated tests passing
+- [x] Audit table in the plan (REQ-1)
+- [x] Shared decision functions in place; callers switched (REQ-2, REQ-3)
+- [x] Cross-entry-point agreement tests (REQ-4)
+- [x] `docs/topic--runtime-hooks-and-gates.md` describes the shared decisions
+- [x] Automated tests passing
