@@ -69,7 +69,7 @@ All checks (team steps, plan, tests, zero-byte audit, entity graph) run before t
      - Runs pre-flight automated tests under the effective verify policy (approved issue snapshot > repo config). Reuses green runs on matching tree and coverage; if a test run dirties the tree, prints a hermeticity warning naming dirty paths. Halts if failing, leaving repo untouched.
      - Audits working tree for zero-byte corrupt files: a tracked file truncated to 0 bytes or an empty file an agent session edited halts the wrap; other empty files only warn.
      - Sets `status: done`, `completed: YYYY-MM-DD`, `updated: YYYY-MM-DD` in issue front-matter.
-     - Adjusts sibling issue markdown links and relocates issue file to `.along/ISSUES/done/`.
+     - Moves the issue file and its folder to `.along/ISSUES/done/YYYY/MM/` (month of `completed`), rebasing the relative links inside them.
      - Recompiles `.along/ISSUES.md` projection board.
      - Runs `along kb sync` to compile Knowledge Base links and index.
      - Refuses while a role-based blackboard has open steps or passed steps without `reviews/step-N.md`.

@@ -12,7 +12,7 @@ sources:
   - path: skills/along-kb-sync/SKILL.md
     hash: "de21b4bfb49f9c19ee803123814309bf476f64272aca45dd790e76b13b8407c3"
   - path: scripts/along_kb_sync.py
-    hash: "3b14f20ce810a51436444d63092172dbc468ecf29155e084863e219bee7d9361"
+    hash: "86946705e0be4dc2e8de8805eff4be2b604d44335639896d1ff58d4702886e29"
 ---
 
 # Topic-Based Knowledge Base Architecture & Paradigm

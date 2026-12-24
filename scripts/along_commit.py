@@ -363,7 +363,8 @@ def main(argv=None):
                 # One completion rule with wrap and doctor [debt--unify-lifecycle-decisions]:
                 # a done ticket is judged as done (its forced_close waiver included), an
                 # open one only for scaffold placeholders.
-                if "/done/" in norm_p or norm_p.startswith(".along/ISSUES/done/"):
+                from alongkit.entities import archive as _archive
+                if _archive.is_archived_path(norm_p):
                     verdict = decisions.issue_completion(iss_content, "done")
                 else:
                     verdict = decisions.issue_stub(iss_content)

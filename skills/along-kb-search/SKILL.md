@@ -34,7 +34,7 @@ By default (`--category all`), search targets current, active knowledge:
 
 Historical and archived scopes are excluded by default to prevent stale records from dominating results:
 - Completed session logs (`.along/SESSIONS/**/*.md`)
-- Completed, done, or cancelled issues (`.along/ISSUES/done/`)
+- Completed, done, or cancelled issues (`.along/ISSUES/done/`, month folders `done/YYYY/MM/`)
 - Superseded, retired, or deprecated ADRs
 
 To include archived entities, pass `--archive` (or `-a`).

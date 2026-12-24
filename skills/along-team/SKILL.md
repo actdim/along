@@ -242,7 +242,7 @@ When running in autonomous `/goal` mode:
 3. Execute `/along-wrap` checklist with **Engineering Provenance Compilation**:
    - Run full test suite (`along test` or canonical runner).
    - Perform Documentation Blast Radius check and run `/along-kb-sync`.
-   - Move issue to `.along/ISSUES/done/`.
+   - Move issue to `.along/ISSUES/done/YYYY/MM/` (done by `along wrap`).
    - Update `ISSUES.md` projection (`/along-issue-sync`).
    - Record session log in `.along/SESSIONS/<YYYY>/<date>--<slug>.md` compiling the complete 3-part Engineering Provenance:
      1. `## Initial Implementation Plan (Baseline)`

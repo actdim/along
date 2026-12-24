@@ -131,7 +131,8 @@ def handle_start_command(repo_root: str, args: List[str]):
         raise CommandError(f"Issue '{slug}' not found in .along/ISSUES/.", exit_code=1)
 
     issue_path = issue.get("file_path", "")
-    is_closed = issue.get("done") or issue.get("status") in entities.CLOSED_ISSUE_STATUSES or "done" in os.path.normpath(issue_path).split(os.sep)
+    from alongkit.entities import archive
+    is_closed = issue.get("done") or issue.get("status") in entities.CLOSED_ISSUE_STATUSES or archive.is_archived_path(issue_path)
     if is_closed:
         raise CommandError(
             f"Cannot start work on issue '{slug}': issue is already closed in ISSUES/done/ (status: {issue.get('status')}).\n"

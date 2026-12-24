@@ -235,11 +235,10 @@ class TestRepositoryEntityIntegrity(unittest.TestCase):
         if not os.path.isdir(done_dir):
             self.skipTest("No .along/ISSUES/done/ in this repository")
 
+        from alongkit.entities import archive
         missing = []
-        for f in sorted(os.listdir(done_dir)):
-            if not f.endswith(".md"):
-                continue
-            path = os.path.join(done_dir, f)
+        for path in archive.iter_archived(os.path.join(REPO_ROOT, ".along")):
+            f = os.path.relpath(path, done_dir)
             with open(path, "r", encoding="utf-8") as fh:
                 text = fh.read()
             if not text.startswith("---"):
@@ -280,6 +279,12 @@ class TestIssueDoneCommand(unittest.TestCase):
             fh.write(("\ufeff" if bom else "") + text)
         return path
 
+    def _moved(self, key):
+        """The closed ticket's archive place, done/YYYY/MM/ [debt--done-archive-month-partition]."""
+        from alongkit.entities import archive
+        found = archive.locate(os.path.join(self.repo, ".along"), key)
+        return found if found and archive.is_archived_path(found) else os.path.join(self.done, f"{key}.md")
+
     def _run_done(self, slug):
         # `issue done` closes without delivery only [debt--unify-lifecycle-decisions]; the
         # mechanics tested here (header, BOM, links) are the same for every closing status.
@@ -308,7 +313,7 @@ class TestIssueDoneCommand(unittest.TestCase):
         combined = (res.stdout or "") + (res.stderr or "")
         self.assertIn("BOM", combined, "normalizing a BOM is a byte-level change and must be reported")
 
-        moved = os.path.join(self.done, "task--bom-entity.md")
+        moved = self._moved("task--bom-entity")
         self.assertTrue(os.path.exists(moved))
         with open(moved, "rb") as fh:
             raw = fh.read()
@@ -353,14 +358,17 @@ class TestIssueDoneCommand(unittest.TestCase):
         res = self._run_done("sample-issue")
         self.assertEqual(res.returncode, 0, f"{res.stdout}{res.stderr}")
 
-        moved = os.path.join(self.done, "feat--sample-issue.md")
+        moved = self._moved("feat--sample-issue")
         self.assertTrue(os.path.isfile(moved))
         with open(moved, "r", encoding="utf-8") as f:
             content = f.read()
 
-        self.assertIn("[Other](../feat--other.md)", content)
-        self.assertIn("[Dot](../bug--dot.md)", content)
-        self.assertIn("[Already](../task--pre.md)", content)
+        # The move rebases every relative link to the same target from done/YYYY/MM/
+        # [debt--done-archive-month-partition]: `../task--pre.md` named .along/task--pre.md
+        # before the move and still does.
+        self.assertIn("[Other](../../../feat--other.md)", content)
+        self.assertIn("[Dot](../../../bug--dot.md)", content)
+        self.assertIn("[Already](../../../../task--pre.md)", content)
         self.assertNotIn("[Other](feat--other.md)", content)
         self.assertNotIn("[Dot](./bug--dot.md)", content)
 
@@ -372,7 +380,7 @@ class TestIssueDoneCommand(unittest.TestCase):
             "--superseded-by", "feat--new-design",
         ], cwd=self.repo)
         self.assertEqual(res.returncode, 0, f"failed: {res.stdout}\n{res.stderr}")
-        moved = os.path.join(self.done, "feat--sample-issue.md")
+        moved = self._moved("feat--sample-issue")
         self.assertTrue(os.path.exists(moved))
         with open(moved, "r", encoding="utf-8") as f:
             data, _ = fm.parse(f.read())

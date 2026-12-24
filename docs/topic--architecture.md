@@ -362,7 +362,7 @@ sequenceDiagram
 3. **Autonomous Execution**: The agent executes the task via `/along-team` or direct fast-path.
 4. **Verification Gate**: Automated tests, file integrity audits, and AST blast radius checks are executed before finalizing changes.
 5. **Issue-Linked Commits**: `/along-commit` checks typography (clean ASCII) and formats Conventional Commits linked directly to the issue slug.
-6. **Session Wrap-Up**: `/along-wrap` moves finished issues to `.along/ISSUES/done/`, reconciles `ISSUES.md`, records `.along/SESSIONS/`, and appends to `HISTORY.md`.
+6. **Session Wrap-Up**: `/along-wrap` moves finished issues to `.along/ISSUES/done/YYYY/MM/`, reconciles `ISSUES.md`, records `.along/SESSIONS/`, and appends to `HISTORY.md`.
 
 ---
 

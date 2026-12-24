@@ -29,61 +29,61 @@ _PROJECTION_FILES = ("ISSUES.md", "README.md", "CONSTRAINTS.md", "DECISIONS.md")
 
 
 def scan_issues(repo_root: str, include_done: bool = False) -> List[Dict[str, Any]]:
-    """List issues from the SSOT entity files (.along/ISSUES/*.md)."""
-    from .. import frontmatter, repo, textio
+    """List issues from the SSOT entity files (`.along/ISSUES/*.md`, and with `include_done` the
+    archive `ISSUES/done/YYYY/MM/` plus legacy flat `ISSUES/done/`), via the index cache."""
+    from .. import repo
+    from . import archive
 
     sdir = repo.state_dir(repo_root)
-    issues_dir = os.path.join(sdir, "ISSUES")
-    if not os.path.isdir(issues_dir):
+    if not os.path.isdir(archive.issues_dir(sdir)):
         return []
+    return [_issue_record(fpath, is_done, fm) for fpath, is_done, fm in archive.scan(sdir, include_done=include_done)]
 
-    dirs_to_scan = [(issues_dir, False)]
-    if include_done:
-        done_dir = os.path.join(issues_dir, "done")
-        if os.path.isdir(done_dir):
-            dirs_to_scan.append((done_dir, True))
 
-    issues = []
-    for directory, is_done in dirs_to_scan:
-        for fname in sorted(os.listdir(directory)):
-            if not fname.endswith(".md"):
-                continue
-            fpath = os.path.join(directory, fname)
-            if not os.path.isfile(fpath):
-                continue
-            try:
-                content = textio.read_text(fpath)
-            except OSError:
-                continue
-            fm, _, _ = frontmatter.try_parse(content, path=fpath)
-            ftype, fslug = parse_key(fname[:-3])
-            itype = fm.get("type") or ftype or "task"
-            islug = fm.get("slug") or fslug
-            status = fm.get("status") or ("done" if is_done else "open")
+def _issue_record(fpath: str, is_done: bool, fm: Dict[str, Any]) -> Dict[str, Any]:
+    ftype, fslug = parse_key(os.path.basename(fpath)[:-3])
+    itype = fm.get("type") or ftype or "task"
+    islug = fm.get("slug") or fslug
+    status = fm.get("status") or ("done" if is_done else "open")
+    return {
+        "slug": islug,
+        "type": itype,
+        "status": status,
+        "priority": fm.get("priority", "medium"),
+        "file_path": fpath,
+        "done": is_done or status in CLOSED_ISSUE_STATUSES,
+        "delivered": status in DELIVERED_ISSUE_STATUSES,
+        "frontmatter": fm,
+    }
 
-            issues.append({
-                "slug": islug,
-                "type": itype,
-                "status": status,
-                "priority": fm.get("priority", "medium"),
-                "file_path": fpath,
-                "done": is_done or status in CLOSED_ISSUE_STATUSES,
-                "delivered": status in DELIVERED_ISSUE_STATUSES,
-                "frontmatter": fm,
-            })
-    return issues
+
+def _matches(iss: Dict[str, Any], slug: str, clean_type: Optional[str], clean_slug: str) -> bool:
+    if iss["slug"] == clean_slug or iss["slug"] == slug:
+        return not (clean_type and iss["type"] != clean_type)
+    return canonical_key(iss["type"], iss["slug"]) == slug
 
 
 def find_issue_by_slug(repo_root: str, slug: str) -> Optional[Dict[str, Any]]:
-    """Search .along/ISSUES/ and .along/ISSUES/done/ for an issue matching slug."""
+    """Find an issue by key or slug in .along/ISSUES/ and the archive.
+
+    The ticket path is computed from the key first (`archive.locate`: no other issue file is
+    parsed); only a slug the file names do not reveal falls back to the full (cached) scan.
+    """
+    from .. import repo
+    from . import archive
+
     clean_type, clean_slug = parse_key(slug)
+    sdir = repo.state_dir(repo_root)
+    if os.path.isdir(archive.issues_dir(sdir)):
+        path = (archive.locate(sdir, canonical_key(clean_type, clean_slug)) if clean_type
+                else archive.locate_by_slug(sdir, clean_slug))
+        if path:
+            iss = _issue_record(path, archive.is_archived_path(path), archive.read_frontmatter(path))
+            if _matches(iss, slug, clean_type, clean_slug):
+                return iss
     all_issues = scan_issues(repo_root, include_done=True)
     for iss in all_issues:
-        if iss["slug"] == clean_slug or iss["slug"] == slug:
-            if clean_type and iss["type"] != clean_type:
-                continue
-            return iss
-        if canonical_key(iss["type"], iss["slug"]) == slug:
+        if _matches(iss, slug, clean_type, clean_slug):
             return iss
     return None
 

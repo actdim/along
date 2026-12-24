@@ -1,9 +1,10 @@
 <!-- Generated projection from .along/DECISIONS/*.md. Do not edit by hand. Run: along decision sync -->
 # Decisions (ADR Projection Board)
 
-## Active Decisions (64, newest 30 shown)
+## Active Decisions (65, newest 30 shown)
 
 - [Done is a delivery closed only by wrap; lifecycle decisions live in one module](DECISIONS/ADR-2026-12-24--done-is-a-wrap-delivery-with-shared-decisions.md)
+- [Closed issues are archived by completion month; no numeric ids](DECISIONS/ADR-2026-12-24--closed-issues-archived-by-completion-month.md)
 - [Session-start reads are budgeted at 4,500 tokens; CONSTRAINTS.md lists ADR keys only](DECISIONS/ADR-2026-12-23--session-start-token-target-4500.md)
 - [Gates never read shell command text](DECISIONS/ADR-2026-12-23--gates-never-read-command-text.md)
 - [Denial settlement: ack counts a reply after the denial, approve needs one](DECISIONS/ADR-2026-12-23--denial-ack-and-approve-settlement.md)
@@ -32,9 +33,8 @@
 - [One VISION per context: mechanical reconcile, agent restructure; git-bounded REF blocks](DECISIONS/ADR-2026-10-04--single-vision-hybrid-reconcile.md)
 - [Agent-Session Issue Bindings and Plan Approval](DECISIONS/ADR-2026-10-01--agent-session-bindings.md)
 - [Projection merge driver keeps ours and defers recompilation](DECISIONS/ADR-2026-09-29--projection-merge-driver-defers-recompile.md)
-- [Opt-in git hooks and CI supersede the Zero Git Hooks invariant](DECISIONS/ADR-2026-09-29--opt-in-git-hooks-supersede-zero-git-hooks.md)
 
-Older decisions (34): docs/decisions/INDEX.md
+Older decisions (35): docs/decisions/INDEX.md
 
 ## Superseded & Retired Decisions (9)
 

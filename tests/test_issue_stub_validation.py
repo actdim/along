@@ -272,7 +272,7 @@ class TestLifecycleCommandGates(unittest.TestCase):
             sys.executable, self.EXEC, "issue", "done", "stub-feature", "--status", "cancelled"
         ], cwd=self.root)
         self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
-        moved = os.path.join(self.done, "feat--stub-feature.md")
+        moved = hermetic.closed_issue_path(self.root, "feat--stub-feature")
         self.assertTrue(os.path.isfile(moved))
         data, _ = frontmatter.parse(textio.read_text(moved))
         self.assertEqual(data["status"], "cancelled")

@@ -1870,17 +1870,20 @@ def _bare_slug(slug: str) -> str:
 
 def issue_file(repo_root: str, slug: str) -> Optional[str]:
     """The ticket of `slug` (or `<type>--<slug>`), open or done, found by file name."""
-    base = os.path.join(repo.state_dir(repo_root), "ISSUES")
+    from .entities import archive
+    sdir = repo.state_dir(repo_root)
     bare = _bare_slug(slug)
-    for directory in (base, os.path.join(base, "done")):
-        if not os.path.isdir(directory):
-            continue
-        for name in sorted(os.listdir(directory)):
-            stem = name[:-3]
-            if name.endswith(".md") and (stem == slug or stem.split("--", 1)[-1] == bare) \
-                    and os.path.isfile(os.path.join(directory, name)):
-                return os.path.join(directory, name)
-    return None
+    if "--" in slug:
+        found = archive.locate(sdir, slug)
+        if found:
+            return found
+    base = archive.issues_dir(sdir)
+    if os.path.isdir(base):
+        for name in sorted(os.listdir(base)):
+            if name.endswith(".md") and name[:-3].split("--", 1)[-1] == bare \
+                    and os.path.isfile(os.path.join(base, name)):
+                return os.path.join(base, name)
+    return archive.locate_by_slug(sdir, bare)
 
 
 def issue_dir_for(issue_path: str) -> str:

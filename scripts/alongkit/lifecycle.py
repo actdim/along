@@ -32,6 +32,7 @@ import tempfile
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 from . import decisions as decide  # `decisions` is execute_wrap's ADR-list parameter
+from .entities import archive
 from . import closeout, entities, frontmatter, gates, history, markdown, proc, repo, session, testruns, textio, transaction, typography, verify, worktree
 
 LIFECYCLE_ACTIONS: tuple = ("build", "test", "dev", "debug")
@@ -1162,7 +1163,7 @@ def _issue_folder_changes(dest_file: Optional[str], top: str, changed_keys: Dict
     from . import closeout
     if not dest_file:
         return []
-    issues_dir = os.path.dirname(os.path.dirname(dest_file))
+    issues_dir = archive.issues_dir_of(dest_file)
     name = os.path.basename(dest_file)
     found = []
     for path in [os.path.join(issues_dir, name)] + closeout.issue_folder_files(issues_dir, name):
@@ -1881,7 +1882,7 @@ def execute_wrap(
         return 2
 
     src_file = issue["file_path"]
-    is_already_done = issue.get("done", False) or "done" in os.path.normpath(src_file).split(os.sep)
+    is_already_done = issue.get("done", False) or archive.is_archived_path(src_file)
 
     # Every check runs before the first write (plan -> validate -> apply); forced checks are
     # recorded inside the transaction. [bug--wrap-not-transactional]
@@ -2164,8 +2165,8 @@ def execute_wrap(
             return 2
         forced.append(f"Wrapped past [gate: entity-reference-integrity]: {force_reason}")
 
-    done_dir = os.path.join(repo.state_dir(repo_root), "ISSUES", "done")
-    dest_file = os.path.join(done_dir, os.path.basename(src_file))
+    dest_file = archive.archived_path(repo.state_dir(repo_root), os.path.basename(src_file)[:-3],
+                                      entities.today_iso())
 
     from . import handoff
     from .runner import format_usage_summary
@@ -2239,33 +2240,10 @@ def execute_wrap(
                 updates,
                 place_after=place_after,
             )
-            block = frontmatter.split(new_content)
-            if block:
-                sibling_link_re = re.compile(
-                    r'(\[[^\]]+\]\()(?:\./)?(?<!\.\./)(' + entities.ISSUE_TYPE_ALTERNATION + r'--[a-z0-9-]+\.md\b)'
-                )
-                body_lines = block.body.splitlines(keepends=True)
-                adjusted_body_lines = []
-                in_fence = False
-                for line in body_lines:
-                    stripped = line.strip()
-                    if stripped.startswith("```") or stripped.startswith("~~~"):
-                        in_fence = not in_fence
-                        adjusted_body_lines.append(line)
-                        continue
-                    if in_fence:
-                        adjusted_body_lines.append(line)
-                        continue
-                    adjusted_body_lines.append(sibling_link_re.sub(r'\1../\2', line))
-                new_content = block.bom + block.open_delim + block.raw + block.close_delim + "".join(adjusted_body_lines)
-
-            os.makedirs(done_dir, exist_ok=True)
-            tx.protect(src_file)
-            tx.protect(dest_file)
-            textio.write_text(dest_file, new_content, newline="\n")
-            if os.path.abspath(src_file) != os.path.abspath(dest_file):
-                os.remove(src_file)
-                entities.move_issue_folder(src_file, dest_file, tx)
+            # The move rebases every relative link of the ticket and its folder to the
+            # archive depth (`done/YYYY/MM/`). [debt--done-archive-month-partition]
+            dest_file = archive.move_to_archive(repo.state_dir(repo_root), src_file, today,
+                                                content=new_content, tx=tx)
             print(f"-> Moved issue to done: {repo.safe_relpath(dest_file, repo_root)}")
         else:
             updates = {"status": status, "updated": today}

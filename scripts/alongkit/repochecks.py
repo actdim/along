@@ -60,7 +60,7 @@ _SECRET_PATTERNS: Tuple[Tuple[str, re.Pattern], ...] = (
     ("Slack token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{20,}")),
     ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
 )
-_ISSUE_PATH_RE = re.compile(r"(?:^|/)\.along/ISSUES/(done/)?[^/]+\.md$")
+_ISSUE_PATH_RE = re.compile(r"(?:^|/)\.along/ISSUES/(done/(?:\d{4}/\d{2}/)?)?[^/]+\.md$")
 _RULE_PACK_RE = re.compile(r"(?:^|/)\.along/rules/(?:[^/]+/)*[^/]+\.md$", re.IGNORECASE)
 _STATUS_RE = re.compile(r"^status:\s*(\S+)", re.MULTILINE)
 _CLOSED_STATUSES = {"done", "cancelled", "canceled", "superseded", "wontfix", "rejected"}

@@ -128,8 +128,6 @@ def synthesize_history_entities(repo_root: str, unmapped_commits: List[Dict[str,
     """Synthesize missing done issues and sessions in .along/ from unmapped commits."""
     along_dir = os.path.join(repo_root, ".along")
     os.makedirs(along_dir, exist_ok=True)
-    done_issues_dir = os.path.join(along_dir, "ISSUES", "done")
-    os.makedirs(done_issues_dir, exist_ok=True)
     sessions_dir = os.path.join(along_dir, "SESSIONS")
     os.makedirs(sessions_dir, exist_ok=True)
     history_file = os.path.join(along_dir, "HISTORY.md")
@@ -148,8 +146,11 @@ def synthesize_history_entities(repo_root: str, unmapped_commits: List[Dict[str,
         subject = c["subject"].replace('"', "'")
 
         # 1. Synthesize Done Issue
-        issue_file = os.path.join(done_issues_dir, f"{c_type}--{slug}.md")
-        if not os.path.exists(issue_file):
+        from alongkit.entities import archive
+        issue_key = f"{c_type}--{slug}"
+        issue_file = archive.archived_path(along_dir, issue_key, c_date)
+        if not archive.locate(along_dir, issue_key):
+            os.makedirs(os.path.dirname(issue_file), exist_ok=True)
             issue_content = f"""---
 protocol: along
 slug: {slug}

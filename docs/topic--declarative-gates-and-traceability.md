@@ -102,7 +102,7 @@ Repository-state gates (17-23) declare `enforcement: [git, ci]` and no runtime l
 19. `code_fence_language`: Every opening Markdown code fence names a language (`text` for plain output).
 20. `portable_links`: Markdown link targets use no `file://` scheme and no backslashes. Inline code and fenced blocks are ignored.
 21. `stable_entry_point`: Files in `scope` (default `README.md`, `docs/*`) never link into `.along/`.
-22. `issue_lifecycle`: Closed issues (`done`, `cancelled`, `superseded`, ...) live in `.along/ISSUES/done/`; open, in-progress or blocked ones never do.
+22. `issue_lifecycle`: Closed issues (`done`, `cancelled`, `superseded`, ...) live in the archive `.along/ISSUES/done/YYYY/MM/` (legacy flat `done/` still recognized); open, in-progress or blocked ones never do.
 23. `no_tracked_secrets`: No private key headers or well-known token shapes (AWS, GitHub, Anthropic, OpenAI, Slack, Google).
 
 The entity graph gate spans all three layers:

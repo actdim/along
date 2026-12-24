@@ -9,6 +9,7 @@ Maintains `.along/ISSUES.md` and `.along/ISSUES/<type>--<slug>.md` files with st
 ## Scope & Placement
 - Always create and update issues in the **NEAREST** `.along/ISSUES/` folder corresponding to the subproject, module, or submodule being modified.
 - Never dump subproject-specific issues into the root workspace board if that subproject has or should have its own `.along/` context.
+- Closed issues live in `.along/ISSUES/done/YYYY/MM/` (month of `completed`); the closing commands (`along wrap <slug>`, `along issue done <slug> --status cancelled`, `along issue supersede <old-key> --by <new-key>`) move them there and `along issue reopen <slug>` moves them back. Never move a ticket by hand. Legacy flat `ISSUES/done/<key>.md` entries are read as well until `along update` partitions them.
 
 ## Usage
 - Command: `/along-issue-sync`

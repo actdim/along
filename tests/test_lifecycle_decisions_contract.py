@@ -120,7 +120,7 @@ class _ContractFixture(unittest.TestCase):
         return res.returncode, (res.stdout or "") + (res.stderr or "")
 
     def done_file(self, slug):
-        return os.path.join(self.done, f"feat--{slug}.md")
+        return hermetic.closed_issue_path(self.root, f"feat--{slug}")
 
 
 class TestCloseRoute(_ContractFixture):

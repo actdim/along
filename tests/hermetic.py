@@ -198,6 +198,19 @@ class HermeticTestCase(unittest.TestCase):
         return along_home(self, seed_from)
 
 
+def closed_issue_path(root: str, key: str) -> str:
+    """Where a closed issue lives in the fixture at `root`: its archive place (`done/YYYY/MM/`,
+    or legacy flat `done/`), else where closing it today puts it.
+    [debt--done-archive-month-partition]"""
+    from alongkit import entities
+    from alongkit.entities import archive
+    state = os.path.join(root, ".along")
+    found = archive.locate(state, key)
+    if found and archive.is_archived_path(found):
+        return found
+    return archive.archived_path(state, key, entities.today_iso())
+
+
 def make_repo_fixture(prefix: str = "along-test-fixture-",
                       protocol_version: str | None = None,
                       with_docs: bool = True,

@@ -626,7 +626,7 @@ For complete options, flags, and teardown mechanics, see [Along CLI Command Refe
 - Invoke `/along-wrap` to execute the mandatory completion checklist:
   1. Automated test suite check.
   2. Documentation blast radius sync (`/along-kb-sync`).
-  3. Move issue to `.along/ISSUES/done/`.
+  3. Move issue to `.along/ISSUES/done/YYYY/MM/`.
   4. Reconcile `ISSUES.md` projection.
   5. Record work session log in `.along/SESSIONS/<YYYY>/`.
   6. Append history line to `.along/HISTORY.md`.

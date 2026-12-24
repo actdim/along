@@ -226,6 +226,11 @@ def scaffold_state_dir(mig, root, report, nested=False):
             mig.makedirs(directory)
             mig.touch(os.path.join(directory, ".gitkeep"))
             _note(report, "created", directory, root)
+    if not mig.dry_run:
+        from alongkit.entities import archive
+        archive.ensure_cache(along_dir)  # issue index cache [debt--done-archive-month-partition]
+        if not nested:
+            archive.ensure_search_ignores(root)  # closed issues out of default search (REQ-6)
     write_if_missing(mig, os.path.join(along_dir, "ISSUES.md"), ISSUES_BOARD, report, root)
     if not nested:
         write_if_missing(mig, os.path.join(along_dir, "GLOSSARY.md"), GLOSSARY, report, root)

@@ -42,6 +42,7 @@ from alongkit.hooks.models import HookEvent, HookEventType
 from alongkit.hooks.predicates import record_tool_activity
 from alongkit.runner import BaseRunner, RunResult
 from hermetic import make_repo_fixture
+import hermetic
 
 CLEAN_ENV = {
     k: v for k, v in os.environ.items()
@@ -227,7 +228,7 @@ class TestPlanFolderMovesWithTicket(PlanFixture):
 
         code, out, err = self.run_cli(along_exec.handle_issue_command, ["done", "alpha", "--status", "cancelled"])
         self.assertEqual(code, 0, out + err)
-        self.assertTrue(os.path.isfile(os.path.join(issues, "done", "feat--alpha", "plan.md")))
+        self.assertTrue(os.path.isfile(os.path.join(os.path.splitext(hermetic.closed_issue_path(self.root, "feat--alpha"))[0], "plan.md")))
         self.assertFalse(os.path.exists(os.path.join(issues, "feat--alpha")))
 
         code, out, err = self.run_cli(along_exec.handle_issue_command, ["reopen", "alpha"])

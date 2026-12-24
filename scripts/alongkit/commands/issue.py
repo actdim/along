@@ -21,6 +21,7 @@ import sys
 from typing import Any, Dict, List
 
 from alongkit import decisions, entities, frontmatter, gates, lifecycle, repo, session, textio, transaction
+from alongkit.entities import archive
 from alongkit.exceptions import CommandError, ValidationError
 from alongkit.version import CURRENT_PROTOCOL_VERSION
 from .common import check_unknown_args, require_entity_name
@@ -233,7 +234,6 @@ def _issue_done(repo_root: str, args: List[str], issues_dir: str, done_dir: str,
         raise CommandError(f"Issue '{islug}' not found in {issues_dir}", exit_code=1)
 
     filename = os.path.basename(found_file)
-    dest_file = os.path.join(done_dir, filename)
     content = textio.read_text(found_file)
 
     if not frontmatter.has_frontmatter(content):
@@ -274,25 +274,10 @@ def _issue_done(repo_root: str, args: List[str], issues_dir: str, done_dir: str,
         place_after={"completed": "status"},
     )
 
+    # Relative links are rebased to the archive depth by `archive.move_to_archive` below.
     block = frontmatter.split(content)
     if block:
-        sibling_link_re = re.compile(
-            r'(\[[^\]]+\]\()(?:\./)?(?<!\.\./)(' + entities.ISSUE_TYPE_ALTERNATION + r'--[a-z0-9-]+\.md\b)'
-        )
-        body_lines = block.body.splitlines(keepends=True)
-        adjusted_body_lines = []
-        in_fence = False
-        for line in body_lines:
-            stripped = line.strip()
-            if stripped.startswith("```") or stripped.startswith("~~~"):
-                in_fence = not in_fence
-                adjusted_body_lines.append(line)
-                continue
-            if in_fence:
-                adjusted_body_lines.append(line)
-                continue
-            adjusted_body_lines.append(sibling_link_re.sub(r'\1../\2', line))
-        content = block.open_delim + block.raw + block.close_delim + "".join(adjusted_body_lines)
+        content = block.open_delim + block.raw + block.close_delim + block.body  # drops a BOM
 
     _itype, bare_slug = entities.parse_key(filename[:-3])
     has_blackboard = session.load_state(repo_root, bare_slug) is not None
@@ -322,11 +307,7 @@ def _issue_done(repo_root: str, args: List[str], issues_dir: str, done_dir: str,
                 raise ValidationError("Bypass authorization refused.", exit_code=2)
     tx = transaction.FileTransaction(repo_root, label=f"issue-done-{bare_slug}")
     try:
-        tx.protect(found_file)
-        tx.protect(dest_file)
-        textio.write_text(dest_file, content, newline="\n", atomic=True)
-        os.remove(found_file)
-        entities.move_issue_folder(found_file, dest_file, tx)
+        dest_file = archive.move_to_archive(repo.state_dir(repo_root), found_file, today, content=content, tx=tx)
         print(f"-> Moved issue to done: {dest_file}")
 
         if has_blackboard:
@@ -361,32 +342,20 @@ def _issue_reopen(repo_root: str, args: List[str], issues_dir: str, done_dir: st
     _itype, islug = entities.parse_key(parsed.slug.lower())
     if any(f.endswith(f"--{islug}.md") for f in os.listdir(issues_dir) if os.path.isfile(os.path.join(issues_dir, f))):
         raise CommandError(f"Issue '{islug}' is already open in {issues_dir}.", exit_code=1)
-    found = next((os.path.join(done_dir, f) for f in sorted(os.listdir(done_dir))
-                  if f.endswith(f"--{islug}.md")), None) if os.path.isdir(done_dir) else None
-    if not found:
+    sdir = repo.state_dir(repo_root)
+    found = (archive.locate(sdir, entities.canonical_key(_itype, islug)) if _itype
+             else archive.locate_by_slug(sdir, islug))
+    if not found or not archive.is_archived_path(found):
         raise CommandError(f"Issue '{islug}' not found in {done_dir}", exit_code=1)
-    dest = os.path.join(issues_dir, os.path.basename(found))
     content = textio.read_text(found)
     if not frontmatter.has_frontmatter(content):
         raise CommandError(f"{os.path.basename(found)} has no parseable YAML front-matter.", exit_code=1)
     content = frontmatter.update(content, {"status": "open", "updated": today},
                                  remove=("completed", "superseded_by", "duplicate_of"))
-    block = frontmatter.split(content)
-    if block:
-        back = re.compile(r'(\[[^\]]+\]\()\.\./(' + entities.ISSUE_TYPE_ALTERNATION + r'--[a-z0-9-]+\.md\b)')
-        body, in_fence = [], False
-        for line in block.body.splitlines(keepends=True):
-            if line.strip().startswith(("```", "~~~")):
-                in_fence = not in_fence
-            body.append(line if in_fence else back.sub(r"\1\2", line))
-        content = block.bom + block.open_delim + block.raw + block.close_delim + "".join(body)
     tx = transaction.FileTransaction(repo_root, label=f"issue-reopen-{islug}")
     try:
-        tx.protect(found)
-        tx.protect(dest)
-        textio.write_text(dest, content, newline="\n", atomic=True)
-        os.remove(found)
-        entities.move_issue_folder(found, dest, tx)
+        # Relative links are rebased by the move (`../../../<key>.md` -> `<key>.md`).
+        dest = archive.move_to_active(sdir, found, content=content, tx=tx)
         board = os.path.join(repo.state_dir(repo_root), "ISSUES.md")
         if os.path.exists(board):
             tx.protect(board)
@@ -899,7 +868,7 @@ def handle_issue_command(repo_root: str, args: List[str]):
 
     subcmd = args[0].lower()
     issues_dir = os.path.join(repo_root, ".along", "ISSUES")
-    done_dir = os.path.join(issues_dir, "done")
+    done_dir = archive.archive_root(os.path.join(repo_root, ".along"))
     os.makedirs(issues_dir, exist_ok=True)
     os.makedirs(done_dir, exist_ok=True)
     today = datetime.now().strftime("%Y-%m-%d")

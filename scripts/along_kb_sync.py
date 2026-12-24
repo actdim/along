@@ -435,17 +435,14 @@ def rewrite_inbound_links(repo_root, dry_run=False, migrate_numbered=False, expl
                     else:
                         cand = os.path.normpath(os.path.join(repo_root, p))
 
-                    # Check if target is an issue moved between ISSUES/ and ISSUES/done/
+                    # Check if target is an issue moved between ISSUES/ and the archive (done/YYYY/MM/)
                     if not os.path.exists(cand):
-                        p_dir, f_name = os.path.split(cand)
-                        if os.path.basename(p_dir) == "ISSUES":
-                            done_cand = os.path.join(p_dir, "done", f_name)
-                            if os.path.exists(done_cand):
-                                cand = done_cand
-                        elif os.path.basename(p_dir) == "done" and os.path.basename(os.path.dirname(p_dir)) == "ISSUES":
-                            open_cand = os.path.join(os.path.dirname(p_dir), f_name)
-                            if os.path.exists(open_cand):
-                                cand = open_cand
+                        from alongkit.entities import archive as _archive
+                        found = _archive.classify(cand)
+                        if found and found[0] == "ticket":
+                            located = _archive.locate(os.path.dirname(_archive.issues_dir_of(cand)), found[1])
+                            if located:
+                                cand = located
 
                     target_abs = cand
                     repaired_anchor = _repair_or_drop_anchor(target_abs, anchor)

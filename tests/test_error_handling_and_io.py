@@ -16,6 +16,7 @@ if SCRIPTS_DIR not in sys.path:
 
 from alongkit import proc, version
 from alongkit.hooks import gates, predicates
+import hermetic
 
 
 class TestCliErrorHandlingAndIo(unittest.TestCase):
@@ -89,7 +90,7 @@ class TestCliErrorHandlingAndIo(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
 
-        dest_file = os.path.join(self.done, "bug--bom-strip-test.md")
+        dest_file = hermetic.closed_issue_path(self.repo, "bug--bom-strip-test")
         self.assertTrue(os.path.isfile(dest_file))
         with open(dest_file, "rb") as f:
             raw_bytes = f.read()

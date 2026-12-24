@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: done-archive-month-partition
 type: debt
-status: open
+status: in-progress
 priority: medium
 created: 2026-12-24
 updated: 2026-12-24

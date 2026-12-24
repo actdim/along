@@ -136,14 +136,11 @@ def issue_filename(entity_type: str, slug: str) -> str:
 
 
 def is_issue_ticket_path(path: str) -> bool:
-    """`.along/ISSUES/<key>.md` or `.along/ISSUES/done/<key>.md`: a ticket, not a file kept in
-    an issue's folder (`ISSUES/<key>/plan.md`). [feat--pre-approved-plans]"""
-    parts = path.replace("\\", "/").split("/")
-    for idx in range(len(parts) - 2, -1, -1):
-        if parts[idx] == "ISSUES" and (idx == 0 or parts[idx - 1] in (".along", ".agents")):
-            rest = parts[idx + 1:]
-            return (len(rest) == 1 or (len(rest) == 2 and rest[0] == "done")) and rest[-1].endswith(".md")
-    return False
+    """`.along/ISSUES/<key>.md`, `.along/ISSUES/done/YYYY/MM/<key>.md` or legacy
+    `.along/ISSUES/done/<key>.md`: a ticket, not a file kept in an issue's folder
+    (`<key>/plan.md`). [feat--pre-approved-plans], [debt--done-archive-month-partition]"""
+    from .archive import is_ticket_path
+    return is_ticket_path(path)
 
 
 def is_canonical_entity_path(path: str) -> bool:
@@ -165,15 +162,13 @@ def is_canonical_entity_path(path: str) -> bool:
 
     cat = rest[0]
     if cat == "ISSUES":
-        if len(rest) == 2 and rest[1].endswith(".md"):
-            return True
-        if len(rest) == 3 and rest[1] == "done" and rest[2].endswith(".md"):
-            return True
-        if len(rest) == 3 and rest[2] == "plan.md":
-            return True
-        if len(rest) == 4 and rest[1] == "done" and rest[3] == "plan.md":
-            return True
-        return False
+        from .archive import classify
+        found = classify("/".join(rest))
+        if not found:
+            return False
+        kind = found[0]
+        return kind == "ticket" or (kind == "folder" and rest[-1] == "plan.md"
+                                    and rest[-2] == found[1])
     if cat == "DECISIONS":
         return len(rest) == 2 and rest[1].endswith(".md")
     if cat == "MILESTONES":

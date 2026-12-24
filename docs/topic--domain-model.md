@@ -31,7 +31,7 @@ flowchart TD
 
     subgraph CoreUnitsOfWork["Core Units of Work"]
         ISSUE["Issues (.along/ISSUES/<type>--<slug>.md), incl. spike and risk-tagged issues"]
-        DONE_ISSUE["Completed Issues (.along/ISSUES/done/)"]
+        DONE_ISSUE["Completed Issues (.along/ISSUES/done/YYYY/MM/)"]
     end
 
     subgraph GovernanceAndQuality["Governance & Architecture"]
@@ -111,10 +111,20 @@ Detailed problem statement, constraints, and verifiable acceptance criteria.
 - **`open`**: Backlog item, not currently being executed.
 - **`in-progress`**: Actively being developed by an agent or human. Initiated atomically via `along start <slug> [--worktree]`. Non-trivial code edits require an active issue.
 - **`blocked`**: Waiting on an external dependency (`blocked_by`), API key, or a `risk`-tagged issue.
-- **`done`**: Delivered terminal state. Fully implemented, verified by tests and code review. Closed only via `along wrap <slug>` (`/along-wrap`), which needs a recorded, approved plan and complete acceptance criteria; `along issue done` refuses `done` [debt--unify-lifecycle-decisions]. Mandatory field `completed: YYYY-MM-DD` is set, and the file is moved to `.along/ISSUES/done/<type>--<slug>.md`. Only `done` issues count towards milestone and sprint completion metrics.
-- **`superseded`**: Non-delivered terminal state. Replaced by another issue or architectural decision. Closed via `along issue supersede <old-key> --by <new-key>` (rewrites inbound references) or `along issue done <slug> --status superseded --superseded-by <slug>`. Mandatory field `completed: YYYY-MM-DD` is set, `superseded_by: <target-slug>` references the replacement entity, and the file is moved to `.along/ISSUES/done/`.
-- **`cancelled`**: Non-delivered terminal state. Abandoned or intentionally dropped requirements. Closed via `along issue done <slug> --status cancelled`. Mandatory field `completed: YYYY-MM-DD` is set, and the file is moved to `.along/ISSUES/done/`.
-- **`duplicate`**: Non-delivered terminal state. Redundant issue covered by another entity. Closed via `along issue done <slug> --status duplicate --duplicate-of <slug>`. Mandatory field `completed: YYYY-MM-DD` is set, `duplicate_of: <primary-slug>` references the primary entity, and the file is moved to `.along/ISSUES/done/`.
+- **`done`**: Delivered terminal state. Fully implemented, verified by tests and code review. Closed only via `along wrap <slug>` (`/along-wrap`), which needs a recorded, approved plan and complete acceptance criteria; `along issue done` refuses `done` [debt--unify-lifecycle-decisions]. Mandatory field `completed: YYYY-MM-DD` is set, and the file is moved to `.along/ISSUES/done/YYYY/MM/<type>--<slug>.md` (see Closed issue archive below). Only `done` issues count towards milestone and sprint completion metrics.
+- **`superseded`**: Non-delivered terminal state. Replaced by another issue or architectural decision. Closed via `along issue supersede <old-key> --by <new-key>` (rewrites inbound references) or `along issue done <slug> --status superseded --superseded-by <slug>`. Mandatory field `completed: YYYY-MM-DD` is set, `superseded_by: <target-slug>` references the replacement entity, and the file is moved to `.along/ISSUES/done/YYYY/MM/`.
+- **`cancelled`**: Non-delivered terminal state. Abandoned or intentionally dropped requirements. Closed via `along issue done <slug> --status cancelled`. Mandatory field `completed: YYYY-MM-DD` is set, and the file is moved to `.along/ISSUES/done/YYYY/MM/`.
+- **`duplicate`**: Non-delivered terminal state. Redundant issue covered by another entity. Closed via `along issue done <slug> --status duplicate --duplicate-of <slug>`. Mandatory field `completed: YYYY-MM-DD` is set, `duplicate_of: <primary-slug>` references the primary entity, and the file is moved to `.along/ISSUES/done/YYYY/MM/`.
+
+#### Closed issue archive (`.along/ISSUES/done/YYYY/MM/`):
+A closed issue (any terminal status) lives in the month folder of its `completed` date: `.along/ISSUES/done/2026/12/feat--x.md` with its folder `.along/ISSUES/done/2026/12/feat--x/`. Active issues stay flat in `.along/ISSUES/`. Keys carry no number and no date: the key is the identity, the folder is placement only, so references never change when an issue closes or reopens [debt--done-archive-month-partition].
+
+- **One path authority**: `alongkit.entities.archive` builds and recognizes every archive path; no other module joins `done` by hand (pinned by `tests/test_done_archive.py`).
+- **Moves rebase links**: `along wrap`, `along issue done`, `supersede` and `reopen` move the ticket and its folder through `archive.move_issue`, which rewrites the relative Markdown links inside them for the new depth; empty month and year folders are removed.
+- **Key lookup** (`along issue find`, `along start`, reference resolution) asks `archive.locate`: active file, index cache, legacy flat entry, then the month folders; it parses only the found file.
+- **Index cache**: full scans (board, milestones, attribution) read front matter through `.along/.cache/issues-index.json`, untracked (the folder writes its own `.gitignore`), re-parsing only files whose mtime or size changed. `along init` and the protocol migration create `.along/.cache/`; a repository without it simply parses every time.
+- **Legacy layout**: flat `.along/ISSUES/done/<key>.md` stays readable everywhere; migration Step 19 moves it into month folders (`docs/topic--migrations.md`).
+- **Search scope**: `along kb-search` leaves archived issues out unless `--archive`; `along init` and the migration add `.along/ISSUES/done/` to `.rgignore` and `.code-review-graph-ignore`.
 
 #### Issue Plan (`.along/ISSUES/<type>--<slug>/plan.md`):
 The ticket says what and why; the plan says how. An issue's plan lives in the folder named after its ticket, is committed with it, and moves with it (`along wrap`, `along issue done`, `reopen`, `rename`, `supersede`; `delete` removes it). It is one living file: the approved baseline as `## Revision 1`, then each correction made during the work as the next revision with a `Reason:` line, and `## Rework requested` notes. Session blackboards and `along-team` read and write this file (`session.plan_path`); a blackboard without an issue keeps its own `plan.md`.
@@ -201,7 +211,7 @@ Milestones and issues maintain a **bidirectional relationship** orchestrated by 
   - Issues declare their assigned milestone via frontmatter `milestone: <slug>`.
   - Milestones declare their target issues via frontmatter `target_issues: [<type>--<slug>, ...]`.
 - **Dynamic Discovery**:
-  Running `along milestone sync [<slug>]` scans all issues across `.along/ISSUES/` and `.along/ISSUES/done/`. Any issue declaring `milestone: <slug>` is dynamically aggregated into `target_issues` (sorted alphabetically by canonical key).
+  Running `along milestone sync [<slug>]` scans all issues across `.along/ISSUES/` and the archive `.along/ISSUES/done/` (month folders and legacy flat entries). Any issue declaring `milestone: <slug>` is dynamically aggregated into `target_issues` (sorted alphabetically by canonical key).
 - **Progress Calculation**:
   Progress percentage is automatically computed based on terminal issue states:
   $$\text{progress\_pct} = \operatorname{round}\left(\frac{\text{done\_count}}{\text{total\_target\_issues}} \times 100\right)$$
@@ -364,7 +374,7 @@ To prevent link breakage and dependency graph drift, Along enforces **Canonical 
 
 1. **Canonical Key References**:
    - Entities reference other entities strictly by their canonical key (`<type>--<slug>` or `<slug>`), **NEVER** by filesystem paths (`.along/ISSUES/open/...`).
-   - *Example*: `blocked_by: [feat--db-schema]` remains 100% valid when the target file moves from `.along/ISSUES/feat--db-schema.md` to `.along/ISSUES/done/feat--db-schema.md`.
+   - *Example*: `blocked_by: [feat--db-schema]` remains 100% valid when the target file moves from `.along/ISSUES/feat--db-schema.md` to `.along/ISSUES/done/2026/12/feat--db-schema.md`.
 2. **Unidirectional Graph Storage**:
    - In YAML front-matter, relationships are stored unidirectionally (`blocked_by: []`, `related: []`, `parent: <slug>`).
    - Reciprocal relationships (`blocks`, `children`) and full DAG topologies are computed dynamically by graph parsers and the Along dashboard engine, eliminating LLM synchronization drift.

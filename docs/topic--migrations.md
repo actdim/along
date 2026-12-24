@@ -8,7 +8,7 @@ updated: 2026-11-25
 tags: [migrations, upgrade, protocol, changelog, versioning, data-safety]
 sources:
   - path: scripts/migrate_protocol.py
-    hash: "d384476f79ba74ac2d3c6ee4cccd3c19879531563afa91892c6f01d45b301d19"
+    hash: "74d2c6c92ed5e18d34cc2dab5aa0ffff5115eae9511f3131a11c4ccb78ec5ac9"
 ---
 
 # Protocol & Repository Migrations Guide
@@ -157,4 +157,11 @@ fails if the engine calls `shutil.move`, `os.remove` or their neighbours directl
 - Migrates legacy repository configuration files (`along.json`, `along.yaml`, `along.yml`, `.along/config.json`, `.along/config.yml`, discovered via `alongkit.yamlcfg.find_legacy_repo_files`) into tracked `.along/config.yaml` (`step_migrate_repo_config`, calling `alongkit.repoconfig.migrate_repo_config`).
 - Shares the transactional multi-source engine (`alongkit.yamlcfg.migrate_legacy_files`) with host config migration, with no in-repo backup copy (git history is the backup). Literal secrets move to git-ignored `.along/.env` (refusing to write if not ignorable); forbidden host-only keys are stripped with warnings.
 - Runs as a standalone heal pass on up-to-date repositories, and respects `--dry-run`. If `.along/config.yaml` already exists alongside stale legacy files, leaves `.along/config.yaml` untouched and warns.
+
+### Closed Issues Archived by Month (Step 19)
+- Moves every flat `.along/ISSUES/done/<key>.md` and its `<key>/` folder into `.along/ISSUES/done/YYYY/MM/` by its `completed` date (`step_partition_done_archive`, calling `alongkit.entities.archive.partition_legacy`) [debt--done-archive-month-partition].
+- An entry without a parseable `completed` is placed by the date of its last commit, else its file time; the run lists each such placement. Two entries with the same key and the same destination stop with an error and move nothing for that key.
+- Tracked files move with `git mv`, so `git log --follow` keeps their history. Relative Markdown links that pointed at a moved file or folder are rewritten in every `*.md` of the repository (backups, caches, `node_modules/` and `.git/` skipped), and links inside a moved file are rebased for its new depth. `ISSUES.md` is recompiled afterwards.
+- Creates `.along/.cache/` (the issue index cache, self-ignored) and adds `.along/ISSUES/done/` to `.rgignore` and to an existing `.code-review-graph-ignore`.
+- Runs as a heal pass on up-to-date repositories while flat entries remain; a second run finds none and does nothing. `--dry-run` prints the move list and the link count. The state directory is backed up before the first change.
 

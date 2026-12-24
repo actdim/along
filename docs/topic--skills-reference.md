@@ -142,13 +142,13 @@ flowchart TD
 ---
 
 ### `along-issue-sync`
-- **What it is**: Idempotent synchronization engine that reconciles atomic issue files (`.along/ISSUES/*.md`, `.along/ISSUES/done/*.md`) into the compact active issue board projection (`.along/ISSUES.md`).
+- **What it is**: Idempotent synchronization engine that reconciles atomic issue files (`.along/ISSUES/*.md`, `.along/ISSUES/done/YYYY/MM/*.md`, legacy `.along/ISSUES/done/*.md`) into the compact active issue board projection (`.along/ISSUES.md`).
 - **Architectural Rationale**:
   - *Zero-Manual-Merge Principle*: Because `ISSUES.md` is a compiled projection, git merge conflicts are resolved automatically by running `along-issue-sync` rather than manually resolving diffs.
 - **Invocation Triggers**:
   - *Explicit*: `/along-issue-sync`, `along issue sync` (fallback: `python ~/.along/bin/along_exec.py issue sync`).
   - *Semantic / Automatic*: Triggered during `/along-wrap`, when an issue changes status, or during post-git-merge reconciliation.
-- **Entities Operated On**: `.along/ISSUES/*.md`, `.along/ISSUES/done/*.md`, `.along/ISSUES.md`.
+- **Entities Operated On**: `.along/ISSUES/*.md`, `.along/ISSUES/done/**/*.md`, `.along/ISSUES.md`.
 - **Ecosystem Chaining**: Feeds data into `along-dash` and `along-wrap`.
 
 ---

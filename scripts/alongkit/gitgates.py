@@ -1009,7 +1009,7 @@ ENTITY_DELETION_MESSAGE = ("Deleting an issue, ADR or milestone record is forbid
 
 def _entity_record(path: str) -> Optional[Tuple[str, str, str]]:
     """(context prefix, category, file name) for a protected record: an issue ticket
-    (`ISSUES/<key>.md`, `ISSUES/done/<key>.md`), an ADR or a milestone record. Files kept in an
+    (`ISSUES/<key>.md`, `ISSUES/done/YYYY/MM/<key>.md`, legacy `ISSUES/done/<key>.md`), an ADR or a milestone record. Files kept in an
     issue's folder (`plan.md`) and session logs are not records here."""
     from .entities import is_canonical_entity_path, is_issue_ticket_path
     norm = path.replace("\\", "/")
@@ -1071,10 +1071,15 @@ def check_entity_deletions(repo_root: str, layer: str, base: Optional[str],
         proc.run_capture(["git", "show", f"{base}:{p}"], cwd=repo_root, check=False))
 
     violations: List[Violation] = []
+    live_tickets: Optional[set] = None
     for path in deleted:
         prefix, cat, name = _entity_record(path)  # type: ignore[misc]
         if cat == "ISSUES":
-            if {f"{prefix}/ISSUES/{name}", f"{prefix}/ISSUES/done/{name}"} & present:
+            if live_tickets is None:
+                # Tickets present anywhere under ISSUES/ (active, done/YYYY/MM/, legacy done/).
+                live_tickets = {(r[0], r[2]) for r in map(_entity_record, (p for p in present if "/ISSUES/" in p))
+                                if r and r[1] == "ISSUES"}
+            if (prefix, name) in live_tickets:
                 continue
             old_body = _record_body(read_old(path))
             renamed = any(

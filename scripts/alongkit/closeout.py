@@ -25,6 +25,7 @@ import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import entities, frontmatter, history, markdown, proc, repo, sanitizer, session, textio
+from .entities import archive
 
 #: Merge-like operations during which nothing may be closed.
 _OPERATION_MARKERS: Tuple[Tuple[str, str], ...] = (
@@ -216,8 +217,7 @@ def done_issues_attribution(repo_root: str) -> Dict[str, Dict[str, Any]]:
 
     for ctx in _contexts(real_root):
         sdir = repo.state_dir(ctx)
-        done_dir = os.path.join(sdir, "ISSUES", "done")
-        if not os.path.isdir(done_dir):
+        if not os.path.isdir(archive.archive_root(sdir)):
             continue
         ctx_prefix = repo.canonical_relpath(ctx, top)
         ctx_prefix = "" if ctx_prefix in ("", ".") else ctx_prefix
@@ -236,16 +236,10 @@ def done_issues_attribution(repo_root: str) -> Dict[str, Dict[str, Any]]:
                             if len(parts) == 2:
                                 logs_by_slug.setdefault(parts[1], []).append(lentry.path)
 
-        for entry in os.scandir(done_dir):
-            if not entry.is_file() or not entry.name.endswith(".md"):
+        for entry_path, archived, parsed in archive.scan(sdir, include_done=True):
+            if not archived or not parsed:
                 continue
-            try:
-                content = textio.read_text(entry.path, strict=False)
-                parsed, _body, _err = frontmatter.try_parse(content)
-            except (OSError, UnicodeDecodeError):
-                continue
-            if not parsed:
-                continue
+            entry_name = os.path.basename(entry_path)
             slug = str(parsed.get("slug") or "")
             if not slug:
                 continue
@@ -271,11 +265,11 @@ def done_issues_attribution(repo_root: str) -> Dict[str, Dict[str, Any]]:
                         files[top_p] = info
 
             entity_files: List[str] = [
-                repo.canonical_relpath(entry.path, top),
-                repo.canonical_relpath(os.path.join(sdir, "ISSUES", entry.name), top),
+                repo.canonical_relpath(entry_path, top),
+                repo.canonical_relpath(os.path.join(sdir, "ISSUES", entry_name), top),
             ]
             entity_files += [repo.canonical_relpath(p, top)
-                             for p in issue_folder_files(os.path.join(sdir, "ISSUES"), entry.name)]
+                             for p in issue_folder_files(os.path.join(sdir, "ISSUES"), entry_name)]
             for lpath in log_files:
                 entity_files.append(repo.canonical_relpath(lpath, top))
             files = {p: info for p, info in files.items() if not _is_projection_path(p, ctx_prefix)}
@@ -336,7 +330,8 @@ def done_leftovers(repo_root: str, done_attr: Dict[str, Dict[str, Any]],
         if not matched:
             continue
         done_file = next((p for p in dinfo.get("entity_files") or []
-                          if "/ISSUES/done/" in f"/{repo.normalize_posix(p)}"), None)
+                          if archive.is_ticket_path(p) and archive.is_archived_path(p)
+                          and os.path.exists(os.path.join(top, p))), None)
         closing = closing_commit(top, str(dinfo["slug"]), done_file)
         if closing:
             kept = []
@@ -937,11 +932,22 @@ def filter_safe_projections(
     return remaining, excluded
 
 
+def _archived_tickets(issues_dir: str, stem: str) -> List[str]:
+    """Archived places of ticket `<stem>.md`: legacy `done/<stem>.md` and, when the ticket is
+    archived, its `done/YYYY/MM/<stem>.md`. [debt--done-archive-month-partition]"""
+    sdir = os.path.dirname(issues_dir)
+    places = [os.path.join(archive.archive_root(sdir), f"{stem}.md")]
+    found = archive.locate(sdir, stem)
+    if found and archive.is_archived_path(found) and found not in places:
+        places.append(found)
+    return places
+
+
 def issue_folder_files(issues_dir: str, ticket_name: str) -> List[str]:
     """Files of a ticket's folder (its plan) at both places a wrap touches: the open folder
     (deleted by the move) and the folder in done/. [feat--pre-approved-plans]"""
     stem = ticket_name[:-3] if ticket_name.endswith(".md") else ticket_name
-    folders = [os.path.join(issues_dir, stem), os.path.join(issues_dir, "done", stem)]
+    folders = [os.path.join(issues_dir, stem)] + [archive.plan_dir_for(p) for p in _archived_tickets(issues_dir, stem)]
     names: List[str] = []
     for folder in folders:
         if os.path.isdir(folder):
@@ -961,8 +967,8 @@ def _entity_files(repo_root: str, top: str, key: str, today: str) -> List[str]:
         return []
     name = os.path.basename(issue["file_path"])
     issues_dir = os.path.join(repo.state_dir(real_root), "ISSUES")
-    paths = [os.path.join(issues_dir, name), os.path.join(issues_dir, "done", name),
-             lifecycle.session_log_path(real_root, issue["slug"], today)]
+    paths = ([os.path.join(issues_dir, name)] + _archived_tickets(issues_dir, name[:-3])
+             + [lifecycle.session_log_path(real_root, issue["slug"], today)])
     paths += issue_folder_files(issues_dir, name)
     sessions_dir = os.path.join(repo.state_dir(real_root), "SESSIONS")
     if os.path.isdir(sessions_dir):

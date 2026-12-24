@@ -26,6 +26,7 @@ from alongkit import bootstrap
 bootstrap.ensure_deps()
 
 from alongkit import entities, frontmatter, session, testruns, textio
+import hermetic
 
 from test_entity_reference_integrity import (
     EXEC, MILESTONE, _ErRepo, _er_fm, _er_git, _er_issue, _er_milestone, _er_write,
@@ -99,7 +100,7 @@ class TestIssueCancelAndDelete(_CliRepo):
     def test_cancel_closes_as_cancelled(self):
         res = self.run_cli("issue", "cancel", "beta-task")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        path = os.path.join(self.root, ".along", "ISSUES", "done", "feat--beta-task.md")
+        path = hermetic.closed_issue_path(self.root, "feat--beta-task")
         self.assertEqual(_er_fm(path)["status"], "cancelled")
 
     def test_delete_strips_references(self):

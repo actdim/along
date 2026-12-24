@@ -18,6 +18,7 @@ from typing import Any, Dict, Optional
 
 from .vocabulary import BACKLOG_BOARD_LIMIT, RECENT_DONE_LIMIT, canonical_key, parse_key
 from .query import _ref_key, scan_issues
+from . import archive as _archive
 
 _PLAN_STATUS_NOTES: Dict[str, str] = {
     "approved": " - plan approved",
@@ -31,9 +32,13 @@ BOARD_ENTRY_RE = re.compile(
 
 
 def format_board_entry(entity_type: str, slug: str, done: bool = False, link: Optional[str] = None) -> str:
-    """Render one item on the ISSUES.md projection board."""
+    """Render one item on the ISSUES.md projection board. Board compilation passes the real
+    `link` of a closed item (its archive month comes from the file, `entities.archive`); the
+    default is the archive root."""
     box = "x" if done else " "
-    default_link = f"ISSUES/done/{entity_type}--{slug}.md" if done else f"ISSUES/{entity_type}--{slug}.md"
+    issues = _archive.ISSUES_DIRNAME
+    default_link = (f"{issues}/{_archive.ARCHIVE_DIRNAME}/{entity_type}--{slug}.md" if done
+                    else f"{issues}/{entity_type}--{slug}.md")
     target_link = link or default_link
     return f"- [{box}] `({entity_type})` [{slug}]({target_link})"
 
@@ -58,9 +63,11 @@ def _format_external_children(repo_root: str, ext_children: List[Tuple[str, str]
     for q, k in ext_children:
         short_q = os.path.basename(q) if "/" in q else q
         display = f"{short_q}:{k}"
-        sub_along = os.path.join(repo_root, q, ".along", "ISSUES")
-        if os.path.isfile(os.path.join(sub_along, "done", f"{k}.md")):
-            target = f"{q}/.along/ISSUES/done/{k}.md"
+        from . import archive
+        sub_state = os.path.join(repo_root, q, ".along")
+        found = archive.locate(sub_state, k)
+        if found and archive.is_archived_path(found):
+            target = f"{q}/.along/{archive.rel_posix(found, sub_state)}"
         else:
             target = f"{q}/.along/ISSUES/{k}.md"
         child_links.append(f"[{display}]({target})")
@@ -85,8 +92,9 @@ def compile_issues_board(
 ) -> str:
     """Compile active issues, backlog issues, and recent completed issues into ISSUES.md content."""
     from .. import frontmatter, repo, textio
+    from . import archive as _archive
     issues_dir = os.path.join(repo.state_dir(repo_root), "ISSUES")
-    done_dir = os.path.join(issues_dir, "done")
+    done_dir = _archive.archive_root(repo.state_dir(repo_root))
     active_items = []
     backlog_items = []
     backlog_records = []
@@ -162,39 +170,31 @@ def compile_issues_board(
         )
 
     if os.path.exists(done_dir):
+        from . import archive
         done_records = []
-        for f in os.listdir(done_dir):
-            if f.endswith(".md") and os.path.isfile(os.path.join(done_dir, f)):
-                parts = f[:-3].split("--", 1)
-                itype = parts[0]
-                islug = parts[1] if len(parts) > 1 else f[:-3]
-                fpath = os.path.join(done_dir, f)
-                comp_date = ""
-                istatus = "done"
-                fm_done: Dict[str, Any] = {}
+        sdir = repo.state_dir(repo_root)
+        for fpath, _archived, fm_done in archive.scan(sdir, include_done=True):
+            if not _archived:
+                continue
+            f = os.path.basename(fpath)
+            parts = f[:-3].split("--", 1)
+            itype = parts[0]
+            islug = parts[1] if len(parts) > 1 else f[:-3]
+            istatus = str(fm_done.get("status") or "done").lower()
+            comp_date = str(fm_done.get("completed") or fm_done.get("created") or "")
+            if not comp_date:
                 try:
-                    content = textio.read_text(fpath)
-                    fm_done, _, _ = frontmatter.try_parse(content, path=fpath)
-                    if fm_done.get("status"):
-                        istatus = str(fm_done["status"]).lower()
-                    if fm_done.get("completed"):
-                        comp_date = str(fm_done["completed"])
-                    elif fm_done.get("created"):
-                        comp_date = str(fm_done["created"])
-                except (OSError, ValueError):
-                    pass
-                if not comp_date:
-                    try:
-                        from datetime import datetime
-                        comp_date = datetime.fromtimestamp(os.path.getmtime(fpath)).strftime("%Y-%m-%d")
-                    except OSError:
-                        comp_date = "1970-01-01"
-                done_records.append((comp_date, f, itype, islug, istatus, fm_done))
+                    from datetime import datetime
+                    comp_date = datetime.fromtimestamp(os.path.getmtime(fpath)).strftime("%Y-%m-%d")
+                except OSError:
+                    comp_date = "1970-01-01"
+            link = repo.canonical_relpath(fpath, sdir)
+            done_records.append((comp_date, f, itype, islug, istatus, fm_done, link))
 
         done_records.sort(key=lambda x: (x[0], x[1]), reverse=True)
         total_done = len(done_records)
 
-        for comp_date, f, itype, islug, istatus, fm_done in done_records[:recent_done_limit]:
+        for comp_date, f, itype, islug, istatus, fm_done, link in done_records[:recent_done_limit]:
             box = "~" if istatus in ("superseded", "cancelled", "duplicate") else "x"
             canon_key = canonical_key(itype, islug)
             ext_children = []
@@ -207,7 +207,7 @@ def compile_issues_board(
                     cq, ck = _ref_key(c)
                     if cq and cq != "root" and (cq, ck) not in ext_children:
                         ext_children.append((cq, ck))
-            done_entry = f"- [{box}] `({itype})` [{islug}](ISSUES/done/{f})"
+            done_entry = f"- [{box}] `({itype})` [{islug}]({link})"
             done_entry += _format_external_children(repo_root, ext_children)
             done_items.append(done_entry)
 

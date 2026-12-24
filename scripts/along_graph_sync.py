@@ -63,6 +63,8 @@ STANDARD_IGNORES = [
     ".git/",
     ".along/SESSIONS/",
     ".along/.session/",
+    ".along/ISSUES/done/",
+    ".along/.cache/",
     ".archive/",
     "*.min.js",
     "*.bundle.js",
@@ -71,7 +73,8 @@ STANDARD_IGNORES = [
     "__pycache__/",
 ]
 
-CRITICAL_PATTERNS = ["node_modules", "dist", "build", ".venv", "*node_modules*"]
+# Closed issues stay out of agent search scope by default [debt--done-archive-month-partition] REQ-6.
+CRITICAL_PATTERNS = ["node_modules", "dist", "build", ".venv", "*node_modules*", ".along/ISSUES/done/"]
 
 
 def ensure_ignore_file(repo_root: str, verbose: bool = False) -> Tuple[bool, List[str]]:

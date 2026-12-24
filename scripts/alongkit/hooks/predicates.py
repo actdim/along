@@ -83,6 +83,7 @@ APPROVAL_RECORD_PATTERNS: Tuple[str, ...] = (
 ISSUE_TICKET_PATTERNS: Tuple[str, ...] = (
     ".along/ISSUES/*.md",
     ".along/ISSUES/done/*.md",
+    ".along/ISSUES/done/*/*/*.md",
 )
 _PLAN_APPROVED_RE = re.compile(r"^\s*plan_status\s*:\s*[\"']?approved[\"']?\s*$", re.MULTILINE | re.IGNORECASE)
 
@@ -1130,6 +1131,10 @@ def _is_protected_deletion_target(path: str) -> bool:
                 return True
             if len(rest) == 2 and rest[0] == "ISSUES" and rest[1] == "done":
                 return True
+            # The archive partitions done/YYYY and done/YYYY/MM hold closed tickets too.
+            if (3 <= len(rest) <= 4 and rest[0] == "ISSUES" and rest[1] == "done"
+                    and re.fullmatch(r"\d{4}", rest[2]) and (len(rest) == 3 or re.fullmatch(r"\d{2}", rest[3]))):
+                return True
             if len(rest) == 2 and rest[0] in ("ISSUES", "DECISIONS", "MILESTONES", "SESSIONS") and ("*" in rest[1] or "?" in rest[1]):
                 return True
     return False
@@ -1974,18 +1979,24 @@ def check_wrap_before_stop(event: HookEvent, repo_root: str, **kwargs: Any) -> O
     if not repo_root:
         return None
 
-    done_dir = os.path.join(_issues_dir(repo_root), "done")
-    if not os.path.isdir(done_dir):
+    from ..entities import archive
+    sdir = os.path.dirname(_issues_dir(repo_root))
+    if not os.path.isdir(archive.archive_root(sdir)):
         return None
 
     today = entities.today_iso()
     completed_today: List[str] = []
     try:
-        for entry in os.scandir(done_dir):
-            if entry.is_file() and entry.name.endswith(".md"):
-                parsed, _body, _err = frontmatter.try_parse(textio.read_text(entry.path, strict=False))
-                if parsed and parsed.get("status") == "done" and str(parsed.get("completed", "")).startswith(today):
-                    completed_today.append(entry.name[:-3])
+        # Today's closures live in done/<this month>/ (or legacy flat done/): no full scan.
+        month_dir = archive.archive_dir(sdir, today)
+        for directory in (month_dir, archive.archive_root(sdir)):
+            if not os.path.isdir(directory):
+                continue
+            for entry in os.scandir(directory):
+                if entry.is_file() and entry.name.endswith(".md"):
+                    parsed, _body, _err = frontmatter.try_parse(textio.read_text(entry.path, strict=False))
+                    if parsed and parsed.get("status") == "done" and str(parsed.get("completed", "")).startswith(today):
+                        completed_today.append(entry.name[:-3])
     except (OSError, UnicodeDecodeError, ValueError):
         pass
     if not completed_today:
@@ -2177,17 +2188,16 @@ def subproject_context(repo_root: str, rel_target: str) -> Optional[str]:
 
 
 def _issue_frontmatter(context_root: str, slug: str, include_done: bool = False) -> Optional[Dict[str, Any]]:
-    issues_dir = _issues_dir(context_root)
-    dirs = [issues_dir] + ([os.path.join(issues_dir, "done")] if include_done else [])
-    for d in dirs:
-        for prefix in ISSUE_FILE_PREFIXES:
-            path = os.path.join(d, f"{prefix}{slug}.md")
-            if os.path.isfile(path):
-                try:
-                    mapping, _b, _e = frontmatter.try_parse(textio.read_text(path, strict=False))
-                except (OSError, UnicodeDecodeError, ValueError):
-                    return None
-                return mapping or None
+    from ..entities import archive
+    sdir = repo.state_dir(context_root)
+    for prefix in ISSUE_FILE_PREFIXES:
+        path = archive.locate(sdir, f"{prefix}{slug}")
+        if path and (include_done or not archive.is_archived_path(path)):
+            try:
+                mapping, _b, _e = frontmatter.try_parse(textio.read_text(path, strict=False))
+            except (OSError, UnicodeDecodeError, ValueError):
+                return None
+            return mapping or None
     return None
 
 
@@ -2278,19 +2288,10 @@ def _subproject_issue_ok(context_root: str, repo_root: str, key: Optional[str]) 
         for cslug in _children_in_context(repo_root, bound_fm, context_root):
             if _issue_frontmatter(context_root, cslug, include_done=True):
                 return True
-    issues_dir = _issues_dir(context_root)
-    for d in (issues_dir, os.path.join(issues_dir, "done")):
-        if not os.path.isdir(d):
-            continue
-        for name in os.listdir(d):
-            if not name.endswith(".md"):
-                continue
-            try:
-                child, _b, _e = frontmatter.try_parse(textio.read_text(os.path.join(d, name), strict=False))
-            except (OSError, UnicodeDecodeError, ValueError):
-                continue
-            if child and bslug in _parent_chain_slugs(context_root, child):
-                return True
+    from ..entities import archive
+    for _path, _archived, child in archive.scan(repo.state_dir(context_root), include_done=True):
+        if child and bslug in _parent_chain_slugs(context_root, child):
+            return True
     return False
 
 
@@ -2307,11 +2308,11 @@ def _bound_subproject_owns_root_entity(repo_root: str, rel_path: str, key: Optio
         return None
     if not repo.is_along_state_dir(os.path.join(ctx, repo.STATE_DIR)):
         return None
-    parts = rel_path.split("/")
-    in_done = len(parts) >= 3 and parts[1] == "ISSUES" and parts[2] == "done"
-    # A file inside .along/ISSUES/<key>/ or .along/ISSUES/done/<key>/ belongs to <key>.
-    if parts[1:2] == ["ISSUES"] and len(parts) >= (5 if in_done else 4):
-        stem = parts[3] if in_done else parts[2]
+    from ..entities import archive
+    # A file inside .along/ISSUES/<key>/ (active or archived) belongs to <key>.
+    found = archive.classify(rel_path)
+    if found and found[0] == "folder":
+        stem = found[1]
     else:
         stem = os.path.basename(rel_path)
     stem = stem[:-3] if stem.endswith(".md") else stem

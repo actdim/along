@@ -417,7 +417,7 @@ class TestRenameAndSupersede(_ErRepo):
     def test_supersede_keeps_the_file_and_moves_live_references(self):
         _er_write(self.root, ".along/ISSUES/feat--delta-task.md", _er_issue("delta-task"))
         entities.supersede_issue(self.root, "feat--alpha-task", "feat--delta-task")
-        done = os.path.join(self.root, ".along", "ISSUES", "done", "feat--alpha-task.md")
+        done = hermetic.closed_issue_path(self.root, "feat--alpha-task")
         self.assertFalse(os.path.exists(self.a))
         old = _er_fm(done)
         self.assertEqual(old["status"], "superseded")
@@ -446,7 +446,7 @@ class TestRenameAndSupersede(_ErRepo):
         _er_write(self.root, ".along/ISSUES/feat--split-two.md", _er_issue("split-two"))
 
         result = entities.supersede_issue(self.root, "feat--alpha-task", ["feat--split-one", "feat--split-two"])
-        done = os.path.join(self.root, ".along", "ISSUES", "done", "feat--alpha-task.md")
+        done = hermetic.closed_issue_path(self.root, "feat--alpha-task")
         self.assertFalse(os.path.exists(self.a))
         self.assertTrue(os.path.exists(done))
 
@@ -467,7 +467,7 @@ class TestRenameAndSupersede(_ErRepo):
         res = run("supersede", "feat--alpha-task", "--by", "feat--part-a,feat--part-b")
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("Superseded feat--alpha-task by feat--part-a, feat--part-b", res.stdout)
-        done = os.path.join(self.root, ".along", "ISSUES", "done", "feat--alpha-task.md")
+        done = hermetic.closed_issue_path(self.root, "feat--alpha-task")
         self.assertTrue(os.path.exists(done))
         old = _er_fm(done)
         self.assertEqual(list(old["superseded_by"]), ["feat--part-a", "feat--part-b"])

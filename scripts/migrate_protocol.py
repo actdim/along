@@ -863,8 +863,9 @@ def run_migrations(repo_root, dry_run=True, force=False, backup=True, verbose=Fa
         heal_entities = bool(legacy_entity_dirs(repo_root))
         heal_legacy_protocol = bool(legacy_protocol_reference_exists(repo_root))
         heal_repo_config = bool(yamlcfg.find_legacy_repo_files(repo_root))
+        heal_done_archive = done_archive_needs_partition(repo_root)
         if (heal_vision or heal_diagnostics or heal_retired or heal_entities
-                or heal_legacy_protocol or heal_repo_config):
+                or heal_legacy_protocol or heal_repo_config or heal_done_archive):
             mig = migration.Migration(repo_root, dry_run=dry_run, state_dir=along_dir, backup=backup)
             if heal_vision:
                 step_reconcile_root_vision_and_notes(mig, repo_root)
@@ -878,6 +879,8 @@ def run_migrations(repo_root, dry_run=True, force=False, backup=True, verbose=Fa
                 step_relocate_protocol_reference(mig, repo_root)
             if heal_repo_config:
                 step_migrate_repo_config(mig, repo_root)
+            if heal_done_archive:
+                step_partition_done_archive(mig, repo_root)
             for line in mig.summary():
                 print(line)
             return 1 if mig.errors else 0
@@ -1011,6 +1014,9 @@ def run_migrations(repo_root, dry_run=True, force=False, backup=True, verbose=Fa
 
     # Step 18: migrate legacy repo config files into .along/config.yaml
     step_migrate_repo_config(mig, repo_root)
+
+    # Step 19: closed issues move from flat ISSUES/done/ into ISSUES/done/YYYY/MM/
+    step_partition_done_archive(mig, repo_root)
 
     # The state marker is written last, so a run that died halfway is not recorded as
     # a completed migration.
@@ -1161,12 +1167,8 @@ def _legacy_records(directory):
 
 
 def _existing_issue_keys(along_dir):
-    keys = set()
-    for sub in ("ISSUES", os.path.join("ISSUES", "done")):
-        d = os.path.join(along_dir, sub)
-        if os.path.isdir(d):
-            keys |= {f[:-3] for f in os.listdir(d) if f.endswith(".md")}
-    return keys
+    from alongkit.entities import archive
+    return {os.path.basename(p)[:-3] for p, _archived in archive.iter_issue_files(along_dir, include_done=True)}
 
 
 def _front_matter_list(value):
@@ -1647,6 +1649,51 @@ def step_migrate_v3_1_modular_decisions(mig, repo_root, detected_version="1.0.0"
 
     print(f"   [OK] Successfully migrated {migrated_count} ADR(s) to .along/DECISIONS/.")
     mig.record("modular decisions", dec_dir, f"{migrated_count} ADRs migrated")
+
+
+def done_archive_needs_partition(repo_root) -> bool:
+    """True while flat `ISSUES/done/<key>.md` entries remain: Step 19 then runs as a heal
+    pass even on a repository already at the current version."""
+    from alongkit.entities import archive
+    state_dir = os.path.join(repo_root, ".along")
+    return os.path.isdir(state_dir) and bool(archive.legacy_entries(state_dir))
+
+
+def step_partition_done_archive(mig, repo_root):
+    """Closed issues are archived by completion month: every flat `ISSUES/done/<key>.md` (and
+    its `<key>/` folder) moves to `ISSUES/done/YYYY/MM/` by `completed` (else last commit date,
+    else mtime; reported), with `git mv` for tracked files. Links to the moved files are
+    rewritten and the board is recompiled. A second run finds nothing to move.
+    [debt--done-archive-month-partition] REQ-3, REQ-4"""
+    from alongkit import entities
+    from alongkit.entities import archive
+
+    state_dir = os.path.join(repo_root, ".along")
+    if os.path.isdir(state_dir) and not mig.dry_run:
+        archive.ensure_cache(state_dir)  # turns the issue index cache on (REQ-5)
+    if os.path.isdir(state_dir):
+        for path in archive.ensure_search_ignores(repo_root, dry_run=mig.dry_run):
+            mig.record("update", path, "closed issues out of default search scope", announce=False)
+    if not archive.legacy_entries(state_dir):
+        return
+    print("-> Step 19: Partitioning ISSUES/done/ by completion month (done/YYYY/MM/)...")
+    report = archive.partition_legacy(repo_root, state_dir, dry_run=mig.dry_run, before_change=mig.ensure_backup)
+    for src, dest, _date, _source in report["moves"]:
+        mig.record("move", dest, f"from {mig.rel(src)}", announce=False)
+    for path in report["files"]:
+        mig.record("update", path, "links to archived issues", announce=False)
+    for src, date, source in report["undated"]:
+        print(f"   [placed by {source}] {mig.rel(src)} -> {date[:7]} (no parseable 'completed')")
+    for dest in report["collisions"]:
+        mig.record_error(f"archive collision: {mig.rel(dest)} already exists; merge by hand")
+    verb = "would move" if mig.dry_run else "moved"
+    print(f"   {verb} {len(report['moves'])} closed issue(s); {report['links']} link(s) rewritten "
+          f"in {len(report['files'])} file(s) outside the archive.")
+    if not mig.dry_run and report["moves"]:
+        try:
+            entities.sync_issues_board(repo_root)
+        except (OSError, ValueError) as exc:
+            print(f"   [WARN] Could not recompile .along/ISSUES.md: {exc}")
 
 
 def step_migrate_repo_config(mig, repo_root):

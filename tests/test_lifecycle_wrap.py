@@ -38,7 +38,17 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 from alongkit import entities, frontmatter, gates, lifecycle, proc, repo, session, textio
+from alongkit.entities import archive
 import hermetic
+
+
+def _archived(root, key="task--fixture-sample-task"):
+    """Where a wrap closing today puts the ticket: done/YYYY/MM/ [debt--done-archive-month-partition]."""
+    return archive.archived_path(os.path.join(root, ".along"), key, entities.today_iso())
+
+
+def _archived_rel(key="task--fixture-sample-task"):
+    return "ISSUES/done/" + entities.today_iso()[:7].replace("-", "/") + f"/{key}"
 
 
 class TestLifecycleWrap(unittest.TestCase):
@@ -63,7 +73,7 @@ class TestLifecycleWrap(unittest.TestCase):
     def test_01_wrap_success(self):
         """Standard wrap: updates frontmatter, moves to done/, recompiles board, purges scratch."""
         src_issue = os.path.join(self.root, ".along", "ISSUES", "task--fixture-sample-task.md")
-        dest_issue = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        dest_issue = _archived(self.root)
         board_file = os.path.join(self.root, ".along", "ISSUES.md")
 
         self.assertTrue(os.path.isfile(src_issue))
@@ -90,7 +100,7 @@ class TestLifecycleWrap(unittest.TestCase):
 
         # Board updated
         board = textio.read_text(board_file)
-        self.assertIn("ISSUES/done/task--fixture-sample-task.md", board)
+        self.assertIn(_archived_rel() + ".md", board)
         self.assertIn("- [x] `(task)` [fixture-sample-task]", board)
 
         # Session blackboard purged
@@ -235,7 +245,7 @@ class TestLifecycleWrap(unittest.TestCase):
         textio.write_text(test_script, "import sys\nsys.exit(1)\n")
 
         src_issue = os.path.join(self.root, ".along", "ISSUES", "task--fixture-sample-task.md")
-        dest_issue = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        dest_issue = _archived(self.root)
         orig_content = textio.read_text(src_issue)
 
         code = lifecycle.execute_wrap(
@@ -268,7 +278,7 @@ class TestLifecycleWrap(unittest.TestCase):
         self._record_edit("corrupt.py")
 
         src_issue = os.path.join(self.root, ".along", "ISSUES", "task--fixture-sample-task.md")
-        dest_issue = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        dest_issue = _archived(self.root)
 
         code = lifecycle.execute_wrap(
             self.root,
@@ -315,7 +325,7 @@ class TestLifecycleWrap(unittest.TestCase):
     def test_05_dry_run_mutates_nothing(self):
         """Dry-run reports plan without modifying files on disk."""
         src_issue = os.path.join(self.root, ".along", "ISSUES", "task--fixture-sample-task.md")
-        dest_issue = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        dest_issue = _archived(self.root)
         orig_content = textio.read_text(src_issue)
 
         code = lifecycle.execute_wrap(
@@ -334,7 +344,7 @@ class TestLifecycleWrap(unittest.TestCase):
 
     def test_06_custom_status_superseded(self):
         """--status superseded sets terminal superseded status and ~ box in ISSUES.md."""
-        dest_issue = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        dest_issue = _archived(self.root)
         board_file = os.path.join(self.root, ".along", "ISSUES.md")
 
         code = lifecycle.execute_wrap(
@@ -356,7 +366,7 @@ class TestLifecycleWrap(unittest.TestCase):
     def test_07_transactional_rollback_on_sync_failure(self):
         """If an error occurs midway through wrap, FileTransaction restores initial state."""
         src_issue = os.path.join(self.root, ".along", "ISSUES", "task--fixture-sample-task.md")
-        dest_issue = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        dest_issue = _archived(self.root)
         orig_content = textio.read_text(src_issue)
 
         # Mock compile_issues_board to fail midway
@@ -411,7 +421,7 @@ class TestLifecycleWrap(unittest.TestCase):
     def test_08_cli_router_invocation(self):
         """along_exec.py wrap dispatches cleanly via TOOL_MAPPINGS to along_wrap.py."""
         along_exec = os.path.join(SCRIPTS_DIR, "along_exec.py")
-        dest_issue = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        dest_issue = _archived(self.root)
 
         res = proc.run_python(
             [along_exec, "wrap", "fixture-sample-task", "-n", "--reason", "fixture", "--no-decisions"],
@@ -423,7 +433,7 @@ class TestLifecycleWrap(unittest.TestCase):
     def test_09_session_wrap_subcommand_invocation(self):
         """along_exec.py session wrap dispatches cleanly."""
         along_exec = os.path.join(SCRIPTS_DIR, "along_exec.py")
-        dest_issue = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        dest_issue = _archived(self.root)
 
         res = proc.run_python(
             [along_exec, "session", "wrap", "fixture-sample-task", "-n", "--reason", "fixture", "--no-decisions"],
@@ -438,7 +448,7 @@ class TestLifecycleWrap(unittest.TestCase):
         history_file = os.path.join(self.root, ".along", "HISTORY.md")
         textio.write_text(history_file, "# History\n\n_Log:_\n")
 
-        dest_issue = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        dest_issue = _archived(self.root)
         res = proc.run_python(
             [along_wrap, "fixture-sample-task", "-s", "superseded", "-m", "Direct wrap summary", "-n", "--reason", "fixture", "--no-decisions"],
             cwd=self.root,
@@ -456,7 +466,7 @@ class TestLifecycleWrap(unittest.TestCase):
         history_file = os.path.join(self.root, ".along", "HISTORY.md")
         textio.write_text(history_file, "# History\n\n_Log:_\n")
 
-        dest_issue = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        dest_issue = _archived(self.root)
         res = proc.run_python(
             [along_exec, "session", "wrap", "fixture-sample-task", "-s", "cancelled", "-m", "Cancelled summary", "-n",
              "--reason", "fixture", "--no-decisions"],
@@ -597,9 +607,9 @@ class TestLifecycleWrap(unittest.TestCase):
         self.assertEqual(code, 0)
         status = proc.run_capture(["git", "status", "--porcelain", "-uall", ".along/ISSUES"], cwd=self.root)
         self.assertEqual(status.stdout.strip(), "", "the moved issue folder must not be left behind")
-        tracked = proc.run_capture(["git", "ls-files", ".along/ISSUES/done/task--fixture-sample-task/plan.md"],
+        tracked = proc.run_capture(["git", "ls-files", ".along/" + _archived_rel() + "/plan.md"],
                                    cwd=self.root)
-        self.assertEqual(tracked.stdout.strip(), ".along/ISSUES/done/task--fixture-sample-task/plan.md")
+        self.assertEqual(tracked.stdout.strip(), ".along/" + _archived_rel() + "/plan.md")
 
     def test_16d_wrap_warning_lists_the_moved_issue_folder(self):
         """[bug--wrap-misses-moved-issue-folder] REQ-2: the no-commit warning names the moved plan."""
@@ -609,7 +619,7 @@ class TestLifecycleWrap(unittest.TestCase):
                                           no_verify=True, decisions=[], no_commit=True)
             out = mock_stdout.getvalue()
         self.assertEqual(code, 0)
-        self.assertIn(".along/ISSUES/done/task--fixture-sample-task/plan.md", out)
+        self.assertIn(".along/" + _archived_rel() + "/plan.md", out)
 
     def test_17_wrap_docs_only_with_session_ledger_skips_test_gate(self):
         """[bug--wrap-docs-only-test-skip] REQ-1: docs-only changes in session ledger skip wrap test gate."""
@@ -800,7 +810,7 @@ class TestLifecycleWrap(unittest.TestCase):
             "test",
         )
         issue_path = os.path.join(self.root, ".along", "ISSUES", "task--fixture-sample-task.md")
-        done_path = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        done_path = _archived(self.root)
         plan_path = os.path.join(self.root, ".along", "ISSUES", "task--fixture-sample-task", "plan.md")
 
         code = lifecycle.execute_wrap(
@@ -846,7 +856,7 @@ class TestLifecycleWrap(unittest.TestCase):
             decisions=[],
         )
         self.assertEqual(code_cancelled, 0)
-        done_path = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        done_path = _archived(self.root)
         self.assertTrue(os.path.isfile(done_path))
         fm, _ = frontmatter.parse(textio.read_text(done_path))
         self.assertEqual(fm["status"], "cancelled")
@@ -983,7 +993,7 @@ class TestLifecycleWrap(unittest.TestCase):
         em_dash = chr(0x2014)
         sdir = session.get_session_dir(self.root, "fixture-sample-task")
         src_issue = os.path.join(self.root, ".along", "ISSUES", "task--fixture-sample-task.md")
-        dest_issue = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        dest_issue = _archived(self.root)
         board_file = os.path.join(self.root, ".along", "ISSUES.md")
         history_file = os.path.join(self.root, ".along", "HISTORY.md")
 
@@ -1243,7 +1253,7 @@ class TestWrapRequiresApprovedPlan(unittest.TestCase):
         return code, err.getvalue()
 
     def _done_issue(self):
-        return os.path.join(self.root, ".along", "ISSUES", "done", f"task--{self.SLUG}.md")
+        return _archived(self.root, f"task--{self.SLUG}")
 
     def test_unapproved_plan_refuses_wrap(self):
         code, err = self._wrap(status="done")
@@ -1291,7 +1301,7 @@ class TestForcedWrapCommits(unittest.TestCase):
         session.record_plan(self.root, self.SLUG, "1. Fixture plan.", "test")
         session.update_state(self.root, self.SLUG, plan_approved=True)
         self.issue = os.path.join(self.root, ".along", "ISSUES", "task--fixture-sample-task.md")
-        self.done = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+        self.done = _archived(self.root)
 
     def _git_init(self) -> None:
         for args in (["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "T"]):

@@ -30,7 +30,7 @@ import hermetic
 from alongkit import bootstrap
 bootstrap.ensure_deps()
 
-from alongkit import session, textio
+from alongkit import entities, session, textio
 from alongkit.hooks import HookEvent, HookEventType
 from alongkit.hooks.predicates import record_tool_activity
 
@@ -738,7 +738,7 @@ class TestCloseoutScenario(unittest.TestCase):
         self.assertEqual(len(commits), 4, subjects)
         alpha, beta, shared, projections = commits
         self.assertIn("src/alpha.py", alpha[1])
-        self.assertIn(".along/ISSUES/done/feat--alpha.md", alpha[1])
+        self.assertIn(".along/ISSUES/done/" + entities.today_iso()[:7].replace("-", "/") + "/feat--alpha.md", alpha[1])
         self.assertTrue(any(p.startswith(".along/SESSIONS/") for p in alpha[1]))
         self.assertIn("(refs #alpha)", alpha[0])
         self.assertIn("src/beta.py", beta[1])

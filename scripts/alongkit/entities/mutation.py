@@ -381,9 +381,8 @@ def supersede_issue(repo_root: str, old: str, by: Union[str, Sequence[str]]) -> 
         successors_keys if len(successors_keys) > 1 else successors_keys[0],
         skip=skip_paths, history=False)
 
+    from . import archive
     src = issue["file_path"]
-    done_dir = os.path.join(repo.state_dir(repo_root), "ISSUES", "done")
-    dest = os.path.join(done_dir, os.path.basename(src))
     today = today_iso()
     content = textio.read_text(src)
     updated = frontmatter.update(
@@ -391,11 +390,12 @@ def supersede_issue(repo_root: str, old: str, by: Union[str, Sequence[str]]) -> 
         {"status": "superseded", "superseded_by": superseded_by_val, "updated": today, "completed": today},
         place_after={"completed": "status", "superseded_by": "completed"},
         path=src)
-    os.makedirs(done_dir, exist_ok=True)
-    textio.write_text(dest, updated, newline="\n", atomic=True)
-    if os.path.normcase(os.path.abspath(src)) != os.path.normcase(os.path.abspath(dest)):
-        os.remove(src)
-        move_issue_folder(src, dest)
+    sdir = repo.state_dir(repo_root)
+    if archive.is_archived_path(src):
+        textio.write_text(src, updated, newline="\n", atomic=True)
+        dest = src
+    else:
+        dest = archive.move_to_archive(sdir, src, today, content=updated)
 
     sync_milestones(repo_root)
     sync_issues_board(repo_root)
