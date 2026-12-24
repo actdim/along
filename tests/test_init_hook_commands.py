@@ -276,23 +276,33 @@ class TestInitAndHookCommands(unittest.TestCase):
                 self.assertEqual(status, "failed", f"{fn.__name__} did not fail: {msg}")
                 self.assertIn("along_hook.py", msg)
 
-    def test_dev_repo_local_install_preserves_portable_relative_command(self) -> None:
-        dev_sim = os.path.join(self.base, "dev-sim")
-        os.makedirs(os.path.join(dev_sim, "skills", "along-init"), exist_ok=True)
-        os.makedirs(os.path.join(dev_sim, "skills", "along-version-bump"), exist_ok=True)
-        os.makedirs(os.path.join(dev_sim, "scripts"), exist_ok=True)
-        textio.write_text(os.path.join(dev_sim, "skills", "along-init", "SKILL.md"), "---\nname: along-init\n---\n")
-        textio.write_text(os.path.join(dev_sim, "skills", "along-version-bump", "SKILL.md"), "---\nname: along-version-bump\n---\n")
-        shutil.copy2(_HOOK_SCRIPT, os.path.join(dev_sim, "scripts", "along_hook.py"))
+    def test_dev_repo_local_install_runs_the_installed_hook_not_the_tree(self) -> None:
+        """[debt--installed-engine-drift] REQ-3: hooks run the installed engine in the Along
+        source repository too; its own `scripts/along_hook.py` is never selected."""
+        dev_sim = self._make_dev_sim("dev-sim")
+        installed = _ihc_seed_installed_along_hook(self.along_home)
 
         with mock.patch.dict(os.environ, self.env, clear=True):
-            self.assertEqual(resolve_installed_hook_script(dev_sim, is_global=False), "scripts/along_hook.py")
+            resolved = resolve_installed_hook_script(dev_sim, is_global=False)
+            self.assertTrue(os.path.samefile(resolved, installed), resolved)
             status, msg = install_claude_hooks(dev_sim, is_global=False)
             self.assertEqual(status, "installed", msg)
             data = json.loads(textio.read_text(os.path.join(dev_sim, ".claude", "settings.json")))
             cmd = data["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
-            self.assertEqual(cmd, f"{_hook_python()} scripts/along_hook.py --runtime claude --event UserPromptSubmit")
+            self.assertNotIn(" scripts/along_hook.py", cmd)
+            self.assertIn("/bin/along_hook.py", cmd.replace("\\", "/"))
             self.assertEqual(audit_hook_command_paths(dev_sim), [])
+
+    def test_a_relative_project_hook_is_flagged_in_the_dev_repo_too(self) -> None:
+        dev_sim = self._make_dev_sim("dev-sim-relative")
+        settings = os.path.join(dev_sim, ".claude", "settings.json")
+        textio.write_text(settings, json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": [{
+            "type": "command",
+            "command": "python scripts/along_hook.py --runtime claude --event UserPromptSubmit",
+        }]}]}}))
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            findings = audit_hook_command_paths(dev_sim)
+        self.assertEqual([f["scope"] for f in findings], ["project"], findings)
 
     def _make_dev_sim(self, name: str = "dev-sim-interp") -> str:
         dev_sim = os.path.join(self.base, name)

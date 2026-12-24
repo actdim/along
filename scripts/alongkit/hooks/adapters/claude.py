@@ -198,4 +198,13 @@ class ClaudeCodeAdapter(BaseAdapter):
             })
         if result.notice and self._event_type == HookEventType.STOP:
             return 0, json.dumps({"systemMessage": result.notice})
+        if result.notice and self._event_type == HookEventType.USER_PROMPT_SUBMIT:
+            # Context added to the prompt: the agent reads it with the user's message.
+            return 0, json.dumps({
+                "systemMessage": result.notice,
+                "hookSpecificOutput": {
+                    "hookEventName": "UserPromptSubmit",
+                    "additionalContext": result.notice,
+                },
+            })
         return 0, ""

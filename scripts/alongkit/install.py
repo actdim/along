@@ -668,8 +668,38 @@ def symlink_ancestor(path: str, roots: Sequence[str]) -> Optional[str]:
     return found
 
 
+def reached_through_link(path: str, stop_at: Optional[str]) -> bool:
+    """True when deleting `path` would delete something outside the root that owns it.
+
+    A recorded file whose folder has since become a link (a copy install followed by a
+    `-Symlink` one) is no longer the install's file: the path now leads into the checkout
+    the link points at. So is a path with no owning root at all. The link itself, recorded
+    as one, is removed normally. [debt--installed-engine-drift] REQ-7
+    """
+    if not stop_at:
+        return True
+    target = os.path.abspath(path)
+    root = os.path.abspath(stop_at)
+    if not under(target, root):
+        return True
+    current = os.path.dirname(target)
+    while under(current, root):
+        if is_link(current):
+            return True
+        current = os.path.dirname(current)
+    if is_link(target):
+        return False
+    return not under(os.path.realpath(target), os.path.realpath(root))
+
+
 def remove_file(path: str, stop_at: Optional[str] = None) -> bool:
-    """Delete one file or link, and any directory it leaves empty, up to `stop_at`."""
+    """Delete one file or link, and any directory it leaves empty, up to `stop_at`.
+
+    Refuses (False) a path reached through a link or outside `stop_at`: see
+    `reached_through_link`. Callers that report it check that function first.
+    """
+    if reached_through_link(path, stop_at):
+        return False
     try:
         os.remove(path)
     except OSError:
@@ -705,6 +735,7 @@ def sync_manifest(source_root: str, homes: Homes, providers: Sequence[str],
     unnecessary, and therefore what keeps a user's own files in `~/.claude/rules/`
     alive across an install.
     """
+    from . import enginefit  # imports this module
     previous = read_manifest(homes.engine)
     previous_files: Dict[str, str] = dict(previous.get("files") or {})
     plan = planned_files(source_root, homes, providers)
@@ -733,24 +764,35 @@ def sync_manifest(source_root: str, homes: Homes, providers: Sequence[str],
              if key not in present
              and any(under(key, root) for root in roots)]
     removed: List[str] = []
+    skipped: List[str] = []
     if prune and not dry_run:
         for key in sorted(stale):
             if os.path.lexists(key):
                 root = next((r for r in roots if under(key, r)), None)
-                if remove_file(key, stop_at=root):
+                if reached_through_link(key, root):
+                    skipped.append(key)
+                elif remove_file(key, stop_at=root):
                     removed.append(key)
             else:
                 removed.append(key)
     elif stale:
         removed = sorted(stale)
 
-    kept = {key: digest for key, digest in previous_files.items()
-            if key not in stale and key not in present}
+    # Entries of providers this run did not install stay on record; entries under none of
+    # the homes this machine has (another account's paths, an old layout) are not this
+    # install's to track or delete, and leave the record.
+    every_home = [homes.along, homes.engine] + [homes.provider_home(name) for name in PROVIDERS]
+    carried = {key: digest for key, digest in previous_files.items()
+               if key not in stale and key not in present}
+    kept = {key: digest for key, digest in carried.items()
+            if any(under(key, home) for home in every_home)}
+    dropped = sorted(key for key in carried if key not in kept)
     payload = {
         "schema": MANIFEST_SCHEMA,
         "version": version_string,
         "updated": entities.today_iso(),
         "source": path_key(source_root),
+        **enginefit.source_facts(source_root, homes.bin),
         "providers": list(providers),
         "homes": {"along": path_key(homes.along),
                   "engine": path_key(homes.engine),
@@ -770,6 +812,8 @@ def sync_manifest(source_root: str, homes: Homes, providers: Sequence[str],
         "changed": len(changed),
         "unchanged": len(unchanged),
         "removed": sorted(removed),
+        "skipped": sorted(skipped),
+        "dropped": dropped,
         "missing": missing,
         "dry_run": dry_run,
     }
@@ -790,14 +834,18 @@ def uninstall(along_home: str, *, dry_run: bool = False) -> dict:
     removed: List[str] = []
     absent: List[str] = []
     failed: List[str] = []
+    skipped: List[str] = []
     for key in files:
         if not os.path.lexists(key):
             absent.append(key)
             continue
+        stop = next((s for s in stops if under(key, s)), None)
+        if reached_through_link(key, stop):
+            skipped.append(key)
+            continue
         if dry_run:
             removed.append(key)
             continue
-        stop = next((s for s in stops if under(key, s)), None)
         if remove_file(key, stop_at=stop):
             removed.append(key)
         else:
@@ -815,6 +863,7 @@ def uninstall(along_home: str, *, dry_run: bool = False) -> dict:
         "recorded": len(files),
         "removed": removed,
         "absent": absent,
+        "skipped": skipped,
         "failed": failed,
         "dry_run": dry_run,
     }

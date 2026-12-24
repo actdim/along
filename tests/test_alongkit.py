@@ -929,7 +929,27 @@ class TestFlatInstallInvocation(unittest.TestCase):
 
     def test_the_engine_resolver_finds_siblings_in_the_flat_copy(self):
         self.assertTrue(repo.resolve_tool_script("sanitize_typography.py", REPO_ROOT))
-        self.assertIn(repo.engines_dir(), repo.tool_search_path(REPO_ROOT))
+        self.assertEqual(repo.engines_dir(), repo.tool_search_path(REPO_ROOT)[0])
+
+    def test_a_repository_scripts_folder_is_not_an_engine_location(self):
+        """[debt--installed-engine-drift] REQ-3: an engine starts its own scripts, never the
+        ones in the repository it works on - the Along source repository included."""
+        consumer = tempfile.mkdtemp(prefix="along-test-own-scripts-")
+        self.addCleanup(shutil.rmtree, consumer, True)
+        own = os.path.join(consumer, "scripts")
+        os.makedirs(os.path.join(consumer, "skills", "along-init"))
+        os.makedirs(os.path.join(consumer, "skills", "along-version-bump"))
+        os.makedirs(own)
+        for name in ("along_exec.py", "along_wrap.py", "only_in_the_tree.py"):
+            textio.write_text(os.path.join(own, name), "raise SystemExit(9)\n")
+        for skill in ("along-init", "along-version-bump"):
+            textio.write_text(os.path.join(consumer, "skills", skill, "SKILL.md"), "# s\n")
+        self.assertTrue(repo.is_dev_repo(consumer))
+        self.assertNotIn(os.path.normcase(own),
+                         [os.path.normcase(p) for p in repo.tool_search_path(consumer)])
+        resolved = repo.resolve_tool_script("along_wrap.py", consumer)
+        self.assertTrue(os.path.samefile(resolved, os.path.join(SCRIPTS_DIR, "along_wrap.py")))
+        self.assertIsNone(repo.resolve_tool_script("only_in_the_tree.py", consumer))
 
 
 class TestExceptionHandlingGate(unittest.TestCase):

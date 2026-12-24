@@ -233,6 +233,12 @@ def _issue_done(repo_root: str, args: List[str], issues_dir: str, done_dir: str,
     if not found_file:
         raise CommandError(f"Issue '{islug}' not found in {issues_dir}", exit_code=1)
 
+    from .. import enginefit
+    lagging = enginefit.lagging_copy_refusal(repo_root, "Close", parsed.force_reason,
+                                             slug=entities.parse_key(islug)[1])
+    if lagging:
+        raise ValidationError(lagging, exit_code=2)
+
     filename = os.path.basename(found_file)
     content = textio.read_text(found_file)
 

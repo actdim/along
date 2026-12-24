@@ -345,18 +345,14 @@ def resolve_installed_hook_script(
 ) -> Optional[str]:
     """Resolve an existing `along_hook.py` script path for runtime hook commands.
 
-    - Local installs in the Along dev repository keep relative `"scripts/along_hook.py"`.
-    - Global installs and local installs in consumer repositories resolve an existing
-      installed `along_hook.py`: `<ALONG_ENGINE_DIR>/bin/along_hook.py` (when set),
-      then `<ALONG_HOME or ~/.along>/bin/along_hook.py`, then
-      `repo.resolve_tool_script("along_hook.py", ...)`.
+    Global and local installs alike, in every repository (the Along source repository
+    included), resolve the installed `along_hook.py`:
+    `<ALONG_ENGINE_DIR>/bin/along_hook.py` (when set), then
+    `<ALONG_HOME or ~/.along>/bin/along_hook.py`, then the engine this code runs from.
+    A repository's own `scripts/along_hook.py` is never selected: hooks run the installed
+    engine, not the tree's. [debt--installed-engine-drift]
     Returns None when no runnable script exists on disk.
     """
-    if not is_global and repo_root and repo.is_dev_repo(repo_root):
-        dev_script = os.path.join(repo_root, "scripts", "along_hook.py")
-        if os.path.isfile(dev_script):
-            return "scripts/along_hook.py"
-
     engine_dir = (os.environ.get("ALONG_ENGINE_DIR") or "").strip()
     if engine_dir:
         engine_hook = os.path.abspath(os.path.join(engine_dir, "bin", "along_hook.py"))
@@ -369,10 +365,7 @@ def resolve_installed_hook_script(
         if os.path.isfile(installed_hook):
             return installed_hook
 
-    # Do not pass a consumer repo_root into resolve_tool_script, or a stale workaround
-    # `<consumer>/scripts/along_hook.py` could be selected instead of the installed engine.
-    search_root = repo_root if (repo_root and repo.is_dev_repo(repo_root)) else None
-    resolved = repo.resolve_tool_script("along_hook.py", search_root)
+    resolved = repo.resolve_tool_script("along_hook.py")
     if resolved and os.path.isfile(resolved):
         return resolved
     return None
@@ -884,7 +877,6 @@ def _iter_manifest_event_commands(runtime_name: str, data: Any) -> List[Tuple[st
 
 def audit_hook_command_paths(repo_root: Optional[str] = None) -> List[Dict[str, Any]]:
     """Audit installed project and global Along hook manifests for missing/invalid script paths."""
-    is_dev = bool(repo_root and repo.is_dev_repo(repo_root))
     candidates = _iter_command_manifest_candidates(repo_root=repo_root, include_dsh_patch=True)
 
     findings: List[Dict[str, Any]] = []
@@ -964,7 +956,7 @@ def audit_hook_command_paths(repo_root: Optional[str] = None) -> List[Dict[str, 
             raw_is_abs = os.path.isabs(expanded_token) or bool(re.match(r"^[A-Za-z]:[/\\]", expanded_token))
             resolved_script = extract_hook_script_path(cmd, base_dir=base_dir)
             missing = not resolved_script or not os.path.isfile(resolved_script)
-            spurious_rel_consumer = is_project and not is_dev and not raw_is_abs
+            spurious_rel_consumer = is_project and not raw_is_abs
             rel_in_global = (not is_project) and (not raw_is_abs)
             if missing or spurious_rel_consumer or rel_in_global:
                 findings.append({

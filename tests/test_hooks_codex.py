@@ -476,7 +476,9 @@ class TestInstallCodexHooks(unittest.TestCase):
             self.assertEqual(inner["timeout"], 30)
             self.assertIn("--runtime codex", inner["command"])
             self.assertIn(f"--event {event}", inner["command"])
-            self.assertIn("scripts/along_hook.py", inner["command"])
+            self.assertIn("along_hook.py", inner["command"])
+            self.assertNotIn(" scripts/along_hook.py", inner["command"],
+                             "a hook command names an engine by absolute path, never the tree's")
 
         self.assertNotIn("matcher", hooks["Stop"][0])
         self.assertNotIn("matcher", hooks["UserPromptSubmit"][0])

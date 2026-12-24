@@ -1359,8 +1359,8 @@ class PipelineOrchestrator:
         match = re.match(r"^(\s*)along(?=$|\s)(.*)$", cmd_str, re.DOTALL)
         if not match:
             return cmd_str
-        if shutil.which("along") is None or repo.is_dev_repo(self.repo_root):
-            along_exec = repo.resolve_tool_script("along_exec.py", self.repo_root)
+        if shutil.which("along") is None:
+            along_exec = repo.resolve_tool_script("along_exec.py")
             if along_exec:
                 return f'{match.group(1)}"{sys.executable}" "{along_exec}"{match.group(2)}'
         return cmd_str
@@ -1374,8 +1374,8 @@ class PipelineOrchestrator:
         if isinstance(cmd, list):
             exec_cmd: Union[str, List[str]] = list(cmd)
             if exec_cmd and exec_cmd[0] == "along":
-                if shutil.which("along") is None or repo.is_dev_repo(self.repo_root):
-                    along_exec = repo.resolve_tool_script("along_exec.py", self.repo_root)
+                if shutil.which("along") is None:
+                    along_exec = repo.resolve_tool_script("along_exec.py")
                     if along_exec:
                         exec_cmd = [sys.executable, along_exec, *exec_cmd[1:]]
             use_shell = False

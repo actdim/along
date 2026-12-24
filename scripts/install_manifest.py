@@ -160,6 +160,8 @@ def main():
         verb = "would remove" if dry_run else "removed"
         log.write(f"   {verb} {len(report['removed'])} of {report['recorded']} "
                   f"recorded files\n")
+        for key in report["skipped"]:
+            log.write(f"   skipped (linked) {key}\n")
         for key in report["failed"]:
             sys.stderr.write(f"   could not remove {key}\n")
         if not report["recorded"]:
@@ -182,6 +184,11 @@ def main():
               f"{report['unchanged']} unchanged) -> {report['manifest']}\n")
     for key in report["removed"]:
         log.write(f"   removed superseded {key}\n")
+    for key in report["skipped"]:
+        log.write(f"   skipped (linked) {key}\n")
+    if report["dropped"]:
+        log.write(f"   dropped {len(report['dropped'])} recorded path(s) outside this "
+                  "machine's homes (not deleted)\n")
     for key in report["missing"]:
         sys.stderr.write(f"   MISSING (the install did not produce it): {key}\n")
     if as_json:

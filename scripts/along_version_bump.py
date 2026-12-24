@@ -51,7 +51,7 @@ from alongkit import bootstrap
 bootstrap.ensure_deps()
 
 
-from alongkit import (bypass, entities, frontmatter, gates, gitgates, history, proc, provenance, repo,
+from alongkit import (bypass, enginefit, entities, frontmatter, gates, gitgates, history, migration, proc, provenance, repo,
                       sanitizer, semver, testruns, textio, transaction, version)
 
 #: Label every gate and abort message carries, so the source of a failure is unambiguous.
@@ -157,6 +157,9 @@ def bump_along_dev_repo(repo_root, new_toolchain_version, tx, new_protocol_versi
             proto_state_file = os.path.join(along_state_dir, ".protocol-version")
             tx.write(proto_state_file, f"{new_protocol_version}\n")
             modified_files.append(proto_state_file)
+            layout_file = migration.layout_revision_path(along_state_dir)
+            tx.write(layout_file, migration.layout_revision_text())
+            modified_files.append(layout_file)
             vision_file = os.path.join(along_state_dir, "VISION.md")
             apply(vision_file, [
                 (r'(?m)^protocol_version:\s*"?\d+\.\d+\.\d+"?',
@@ -723,6 +726,13 @@ def release_preflight(repo_root, skip_verify=False, fix_typography=False,
     when it was also going to commit, so `along_version_bump.py patch` shipped a version
     number no gate had ever looked at.
     """
+    # A release is cut from the engine everybody runs: the installed copy must be it.
+    # Skipped, like every gate here, by the recorded --no-verify bypass.
+    # [debt--installed-engine-drift] REQ-2
+    lagging = enginefit.copy_state(repo_root)
+    if lagging.stops and not skip_verify:
+        raise ReleaseAborted(lagging.message())
+
     check_ci_precondition(repo_root, head_sha=head_sha,
                           skip_ci=(skip_ci or skip_verify),
                           skip_reason=(skip_reason or ("--no-verify bypass" if skip_verify else None)))

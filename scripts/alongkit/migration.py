@@ -108,6 +108,16 @@ def prune_backups(state_dir: str, keep: int = BACKUP_KEEP) -> List[str]:
 #: Records the protocol version the repository was last migrated to, inside `.along/`.
 STATE_FILENAME = ".protocol-version"
 
+#: Records the layout revision the repository was last migrated to, inside `.along/`. A file
+#: of its own: installed engines read the whole of `.protocol-version` as the version.
+LAYOUT_FILENAME = ".layout-revision"
+
+#: The number of the latest step in `migrate_protocol.py`. A step that changes the layout of
+#: `.along/` within one protocol version raises this, so an engine that lacks the step is
+#: told apart from one that has it (`alongkit.enginefit.repo_fit`). A test keeps it equal to
+#: the highest `Step N` there. [debt--installed-engine-drift]
+MIGRATION_REVISION = 19
+
 #: Infix given to a legacy file preserved next to the destination it collided with.
 LEGACY_INFIX = ".legacy"
 
@@ -207,6 +217,29 @@ def union_merge(destination: str, legacy: str) -> Tuple[str, int]:
     if not body.endswith(("\n", "\r")):
         body += newline
     return body + newline.join(adopted) + newline, len(adopted)
+
+
+def layout_revision_text() -> str:
+    """The content of `LAYOUT_FILENAME` for this engine."""
+    return f"{MIGRATION_REVISION}\n"
+
+
+def layout_revision_path(state_dir: str) -> str:
+    return os.path.join(state_dir, LAYOUT_FILENAME)
+
+
+def layout_revision_recorded(state_dir: str) -> bool:
+    """True when `state_dir` already records this engine's layout revision."""
+    try:
+        return textio.read_text(layout_revision_path(state_dir)) == layout_revision_text()
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def write_layout_revision(state_dir: str) -> None:
+    """Record this engine's layout revision beside a protocol version written outside a
+    `Migration` (`along update --recursive`)."""
+    textio.write_text(layout_revision_path(state_dir), layout_revision_text(), newline="\n")
 
 
 def read_state(state_dir: str) -> Optional[str]:
@@ -468,6 +501,11 @@ class Migration:
         """Persist the protocol version this repository has now been migrated to."""
         self.write(os.path.join(self.state_dir, STATE_FILENAME), f"{version}\n",
                    detail=f"migrated to v{version}", announce=True)
+
+    def record_layout_revision(self) -> None:
+        """Persist the layout revision this engine's steps bring a repository to."""
+        self.write(layout_revision_path(self.state_dir), layout_revision_text(),
+                   detail=f"layout revision {MIGRATION_REVISION}")
 
     # -- reporting ---------------------------------------------------------
 

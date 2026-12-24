@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from alongkit import bootstrap
 bootstrap.ensure_deps()
 
-from alongkit import history, lifecycle, repo
+from alongkit import enginefit, history, lifecycle, repo
 
 
 def main(argv=None) -> int:
@@ -121,6 +121,9 @@ def main(argv=None) -> int:
 
     args = parser.parse_args(argv if argv is not None else sys.argv[1:])
     repo_root = repo.find_repo_root()
+    refused = enginefit.guard_script(repo_root, "wrap")
+    if refused is not None:
+        return refused
     decisions = [] if args.no_decisions else [d.strip() for d in args.decisions.split(",") if d.strip()]
 
     code = lifecycle.execute_wrap(

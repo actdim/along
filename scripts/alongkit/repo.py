@@ -439,11 +439,14 @@ def bundled_engines_dir() -> str:
 
 def tool_search_path(repo_root: Optional[str] = None,
                      skill_folder: Optional[str] = None) -> List[str]:
-    """Ordered directories searched for an Along engine script."""
-    candidates = []
-    if repo_root and os.path.isdir(os.path.join(repo_root, "scripts")):
-        candidates.append(os.path.join(repo_root, "scripts"))
-    candidates.extend([engines_dir(), bundled_engines_dir()])
+    """Ordered directories searched for an Along engine script.
+
+    Starts with the engine this code runs from, so one engine never starts another one's
+    scripts. `repo_root` is accepted for callers' sake and names no directory: a
+    repository's own `scripts/` is not an engine location, in the Along source repository
+    either. [debt--installed-engine-drift]
+    """
+    candidates = [engines_dir(), bundled_engines_dir()]
     candidates.extend(os.path.expanduser(p) for p in GLOBAL_TOOL_DIRS)
     if skill_folder:
         candidates.extend(os.path.expanduser(p.format(skill=skill_folder))

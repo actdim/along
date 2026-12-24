@@ -8,7 +8,7 @@ updated: 2026-11-25
 tags: [setup-workflow, installation, lifecycle, runners, developer-workflow, testing, cursor, pi]
 sources:
   - path: README.md
-    hash: "9bb7199cdb12e798c757b472900cbdc95e2747f2c7ff4e9f339844b067e640b0"
+    hash: "c3204ed05fef67282b1d30b5d1427141747a14918110567ee9bc968f010cac3a"
   - path: AGENTS.md
     hash: "ce59ca2437e9816289b4972e5d86709c909d67900ebc99864f44d5e018003fd8"
 ---
@@ -73,12 +73,12 @@ chmod +x install.sh
 
 | Artifact | Destination | Notes |
 | :--- | :--- | :--- |
-| Skill folders (`skills/along-*`) | `<provider home>/skills/` | Copied, or linked with `-Symlink` / `--symlink`. |
+| Skill folders (`skills/along-*`) | `<provider home>/skills/` | Copied. `-Symlink` / `--symlink` links them instead and is an explicit choice: `along doctor` then reports the links. |
 | Language & platform rule packs (`rules/`) | `<provider home>/rules/` | Copied over the destination, never replacing the directory. |
 | Engines and `alongkit/` | `~/.along/bin/` | The shared package travels with the engines. |
 | OpenCode commands | `~/.config/opencode/commands/along-*.md` | Generated from the same `SKILL.md` bodies. |
 | Default configuration | `~/.along/config.yaml` | Seeded only when absent (or unmigrated `config.json`); yours afterwards (holds host defaults, containment roots, and `inference:` endpoints; see [Host Local Inference Endpoints](./topic--local-inference.md)). |
-| Install manifest | `~/.along/install-manifest.json` | Version, target homes, and every file the install wrote. |
+| Install manifest | `~/.along/install-manifest.json` | Version, target homes, every file the install wrote, and where the engine came from: `source`, `source_commit`, `source_tree`, `source_dirty`, `engine_hash`. |
 
 Both installers write exactly the same artifact set; `tests/test_installers.py` runs each
 one against a throwaway checkout and compares the result to the single layout description
@@ -99,6 +99,69 @@ so Cursor remains advisory by default unless hooks are explicitly installed.
 already up to date; `python ~/.along/bin/along_hook.py attribution` does it on demand. See
 [Runtime Hooks & Gates](./topic--runtime-hooks-and-gates.md).
 
+### One Installed Engine
+
+`along`, the runtime hooks, the git hooks and the merge drivers run the installed engine
+(`~/.along/bin`) and nothing else. An engine starts only its own scripts: a repository's
+`scripts/` folder is never searched for them, in the Along source repository either. Code in
+a checkout runs when it is called by its path (`python scripts/along_exec.py ...`, the test
+suite), and the tests use throwaway repositories and a throwaway home.
+
+Every comparison between an engine, a repository and an install is made in one module,
+`alongkit.enginefit`; the CLI, the tool scripts, the hooks, `along doctor` and `along status`
+call it.
+
+**A repository the engine does not fit stops the work.** The engine reads
+`.along/.protocol-version` and `.along/.layout-revision` (the number of the latest migration
+step that was applied; written by `along update` / `along migrate`):
+
+| Repository is | Result |
+| :--- | :--- |
+| at a newer protocol version than the engine, by any amount | stop; the engine must be refreshed |
+| at a newer layout revision than the engine knows | stop; the engine must be refreshed |
+| below the supported range | stop; `along update` (or `along migrate --apply`) brings it up |
+| older but inside the range, the same, or with nothing recorded or readable | work goes on |
+
+While stopped, every state-changing `along` command exits 2 with the versions and the fix
+(read-only commands such as `status`, `doctor`, `issue show` still run), and the hooks deny
+every write and every command, refuse a new prompt where the runtime can refuse one, allow
+reads and let a turn end with the message. The hooks cannot let a single command through:
+they do not read command text. So the fix is run by the user in a terminal.
+
+**In the Along source repository a lagging copy blocks the ticket lifecycle.** The copy is
+current while its files equal the engine files of the checkout it was installed from, or
+while it was installed from a clean commit whose `scripts/` tree is still the one at `HEAD`
+(unfinished work in the checkout does not make it lag; a committed engine change does). When
+it is not current, in that repository and its worktrees:
+
+- `along start`, `along wrap`, `along issue done` and `along version-bump` refuse and name
+  the refresh command (`--force-reason "..."` after the user's reply records a bypass;
+  `along version-bump -n --reason "..."` likewise);
+- `along doctor` reports a failure and `along status` an error line;
+- the first prompt of a session tells the agent.
+
+Other repositories are not affected. Refreshing the global install is the user's command,
+never an agent's own step:
+
+```bash
+along -C <source checkout> update --global
+```
+
+A tree engine refuses to change the repository it lives in while the installed copy is
+different code, so one repository's state is never written by two engines.
+
+**Order of a change to the engine's own contract** (a projection format, a layout step, a
+protocol version):
+
+1. Change the engine and its tests; leave the repository's own state as it is.
+2. The user refreshes the installed engine from that checkout.
+3. `along update` migrates and regenerates the repository's state with the installed engine.
+4. Commit.
+
+`along doctor` shows the copy's path, its source and commit, whether it is current,
+skill folders installed as links, and a merge driver or git hook registered to an engine
+outside the installed one.
+
 ### Removing an Install
 
 ```bash
@@ -109,7 +172,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 The uninstall removes exactly the files listed in `~/.along/install-manifest.json` and
 nothing else: rules you wrote yourself, `~/.along/config.yaml`, `~/.along/.env`, and any provider
 configuration stay. The same manifest is what lets a re-install remove a file Along used
-to ship without deleting the directory that holds it. See
+to ship without deleting the directory that holds it. A recorded path that is now reached
+through a link (a copy install followed by a linked one), or that lies outside the root that
+owns it, is never deleted: it is reported as `skipped (linked)` and leaves the record. See
 [ADR-2026-09-01--installers-never-delete-what-they-did-not-write](./decisions/ADR-2026-09-01--installers-never-delete-what-they-did-not-write.md).
 
 ### Code Intelligence & MCP Decoupling
@@ -397,7 +462,7 @@ endings are preserved, so a CRLF `.ps1` stays CRLF. See
 Along provides terminal utilities for inspecting repository state, verifying protocol adherence, and guarding context budgets:
 
 - **`along status`**: Quick terminal overview of repository health, active issues, and recent sessions.
-- **`along doctor [--entities] [--issues] [--docs]`**: Comprehensive repository health check validating directory structure, `.gitattributes`, ADR headers, entity DAG dependencies (`--entities`), issue template placeholders and incomplete criteria (`--issues`), and abandoned documentation stubs (`--docs`).
+- **`along doctor [--entities] [--issues] [--docs]`**: Comprehensive repository health check validating directory structure, `.gitattributes`, ADR headers, entity DAG dependencies (`--entities`), issue template placeholders and incomplete criteria (`--issues`), and abandoned documentation stubs (`--docs`). It also reports whether the engine fits the repository and what the installed engine is (see [One Installed Engine](#one-installed-engine)).
 - **`along budget [--check]`**: Audits context footprint across root protocol files (`AGENTS.md`, `CLAUDE.md`, `.along/ISSUES.md`, `.along/CONSTRAINTS.md`) against strict limits (7 KB for `AGENTS.md`, measured without its "Project specifics" section; that section has a 4 KB soft limit that only warns), exiting with code 1 on budget breach. Limits are overridable in the `budget` block of `.along/config.yaml`.
 
 For full command syntax, flags, exit codes, and subcommands, see the [Along CLI Command Reference](./topic--cli-reference.md).

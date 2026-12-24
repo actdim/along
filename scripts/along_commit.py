@@ -29,7 +29,7 @@ from alongkit import bootstrap
 bootstrap.ensure_deps()
 
 
-from alongkit import attribution, bypass, decisions, entities, gates, gitgates, proc, repo, session, textio, verify
+from alongkit import attribution, bypass, decisions, enginefit, entities, gates, gitgates, proc, repo, session, textio, verify
 
 
 # Both gates live in alongkit.gates, shared with the release engine, which used to
@@ -212,6 +212,9 @@ def main(argv=None):
         sys.stdout.reconfigure(line_buffering=True)
     parsed = parse_args(argv)
     repo_root = repo.find_repo_root()
+    refused = enginefit.guard_script(repo_root, "commit")
+    if refused is not None:
+        sys.exit(refused)
 
     msg_parts = parsed.message
     raw_msg = (parsed.msg_flag or " ".join(msg_parts)).strip()

@@ -88,6 +88,11 @@ def handle_start_command(repo_root: str, args: List[str]):
         i += 1
 
     slug = require_entity_name(args[0].lower(), "along start <slug> [--approved] [--worktree] [--profile <profile>]")
+    from alongkit import enginefit
+    refusal = enginefit.lagging_copy_refusal(repo_root, "Start", flag_value(args, "--force-reason"),
+                                             slug=slug)
+    if refusal:
+        raise ValidationError(refusal, exit_code=2)
     issue = entities.find_issue_by_slug(repo_root, slug)
     if not issue:
         from alongkit import drafts
@@ -824,6 +829,10 @@ def handle_status_command(repo_root: str, args: List[str]):
         return 0
     print("=== Along Repository Status ===")
     print(f"Repo Root: {repo_root}")
+    from alongkit import enginefit
+    for verdict in (enginefit.context_fit(repo_root), enginefit.copy_state(repo_root)):
+        if verdict.stops:
+            print("[Error] " + verdict.message().replace("\n", "\n        "))
     along_dir = os.path.join(repo_root, ".along")
     if not os.path.exists(along_dir):
         print("[Notice] .along/ directory not found in repository.")

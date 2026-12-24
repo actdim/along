@@ -596,9 +596,43 @@ def _doctor_protocol_leak_checks(repo_root: str, warnings: int) -> Tuple[int, Li
     return warnings + len(findings), findings
 
 
+def _doctor_install_checks(repo_root: str, errors: int, warnings: int) -> Tuple[int, int]:
+    """The installed engine: where it is, what it was installed from, and whether it is still
+    that code. Every comparison is `alongkit.enginefit`'s. [debt--installed-engine-drift]"""
+    from .. import enginefit
+    print("\n--- Installed Engine ---")
+    info = enginefit.describe_install()
+    if info["source_state"] == enginefit.NOT_INSTALLED:
+        print(f"[INFO] No install record for {info['copy']} (a package install or a checkout).")
+        return errors, warnings
+    print(f"[INFO] Copy:   {info['copy']} (v{info['version'] or 'unknown'})")
+    commit = str(info["commit"])[:8] or "commit not recorded"
+    dirty = ", with uncommitted engine changes" if info["dirty"] else ""
+    print(f"[INFO] Source: {info['source'] or 'not recorded'} ({commit}{dirty})")
+    if info["source_state"] == enginefit.SOURCE_NOT_FOUND:
+        print("[INFO] Source not found: the copy cannot be compared with it.")
+    elif info["source_state"] == enginefit.COPY_CURRENT:
+        print("[OK] The installed engine matches its source.")
+    else:
+        here = enginefit.copy_state(repo_root)
+        if here.stops:
+            print("[FAIL] " + here.message().replace("\n", "\n       "))
+            errors += 1
+        else:
+            print(f"[INFO] The installed engine lags behind its source. Fix: {info['remedy']}")
+    for link in enginefit.linked_skills():
+        print(f"[WARN] Installed as a link into a checkout, not a copy: {link}")
+        warnings += 1
+    for item in enginefit.foreign_registrations(repo_root):
+        print(f"[WARN] Registered outside the installed engine: {item}. "
+              "Run 'along git setup' with the installed engine.")
+        warnings += 1
+    return errors, warnings
+
+
 def audit_subproject_protocol_versions(repo_root: str) -> List[dict]:
     """Audit .protocol-version across all subproject contexts under repo_root."""
-    from .. import migration, version
+    from .. import enginefit, migration, version
     root_sdir = repo.state_dir(repo_root)
     root_ver = migration.read_state(root_sdir) or version.CURRENT_PROTOCOL_VERSION
     results: List[dict] = []
@@ -614,7 +648,7 @@ def audit_subproject_protocol_versions(repo_root: str) -> List[dict]:
             "root_version": root_ver,
             "is_root": str(is_root),
             "mismatch": str(not is_root and ver != root_ver),
-            "supported": str(version.is_protocol_supported(ver)),
+            "supported": str(not enginefit.repo_fit(ctx_sdir).stops),
         })
     return results
 
@@ -1048,6 +1082,7 @@ def _doctor_main(repo_root: str, args: List[str]):
     # Removed gate ids still named in config [debt--gates-drop-command-parsing]
     warnings = _doctor_removed_gate_checks(repo_root, warnings)
     warnings = _doctor_git_hooks_checks(repo_root, warnings)
+    errors, warnings = _doctor_install_checks(repo_root, errors, warnings)
 
     # Check DECISIONS
     dec_dir = os.path.join(along_dir, "DECISIONS")
@@ -1088,17 +1123,14 @@ def _doctor_main(repo_root: str, args: List[str]):
         warnings += 1
 
     # Audit protocol version across root and nested subprojects
-    from .. import version as _version
+    from .. import enginefit
     sub_contexts = audit_subproject_protocol_versions(repo_root)
     root_info = next((c for c in sub_contexts if c["is_root"] == "True"), None)
     root_v = root_info["version"] if root_info else "unknown"
-    if root_info and not _version.is_protocol_supported(root_v):
-        print(
-            f"[WARN] Root protocol v{root_v} is outside supported range "
-            f"[{_version.MIN_SUPPORTED_PROTOCOL_VERSION}, {_version.CURRENT_PROTOCOL_VERSION}]; "
-            "run 'along update' or 'along migrate'."
-        )
-        warnings += 1
+    fit = enginefit.context_fit(repo_root)
+    if fit.stops:
+        print("[FAIL] " + fit.message().replace("\n", "\n       "))
+        errors += 1
 
     if len(sub_contexts) > 1:
         mismatches = [c for c in sub_contexts if c["mismatch"] == "True"]

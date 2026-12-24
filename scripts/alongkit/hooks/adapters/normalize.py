@@ -158,6 +158,16 @@ def is_canonical(tool_name: str) -> bool:
     return tool_name in CANONICAL_TOOLS
 
 
+def may_change_state(event: HookEvent) -> bool:
+    """True for a tool call that is not a known read or search.
+
+    A write, a delete, a shell command, a subagent, and any tool no adapter maps: when the
+    engine must not let anything change, what it cannot classify counts as a change.
+    """
+    name = event.tool_name or ""
+    return bool(name) and name not in READ_TOOLS and name not in SEARCH_TOOLS
+
+
 def looks_like_mutation(tool_name: str, tool_args: Dict[str, Any]) -> bool:
     """A name that says it writes, or arguments that carry a path plus new content."""
     if _MUTATION_NAME.search(tool_name or ""):

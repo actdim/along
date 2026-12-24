@@ -444,9 +444,7 @@ def session_start(
         session_stop(repo_root)
 
     if spawn_process:
-        script_path = os.path.join(repo_root, "scripts", "along_webdev.py")
-        if not os.path.isfile(script_path):
-            script_path = sys.argv[0]
+        script_path = repo.resolve_tool_script("along_webdev.py") or sys.argv[0]
         cmd = [
             sys.executable,
             script_path,

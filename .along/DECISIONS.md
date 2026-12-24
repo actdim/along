@@ -1,8 +1,9 @@
 <!-- Generated projection from .along/DECISIONS/*.md. Do not edit by hand. Run: along decision sync -->
 # Decisions (ADR Projection Board)
 
-## Active Decisions (65, newest 30 shown)
+## Active Decisions (66, newest 30 shown)
 
+- [One installed engine; a repository the engine does not fit stops the work](DECISIONS/ADR-2026-12-25--one-installed-engine-and-hard-stop.md)
 - [Done is a delivery closed only by wrap; lifecycle decisions live in one module](DECISIONS/ADR-2026-12-24--done-is-a-wrap-delivery-with-shared-decisions.md)
 - [Closed issues are archived by completion month; no numeric ids](DECISIONS/ADR-2026-12-24--closed-issues-archived-by-completion-month.md)
 - [Session-start reads are budgeted at 4,500 tokens; CONSTRAINTS.md lists ADR keys only](DECISIONS/ADR-2026-12-23--session-start-token-target-4500.md)
@@ -32,9 +33,8 @@
 - [Session Event Ledger Is the Source of Truth; Telemetry Is a Projection](DECISIONS/ADR-2026-10-05--session-event-ledger-feeds-telemetry.md)
 - [One VISION per context: mechanical reconcile, agent restructure; git-bounded REF blocks](DECISIONS/ADR-2026-10-04--single-vision-hybrid-reconcile.md)
 - [Agent-Session Issue Bindings and Plan Approval](DECISIONS/ADR-2026-10-01--agent-session-bindings.md)
-- [Projection merge driver keeps ours and defers recompilation](DECISIONS/ADR-2026-09-29--projection-merge-driver-defers-recompile.md)
 
-Older decisions (35): docs/decisions/INDEX.md
+Older decisions (36): docs/decisions/INDEX.md
 
 ## Superseded & Retired Decisions (9)
 

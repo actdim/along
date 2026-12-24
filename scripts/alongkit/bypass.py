@@ -38,6 +38,8 @@ TESTS = "tests"
 WRAP_CHECKS = "wrap-checks"
 RELEASE_GATES = "release-gates"
 TEAM_STEPS = "team-steps"
+#: The installed engine lags behind its source (`enginefit.lagging_copy_refusal`).
+ENGINE_COPY = "engine-copy"
 
 #: Hook gates whose denial counts as a failure of a bypass name.
 _HOOK_GATE_FAILURES = {

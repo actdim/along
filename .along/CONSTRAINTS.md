@@ -69,3 +69,4 @@ Keys of the active ADRs. Open a record with `along kb-search <key>` or
 - ADR-2026-12-23--session-start-token-target-4500
 - ADR-2026-12-24--closed-issues-archived-by-completion-month
 - ADR-2026-12-24--done-is-a-wrap-delivery-with-shared-decisions
+- ADR-2026-12-25--one-installed-engine-and-hard-stop

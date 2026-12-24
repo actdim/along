@@ -19,9 +19,6 @@ if __name__ == "__main__":
         "Run: along version-bump   (or: python scripts/along_version_bump.py)"
     )
 
-from . import semver
-
-
 #: Protocol specification SemVer (`ALONG-PROTOCOL vX.Y.Z`).
 CURRENT_PROTOCOL_VERSION = "4.9.1"
 
@@ -41,16 +38,6 @@ def version_line() -> str:
 def protocol_version() -> str:
     """The protocol version this toolchain implements."""
     return CURRENT_PROTOCOL_VERSION
-
-
-def is_protocol_supported(ver_str: str) -> bool:
-    """Return True when `ver_str` is within [MIN_SUPPORTED_PROTOCOL_VERSION, CURRENT_PROTOCOL_VERSION]."""
-    if not ver_str or not isinstance(ver_str, str):
-        return False
-    parsed = semver.parse(ver_str)
-    if parsed == (0, 0, 0):
-        return False
-    return semver.parse(MIN_SUPPORTED_PROTOCOL_VERSION) <= parsed <= semver.parse(CURRENT_PROTOCOL_VERSION)
 
 
 #: Milestone version threshold tuples for migrations and compatibility checks

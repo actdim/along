@@ -114,6 +114,8 @@ When a stage or session completes, agents MUST execute in this order:
 8. [ ] **HISTORY**: Verify typed line in `.along/HISTORY.md` (appended automatically by `along wrap`; update via `along history append <slug> "..." [--type <type>]` if needed).
 9. [ ] **Compaction**: Advise user to run `/compact`.
 
+**Engine and repository must fit.** A stop that says the engine does not fit the repository, or that the installed engine lags behind its source, is never worked around: report the printed fix to the user and wait. Refreshing the global install (`along update --global`) is the user's command. In the Along source repository a change to the engine's own contract (a projection format, a layout step, a protocol version) goes in this order: change the engine and its tests, the user refreshes the installed engine, `along update` regenerates the repository's state with it, then commit.
+
 ## Multi-Agent Routing
 
 - **Mandatory Adaptive Complexity Escalation & Execution Mode Routing**: When scope touches > 3 files, crosses subsystems, or refactors core engines: single-agent execution is forbidden - route to `along-team`. Plans MUST declare `Execution Mode: Direct` or `Role-Based`. Role-based blackboards (`along scratch init`) are held to the step loop [gate: team-step-active] [gate: team-reviews-before-stop]; dropping it needs `along scratch fallback <slug> --reason "..."`.

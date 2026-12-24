@@ -770,6 +770,7 @@ def run_update(repo_root, check_only=False, dry_run=False, force=False, local_on
                 pv_path = os.path.join(sdir, migration.STATE_FILENAME)
                 try:
                     textio.write_text(pv_path, f"{version.CURRENT_PROTOCOL_VERSION}\n", newline="\n")
+                    migration.write_layout_revision(sdir)
                 except OSError:
                     pass
 

@@ -12,7 +12,7 @@ import os
 import sys
 from typing import List, Optional
 
-from .. import profiles, repo, session
+from .. import enginefit, profiles, repo, session
 from .config import HooksConfig, load_config, record_audit_entry
 from .containment import is_autonomous as check_is_autonomous, touched_paths as containment_touched_paths
 from .declarative import get_all_declarative_gates
@@ -30,6 +30,13 @@ from .predicates import (
 
 #: Maximum consecutive denied Stops per session and turn before the engine lets the turn end.
 STOP_RETRY_MAX: int = 2
+
+
+#: Activity-trace key: this session was already told that the installed engine lags.
+SESSION_NOTICE_FLAG: str = "engine_copy_notice"
+
+#: Name under which the engine's own stop is audited. Not a catalogue gate.
+ENGINE_STOP_NAME: str = "engine_fit"
 
 
 #: Used only when the declarative catalogue cannot be loaded.
@@ -102,6 +109,10 @@ class HookEngine:
                 "audit",
             )
 
+        stopped = self._engine_stop(event, effective_root)
+        if stopped is not None:
+            return stopped
+
         has_embedded_patch = (
             event.event_type == HookEventType.PRE_TOOL_USE
             and event.tool_name in normalize.SHELL_TOOLS
@@ -158,8 +169,56 @@ class HookEngine:
         notice = None
         if effective_root:
             notice = record_tool_activity(event, effective_root)
+            notice = self._session_notice(event, effective_root) or notice
 
         return GateResult(decision=GateDecision.ALLOW, exit_code=0, notice=notice)
+
+    def _engine_stop(self, event: HookEvent, root: Optional[str]) -> Optional[GateResult]:
+        """The answer when this engine does not fit the repository, else None.
+
+        A precondition of the whole pipeline, not a gate of the catalogue: it holds in every
+        profile and mode, and its denial is not an unresolved gate denial (nothing the agent
+        can do settles it; the user refreshes the engine or migrates the repository). The
+        gates below are not run at all: they would read a layout this engine does not know.
+        Reads stay allowed, a prompt is refused where the runtime can refuse one, and a turn
+        may end. [debt--installed-engine-drift] REQ-4
+        """
+        verdict = enginefit.context_fit(root)
+        if not verdict.stops:
+            return None
+        message = f"[Along] {verdict.message()}"
+        if event.event_type == HookEventType.STOP:
+            return GateResult(decision=GateDecision.ALLOW, exit_code=0,
+                              gate_name=ENGINE_STOP_NAME, notice=message)
+        blocks = (event.event_type == HookEventType.USER_PROMPT_SUBMIT
+                  or (event.event_type == HookEventType.PRE_TOOL_USE
+                      and normalize.may_change_state(event)))
+        if not blocks:
+            return GateResult(decision=GateDecision.ALLOW, exit_code=0)
+        result = GateResult(decision=GateDecision.DENY, reason=message,
+                            gate_name=ENGINE_STOP_NAME, exit_code=2)
+        record_audit_entry(root, event, result, "enforce")
+        return result
+
+    def _session_notice(self, event: HookEvent, root: str) -> Optional[str]:
+        """Once per session, on its first prompt: the installed engine lags behind its source.
+
+        A statement to the agent, added to the prompt where the runtime can add context; the
+        lifecycle commands refuse on their own, so a runtime that cannot is still stopped.
+        [debt--installed-engine-drift] REQ-2
+        """
+        if event.event_type != HookEventType.USER_PROMPT_SUBMIT:
+            return None
+        key = event_session_key(event)
+        trace = load_activity_trace(root, key)
+        if trace.get(SESSION_NOTICE_FLAG):
+            return None
+        text = enginefit.session_notice(root)
+        if not text:
+            return None
+        trace[SESSION_NOTICE_FLAG] = True
+        save_activity_trace(root, trace, key)
+        return text
 
     def _stop_bound(
         self,

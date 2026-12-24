@@ -51,7 +51,7 @@ from alongkit import bootstrap
 # under an interpreter that has no dependencies prepared, which is exactly how the
 # installers and the documented skill commands invoke it.
 bootstrap.ensure_deps()
-from alongkit import frontmatter, migration, proc, repo, sanitizer, scaffold, semver, textio
+from alongkit import enginefit, frontmatter, migration, proc, repo, sanitizer, scaffold, semver, textio
 from alongkit.version import CURRENT_PROTOCOL_VERSION, V2_0_0, V2_2_9, V2_2_26, V3_0_0
 
 
@@ -864,7 +864,8 @@ def run_migrations(repo_root, dry_run=True, force=False, backup=True, verbose=Fa
         heal_legacy_protocol = bool(legacy_protocol_reference_exists(repo_root))
         heal_repo_config = bool(yamlcfg.find_legacy_repo_files(repo_root))
         heal_done_archive = done_archive_needs_partition(repo_root)
-        if (heal_vision or heal_diagnostics or heal_retired or heal_entities
+        heal_revision = os.path.isdir(along_dir) and not migration.layout_revision_recorded(along_dir)
+        if (heal_revision or heal_vision or heal_diagnostics or heal_retired or heal_entities
                 or heal_legacy_protocol or heal_repo_config or heal_done_archive):
             mig = migration.Migration(repo_root, dry_run=dry_run, state_dir=along_dir, backup=backup)
             if heal_vision:
@@ -881,6 +882,8 @@ def run_migrations(repo_root, dry_run=True, force=False, backup=True, verbose=Fa
                 step_migrate_repo_config(mig, repo_root)
             if heal_done_archive:
                 step_partition_done_archive(mig, repo_root)
+            if not mig.errors:
+                mig.record_layout_revision()
             for line in mig.summary():
                 print(line)
             return 1 if mig.errors else 0
@@ -1022,6 +1025,7 @@ def run_migrations(repo_root, dry_run=True, force=False, backup=True, verbose=Fa
     # a completed migration.
     if not dry_run and not errors and not mig.errors:
         mig.record_state(CURRENT_PROTOCOL_VERSION)
+        mig.record_layout_revision()
 
 
     print("--------------------------------------------------")
@@ -1762,6 +1766,9 @@ def main(argv=None):
         print("-> [Notice] Not attached to a terminal; running as a dry run. "
               "Pass --apply to perform the migration.")
 
+    refused = enginefit.guard_script(os.path.abspath(args.repo_root), "migrate")
+    if refused is not None:
+        return refused
     return run_migrations(os.path.abspath(args.repo_root), dry_run=dry_run,
                           force=args.force, backup=not args.no_backup,
                           verbose=args.verbose)

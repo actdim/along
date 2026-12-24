@@ -8,7 +8,7 @@ updated: 2026-11-25
 tags: [migrations, upgrade, protocol, changelog, versioning, data-safety]
 sources:
   - path: scripts/migrate_protocol.py
-    hash: "74d2c6c92ed5e18d34cc2dab5aa0ffff5115eae9511f3131a11c4ccb78ec5ac9"
+    hash: "ecc8e3eb360a97474db0035111b06580f6062f5c7f4b42585c2b323ae2bed5d2"
 ---
 
 # Protocol & Repository Migrations Guide
@@ -80,6 +80,15 @@ behavioral test in `tests/test_migration.py`:
 `.along/.protocol-version` records the version the repository was last migrated to, so a
 second run reports `already at v<version>; nothing to do` instead of re-executing eight
 steps whose idempotency held only by accident. `--force` overrides it.
+
+`.along/.layout-revision` (tracked) records the number of the latest migration step that
+was applied (`migration.MIGRATION_REVISION`, the step numbers of section 3). A completed
+migration writes it, a repository already at the current version gets it on the next run,
+and `along version-bump --protocol` writes it with the release. A step that changes the
+layout without a protocol version change raises the number. An engine that meets a higher
+number than its own refuses to change the repository
+(see [One Installed Engine](./topic--setup-and-workflow.md#one-installed-engine)), and the
+engine refuses to migrate a repository that is newer than itself.
 
 Every operation is recorded, so both modes end with the same report: the operations
 grouped by kind, the collisions and how each was resolved, the skipped files, and the

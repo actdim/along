@@ -343,6 +343,167 @@ class TestInstallManifestLifecycle(InstallerCase):
         self.assertFalse(os.path.isfile(install.manifest_path(homes.along)))
 
 
+class TestInstallNeverDeletesThroughALink(InstallerCase):
+    """[debt--installed-engine-drift] REQ-7: on 2026-12-24 `install.ps1 -Symlink` over a copy
+    install deleted 24 tracked files in the checkout's `skills/`: the manifest still listed
+    the copied files, their folder had become a link, and pruning followed it."""
+
+    def _source_snapshot(self):
+        root = os.path.join(self.checkout, "skills")
+        return {os.path.relpath(path, root): install.file_digest(path)
+                for path in install.walk_tree(root)}
+
+    def _copy_then_link(self, homes):
+        """A copy install on record, then its claude skill folders replaced by links."""
+        plan = install.planned_files(self.checkout, homes, ("claude",))
+        for dest, source in plan.items():
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.copy2(source, dest)
+        install.sync_manifest(self.checkout, homes, ("claude",), "9.9.9")
+        skills = os.path.join(homes.claude, "skills")
+        for name in install.source_skills(self.checkout):
+            shutil.rmtree(os.path.join(skills, name))
+            self._link(os.path.join(self.checkout, "skills", name), os.path.join(skills, name))
+
+    def _link(self, target, link):
+        if sys.platform == "win32":
+            made = proc.run_capture(["cmd", "/c", "mklink", "/J", link, target])
+            self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        else:
+            os.symlink(target, link, target_is_directory=True)
+        self.addCleanup(lambda: os.path.lexists(link) and install.remove_file(
+            link, stop_at=os.path.dirname(link)))
+
+    def test_pruning_after_a_link_install_leaves_the_checkout_alone(self):
+        homes = self.homes_for(self.make_home())
+        before = self._source_snapshot()
+        self._copy_then_link(homes)
+        recorded = os.path.join(homes.claude, "skills", "along-init", "SKILL.md")
+
+        report = install.sync_manifest(self.checkout, homes, ("claude",), "9.9.9")
+        self.assertEqual(self._source_snapshot(), before,
+                         "pruning deleted files of the checkout through the link")
+        self.assertIn(install.path_key(recorded), report["skipped"])
+        self.assertNotIn(install.path_key(recorded), report["removed"])
+        files = install.read_manifest(homes.engine)["files"]
+        self.assertNotIn(install.path_key(recorded), files)
+        self.assertEqual(files[install.path_key(os.path.dirname(recorded))], "symlink")
+
+    def test_uninstall_with_stale_entries_behind_a_link_leaves_the_checkout_alone(self):
+        homes = self.homes_for(self.make_home())
+        before = self._source_snapshot()
+        self._copy_then_link(homes)
+
+        report = install.uninstall(homes.engine)
+        self.assertEqual(self._source_snapshot(), before,
+                         "uninstall deleted files of the checkout through the link")
+        self.assertEqual(report["failed"], [])
+        self.assertGreater(len(report["skipped"]), 0)
+
+    def test_a_dry_run_uninstall_does_not_promise_to_delete_through_a_link(self):
+        homes = self.homes_for(self.make_home())
+        self._copy_then_link(homes)
+        report = install.uninstall(homes.engine, dry_run=True)
+        recorded = install.path_key(os.path.join(homes.claude, "skills", "along-init", "SKILL.md"))
+        self.assertIn(recorded, report["skipped"])
+        self.assertNotIn(recorded, report["removed"])
+
+    def test_remove_file_refuses_a_path_outside_its_root_and_takes_a_link_itself(self):
+        home = self.make_home()
+        inside = os.path.join(home, "owned")
+        outside = os.path.join(home, "elsewhere", "kept.md")
+        os.makedirs(inside)
+        os.makedirs(os.path.dirname(outside))
+        with io.open(outside, "w", encoding="utf-8") as handle:
+            handle.write("kept\n")
+        self.assertFalse(install.remove_file(outside, stop_at=inside))
+        self.assertFalse(install.remove_file(outside))
+        link = os.path.join(inside, "link")
+        self._link(os.path.dirname(outside), link)
+        self.assertFalse(install.remove_file(os.path.join(link, "kept.md"), stop_at=inside))
+        self.assertTrue(os.path.isfile(outside))
+        self.assertTrue(install.remove_file(link, stop_at=inside))
+        self.assertFalse(os.path.lexists(link))
+        self.assertTrue(os.path.isfile(outside))
+
+    def test_recorded_paths_outside_every_home_leave_the_record_undeleted(self):
+        home = self.make_home()
+        homes = self.homes_for(home)
+        self._copy_then_link(homes)
+        foreign = os.path.join(self.make_home(), ".codex", "skills", "along-init", "SKILL.md")
+        os.makedirs(os.path.dirname(foreign))
+        with io.open(foreign, "w", encoding="utf-8") as handle:
+            handle.write("another account's file\n")
+        manifest = install.read_manifest(homes.engine)
+        manifest["files"][install.path_key(foreign)] = "0" * 16
+        install.write_manifest(homes.engine, manifest)
+
+        report = install.sync_manifest(self.checkout, homes, ("claude",), "9.9.9")
+        self.assertIn(install.path_key(foreign), report["dropped"])
+        self.assertTrue(os.path.isfile(foreign))
+        self.assertNotIn(install.path_key(foreign), install.read_manifest(homes.engine)["files"])
+
+    def _run_installer(self, home, linked, uninstall=False):
+        if sys.platform == "win32":
+            arguments = ["-Uninstall"] if uninstall else ["-Target", "claude"] + (["-Symlink"] if linked else [])
+            return self.run_ps1(arguments + self.home_arguments(home, "ps1"))
+        arguments = ["--uninstall"] if uninstall else ["--target=claude"] + (["--symlink"] if linked else [])
+        return self.run_sh(arguments + self.home_arguments(home, "sh"))
+
+    def test_the_installer_itself_in_both_orders_and_uninstall(self):
+        """Copy then link, link then copy, then uninstall: the checkout is never touched."""
+        home = self.make_home()
+        homes = self.homes_for(home)
+        before = self._source_snapshot()
+        linked = os.path.join(homes.claude, "skills", "along-init")
+
+        self._run_installer(home, linked=False)
+        self.assertFalse(install.is_link(linked))
+        self._run_installer(home, linked=True)
+        self.assertTrue(install.is_link(linked))
+        self.assertEqual(self._source_snapshot(), before, "a link install over a copy install")
+
+        self._run_installer(home, linked=False)
+        self.assertFalse(install.is_link(linked))
+        self.assertTrue(os.path.isfile(os.path.join(linked, "SKILL.md")))
+        self.assertEqual(self._source_snapshot(), before, "a copy install over a link install")
+
+        self._run_installer(home, linked=True)
+        self._run_installer(home, linked=False, uninstall=True)
+        self.assertEqual(self._source_snapshot(), before, "uninstall")
+        self.assertFalse(os.path.lexists(linked))
+
+
+class TestARealInstallIsCurrent(InstallerCase):
+    """[debt--installed-engine-drift] REQ-1, REQ-2: what each real installer puts on disk is
+    the engine of its source, byte for byte, so a fresh install is never reported as lagging."""
+
+    def _assert_current(self, home):
+        from unittest import mock
+        from alongkit import enginefit
+        homes = self.homes_for(home)
+        with mock.patch.dict(os.environ, {"ALONG_HOME": homes.along}):
+            os.environ.pop("ALONG_ENGINE_DIR", None)
+            record = enginefit.install_record()
+            self.assertEqual(
+                record["engine_hash"],
+                enginefit.engine_hash(os.path.join(self.checkout, "scripts"), self.checkout),
+                "the installer changed an engine file while copying it")
+            self.assertTrue(install.same_path(record["source"], self.checkout))
+            self.assertEqual(enginefit.copy_state(self.checkout).state, enginefit.COPY_CURRENT)
+            self.assertEqual(enginefit.describe_install()["source_state"], enginefit.COPY_CURRENT)
+
+    def test_bash_install_is_current(self):
+        home = self.make_home()
+        self.run_sh(["--target=claude"] + self.home_arguments(home, "sh"))
+        self._assert_current(home)
+
+    def test_powershell_install_is_current(self):
+        home = self.make_home()
+        self.run_ps1(["-Target", "claude"] + self.home_arguments(home, "ps1"))
+        self._assert_current(home)
+
+
 class TestMcpRegistrationContract(InstallerCase):
 
     def test_only_the_verified_target_is_written(self):

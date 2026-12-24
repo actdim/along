@@ -15,7 +15,7 @@ from alongkit import bootstrap
 # Ensure runtime dependencies (ruamel.yaml) before importing engines
 bootstrap.ensure_deps()
 
-from alongkit import entities, frontmatter, gates, lifecycle, proc, repo
+from alongkit import enginefit, entities, frontmatter, gates, lifecycle, proc, repo
 from alongkit.exceptions import AlongError, CommandError, ValidationError
 from alongkit.cliargs import _handle_chdir_options
 from alongkit.version import version_line
@@ -388,6 +388,8 @@ def main():
 
     if not is_pipeline_cmd:
         _require_installation(cmd, repo_root)
+    enginefit.require_fit(repo_root, [cmd] + extra_args)
+    enginefit.require_own_copy(repo_root, [cmd] + extra_args)
 
     # 1. Native Entity & System Management Subcommands
     if cmd in native_routers:

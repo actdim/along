@@ -296,13 +296,11 @@ class TestDecoupledDevRepoBump(unittest.TestCase):
         self.assertTrue(args.push)
         self.assertEqual(args.carry_over, "m1")
 
-    def test_is_protocol_supported_range(self):
-        self.assertTrue(along_version.is_protocol_supported(along_version.MIN_SUPPORTED_PROTOCOL_VERSION))
-        self.assertTrue(along_version.is_protocol_supported(along_version.CURRENT_PROTOCOL_VERSION))
-        self.assertFalse(along_version.is_protocol_supported("4.7.9"))
-        self.assertFalse(along_version.is_protocol_supported("99.0.0"))
-        self.assertFalse(along_version.is_protocol_supported(""))
-        self.assertFalse(along_version.is_protocol_supported("invalid"))
+    def test_the_supported_range_is_ordered(self):
+        """The range itself; what falls outside it is judged in alongkit.enginefit."""
+        from alongkit import semver
+        self.assertLessEqual(semver.parse(along_version.MIN_SUPPORTED_PROTOCOL_VERSION),
+                             semver.parse(along_version.CURRENT_PROTOCOL_VERSION))
 
     def test_toolchain_bump_settles_provenance_and_rolls_back_byte_for_byte(self):
         with tempfile.TemporaryDirectory() as tmp:

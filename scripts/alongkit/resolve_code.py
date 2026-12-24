@@ -356,9 +356,8 @@ def verify_code_gates(repo_root: str, target_files: List[str],
         if test_cmd:
             cmd = test_cmd
         else:
-            test_script = repo.resolve_tool_script("test.py", repo_root)
-            if not test_script:
-                test_script = os.path.join(repo_root, ".along", "scripts", "test.py")
+            # The project's own test script, not an engine: it is looked up in the project.
+            test_script = os.path.join(repo_root, ".along", "scripts", "test.py")
             if os.path.isfile(test_script):
                 cmd = [sys.executable, test_script, "-q"]
             else:

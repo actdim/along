@@ -1905,6 +1905,15 @@ def execute_wrap(
         if not bypass.guard(repo_root, bypass.TESTS, bypass_reason or force_reason, slug=clean_slug):
             return 2
 
+    # The installed engine lags behind this repository's own engine: no ticket closes on it.
+    # [debt--installed-engine-drift] REQ-2
+    from . import enginefit
+    lagging = enginefit.lagging_copy_refusal(repo_root, "Wrap", force_reason, slug=clean_slug,
+                                             guarded=guard_bypass, dry_run=dry_run)
+    if lagging:
+        print(f"[Error] {lagging}", file=sys.stderr)
+        return 2
+
     # 0. along-team step discipline
     problems = session.completion_problems(repo_root, clean_slug)
     if problems and not force_reason:
