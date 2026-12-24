@@ -1555,6 +1555,11 @@ subcommand, before a `--` separator, prints the usage for that subcommand, exits
 nothing. `run`, `kb`, `graph`, the tool engines and the lifecycle hooks pass `--help` on to the
 command they run. Entity names that start with `-` are rejected with exit code 2.
 
+`along --version` (or `-V`) prints `along <toolchain version> (protocol v<protocol version>)` and
+exits 0. It works the same through every invocation path above, including the file-install shims
+(`along`, `along.cmd`, `along.ps1`) that call `along_exec.py` directly; `docker/Dockerfile` uses it
+as a build-time check.
+
 ---
 
 ## 2. Project Lifecycle Hooks
@@ -5592,13 +5597,15 @@ From VS Code (`.vscode/tasks.json`, needs the GitHub CLI `gh`, signed in): **CI:
 latest run** (`gh run watch`). Each run task asks for the ref, `main` by default.
 
 A green `Tests` run on the release commit is the precondition for `/along-version-bump`: the
-local gates see only one interpreter and one operating system. The precondition counts skipped
-jobs as green, so the commit being released must carry the release list
-`[ci: python, gates, dashboard-ui]`, or start that list by hand
-(`gh workflow run tests.yml --ref main -f jobs="python gates dashboard-ui"`, or the **release**
-entry of **CI: run job on GitHub**) and wait for it before bumping. The release list is named
-explicitly, not `all`: the `docker` job is not part of the release check (it stays in `all`). Making the
-release check require jobs that actually ran is tracked in `debt--release-ci-precondition-skipped-jobs`.
+local gates see only one interpreter and one operating system. `.along/config.yaml` names the
+release jobs (`release.ci_jobs: [python, dashboard-ui]`): every python matrix cell and
+`dashboard-ui` must have run and passed on that commit, and a skipped job counts as not run. So
+the commit being released carries the release list `[ci: python, gates, dashboard-ui]`, or you
+start that list by hand (`gh workflow run tests.yml --ref main -f jobs="python gates dashboard-ui"`,
+or the **release** entry of **CI: run job on GitHub**) and wait for it before bumping; the abort
+message prints that command. Any run on the commit counts, a manual dispatch included. `gates`
+and `docker` are not release jobs: `docker` stays in `all`, and neither blocks a release when
+skipped or red.
 
 ---
 
@@ -5856,7 +5863,7 @@ flowchart TD
 - **What it is**: Universal multi-stack semantic version bumper and release orchestrator. Updates project versions across Node (`package.json`), Python (`pyproject.toml`), Rust (`Cargo.toml`), .NET (`*.csproj`), or Along protocol files.
 - **Architectural Rationale**:
   - *Stack-Agnostic Hook Architecture*: Executes repository-specific hooks in `.along/scripts/bump_version.py` with automatic fallback to stack auto-detection.
-  - *Pre-Release Quality Gate & CI Precondition*: Looks up the CI status of the commit being released via `gh run list --commit <sha>` before mutating when workflows and `gh` exist (bypassed with `--skip-ci --reason "..."`). Runs the test suite, the typography check, and the Markdown link check BEFORE the first byte is written, on every invocation rather than only when `--commit` is passed. The typography step aborts on a finding rather than rewriting the tree; `--fix-typography` opts into the repair.
+  - *Pre-Release Quality Gate & CI Precondition*: Looks up the CI status of the commit being released via `gh run list --commit <sha>` before mutating when workflows and `gh` exist (bypassed with `--skip-ci --reason "..."`). With `release.ci_jobs` in `.along/config.yaml` it judges jobs, not runs (`gh run view <id> --json jobs`): each listed job id of `release.ci_workflow` must have run and passed in the newest run on the commit that ran it; a skipped job counts as not run, unlisted jobs do not count. Without `ci_jobs`, a green run whose jobs were all skipped (jobs that others `need` aside) does not count. Runs the test suite, the typography check, and the Markdown link check BEFORE the first byte is written, on every invocation rather than only when `--commit` is passed. The typography step aborts on a finding rather than rewriting the tree; `--fix-typography` opts into the repair.
   - *Transactional Release*: Every mutation is recorded by `alongkit.transaction.FileTransaction`. A failure anywhere up to the git commit restores each file byte for byte and reports what it put back, so an aborted release leaves no half-released tree. The transaction closes once the commit exists.
   - *No Global Side Effects*: A version bump never reinstalls the machine's agent configuration. Installing globally is `/along-update` or the installer.
 - **Invocation Triggers**:

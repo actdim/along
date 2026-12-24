@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: release-ci-precondition-skipped-jobs
 type: debt
-status: in-progress
+status: done
+completed: 2026-12-24
 priority: medium
 created: 2026-12-23
 updated: 2026-12-24

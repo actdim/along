@@ -2,7 +2,6 @@
 
 ## Active
 - [ ] `(bug)` [dockerfile-version-check-fails](ISSUES/bug--dockerfile-version-check-fails.md) - plan approved
-- [ ] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/debt--release-ci-precondition-skipped-jobs.md) - plan approved
 
 ## Backlog
 - [ ] `(bug)` [docker-test-endpoint-list-shape](ISSUES/bug--docker-test-endpoint-list-shape.md)
@@ -38,9 +37,9 @@
 <!-- 35 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/done/debt--release-ci-precondition-skipped-jobs.md)
 - [x] `(spike)` [strata-vs-llamacpp-speed](ISSUES/done/spike--strata-vs-llamacpp-speed.md)
 - [x] `(feat)` [hook-transcript-stream](ISSUES/done/feat--hook-transcript-stream.md)
 - [x] `(feat)` [gate-denial-lifecycle](ISSUES/done/feat--gate-denial-lifecycle.md)
 - [x] `(feat)` [ci-job-selection](ISSUES/done/feat--ci-job-selection.md)
-- [x] `(debt)` [session-start-token-target](ISSUES/done/debt--session-start-token-target.md)
-<!-- 467 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 468 older completed issue(s) archived in .along/ISSUES/done/ -->
