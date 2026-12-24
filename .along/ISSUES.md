@@ -4,6 +4,7 @@
 - [ ] `(debt)` [unify-lifecycle-decisions](ISSUES/debt--unify-lifecycle-decisions.md) - plan approved
 
 ## Backlog
+- [ ] `(debt)` [done-archive-month-partition](ISSUES/debt--done-archive-month-partition.md) - plan: needs approval
 - [ ] `(feat)` [inline-issue-plan](ISSUES/feat--inline-issue-plan.md)
 - [ ] `(feat)` [standards-grounded-rules-and-review](ISSUES/feat--standards-grounded-rules-and-review.md)
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -33,8 +34,7 @@
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
 - [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
-- [ ] `(feat)` [workspace-activity-tracking](ISSUES/feat--workspace-activity-tracking.md)
-<!-- 36 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+<!-- 37 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/done/debt--release-ci-precondition-skipped-jobs.md)
