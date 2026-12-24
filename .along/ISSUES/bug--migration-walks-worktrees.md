@@ -65,8 +65,8 @@ Checked after the two failed runs: the backup folder of the run is empty and the
   only because `.agents/` holds files that are not Along's.
 
 ## Acceptance Criteria
-- [ ] A test with a worktree folder and a `node_modules` folder under `.along/` shows that the
+- [x] A test with a worktree folder and a `node_modules` folder under `.along/` shows that the
       migration leaves their files untouched.
-- [ ] `along migrate --apply` in the Along repository exits 0 and writes
+- [x] `along migrate --apply` in the Along repository exits 0 and writes
       `.along/.layout-revision`.
-- [ ] Automated tests passing
+- [x] Automated tests passing

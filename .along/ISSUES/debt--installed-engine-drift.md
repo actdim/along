@@ -62,6 +62,6 @@ lifecycle that it cannot route around - and every check is implemented once and 
 - [x] A structural test fails when a version, revision, hash or source comparison of this issue appears outside the one module (REQ-5).
 - [x] Doctor output covers a current copy, a lagging copy, a missing source, linked skills and a foreign driver path (REQ-6).
 - [x] Installing over a copy install with linked skill folders, and a copy install over linked ones, leaves the source checkout untouched (`git status` clean); uninstall does too (REQ-7).
-- [ ] A migration and a heal pass write `.along/.layout-revision`; this repository has it (REQ-8).
+- [x] A migration and a heal pass write `.along/.layout-revision`; this repository has it (REQ-8).
 - [x] `docs/topic--setup-and-workflow.md` describes what runs where, the stops and their messages, the order for a contract change, and what doctor shows.
 - [x] Automated tests passing
