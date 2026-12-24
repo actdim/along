@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(bug)` [wrap-force-commit-silent-fail](ISSUES/bug--wrap-force-commit-silent-fail.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(debt)` [unify-lifecycle-decisions](ISSUES/debt--unify-lifecycle-decisions.md)
@@ -38,8 +38,8 @@
 
 ## Done (recent)
 - [x] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/done/debt--release-ci-precondition-skipped-jobs.md)
+- [x] `(bug)` [wrap-force-commit-silent-fail](ISSUES/done/bug--wrap-force-commit-silent-fail.md)
 - [x] `(bug)` [dockerfile-version-check-fails](ISSUES/done/bug--dockerfile-version-check-fails.md)
 - [x] `(bug)` [docker-test-endpoint-list-shape](ISSUES/done/bug--docker-test-endpoint-list-shape.md)
 - [x] `(spike)` [strata-vs-llamacpp-speed](ISSUES/done/spike--strata-vs-llamacpp-speed.md)
-- [x] `(feat)` [hook-transcript-stream](ISSUES/done/feat--hook-transcript-stream.md)
-<!-- 470 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 471 older completed issue(s) archived in .along/ISSUES/done/ -->
