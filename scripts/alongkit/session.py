@@ -435,12 +435,33 @@ def bindings_dir(repo_root: str) -> str:
     return os.path.join(repo.state_dir(binding_root(repo_root)), ".session", BINDINGS_DIRNAME)
 
 
+def live_context(ctx: str) -> str:
+    """`ctx` itself, or its primary checkout when `ctx` is an Along worktree that no longer exists.
+
+    A worktree links its session dir to the primary's (`worktree.link_environment`), so the
+    ledger and state of a removed worktree live on in the primary checkout.
+    [bug--worktree-remove-revokes-approval] REQ-1
+    """
+    path = os.path.realpath(os.path.normpath(ctx))
+    if os.path.isdir(path):
+        return path
+    parent = os.path.dirname(path)
+    state = os.path.dirname(parent)
+    if os.path.basename(parent) == "worktrees" and \
+            os.path.basename(state) in (repo.STATE_DIR, repo.LEGACY_STATE_DIR):
+        primary = os.path.dirname(state)
+        if os.path.isdir(primary):
+            return primary
+    return path
+
+
 def binding_context(repo_root: str, binding: Optional[Dict[str, Any]]) -> Optional[str]:
-    """Absolute directory of the `.along/` the bound issue lives in."""
+    """Absolute directory of the `.along/` the bound issue lives in (a removed worktree resolves
+    to its primary checkout, see `live_context`)."""
     if not binding:
         return None
     rel = binding.get("context") or "."
-    return os.path.realpath(os.path.normpath(os.path.join(binding_root(repo_root), rel)))
+    return live_context(os.path.join(binding_root(repo_root), rel))
 
 
 def _binding_file(repo_root: str, key: str) -> str:
@@ -1493,6 +1514,7 @@ def append_event(ctx: str, slug: str, key: Optional[str], kind: str, path: Optio
     for field in EVENT_EXTRA_FIELDS:
         if extra and extra.get(field) is not None:
             event[field] = extra[field]
+    ctx = live_context(ctx)  # a removed worktree writes to its primary [bug--worktree-remove-revokes-approval]
     sdir = get_session_dir(ctx, slug)
     if not os.path.isdir(sdir):
         if not _session_dir_is_live(ctx, slug):
@@ -2041,6 +2063,60 @@ def record_plan_approval_event(repo_root: str, slug: str, event: str, via: Optio
     with open(path, "a", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(item) + "\n")
     return item
+
+
+def merge_plan_approvals(src_root: str, dst_root: str) -> int:
+    """Carry the approval log of checkout `src_root` into `dst_root`; returns entries added.
+
+    Entries already in `dst_root` are kept once; the result is ordered by `at` so the latest
+    approve / rework of a slug stays last. Used before a worktree is removed: its log is not
+    linked to the primary. [bug--worktree-remove-revokes-approval] REQ-3
+    """
+    src = _plan_approvals_file(src_root)
+    if not os.path.isfile(src):
+        return 0
+    dst = _plan_approvals_file(dst_root)
+    dst_lines = textio.read_text(dst, strict=False).splitlines() if os.path.isfile(dst) else []
+    seen = {line.strip() for line in dst_lines if line.strip()}
+    added = [line.strip() for line in textio.read_text(src, strict=False).splitlines()
+             if line.strip() and line.strip() not in seen]
+    added = list(dict.fromkeys(added))
+    if not added:
+        return 0
+
+    def _at(line: str) -> float:
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError:
+            return 0.0
+        epoch = _iso_to_epoch(str(item.get("at") or "")) if isinstance(item, dict) else None
+        return float(epoch) if epoch is not None else 0.0
+
+    merged = sorted([line.strip() for line in dst_lines if line.strip()] + added, key=_at)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    textio.write_text(dst, "\n".join(merged) + "\n", newline="\n")
+    return len(added)
+
+
+def rebind_context(repo_root: str, old_ctx: str, new_ctx: str) -> List[str]:
+    """Point every binding whose context is `old_ctx` at `new_ctx`; returns the session keys.
+
+    Approval fields stay as they are: the bound issue and its ledger are the same, only the
+    checkout changed. [bug--worktree-remove-revokes-approval] REQ-1
+    """
+    root = binding_root(repo_root)
+    old_key = os.path.normcase(os.path.realpath(os.path.normpath(old_ctx)))
+    new_rel = repo.canonical_relpath(new_ctx, root)
+    moved: List[str] = []
+    for data in list_bindings(repo_root):
+        rel = data.get("context") or "."
+        here = os.path.normcase(os.path.realpath(os.path.normpath(os.path.join(root, rel))))
+        if here != old_key or not data.get("key"):
+            continue
+        data["context"] = new_rel
+        save_binding(repo_root, str(data["key"]), data)
+        moved.append(str(data["key"]))
+    return moved
 
 
 def approved_verify_snapshot(repo_root: str, slug: str) -> Optional[Dict[str, Any]]:

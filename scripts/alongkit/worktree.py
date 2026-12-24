@@ -24,6 +24,7 @@ if __name__ == "__main__":
 import json
 import os
 import shutil
+import sys
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -431,6 +432,22 @@ def _flush_session_state(repo_root: str, worktree_path: str, slug: str) -> None:
                 pass
 
 
+def _carry_approvals(repo_root: str, worktree_path: str) -> None:
+    """Merge the worktree's plan-approval log into the primary and rebind sessions bound to it.
+
+    [bug--worktree-remove-revokes-approval] REQ-1, REQ-3
+    """
+    from . import session
+    try:
+        session.merge_plan_approvals(worktree_path, repo_root)
+    except OSError as exc:
+        print(f"[Warning] Could not carry the worktree's plan approvals to the primary: {exc}", file=sys.stderr)
+    try:
+        session.rebind_context(repo_root, worktree_path, repo_root)
+    except OSError as exc:
+        print(f"[Warning] Could not rebind sessions from the worktree to the primary: {exc}", file=sys.stderr)
+
+
 def _register_pending_trash(repo_root: str, trash_path: str) -> None:
     """Record a locked directory in .along/.pending_worktrees.json for deferred cleanup."""
     pending_file = os.path.join(repo.state_dir(repo_root), PENDING_TRASH_FILENAME)
@@ -573,6 +590,9 @@ def remove_worktree(
 
     # 2. Flush session blackboard back to primary repository
     _flush_session_state(repo_root_abs, worktree_path, clean_slug)
+    # 2a. Keep the approval evidence: the worktree's approval log is not linked, and sessions
+    # bound inside the worktree move to the primary. [bug--worktree-remove-revokes-approval]
+    _carry_approvals(repo_root_abs, worktree_path)
 
     # 3. Unlink all junctions/symlinks
     unlink_environment(worktree_path)

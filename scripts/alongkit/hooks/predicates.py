@@ -1269,11 +1269,8 @@ def _revoke_forged_approval(
         return None
     bl_slug = str(approval_bl["slug"])
     bl_ctx_rel = approval_bl.get("ctx")
-    bl_ctx = (
-        os.path.realpath(os.path.normpath(os.path.join(repo_root, bl_ctx_rel)))
-        if bl_ctx_rel
-        else repo_root
-    )
+    # A removed worktree's ledger lives on in its primary checkout. [bug--worktree-remove-revokes-approval]
+    bl_ctx = session.live_context(os.path.join(repo_root, bl_ctx_rel)) if bl_ctx_rel else repo_root
     bl_ctx_key = os.path.normcase(os.path.realpath(bl_ctx))
     turn_start = approval_bl.get("turn_start")
     bl_count = approval_bl.get("ledger_approves", 0)
@@ -1288,7 +1285,15 @@ def _revoke_forged_approval(
         judged_ctx_key = os.path.normcase(os.path.realpath(judged_ctx))
         same_target = (judged_slug == bl_slug) and (judged_ctx_key == bl_ctx_key)
         if (not same_target) or (not approval_bl.get("binding_approved", False)):
-            if not _approved_since(judged_ctx, judged_slug, turn_start, bl_count if same_target else None):
+            if not os.path.isdir(session.get_session_dir(judged_ctx, judged_slug)):
+                # No ledger to judge by: report it, never call it a forgery. REQ-2
+                print(
+                    f"[Along] Plan approval of '{judged_slug}' not checked: its session ledger "
+                    f"({session.get_session_dir(judged_ctx, judged_slug)}) is missing. "
+                    f"Check 'along plan status {judged_slug}'; approve again only after the user's yes.",
+                    file=sys.stderr,
+                )
+            elif not _approved_since(judged_ctx, judged_slug, turn_start, bl_count if same_target else None):
                 binding_forged = True
 
     st = session.load_state(bl_ctx, bl_slug)
