@@ -54,14 +54,14 @@ lifecycle that it cannot route around - and every check is implemented once and 
 - REQ-8: A migration MUST record the number of the latest migration step the migrating engine knows in the repository (`.along/.layout-revision`).
 
 ## Acceptance Criteria
-- [ ] Manifest carries source commit, dirty flag, engine tree and engine hash after install (REQ-1).
-- [ ] With the copy one engine commit behind, `along start`, `along wrap`, `along issue done` and `along version-bump` refuse in this repository and in a worktree and name the refresh command; they pass after the refresh and with `--force-reason`; doctor and status show an error; a consumer repository is unaffected (REQ-2).
-- [ ] Under the installed router `along wrap` and `along commit` run the copy's scripts in a repository that has its own `scripts/along_wrap.py`; a project hook install here writes the installed absolute path; `python scripts/along_exec.py wrap` in this repository refuses while the copy differs (REQ-3).
-- [ ] An engine older than the repository's protocol version, a patch difference included, or than its layout revision refuses `along wrap` / `along issue done` with the remedy; its hooks block the prompt and deny writes and commands, allow reads and Stop; read-only commands still work (REQ-4).
-- [ ] A repository below the engine's minimum supported version is stopped the same way and `along update` still runs there; one inside the range works; an unreadable state file stops nothing (REQ-4).
-- [ ] A structural test fails when a version, revision, hash or source comparison of this issue appears outside the one module (REQ-5).
-- [ ] Doctor output covers a current copy, a lagging copy, a missing source, linked skills and a foreign driver path (REQ-6).
-- [ ] Installing over a copy install with linked skill folders, and a copy install over linked ones, leaves the source checkout untouched (`git status` clean); uninstall does too (REQ-7).
+- [x] Manifest carries source commit, dirty flag, engine tree and engine hash after install (REQ-1).
+- [x] With the copy one engine commit behind, `along start`, `along wrap`, `along issue done` and `along version-bump` refuse in this repository and in a worktree and name the refresh command; they pass after the refresh and with `--force-reason`; doctor and status show an error; a consumer repository is unaffected (REQ-2).
+- [x] Under the installed router `along wrap` and `along commit` run the copy's scripts in a repository that has its own `scripts/along_wrap.py`; a project hook install here writes the installed absolute path; `python scripts/along_exec.py wrap` in this repository refuses while the copy differs (REQ-3).
+- [x] An engine older than the repository's protocol version, a patch difference included, or than its layout revision refuses `along wrap` / `along issue done` with the remedy; its hooks block the prompt and deny writes and commands, allow reads and Stop; read-only commands still work (REQ-4).
+- [x] A repository below the engine's minimum supported version is stopped the same way and `along update` still runs there; one inside the range works; an unreadable state file stops nothing (REQ-4).
+- [x] A structural test fails when a version, revision, hash or source comparison of this issue appears outside the one module (REQ-5).
+- [x] Doctor output covers a current copy, a lagging copy, a missing source, linked skills and a foreign driver path (REQ-6).
+- [x] Installing over a copy install with linked skill folders, and a copy install over linked ones, leaves the source checkout untouched (`git status` clean); uninstall does too (REQ-7).
 - [ ] A migration and a heal pass write `.along/.layout-revision`; this repository has it (REQ-8).
-- [ ] `docs/topic--setup-and-workflow.md` describes what runs where, the stops and their messages, the order for a contract change, and what doctor shows.
-- [ ] Automated tests passing
+- [x] `docs/topic--setup-and-workflow.md` describes what runs where, the stops and their messages, the order for a contract change, and what doctor shows.
+- [x] Automated tests passing

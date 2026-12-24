@@ -5,7 +5,7 @@
 - [ ] `(debt)` [installed-engine-drift](ISSUES/debt--installed-engine-drift.md) - plan approved
 
 ## Backlog
-- [ ] `(bug)` [migration-walks-worktrees](ISSUES/bug--migration-walks-worktrees.md)
+- [ ] `(bug)` [migration-walks-worktrees](ISSUES/bug--migration-walks-worktrees.md) - plan approved
 - [ ] `(debt)` [linux-test-run-gaps](ISSUES/debt--linux-test-run-gaps.md)
 - [ ] `(bug)` [worktree-remove-revokes-approval](ISSUES/bug--worktree-remove-revokes-approval.md) - plan approved
 - [ ] `(bug)` [worktree-start-remove-gaps](ISSUES/bug--worktree-start-remove-gaps.md) - plan approved

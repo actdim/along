@@ -11,6 +11,7 @@ agent: claude-code
 tags: []
 blocked_by: []
 related: []
+plan_status: approved
 ---
 
 # Migration walks .along/worktrees and node_modules, and crashes on a long path
@@ -41,6 +42,12 @@ Three faults meet here:
    state equals the target: `_should_run_migrations` returns true whenever `.agents/` exists,
    and here it holds one file that is not Along's (`keep: .agents (1 file(s) not owned by
    Along)`).
+
+The same walk happens in two more places of `scripts/migrate_protocol.py`:
+`_v2_0_update_agents_protocol_markers` globs `<repo>/**/AGENTS.md` (it rewrites the
+`AGENTS.md` of a worktree, of a nested repository and of anything under `node_modules`),
+and `step_repair_legacy_frontmatter_colons` walks the state directory the same way as
+item 1. `repo.py` already lists `worktrees` among the folders that are not Along state.
 
 Effect on `debt--installed-engine-drift`: the migration never reaches its end, so
 `.along/.layout-revision` is not written here. Nothing stops because of it (a missing
