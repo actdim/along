@@ -24,10 +24,6 @@ migration, docs, skills and an ADR; crosses entities, hooks, closeout, kb and mi
   `.along/ISSUES/done/<type>--<slug>.md`; line 365 states references are key-based and survive moves.
 - Migration framework: `scripts/migrate_protocol.py` (versioned steps, backup to
   `.along/.migration-backup/`, `alongkit.migration.read_state`).
-- Concurrent work: another session (`debt--unify-lifecycle-decisions`) currently edits
-  `lifecycle.py`, `commands/lifecycle.py`, `commands/issue.py`, `hooks/predicates.py`,
-  `repochecks.py`; `bug--stop-hook-uncommitted-false-positives` plans edits to `closeout.py` and
-  `predicates.py`. Start only after those land, or in an `along worktree create` branch.
 
 ## 2. Design
 
@@ -89,8 +85,7 @@ New step in `migrate_protocol.py` for the new protocol version:
 
 ## 3. Steps (along-team step loop)
 
-1. `along start done-archive-month-partition` after approval and the user's go-ahead, once the
-   concurrent work in section 1 has landed (or in a worktree).
+1. `along start done-archive-month-partition` after approval and the user's go-ahead.
 2. Tests first (red): archive helpers, mixed-layout lookup, parse-count on key lookup, lifecycle
    moves, migration fixture (moves, links, idempotence, missing `completed`), kb-search scope,
    no-hand-joined-`done` grep test.
