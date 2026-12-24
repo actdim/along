@@ -72,9 +72,12 @@ from .query import (
     sibling_entity_keys,
 )
 from .stubs import (
+    FORCED_CLOSE_FIELD,
     SCAFFOLD_PLACEHOLDER_PATTERNS,
     acceptance_criteria,
     audit_stub_issues,
+    completion_waivable,
+    forced_close_reason,
     is_issue_stub,
     lint_issue_sections,
     lint_issues,
@@ -213,4 +216,7 @@ __all__ = [
     "uses_slug_adr_format",
     "validate_entities",
     "validate_issue_completion",
+    "FORCED_CLOSE_FIELD",
+    "completion_waivable",
+    "forced_close_reason",
 ]

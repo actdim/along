@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: wrap-force-commit-silent-fail
 type: bug
-status: open
+status: in-progress
 priority: medium
 created: 2026-12-24
 updated: 2026-12-24
@@ -11,7 +11,7 @@ agent: claude-code
 tags: [wrap, gates]
 blocked_by: []
 related: [bug--dockerfile-version-check-fails, debt--unify-lifecycle-decisions]
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # along wrap --force-reason past unchecked criteria cannot commit: the commit stub gate re-checks them without the reason
@@ -33,9 +33,15 @@ Running the commit by hand showed the same refusal; it was committed (64f25bfd) 
 - REQ-3: When wrap's closing commit fails, wrap MUST keep returning non-zero and printing the refusal (already true; covered by a test).
 
 ## Acceptance Criteria
-- [ ] Test: forced wrap past an unchecked criterion, with commit gates on (no `no_verify`), creates the closing commit and the done issue records the reason
-- [ ] Test: the commit gate still refuses a done issue with unchecked items and no record, and one that is a scaffold stub even with the record
-- [ ] Test: wrap with `--force-reason` on a scaffold-stub issue refuses before moving any file
-- [ ] Test: a refused wrap commit yields a non-zero exit and the refusal text
-- [ ] `docs/topic--domain-model.md` documents the new front-matter field
-- [ ] Automated tests passing
+- [x] Test: forced wrap past an unchecked criterion, with commit gates on (no `no_verify`), creates the closing commit and the done issue records the reason
+- [x] Test: the commit gate still refuses a done issue with unchecked items and no record, and one that is a scaffold stub even with the record (asserted on `validate_issue_completion`, the function the gate calls)
+- [x] Test: wrap with `--force-reason` on a scaffold-stub issue refuses before moving any file
+- [x] Test: a refused wrap commit yields a non-zero exit and the refusal text
+- [x] `docs/topic--domain-model.md` documents the new front-matter field
+- [x] Automated tests passing
+
+## Outcome (2026-12-24)
+- `entities.validate_issue_completion` drops the unchecked-items reason when the issue carries `forced_close: "<reason>"`; `completion_waivable()` tells whether force can cover a failure. The commit Issue Stub gate and `along doctor issues` use the same function, so they now agree with wrap.
+- `execute_wrap` refuses `--force-reason` before any write when the failure is more than unchecked items, and writes `forced_close` next to `completed` when it forces past them.
+- Tests: `tests/test_lifecycle_wrap.py` `TestForcedWrapCommits` (4 tests). The first runs a real git commit through `along_commit.py` with gates on. Full suite: 2931 passed, 24 skipped.
+- REQ-3 needed no code change: wrap already returned the commit's non-zero code; the first report's "exit 0" came from the caller's `| tail`.

@@ -1885,6 +1885,7 @@ def execute_wrap(
     # Every check runs before the first write (plan -> validate -> apply); forced checks are
     # recorded inside the transaction. [bug--wrap-not-transactional]
     forced: List[str] = []
+    forced_close = ""  # reason written to the closed issue when unchecked criteria were forced
     from . import bypass
     guarded = {"done": False}
 
@@ -2017,8 +2018,21 @@ def execute_wrap(
                     file=sys.stderr,
                 )
                 return 2
+            if not entities.completion_waivable(comp_reasons):
+                # Only unchecked items can be forced: the commit gate re-checks the rest
+                # [bug--wrap-force-commit-silent-fail].
+                _check_failed()
+                print(
+                    f"[Error] Wrap aborted: issue '{clean_slug}' failed completion validation in a way "
+                    "--force-reason cannot cover (only unchecked checklist items can be forced):\n"
+                    + "\n".join(f"  - {r}" for r in comp_reasons)
+                    + "\n  Fill in the issue (requirements, concrete acceptance criteria), then retry.",
+                    file=sys.stderr,
+                )
+                return 2
             if not _force_allowed():
                 return 2
+            forced_close = force_reason
             forced.append(f"Wrapped with uncompleted issue criteria ({'; '.join(comp_reasons)}): {force_reason}")
 
 
@@ -2206,10 +2220,15 @@ def execute_wrap(
             print(f"-> Updated issue in-progress: {repo.safe_relpath(src_file, repo_root)}")
         elif not is_already_done:
             updates = {"status": status, "updated": today, "completed": today}
+            place_after = {"completed": "status"}
+            if forced_close:
+                # The commit stub gate honours this record [bug--wrap-force-commit-silent-fail].
+                updates[entities.FORCED_CLOSE_FIELD] = forced_close
+                place_after[entities.FORCED_CLOSE_FIELD] = "completed"
             new_content = frontmatter.update(
                 content,
                 updates,
-                place_after={"completed": "status"},
+                place_after=place_after,
             )
             block = frontmatter.split(new_content)
             if block:

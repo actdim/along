@@ -105,13 +105,33 @@ def validate_issue_completion(content: str, status: str = "done") -> Tuple[bool,
         reasons.append("No completed checklist items found in Acceptance Criteria (- [x]).")
 
     unchecked = markdown.extract_unchecked_checklist_items(content)
-    if unchecked:
+    if unchecked and not forced_close_reason(content):
         reasons.append(
-            f"Found {len(unchecked)} uncompleted checklist item(s) (- [ ]): "
+            UNCHECKED_ITEMS_REASON_PREFIX + f"{len(unchecked)} uncompleted checklist item(s) (- [ ]): "
             + "; ".join(f"'- [ ] {item}'" for item in unchecked)
         )
 
     return (len(reasons) == 0, reasons)
+
+
+#: Front-matter key a forced wrap writes on the closed issue [bug--wrap-force-commit-silent-fail].
+FORCED_CLOSE_FIELD = "forced_close"
+UNCHECKED_ITEMS_REASON_PREFIX = "Found "
+
+
+def forced_close_reason(content: str) -> str:
+    """The user's reason for closing with unchecked criteria, or '' when the issue records none."""
+    from .. import frontmatter
+    fm, _body, _err = frontmatter.try_parse(content)
+    value = (fm or {}).get(FORCED_CLOSE_FIELD)
+    return value.strip() if isinstance(value, str) else ""
+
+
+def completion_waivable(reasons: List[str]) -> bool:
+    """True when every completion failure is unchecked items, the only one `forced_close` waives."""
+    return bool(reasons) and all(
+        r.startswith(UNCHECKED_ITEMS_REASON_PREFIX) and "uncompleted checklist item" in r for r in reasons
+    )
 
 
 def audit_stub_issues(repo_root: str) -> List[Dict[str, Any]]:

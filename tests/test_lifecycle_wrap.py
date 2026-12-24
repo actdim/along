@@ -1278,5 +1278,95 @@ class TestWrapRequiresApprovedPlan(unittest.TestCase):
         self.assertEqual(code, 0)
 
 
+class TestForcedWrapCommits(unittest.TestCase):
+    """A wrap forced past unchecked criteria records the reason and its commit passes the stub gate
+    [bug--wrap-force-commit-silent-fail]."""
+
+    SLUG = "fixture-sample-task"
+    REASON = "user accepts the CI check left out"
+
+    def setUp(self):
+        self.root = hermetic.make_repo_fixture(test=self)
+        session.init_session(self.root, self.SLUG, title="Fixture Task")
+        session.record_plan(self.root, self.SLUG, "1. Fixture plan.", "test")
+        session.update_state(self.root, self.SLUG, plan_approved=True)
+        self.issue = os.path.join(self.root, ".along", "ISSUES", "task--fixture-sample-task.md")
+        self.done = os.path.join(self.root, ".along", "ISSUES", "done", "task--fixture-sample-task.md")
+
+    def _git_init(self) -> None:
+        for args in (["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "T"]):
+            proc.run_capture(["git", *args], cwd=self.root)
+        proc.run_capture(["git", "add", "-A"], cwd=self.root)
+        proc.run_capture(["git", "commit", "-q", "-m", "init"], cwd=self.root)
+
+    def _append_criterion(self, line: str) -> None:
+        textio.write_text(self.issue, textio.read_text(self.issue) + line + "\n")
+
+    def _head(self) -> str:
+        return proc.run_capture(["git", "rev-parse", "HEAD"], cwd=self.root).stdout.strip()
+
+    def test_forced_wrap_records_reason_and_commits_with_gates_on(self):
+        self._append_criterion("- [ ] GitHub docker job green after push")
+        self._git_init()
+        before = self._head()
+        with patch("sys.stdout", new_callable=io.StringIO) as out, \
+             patch("sys.stderr", new_callable=io.StringIO) as err:
+            code = lifecycle.execute_wrap(
+                self.root, self.SLUG, status="done", no_verify=False, decisions=[],
+                force_reason=self.REASON,
+            )
+        self.assertEqual(code, 0, out.getvalue() + err.getvalue())
+        self.assertNotEqual(self._head(), before, "wrap made no closing commit")
+        fm, _ = frontmatter.parse(textio.read_text(self.done))
+        self.assertEqual(fm.get(entities.FORCED_CLOSE_FIELD), self.REASON)
+        status = proc.run_capture(["git", "status", "--porcelain", "--", ".along/ISSUES"], cwd=self.root)
+        self.assertEqual(status.stdout.strip(), "", "closing files left uncommitted")
+
+    def test_completion_waives_only_unchecked_items_on_record(self):
+        base = textio.read_text(self.issue).replace("status: open", "status: done")
+        unchecked = base + "- [ ] Left out\n"
+        ok, reasons = entities.validate_issue_completion(unchecked, "done")
+        self.assertFalse(ok)
+        self.assertTrue(entities.completion_waivable(reasons))
+
+        recorded = unchecked.replace("status: done", f"status: done\nforced_close: \"{self.REASON}\"")
+        self.assertEqual(entities.validate_issue_completion(recorded, "done"), (True, []))
+
+        stub = recorded + "\nDescribe the problem, goals, and background context here.\n"
+        ok, reasons = entities.validate_issue_completion(stub, "done")
+        self.assertFalse(ok, "a scaffold stub must not pass on a forced_close record")
+        self.assertFalse(entities.completion_waivable(reasons))
+
+    def test_force_cannot_cover_a_stub_and_wrap_refuses_before_writing(self):
+        self._append_criterion("- [ ] Left out\n\nDescribe the problem, goals, and background context here.")
+        with patch("sys.stderr", new_callable=io.StringIO) as err:
+            code = lifecycle.execute_wrap(
+                self.root, self.SLUG, status="done", no_verify=True, decisions=[],
+                force_reason=self.REASON,
+            )
+        self.assertEqual(code, 2)
+        self.assertIn("--force-reason cannot cover", err.getvalue())
+        self.assertTrue(os.path.isfile(self.issue))
+        self.assertFalse(os.path.isfile(self.done))
+
+    def test_refused_closing_commit_returns_non_zero_with_the_refusal(self):
+        self._git_init()
+        real_run_capture = proc.run_capture
+
+        def refuse_commit(cmd, **kwargs):
+            if any("along_commit.py" in str(arg) for arg in cmd):
+                return proc.Result(cmd=cmd, returncode=1, stdout="",
+                                   stderr="[Error] [Pre-Commit Quality Gate: Issue Stub Detected]")
+            return real_run_capture(cmd, **kwargs)
+
+        with patch.object(proc, "run_capture", side_effect=refuse_commit), \
+             patch("sys.stdout", new_callable=io.StringIO), \
+             patch("sys.stderr", new_callable=io.StringIO) as err:
+            code = lifecycle.execute_wrap(self.root, self.SLUG, status="done", no_verify=False, decisions=[])
+        self.assertNotEqual(code, 0)
+        self.assertIn("Issue Stub Detected", err.getvalue())
+        self.assertIn("auto-commit failed", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

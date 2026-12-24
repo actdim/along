@@ -4,7 +4,7 @@ slug: domain-model
 title: Domain Model & Entity Ecosystem
 type: domain-model
 created: 2026-08-30
-updated: 2026-12-19
+updated: 2026-12-24
 tags: [domain-model, entities, schemas, dag, metadata, issues, milestones, spikes, sessions]
 sources:
   - path: AGENTS.md
@@ -94,6 +94,7 @@ parent: feat--identity-platform
 superseded_by: null
 duplicate_of: null
 plan_status: approved           # optional: needs-approval | approved | needs-rework
+forced_close: null              # set by `along wrap --force-reason` when unchecked criteria were forced
 ---
 
 # Issue Title
@@ -134,6 +135,7 @@ To prevent empty scaffolding or hallucinated completions from degrading project 
   - Refuses issues with unfilled scaffold placeholders;
   - Requires mandatory `## Acceptance Criteria` with at least one completed checklist item (`- [x]`);
   - Requires all checklist items to be checked (`- [x]`); any remaining `- [ ]` checklist item aborts wrap unless explicitly overridden with `--force-reason`.
+  - A forced wrap writes the reason to the closed issue as `forced_close: "<reason>"`. The same check, run by the commit-time Issue Stub gate and by `along doctor issues`, then accepts the unchecked items, so the closing commit goes through without `-n`. The record waives only unchecked items: placeholders, a missing `## Acceptance Criteria` section, or one with no ticked item still fail, and wrap refuses `--force-reason` for them before it changes any file.
 - **Audit Tooling**: Run `along doctor issues` (or `along doctor --issues`) to audit all `.along/ISSUES/` files for template stubs or uncompleted criteria.
 
 ---
