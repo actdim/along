@@ -11,6 +11,7 @@ agent: claude-code
 tags: [worktree, lifecycle, cli]
 blocked_by: []
 related: [bug--worktree-remove-revokes-approval]
+plan_status: approved
 ---
 
 # along start --worktree misses an uncommitted ticket and worktree remove leaves git state behind

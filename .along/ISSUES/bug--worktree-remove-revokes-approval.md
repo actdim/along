@@ -11,6 +11,7 @@ agent: claude-code
 tags: [gates, plan-approval, worktree, hooks, false-positive]
 blocked_by: []
 related: [bug--worktree-start-remove-gaps]
+plan_status: approved
 ---
 
 # Removing a worktree erases the approve ledger, so the Stop hook revokes a real plan approval as forged
