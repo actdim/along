@@ -11,6 +11,7 @@ agent: claude-code
 tags: [tests, flaky, hermetic, test-runner]
 blocked_by: []
 related: []
+plan_status: approved
 ---
 
 # Affected-mode runner test fails when the checkout changes during its nested run
