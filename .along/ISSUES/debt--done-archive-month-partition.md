@@ -11,7 +11,7 @@ agent: claude-code
 tags: [entities, storage, migration]
 blocked_by: []
 related: [bug--stop-hook-uncommitted-false-positives]
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Partition ISSUES/done/ by completion year and month, with key-based lookup

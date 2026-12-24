@@ -4,7 +4,7 @@
 - [ ] `(debt)` [unify-lifecycle-decisions](ISSUES/debt--unify-lifecycle-decisions.md) - plan approved
 
 ## Backlog
-- [ ] `(debt)` [done-archive-month-partition](ISSUES/debt--done-archive-month-partition.md) - plan: needs approval
+- [ ] `(debt)` [done-archive-month-partition](ISSUES/debt--done-archive-month-partition.md) - plan approved
 - [ ] `(feat)` [inline-issue-plan](ISSUES/feat--inline-issue-plan.md)
 - [ ] `(feat)` [standards-grounded-rules-and-review](ISSUES/feat--standards-grounded-rules-and-review.md)
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
