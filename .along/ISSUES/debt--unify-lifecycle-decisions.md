@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: unify-lifecycle-decisions
 type: debt
-status: open
+status: in-progress
 priority: high
 created: 2026-12-24
 updated: 2026-12-24
@@ -11,6 +11,7 @@ agent: claude-code
 tags: [gates, wrap, lifecycle]
 blocked_by: []
 related: [bug--wrap-force-commit-silent-fail, bug--start-stale-done-leftovers, bug--stop-hook-uncommitted-false-positives, bug--wrap-ignores-plan-approval, bug--gates-ack-approve-confusion]
+plan_status: approved
 ---
 
 # One shared module decides closed, dirty and approved for wrap, commit, start, Stop hook and gates

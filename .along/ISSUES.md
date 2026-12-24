@@ -1,10 +1,10 @@
 # Active Issues
 
 ## Active
-<!-- No active issues -->
+- [ ] `(debt)` [unify-lifecycle-decisions](ISSUES/debt--unify-lifecycle-decisions.md) - plan approved
 
 ## Backlog
-- [ ] `(debt)` [unify-lifecycle-decisions](ISSUES/debt--unify-lifecycle-decisions.md)
+- [ ] `(feat)` [inline-issue-plan](ISSUES/feat--inline-issue-plan.md)
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
 - [ ] `(feat)` [autonomous-multi-runtime-mvp](ISSUES/feat--autonomous-multi-runtime-mvp.md) - plan approved
 - [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved
