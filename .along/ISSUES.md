@@ -2,7 +2,6 @@
 
 ## Active
 - [ ] `(bug)` [affected-mode-test-live-tree](ISSUES/bug--affected-mode-test-live-tree.md) - plan approved
-- [ ] `(bug)` [migration-walks-worktrees](ISSUES/bug--migration-walks-worktrees.md) - plan approved
 - [ ] `(debt)` [installed-engine-drift](ISSUES/debt--installed-engine-drift.md) - plan approved
 
 ## Backlog
@@ -39,9 +38,9 @@
 <!-- 40 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(bug)` [migration-walks-worktrees](ISSUES/done/2026/12/bug--migration-walks-worktrees.md)
 - [x] `(debt)` [unify-lifecycle-decisions](ISSUES/done/2026/12/debt--unify-lifecycle-decisions.md)
 - [x] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/done/2026/12/debt--release-ci-precondition-skipped-jobs.md)
 - [x] `(debt)` [done-archive-month-partition](ISSUES/done/2026/12/debt--done-archive-month-partition.md)
 - [x] `(bug)` [wrap-force-commit-silent-fail](ISSUES/done/2026/12/bug--wrap-force-commit-silent-fail.md)
-- [x] `(bug)` [dockerfile-version-check-fails](ISSUES/done/2026/12/bug--dockerfile-version-check-fails.md)
-<!-- 473 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 474 older completed issue(s) archived in .along/ISSUES/done/ -->

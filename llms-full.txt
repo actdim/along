@@ -60,7 +60,10 @@ bash install.sh --target=all                                               # Lin
 An install records what it wrote in `~/.along/install-manifest.json`: it never deletes a
 directory it does not own, so rules you wrote yourself survive every re-install, and
 `install.ps1 -Uninstall` / `./install.sh --uninstall` removes exactly that record and
-nothing else. See [Setup, Installation & Workflows](./docs/topic--setup-and-workflow.md).
+nothing else. `along` and the hooks run this one installed engine; it records the checkout
+and commit it came from, and it refuses to write a repository that is newer than itself
+(refresh it with `along update --global`). See
+[Setup, Installation & Workflows](./docs/topic--setup-and-workflow.md).
 
 ---
 
@@ -3817,7 +3820,7 @@ The engine used to move legacy content by deleting whatever occupied the destina
 (`os.remove(dst)` followed by `shutil.move`). A repository holding both a legacy
 `.agents/` and an already-started `.along/` - a partial migration, or two branches
 migrating separately - therefore lost the newer `DECISIONS.md` and `HISTORY.md`, which
-are append-only by protocol and so irrecoverable. Four rules now hold, each with a
+are append-only by protocol and so irrecoverable. Five rules now hold, each with a
 behavioral test in `tests/test_migration.py`:
 
 1. **A destination file is never deleted.** What happens on a collision depends on the
@@ -3843,10 +3846,36 @@ behavioral test in `tests/test_migration.py`:
 4. **Undecodable files are skipped and reported.** Markdown was read with
    `errors="ignore"` and written back, which deleted every byte that was not valid UTF-8.
    Reads are strict; a file that fails to decode is listed in the report and left alone.
+   The same holds for a file that cannot be opened at all (a path over the platform's
+   length limit, a lock): it is listed as skipped and the run goes on.
+5. **A migration stays inside its own state.** Steps that need "every file of the state"
+   or "every `AGENTS.md` of the repository" get them from two scans in
+   `scripts/alongkit/migration.py` (`state_files`, `context_files`) and never walk a folder
+   themselves; a structural test enforces it. The scans do not enter:
+   - the machine-local entries at the top of `.along/` (`worktrees/`, `.session/`,
+     `diagnostics/`, `artifacts/`, `scripts/`, `.drafts/`, the backup folder). A worktree
+     under `.along/worktrees/` is a whole checkout of another branch, with its own state
+     and packages;
+   - `node_modules`, `.git`, `.venv`, `venv`, `__pycache__`, `.pnpm-store`, `.tox` at any
+     depth;
+   - any folder with its own `.git`: a nested repository, a submodule, a worktree.
+
+   A legacy `.agents/` makes the version chain run only while it holds something Along
+   would move (`ISSUES`, `DECISIONS.md`, ...). `.agents/` is also another tools' convention;
+   a folder with only their files is left alone and is no reason to migrate again.
 
 `.along/.protocol-version` records the version the repository was last migrated to, so a
 second run reports `already at v<version>; nothing to do` instead of re-executing eight
 steps whose idempotency held only by accident. `--force` overrides it.
+
+`.along/.layout-revision` (tracked) records the number of the latest migration step that
+was applied (`migration.MIGRATION_REVISION`, the step numbers of section 3). A completed
+migration writes it, a repository already at the current version gets it on the next run,
+and `along version-bump --protocol` writes it with the release. A step that changes the
+layout without a protocol version change raises the number. An engine that meets a higher
+number than its own refuses to change the repository
+(see [One Installed Engine](./topic--setup-and-workflow.md#one-installed-engine)), and the
+engine refuses to migrate a repository that is newer than itself.
 
 Every operation is recorded, so both modes end with the same report: the operations
 grouped by kind, the collisions and how each was resolved, the skipped files, and the
@@ -4614,6 +4643,7 @@ For full specification and architecture, see [Declarative Gate Engine & Traceabi
 ### 2.5 Execution Pipeline & Dispatcher (`alongkit.hooks.engine` & `scripts/along_hook.py`)
 - `HookEngine`: Evaluates incoming events sequentially against all registered gates (both built-in and declarative).
 - `along_hook.py`: Universal CLI driver handling process I/O, error recovery, adapter dispatch, and `verify` audit.
+- **Engine stop** (`HookEngine._engine_stop`, before the gate loop): when the engine does not fit the repository (`alongkit.enginefit.context_fit`: the repository is at a newer protocol version or layout revision, or below the supported range) the pipeline answers by itself and runs no gate. A write, a delete, a shell command, a subagent and a tool no adapter maps are denied; a prompt is denied where the runtime can refuse one (Claude Code, Codex, DeepSeek Harness, Cursor); a read or a search is allowed; a Stop is allowed with the message. It is a precondition of the pipeline and not a catalogue gate: no profile or mode switches it off, it is audited under the name `engine_fit`, and its denial is not an unresolved gate denial, because nothing the agent does settles it. No command is let through, the fix included (see 2.11): the user runs it. On the first prompt of a session in the Along source repository the engine also adds one notice when the installed engine lags behind its source. See [One Installed Engine](./topic--setup-and-workflow.md#one-installed-engine).
 - **Activation** (`alongkit.hookpreflight`, stdlib only, before the dependency bootstrap): the gates apply only inside an Along context. A context is an Along installation (`repo.is_installed`): a `.along/` holding Along state (`repo.STATE_ENTRIES`: `ISSUES`, `HISTORY.md`, `DECISIONS`, `.protocol-version`, ...; an empty `.along/` or one with only what Along writes on its own - `diagnostics/`, `scripts/`, `artifacts/`, `.session/`, `.migration-backup/` - is not), a legacy `.agents/` with Along entities, or a declared root. A bare `AGENTS.md` does not activate anything: it is a tool-agnostic convention and, in a subfolder, a folder guide. Outside a context the hook allows and exits without loading dependencies; `Read`/`Grep`/`Glob` inside the root and outside `docs/` and the state directory are answered the same way. Progress notes of the bootstrap are suppressed in hooks, since hook stderr lands in every tool result.
 - **Declared roots** (`repo.declared_root`): a directory whose Along state lives elsewhere, for example a nested personal repository, declares it with `<!-- along-root: .local -->` in its `AGENTS.md`, or without touching shared files in `~/.along/config.yaml`:
 
@@ -4624,7 +4654,7 @@ For full specification and architecture, see [Declarative Gate Engine & Traceabi
   ```
 
   State then resolves to `<root>/.along/` (`repo.state_dir`), while gates keep evaluating paths against the declaring directory; paths inside the state directory are matched as `.along/...`.
-- Subcommand `along hook install`: Scaffolds runtime hook configurations (`.agents/hooks.json` for Antigravity, `.claude/settings.json` for Claude Code, `.codex/hooks.json` for OpenAI Codex, `plugins/along-gates.js` for OpenCode, `.dsh/cordis.patch.yml` for DeepSeek Harness, `.pi/extensions/along-gates.ts` for Pi Coding Agent, `.cursor/hooks.json` for Cursor). Accepts `--runtime {antigravity,claude,codex,cursor,opencode,dsh,pi,all}`. Also turns off AI commit attribution where the runtime documents a key for it (see 2.7). Local installs in the Along dev repository keep relative `scripts/along_hook.py`; global installs and explicit local installs in non-dev consumer repositories resolve an existing `along_hook.py` (`$ALONG_HOME/bin/along_hook.py` / `~/.along/bin/along_hook.py`, falling back to `repo.resolve_tool_script`) via `resolve_installed_hook_script` and fail cleanly if none exists on disk. `opencode_plugin.js` and `pi_extension.ts` likewise check `ALONG_HOME`, `~/.along/bin/along_hook.py`, and `ALONG_HOOK_SCRIPT`.
+- Subcommand `along hook install`: Scaffolds runtime hook configurations (`.agents/hooks.json` for Antigravity, `.claude/settings.json` for Claude Code, `.codex/hooks.json` for OpenAI Codex, `plugins/along-gates.js` for OpenCode, `.dsh/cordis.patch.yml` for DeepSeek Harness, `.pi/extensions/along-gates.ts` for Pi Coding Agent, `.cursor/hooks.json` for Cursor). Accepts `--runtime {antigravity,claude,codex,cursor,opencode,dsh,pi,all}`. Also turns off AI commit attribution where the runtime documents a key for it (see 2.7). Global and local installs, in every repository (the Along source repository included), resolve the installed `along_hook.py` (`$ALONG_ENGINE_DIR/bin`, then `$ALONG_HOME/bin/along_hook.py` / `~/.along/bin/along_hook.py`, then the engine the command runs from) via `resolve_installed_hook_script` and fail cleanly if none exists on disk; a repository's own `scripts/along_hook.py` is never selected, and `along doctor` flags a relative hook path in any project manifest. `opencode_plugin.js` and `pi_extension.ts` likewise check `ALONG_HOME`, `~/.along/bin/along_hook.py`, and `ALONG_HOOK_SCRIPT`.
 - Subcommand `along run <cmd...>` (and `along_hook.py run <cmd...>`): Command proxy wrapper evaluating `run_command` through `HookEngine` prior to execution. Provides mechanical gate enforcement in environments without native PreToolUse lifecycle hooks (CI and external terminals).
 - Subcommand `along hook verify`: Audits bi-directional traceability between prose badges and YAML gates (failing by default on missing badges or dangling references).
 
@@ -5179,12 +5209,12 @@ chmod +x install.sh
 
 | Artifact | Destination | Notes |
 | :--- | :--- | :--- |
-| Skill folders (`skills/along-*`) | `<provider home>/skills/` | Copied, or linked with `-Symlink` / `--symlink`. |
+| Skill folders (`skills/along-*`) | `<provider home>/skills/` | Copied. `-Symlink` / `--symlink` links them instead and is an explicit choice: `along doctor` then reports the links. |
 | Language & platform rule packs (`rules/`) | `<provider home>/rules/` | Copied over the destination, never replacing the directory. |
 | Engines and `alongkit/` | `~/.along/bin/` | The shared package travels with the engines. |
 | OpenCode commands | `~/.config/opencode/commands/along-*.md` | Generated from the same `SKILL.md` bodies. |
 | Default configuration | `~/.along/config.yaml` | Seeded only when absent (or unmigrated `config.json`); yours afterwards (holds host defaults, containment roots, and `inference:` endpoints; see [Host Local Inference Endpoints](./topic--local-inference.md)). |
-| Install manifest | `~/.along/install-manifest.json` | Version, target homes, and every file the install wrote. |
+| Install manifest | `~/.along/install-manifest.json` | Version, target homes, every file the install wrote, and where the engine came from: `source`, `source_commit`, `source_tree`, `source_dirty`, `engine_hash`. |
 
 Both installers write exactly the same artifact set; `tests/test_installers.py` runs each
 one against a throwaway checkout and compares the result to the single layout description
@@ -5205,6 +5235,69 @@ so Cursor remains advisory by default unless hooks are explicitly installed.
 already up to date; `python ~/.along/bin/along_hook.py attribution` does it on demand. See
 [Runtime Hooks & Gates](./topic--runtime-hooks-and-gates.md).
 
+### One Installed Engine
+
+`along`, the runtime hooks, the git hooks and the merge drivers run the installed engine
+(`~/.along/bin`) and nothing else. An engine starts only its own scripts: a repository's
+`scripts/` folder is never searched for them, in the Along source repository either. Code in
+a checkout runs when it is called by its path (`python scripts/along_exec.py ...`, the test
+suite), and the tests use throwaway repositories and a throwaway home.
+
+Every comparison between an engine, a repository and an install is made in one module,
+`alongkit.enginefit`; the CLI, the tool scripts, the hooks, `along doctor` and `along status`
+call it.
+
+**A repository the engine does not fit stops the work.** The engine reads
+`.along/.protocol-version` and `.along/.layout-revision` (the number of the latest migration
+step that was applied; written by `along update` / `along migrate`):
+
+| Repository is | Result |
+| :--- | :--- |
+| at a newer protocol version than the engine, by any amount | stop; the engine must be refreshed |
+| at a newer layout revision than the engine knows | stop; the engine must be refreshed |
+| below the supported range | stop; `along update` (or `along migrate --apply`) brings it up |
+| older but inside the range, the same, or with nothing recorded or readable | work goes on |
+
+While stopped, every state-changing `along` command exits 2 with the versions and the fix
+(read-only commands such as `status`, `doctor`, `issue show` still run), and the hooks deny
+every write and every command, refuse a new prompt where the runtime can refuse one, allow
+reads and let a turn end with the message. The hooks cannot let a single command through:
+they do not read command text. So the fix is run by the user in a terminal.
+
+**In the Along source repository a lagging copy blocks the ticket lifecycle.** The copy is
+current while its files equal the engine files of the checkout it was installed from, or
+while it was installed from a clean commit whose `scripts/` tree is still the one at `HEAD`
+(unfinished work in the checkout does not make it lag; a committed engine change does). When
+it is not current, in that repository and its worktrees:
+
+- `along start`, `along wrap`, `along issue done` and `along version-bump` refuse and name
+  the refresh command (`--force-reason "..."` after the user's reply records a bypass;
+  `along version-bump -n --reason "..."` likewise);
+- `along doctor` reports a failure and `along status` an error line;
+- the first prompt of a session tells the agent.
+
+Other repositories are not affected. Refreshing the global install is the user's command,
+never an agent's own step:
+
+```bash
+along -C <source checkout> update --global
+```
+
+A tree engine refuses to change the repository it lives in while the installed copy is
+different code, so one repository's state is never written by two engines.
+
+**Order of a change to the engine's own contract** (a projection format, a layout step, a
+protocol version):
+
+1. Change the engine and its tests; leave the repository's own state as it is.
+2. The user refreshes the installed engine from that checkout.
+3. `along update` migrates and regenerates the repository's state with the installed engine.
+4. Commit.
+
+`along doctor` shows the copy's path, its source and commit, whether it is current,
+skill folders installed as links, and a merge driver or git hook registered to an engine
+outside the installed one.
+
 ### Removing an Install
 
 ```bash
@@ -5215,7 +5308,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 The uninstall removes exactly the files listed in `~/.along/install-manifest.json` and
 nothing else: rules you wrote yourself, `~/.along/config.yaml`, `~/.along/.env`, and any provider
 configuration stay. The same manifest is what lets a re-install remove a file Along used
-to ship without deleting the directory that holds it. See
+to ship without deleting the directory that holds it. A recorded path that is now reached
+through a link (a copy install followed by a linked one), or that lies outside the root that
+owns it, is never deleted: it is reported as `skipped (linked)` and leaves the record. See
 [ADR-2026-09-01--installers-never-delete-what-they-did-not-write](./decisions/ADR-2026-09-01--installers-never-delete-what-they-did-not-write.md).
 
 ### Code Intelligence & MCP Decoupling
@@ -5503,7 +5598,7 @@ endings are preserved, so a CRLF `.ps1` stays CRLF. See
 Along provides terminal utilities for inspecting repository state, verifying protocol adherence, and guarding context budgets:
 
 - **`along status`**: Quick terminal overview of repository health, active issues, and recent sessions.
-- **`along doctor [--entities] [--issues] [--docs]`**: Comprehensive repository health check validating directory structure, `.gitattributes`, ADR headers, entity DAG dependencies (`--entities`), issue template placeholders and incomplete criteria (`--issues`), and abandoned documentation stubs (`--docs`).
+- **`along doctor [--entities] [--issues] [--docs]`**: Comprehensive repository health check validating directory structure, `.gitattributes`, ADR headers, entity DAG dependencies (`--entities`), issue template placeholders and incomplete criteria (`--issues`), and abandoned documentation stubs (`--docs`). It also reports whether the engine fits the repository and what the installed engine is (see [One Installed Engine](#one-installed-engine)).
 - **`along budget [--check]`**: Audits context footprint across root protocol files (`AGENTS.md`, `CLAUDE.md`, `.along/ISSUES.md`, `.along/CONSTRAINTS.md`) against strict limits (7 KB for `AGENTS.md`, measured without its "Project specifics" section; that section has a 4 KB soft limit that only warns), exiting with code 1 on budget breach. Limits are overridable in the `budget` block of `.along/config.yaml`.
 
 For full command syntax, flags, exit codes, and subcommands, see the [Along CLI Command Reference](./topic--cli-reference.md).
@@ -5882,7 +5977,7 @@ flowchart TD
 ### `along-update`
 - **What it is**: Automated protocol, skill, and runtime hook synchronizer. Checks and pulls latest Along skills, migrations, and protocol definitions across user home directories (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.dsh`, `~/.cursor`, `~/.config/opencode`) and local repositories, reconciles commit attribution (`~/.claude/settings.json`, `~/.cursor/cli-config.json`), and reconciles global runtime lifecycle hooks across supported agent environments (keeping global Cursor hooks opt-in via `along hook install --runtime cursor --global`).
 - **Architectural Rationale**:
-  - Eliminates skill drift across multiple developer machines while isolating updates to the target repository by default (global machine skills update requires an explicit `--global` flag).
+  - Eliminates skill drift across multiple developer machines while isolating updates to the target repository by default (global machine skills update requires an explicit `--global` flag). Refreshing the global install is the user's command: an agent runs `--global` only when asked for exactly that, and it is the fix named when the installed engine lags behind its source or a repository is newer than the engine (see [One Installed Engine](./topic--setup-and-workflow.md#one-installed-engine)).
   - Automatically executes retroactive migration scripts (`scripts/migrate_protocol.py`) to upgrade legacy front-matter schemas and directory layouts without data loss.
   - Reconciles global runtime lifecycle hooks (`~/.gemini/config/hooks.json`, `~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.config/opencode/plugins/along-gates.js`, `~/.dsh/profiles/*/cordis.patch.yml`), reconciles Claude and Cursor commit attribution (`cli-config.json`), and purges legacy local hooks (including `.cursor/hooks.json`) from consumer repositories while preserving user rules and unrelated keys.
 - **Invocation Triggers**:
