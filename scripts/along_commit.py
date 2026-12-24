@@ -21,7 +21,7 @@ import json
 import os
 import re
 import sys
-from typing import NoReturn, Optional
+from typing import Dict, NoReturn, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -81,6 +81,47 @@ def _paths_to_add(repo_root: str, paths) -> list:
                 continue
         out.append(p)
     return out
+
+
+def _staged_renames(repo_root: str) -> Dict[str, str]:
+    """{new path: old path} of the renames staged against HEAD (`/`-separated)."""
+    res = proc.git(["diff", "--cached", "--name-status", "-M", "-z"], cwd=repo_root)
+    fields = (res.stdout or "").split("\0") if res.ok else []
+    renames: Dict[str, str] = {}
+    i = 0
+    while i < len(fields):
+        status = fields[i]
+        if status.startswith(("R", "C")) and i + 2 < len(fields):
+            renames[fields[i + 2].replace("\\", "/")] = fields[i + 1].replace("\\", "/")
+            i += 3
+        elif status:
+            i += 2
+        else:
+            i += 1
+    return renames
+
+
+def _judge_ticket(text: str, ticket_path: str):
+    """One completion rule with wrap and doctor [debt--unify-lifecycle-decisions]: an archived
+    ticket is judged as done (its forced_close waiver included), an open one only for scaffold
+    placeholders."""
+    from alongkit.entities import archive
+    if archive.is_archived_path(ticket_path):
+        return decisions.issue_completion(text, "done")
+    return decisions.issue_stub(text)
+
+
+def _ticket_problems(repo_root: str, path: str, content: str, old_path: Optional[str]) -> list:
+    """Problems of a staged ticket. A moved ticket (archive partition, close, reopen) answers
+    only for problems its HEAD version at `old_path` did not already have
+    [debt--done-archive-month-partition]."""
+    reasons = list(_judge_ticket(content, path).reasons)
+    if reasons and old_path:
+        before = proc.git(["show", f"HEAD:{old_path}"], cwd=repo_root)
+        if before.ok:
+            known = set(_judge_ticket(before.stdout or "", old_path).reasons)
+            reasons = [r for r in reasons if r not in known]
+    return reasons
 
 
 def _abort(repo_root, message):
@@ -351,6 +392,7 @@ def main(argv=None):
     if not parsed.skip_tests:
         staged_issue_violations = []
         idx_read = gitgates._index_reader(repo_root)
+        renamed_from = _staged_renames(repo_root)
         for path in staged_files:
             norm_p = path.replace("\\", "/")
             if "/.along/ISSUES/" in norm_p or norm_p.startswith(".along/ISSUES/"):
@@ -360,15 +402,8 @@ def main(argv=None):
                 iss_content = idx_read(norm_p)
                 if iss_content is None:
                     continue
-                # One completion rule with wrap and doctor [debt--unify-lifecycle-decisions]:
-                # a done ticket is judged as done (its forced_close waiver included), an
-                # open one only for scaffold placeholders.
-                from alongkit.entities import archive as _archive
-                if _archive.is_archived_path(norm_p):
-                    verdict = decisions.issue_completion(iss_content, "done")
-                else:
-                    verdict = decisions.issue_stub(iss_content)
-                staged_issue_violations.extend((path, r) for r in verdict.reasons)
+                reasons = _ticket_problems(repo_root, norm_p, iss_content, renamed_from.get(norm_p))
+                staged_issue_violations.extend((path, r) for r in reasons)
         if staged_issue_violations:
             sys.stdout.flush()
             print("[Error] [Pre-Commit Quality Gate: Issue Stub Detected]", file=sys.stderr)

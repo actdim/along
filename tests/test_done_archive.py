@@ -237,6 +237,30 @@ class TestMigration(unittest.TestCase):
         self.assertEqual((again["moves"], again["links"]), ([], 0))
 
 
+class TestCommitGateOnMovedTickets(unittest.TestCase):
+    """The commit stub gate judges a moved ticket only for problems its HEAD version lacked."""
+
+    def test_moved_legacy_ticket_keeps_old_problems_out(self):
+        import along_commit
+        root = hermetic.make_repo_fixture(prefix="along-done-gate-", test=self)
+        old_rel = ".along/ISSUES/done/feat--old-style.md"
+        legacy = "---\nprotocol: along\nslug: old-style\ntype: feat\nstatus: done\ncompleted: 2026-09-01\n---\n\n# Old\n\nNo criteria.\n"
+        textio.write_text(os.path.join(root, *old_rel.split("/")), legacy)
+        for args in (["init", "-q"], ["config", "user.email", "t@example.invalid"], ["config", "user.name", "T"],
+                     ["add", "-A"], ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "seed"]):
+            proc.run_capture(["git", *args], cwd=root, check=True)
+        new_rel = ".along/ISSUES/done/2026/09/feat--old-style.md"
+        os.makedirs(os.path.join(root, ".along", "ISSUES", "done", "2026", "09"))
+        proc.run_capture(["git", "mv", old_rel, new_rel], cwd=root, check=True)
+
+        renames = along_commit._staged_renames(root)
+        self.assertEqual(renames.get(new_rel), old_rel)
+        self.assertTrue(along_commit._judge_ticket(legacy, new_rel).reasons, "the ticket itself is incomplete")
+        self.assertEqual(along_commit._ticket_problems(root, new_rel, legacy, old_rel), [])
+        self.assertEqual(along_commit._ticket_problems(root, new_rel, legacy, None),
+                         list(along_commit._judge_ticket(legacy, new_rel).reasons), "a new ticket is judged in full")
+
+
 class TestSearchScope(unittest.TestCase):
     """REQ-6: archived issues are out of the default kb-search scope."""
 
