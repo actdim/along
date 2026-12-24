@@ -269,7 +269,9 @@ class TestOnePathAuthority(unittest.TestCase):
         re.compile(r"os\.path\.join\([^)]*[\"']ISSUES[\"']\s*,\s*[\"']done[\"']"),
         re.compile(r"os\.path\.join\([^)]*issues_dir[^)]*,\s*[\"']done[\"']"),
         re.compile(r"[\"']ISSUES/done/\{"),
+        re.compile(r"glob\(\s*[\"']done/"),
     )
+    ROOTS = (SCRIPTS_DIR, os.path.join(REPO_ROOT, "dashboard"))
     ALLOWED = {
         os.path.join("alongkit", "entities", "archive.py"),
         "along_init.py",          # scaffolds the empty archive root
@@ -278,19 +280,25 @@ class TestOnePathAuthority(unittest.TestCase):
 
     def test_no_hand_joined_done_paths(self):
         offenders = []
-        for current, dirs, files in os.walk(SCRIPTS_DIR):
-            dirs[:] = [d for d in dirs if d != "__pycache__"]
-            for name in files:
-                if not name.endswith(".py"):
-                    continue
-                path = os.path.join(current, name)
-                rel = os.path.relpath(path, SCRIPTS_DIR)
-                if rel in self.ALLOWED:
-                    continue
-                for number, line in enumerate(textio.read_text(path).splitlines(), 1):
-                    if any(p.search(line) for p in self.PATTERNS):
-                        offenders.append(f"{rel}:{number}: {line.strip()}")
+        for path, rel in self._python_files():
+            if rel in self.ALLOWED:
+                continue
+            for number, line in enumerate(textio.read_text(path).splitlines(), 1):
+                if any(p.search(line) for p in self.PATTERNS):
+                    offenders.append(f"{rel}:{number}: {line.strip()}")
         self.assertEqual(offenders, [])
+
+    def _python_files(self):
+        """(path, rel) of every engine and dashboard module; `rel` is relative to scripts/ for
+        engine files (matching ALLOWED) and to the repo root otherwise."""
+        for root in self.ROOTS:
+            base = SCRIPTS_DIR if root == SCRIPTS_DIR else REPO_ROOT
+            for current, dirs, files in os.walk(root):
+                dirs[:] = [d for d in dirs if d not in ("__pycache__", "node_modules")]
+                for name in files:
+                    if name.endswith(".py"):
+                        path = os.path.join(current, name)
+                        yield path, os.path.relpath(path, base)
 
 
 if __name__ == "__main__":

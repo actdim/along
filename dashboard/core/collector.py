@@ -126,7 +126,9 @@ class EntityCollector:
         if not issues_dir.exists():
             return
 
-        files = list(issues_dir.glob("*.md")) + list(issues_dir.glob("done/*.md"))
+        # Active tickets plus the archive (done/YYYY/MM/ and legacy flat done/), one path authority.
+        from alongkit.entities import archive
+        files = [Path(p) for p, _archived in archive.iter_issue_files(str(self.agents_dir))]
         for f in files:
             if f.name.startswith(".") or f.name in ("ISSUES.md", "README.md"):
                 continue
