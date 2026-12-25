@@ -8,11 +8,13 @@
 - [ ] `(feat)` [change-impact-test-selection](ISSUES/feat--change-impact-test-selection.md)
 - [ ] `(feat)` [failure-remedy-catalog](ISSUES/feat--failure-remedy-catalog.md)
 - [ ] `(feat)` [gate-profile-floor](ISSUES/feat--gate-profile-floor.md)
+- [ ] `(bug)` [subproc-pool-temp-leak-windows](ISSUES/bug--subproc-pool-temp-leak-windows.md)
 - [ ] `(docs)` [telemetry-schema](ISSUES/docs--telemetry-schema.md)
 - [ ] `(feat)` [diagnostic-levels-and-progress-events](ISSUES/feat--diagnostic-levels-and-progress-events.md)
 - [ ] `(feat)` [rule-pack-local-overlays](ISSUES/feat--rule-pack-local-overlays.md)
 - [ ] `(feat)` [skill-install-profiles](ISSUES/feat--skill-install-profiles.md)
 - [ ] `(feat)` [skill-trigger-eval-set](ISSUES/feat--skill-trigger-eval-set.md)
+- [ ] `(feat)` [test-failure-names-persisted](ISSUES/feat--test-failure-names-persisted.md)
 - [ ] `(feat)` [worktree-merge-without-primary](ISSUES/feat--worktree-merge-without-primary.md)
 - [ ] `(feat)` [run-telemetry-projection](ISSUES/feat--run-telemetry-projection.md)
 - [ ] `(feat)` [daemon-auto-resume](ISSUES/feat--daemon-auto-resume.md)
@@ -32,9 +34,7 @@
 - [ ] `(feat)` [system-invariants-and-health-probes](ISSUES/feat--system-invariants-and-health-probes.md)
 - [ ] `(feat)` [orchestrator-delegated-subagents](ISSUES/feat--orchestrator-delegated-subagents.md)
 - [ ] `(docs)` [operations-and-autonomous-systems-paradigm](ISSUES/docs--operations-and-autonomous-systems-paradigm.md)
-- [ ] `(feat)` [cli-black-box-contract](ISSUES/feat--cli-black-box-contract.md)
-- [ ] `(debt)` [gate-config-layers](ISSUES/debt--gate-config-layers.md)
-<!-- 48 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+<!-- 50 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(task)` [release-v5-0-cut](ISSUES/done/2026/12/task--release-v5-0-cut.md)
