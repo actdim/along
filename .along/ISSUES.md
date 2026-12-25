@@ -5,7 +5,6 @@
 
 ## Backlog
 - [ ] `(feat)` [worktree-merge-without-primary](ISSUES/feat--worktree-merge-without-primary.md)
-- [ ] `(bug)` [worktree-remove-revokes-approval](ISSUES/bug--worktree-remove-revokes-approval.md) - plan approved
 - [ ] `(bug)` [worktree-start-remove-gaps](ISSUES/bug--worktree-start-remove-gaps.md) - plan approved
 - [ ] `(feat)` [inline-issue-plan](ISSUES/feat--inline-issue-plan.md)
 - [ ] `(feat)` [standards-grounded-rules-and-review](ISSUES/feat--standards-grounded-rules-and-review.md)
@@ -34,12 +33,13 @@
 - [ ] `(feat)` [agent-chat-adapters-discord-slack-mattermost-matrix](ISSUES/feat--agent-chat-adapters-discord-slack-mattermost-matrix.md) - plan: needs approval
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
-<!-- 39 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
+<!-- 38 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [linux-test-run-gaps](ISSUES/done/2026/12/debt--linux-test-run-gaps.md)
 - [x] `(debt)` [installed-engine-drift](ISSUES/done/2026/12/debt--installed-engine-drift.md)
+- [x] `(bug)` [worktree-remove-revokes-approval](ISSUES/done/2026/12/bug--worktree-remove-revokes-approval.md)
 - [x] `(bug)` [migration-walks-worktrees](ISSUES/done/2026/12/bug--migration-walks-worktrees.md)
 - [x] `(debt)` [unify-lifecycle-decisions](ISSUES/done/2026/12/debt--unify-lifecycle-decisions.md)
-- [x] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/done/2026/12/debt--release-ci-precondition-skipped-jobs.md)
-<!-- 476 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 477 older completed issue(s) archived in .along/ISSUES/done/ -->

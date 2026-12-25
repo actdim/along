@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: worktree-remove-revokes-approval
 type: bug
-status: open
+status: done
+completed: 2026-12-25
 priority: high
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 agent: claude-code
 tags: [gates, plan-approval, worktree, hooks, false-positive]
 blocked_by: []
@@ -37,9 +38,9 @@ The message is also wrong: `along plan approve` did run. A missing or purged led
 - REQ-3: After `worktree merge` + `worktree remove` of an in-progress issue, `along plan status` in the parent checkout MUST show the approval as confirmed on this machine, so work continues there without approving again.
 
 ## Acceptance Criteria
-- [ ] Test: approve in a worktree, merge, remove in one turn; the Stop check does not revoke (REQ-1, REQ-2)
-- [ ] Test: a really forged approval (front matter flipped, no approve event, ledger present) is still revoked
-- [ ] Distinct hook message for a purged ledger (REQ-2)
-- [ ] `along plan status` confirms the approval in the parent checkout after remove (REQ-3)
-- [ ] `docs/topic--runtime-hooks-and-gates.md` describes approval evidence across worktree removal
-- [ ] Automated tests passing
+- [x] Test: approve in a worktree, merge, remove in one turn; the Stop check does not revoke (REQ-1, REQ-2)
+- [x] Test: a really forged approval (front matter flipped, no approve event, ledger present) is still revoked
+- [x] Distinct hook message for a purged ledger (REQ-2)
+- [x] `along plan status` confirms the approval in the parent checkout after remove (REQ-3)
+- [x] `docs/topic--runtime-hooks-and-gates.md` describes approval evidence across worktree removal
+- [x] Automated tests passing
