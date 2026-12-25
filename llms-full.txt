@@ -444,6 +444,7 @@ Large terminal outputs, build logs, and multi-megabyte tool payloads degrade OTe
 If network export fails or the OTel collector endpoint is unreachable, the engine never crashes or interrupts agent workflows:
 - Disk WAL Spool: Records spans immediately as newline-delimited JSON (JSON lines) into `.along/telemetry/spool/<run_id>.wal`.
 - Durability: Flushes and executes `os.fsync` after writing each span line.
+- Out of git: spans carry commands, paths and attributes, so `.along/telemetry/` ignores itself (a `*` `.gitignore` written by `repo.ensure_telemetry_dir` before the first WAL line and by `along init`), and the `untracked_exports` commit gate refuses any staged path under it ([bug--telemetry-spool-not-gitignored]).
 - Re-read & Clearance: Supports atomic extraction (`read_spool()`) and safe deletion (`clear()`) once exported.
 
 ### 2.6 OTLP Exporter (`OTLPExporter`)
@@ -2639,7 +2640,7 @@ The shared-checkout branch gate `head_switch_drift` (`along commit`, the `commit
 Repository-state gates (17-23) declare `enforcement: [git, ci]` and no runtime layer, so the runtime pipeline skips them. `along gates check` runs their `alongkit.repochecks` handlers over the staged blobs (pre-commit) or every tracked file (`--ci`). A line containing `along: allow-<gate-id>` is exempt (for fixtures), and `exclude_paths` (fnmatch globs) exempts whole files:
 
 17. `windows_safe_filenames`: No `<>:"|?*`, control characters, trailing dot/space or reserved device names (`CON`, `NUL`, `COM1`, ...) in any path component.
-18. `untracked_exports`: `.along/dashboard.html`, `.along/DASHBOARD.md` and per-machine `.along/diagnostics/` files (any context depth) are never tracked. Untracking (`git rm --cached`) passes; migration Step 14 untracks diagnostics committed before the directory ignored itself, and `along doctor` reports any that remain.
+18. `untracked_exports`: `.along/dashboard.html`, `.along/DASHBOARD.md`, per-machine `.along/diagnostics/` files and the telemetry spool `.along/telemetry/` (any context depth) are never tracked ([bug--telemetry-spool-not-gitignored]). Untracking (`git rm --cached`) passes; migration Step 14 untracks diagnostics committed before the directory ignored itself, and `along doctor` reports any that remain.
 19. `code_fence_language`: Every opening Markdown code fence names a language (`text` for plain output).
 20. `portable_links`: Markdown link targets use no `file://` scheme and no backslashes. Inline code and fenced blocks are ignored.
 21. `stable_entry_point`: Files in `scope` (default `README.md`, `docs/*`) never link into `.along/`.

@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: telemetry-spool-not-gitignored
 type: bug
-status: open
+status: done
+completed: 2026-12-25
 priority: high
 created: 2026-12-25
 updated: 2026-12-25
@@ -13,6 +14,7 @@ milestone: v5.1.0-language-ecosystem-expansion
 blocked_by: []
 related: [feat--run-telemetry-projection]
 parent: feat--agent-run-protocol-and-observability
+plan_status: approved
 ---
 
 # Telemetry WAL spool .along/telemetry/spool/ is not git-ignored and can be committed
@@ -32,6 +34,6 @@ whether `[gate: untracked-exports]` catches the path.
 - REQ-2: The commit-time checks (`along lint` / pre-commit) MUST refuse a staged file under `.along/telemetry/`.
 
 ## Acceptance Criteria
-- [ ] `git check-ignore .along/telemetry/spool/x.wal` succeeds here and in a freshly scaffolded repo.
-- [ ] Staging a file under `.along/telemetry/` is refused by the commit-time gate.
-- [ ] Automated tests passing (`python .along/scripts/test.py -q`).
+- [x] `git check-ignore .along/telemetry/spool/x.wal` succeeds here and in a freshly scaffolded repo.
+- [x] Staging a file under `.along/telemetry/` is refused by the commit-time gate.
+- [x] Automated tests passing (`python .along/scripts/test.py -q`).
