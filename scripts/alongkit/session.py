@@ -1421,6 +1421,8 @@ EVENT_KINDS: Tuple[str, ...] = ("edit", "test", "tool", "plan", "approve", "deny
 EVENT_EXTRA_FIELDS: Tuple[str, ...] = (
     "id", "gate", "tool", "target", "reason", "procedural", "via", "note",
     "agent", "subagent", "subagent_id", "subagent_role", "paths", "existed",
+    # `tool` records of orchestrated runs [bug--hook-otel-export-noop]
+    "phase", "runtime", "decision", "exit_code", "duration_ms", "run_id",
 )
 PATH_KINDS: Tuple[str, ...] = ("source", "docs", "state")
 #: Events kept per issue; when exceeded, the oldest edit events go first.
@@ -1591,17 +1593,22 @@ def load_events(ctx: str, slug: str) -> List[Dict[str, Any]]:
 
 
 def _compact_events(ctx: str, slug: str) -> None:
-    """Keep at most `EVENTS_MAX` events, dropping the oldest edit events first."""
+    """Keep at most `EVENTS_MAX` events, dropping the oldest tool-call events first, then the
+    oldest edit events: per-call `tool` records never push out attribution data.
+    [bug--hook-otel-export-noop]"""
     events = load_events(ctx, slug)
     excess = len(events) - EVENTS_MAX
     if excess <= 0:
         return
-    kept: List[Dict[str, Any]] = []
-    for event in events:
-        if excess > 0 and event.get("kind") == "edit":
-            excess -= 1
-            continue
-        kept.append(event)
+    kept: List[Dict[str, Any]] = events
+    for droppable in ("tool", "edit"):
+        survivors: List[Dict[str, Any]] = []
+        for event in kept:
+            if excess > 0 and event.get("kind") == droppable:
+                excess -= 1
+                continue
+            survivors.append(event)
+        kept = survivors
     kept = kept[-EVENTS_MAX:]
     textio.write_text(events_path(ctx, slug),
                       "".join(json.dumps(e, separators=(",", ":")) + "\n" for e in kept), newline="\n")

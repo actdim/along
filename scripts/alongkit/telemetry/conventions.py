@@ -66,6 +66,10 @@ ALONG_EVENT_KIND = "along.event.kind"
 ALONG_EVENT_PATH = "along.event.path"
 ALONG_EVENT_PATH_KIND = "along.event.path_kind"
 ALONG_EVENT_OK = "along.event.ok"
+ALONG_HOOK_PHASE = "along.hook.phase"
+ALONG_HOOK_RUNTIME = "along.hook.runtime"
+ALONG_HOOK_DECISION = "along.hook.decision"
+TOOL_DURATION_MS = "tool.duration_ms"
 
 
 def ledger_event_attributes(record: dict) -> dict:
@@ -73,7 +77,12 @@ def ledger_event_attributes(record: dict) -> dict:
     pairs = ((ALONG_EVENT_SCHEMA, record.get("schema")), (ALONG_SESSION_KEY, record.get("session")),
              (ALONG_ISSUE_SLUG, record.get("slug")), (ALONG_EVENT_KIND, record.get("kind")),
              (ALONG_EVENT_PATH, record.get("path")), (ALONG_EVENT_PATH_KIND, record.get("path_kind")),
-             (ALONG_EVENT_OK, record.get("ok")))
+             (ALONG_EVENT_OK, record.get("ok")),
+             # tool-call records of orchestrated runs [bug--hook-otel-export-noop]
+             (TOOL_NAME, record.get("tool")), (ALONG_HOOK_PHASE, record.get("phase")),
+             (ALONG_HOOK_RUNTIME, record.get("runtime")), (ALONG_HOOK_DECISION, record.get("decision")),
+             (PROCESS_EXIT_CODE, record.get("exit_code")), (TOOL_DURATION_MS, record.get("duration_ms")),
+             (ALONG_RUN_ID, record.get("run_id")))
     return {name: value for name, value in pairs if value is not None}
 
 

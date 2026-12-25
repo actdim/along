@@ -291,7 +291,7 @@ along run agy [--dry-run] [-i|--issue <slug>] [--run-id <id>] [-e|--endpoint <ur
 ```
 
 #### Dual-Channel Observability Model
-1. **Hook Channel (`antigravity_hook`)**: The lifecycle gate hook (`along_hook.py --runtime antigravity`) intercepts `PreToolUse` and `PostToolUse` events from the Antigravity IDE, recording structured tool spans with parameter verification, execution duration, and exit codes.
+1. **Hook Channel (`antigravity_hook`)**: The lifecycle gate hook (`along_hook.py --runtime antigravity`) intercepts `PreToolUse` and `PostToolUse` events from the Antigravity IDE. The hook is a child process of the runtime and never sees the orchestrator's tracer: in an orchestrated run (`ALONG_RUN_ID` set) it writes one `tool` record per allowed `PreToolUse` / `PostToolUse` to the bound session's ledger (`events.jsonl`: `tool`, `phase`, `runtime`, `decision`, `run_id`, and `exit_code` / `duration_ms` when the payload's `toolResult` carries them), and the ledger exporter projects those records to spans through `conventions.ledger_event_attributes` (ADR-2026-10-05--session-event-ledger-feeds-telemetry). Read-only calls the hook preflight answers before the gates load get no record ([bug--hook-otel-export-noop]).
 2. **Stream Channel (`stdout_stream`)**: The `ChunkedStreamSupervisor` captures child process stdout and stderr in binary mode, chunking output at 200 ms or 64 KB boundaries into `SpanEvent` records, while simultaneously teeing to the console and persisting logs to `.along/artifacts/<run_id>/stdout.log` and `stderr.log`.
 
 #### Environment Variable Contract

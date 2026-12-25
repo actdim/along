@@ -4,7 +4,7 @@ slug: session-lifecycle
 title: Session & Blackboard Lifecycle Guide
 type: guide
 created: 2026-10-06
-updated: 2026-12-09
+updated: 2026-12-25
 tags: [session, blackboard, plan, trace, wrap, purge, issue-done, session-log, gates]
 ---
 
@@ -25,7 +25,7 @@ Each issue in progress has a blackboard in `.along/.session/<slug>/` (not tracke
 | `plan.md` | the plan (`## Revision N`); stored in `.along/ISSUES/<key>/plan.md` for issues (only unbound blackboards keep `.along/.session/<slug>/plan.md`) | `along plan draft`, `ExitPlanMode`, `along plan approve` |
 | `research.md` | findings (role-based work) | the agent |
 | `execution_trace.md` | edits, test runs and results, gate denials, approvals, phase and step changes | hooks and Along commands |
-| `events.jsonl` | the event ledger: one record per edit, test run, plan, approval and gate denial (with its resolve / ack), used for attribution and closeout | hooks and Along commands |
+| `events.jsonl` | the event ledger: one record per edit, test run, plan, approval and gate denial (with its resolve / ack), used for attribution and closeout; in orchestrated runs (`ALONG_RUN_ID`) also one `tool` record per allowed tool call (tool, phase, runtime, decision, run id, exit code and duration when known) for the telemetry exporter, dropped first when the ledger is compacted ([bug--hook-otel-export-noop]) | hooks and Along commands |
 | `reviews/step-N.md` | step verdicts (role-based work) | the agent |
 
 `along start` creates a `direct` blackboard, `along scratch init` a `role-based` one (held to the

@@ -396,6 +396,39 @@ def main() -> int:
     )
 
 
+def _record_tool_call(event, event_type, runtime: str, result, effective_root: str) -> None:
+    """One `tool` ledger record per allowed Pre/PostToolUse of an orchestrated run.
+
+    The hook is a child process of the runtime and sees no tracer: it writes the facts to the
+    bound session's ledger, and the ledger exporter projects them to OTel
+    (ADR-2026-10-05--session-event-ledger-feeds-telemetry). Interactive sessions (no
+    `ALONG_RUN_ID`) write nothing here; a ledger fault never blocks the hook.
+    [bug--hook-otel-export-noop]
+    """
+    run_id = os.environ.get("ALONG_RUN_ID")
+    if not run_id or not effective_root or not event.tool_name:
+        return
+    if event_type == HookEventType.PRE_TOOL_USE:
+        phase = "pre"
+    elif event_type == HookEventType.POST_TOOL_USE:
+        phase = "post"
+    else:
+        return
+    extra = {"tool": event.tool_name, "phase": phase, "runtime": runtime,
+             "decision": result.decision.value, "run_id": run_id}
+    if phase == "post":
+        tool_result = (event.raw_payload or {}).get("toolResult")
+        if isinstance(tool_result, dict):
+            extra["exit_code"] = tool_result.get("exitCode")
+            extra["duration_ms"] = tool_result.get("durationMs")
+    try:
+        from alongkit import session
+        from alongkit.hooks.predicates import event_session_key
+        session.record_event(effective_root, event_session_key(event), "tool", extra=extra)
+    except (ImportError, OSError, RuntimeError, AttributeError, TypeError, ValueError):
+        pass  # fail-open: a telemetry fact never blocks the hook
+
+
 def _record_transcript(effective_root: str, event, result, config: HooksConfig,
                        duration_ms: float) -> None:
     """Opt-in transcript line for this call; fail-open. [feat--hook-transcript-stream]"""
@@ -487,50 +520,7 @@ def _evaluate_and_respond(
         _record_transcript(effective_root, event, result, config, elapsed_ms)
 
     if getattr(result, "decision", None) and result.decision.value != "deny":
-        # After evaluate_event succeeds, record telemetry if in a runner session
-        run_id = os.environ.get("ALONG_RUN_ID")
-        if run_id and effective_root:
-            try:
-                from alongkit.telemetry.tracer import Tracer
-                active_tracer = Tracer.get_active()
-                if active_tracer is not None:
-                    if event_type == HookEventType.PRE_TOOL_USE and event.tool_name:
-                        span = active_tracer.active_span
-                        if span:
-                            span.add_event(
-                                f"hook.pre_tool.{event.tool_name}",
-                                attributes={
-                                    "tool.name": event.tool_name,
-                                    "hook.runtime": runtime,
-                                    "hook.decision": result.decision.value if hasattr(result, 'decision') else "allow",
-                                },
-                            )
-                    elif event_type == HookEventType.POST_TOOL_USE and event.tool_name:
-                        span = active_tracer.active_span
-                        if span:
-                            raw = event.raw_payload or {}
-                            tool_result = raw.get("toolResult", {})
-                            attrs = {
-                                "tool.name": event.tool_name,
-                                "hook.runtime": runtime,
-                            }
-                            if isinstance(tool_result, dict):
-                                if "exitCode" in tool_result:
-                                    attrs["process.exit.code"] = tool_result["exitCode"]
-                                if "durationMs" in tool_result:
-                                    attrs["tool.duration_ms"] = tool_result["durationMs"]
-                            # Second step after the ledger append: the same session event record
-                            # (ADR-2026-10-05--session-event-ledger-feeds-telemetry).
-                            record = event.ledger_event
-                            if isinstance(record, dict):
-                                from alongkit.telemetry.conventions import ledger_event_attributes
-                                attrs.update(ledger_event_attributes(record))
-                            span.add_event(
-                                f"hook.post_tool.{event.tool_name}",
-                                attributes=attrs,
-                            )
-            except (ImportError, OSError, RuntimeError, AttributeError, TypeError):
-                pass  # Fail-open: telemetry faults must never block the hook
+        _record_tool_call(event, event_type, runtime, result, effective_root)
 
     exit_code, response_str = adapter.format_response(result)
     if response_str:

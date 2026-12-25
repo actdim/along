@@ -763,7 +763,8 @@ class TestApprovalRecordShellGuardAndRevocation(unittest.TestCase):
 
         # Fill the ledger with more than EVENTS_MAX older non-edit events past the compaction
         # byte threshold, then append this turn's approve event so compaction drops old_approve
-        # and keeps the total approve count at 1 (no net count growth).
+        # and keeps the total approve count at 1 (no net count growth). The padding is `test`
+        # records: compaction drops `tool` records first [bug--hook-otel-export-noop].
         pad = "x" * 220
         lines = [old_approve]
         for i in range(session.EVENTS_MAX + 5):
@@ -772,7 +773,7 @@ class TestApprovalRecordShellGuardAndRevocation(unittest.TestCase):
                 "ts": "2026-01-01T00:00:01Z",
                 "session": self.key,
                 "slug": slug_a,
-                "kind": "tool",
+                "kind": "test",
                 "path": None,
                 "path_kind": None,
                 "ok": True,
