@@ -3583,7 +3583,7 @@ flowchart LR
 1. **AST Blast Radius Discovery**: During task review, agents invoke `along graph-impact` (powered directly by `code-review-graph` CLI) to trace caller hierarchies, caller depth, and affected execution flows.
 2. **Topic Mapping**: Agents query `along-kb-search` with the modified symbol names to pinpoint the exact `docs/topic--*.md` files documenting those interfaces.
 3. **Factual Updating**: Agents update the affected topic articles with concrete code facts (zero placeholders).
-4. **Compilation & Link Gate**: Running `python scripts/along_kb_sync.py --strict` validates relative links across the repository and recompiles `docs/INDEX.md`. When run outside `--check` mode, `sync_kb` also calls `session.settle_projection_denials` to auto-settle open `projection_protection` denials in the bound issue's event ledger (`via: "superseded"`).
+4. **Compilation & Link Gate**: Running `python scripts/along_kb_sync.py --strict` validates relative links across the repository and recompiles `docs/INDEX.md`. A broken link on an append-only line of a session log (inside `## Blackboard Record`, which `[gate: session-record-append-only]` forbids changing) is reported as a `[NOTICE]` and not counted as broken: a file removed after the record was written cannot be fixed in the record (`bug--link-gate-append-only-conflict`). When run outside `--check` mode, `sync_kb` also calls `session.settle_projection_denials` to auto-settle open `projection_protection` denials in the bound issue's event ledger (`via: "superseded"`).
 
 ---
 

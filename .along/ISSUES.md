@@ -1,7 +1,6 @@
 # Active Issues
 
 ## Active
-- [ ] `(bug)` [link-gate-append-only-conflict](ISSUES/bug--link-gate-append-only-conflict.md) - plan approved
 - [ ] `(task)` [release-v5-0-cut](ISSUES/task--release-v5-0-cut.md) - plan approved
 
 ## Backlog
@@ -43,4 +42,4 @@
 - [x] `(debt)` [installed-engine-drift](ISSUES/done/2026/12/debt--installed-engine-drift.md)
 - [x] `(debt)` [agent-refreshes-lagging-copy](ISSUES/done/2026/12/debt--agent-refreshes-lagging-copy.md)
 - [x] `(bug)` [worktree-start-remove-gaps](ISSUES/done/2026/12/bug--worktree-start-remove-gaps.md)
-<!-- 487 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 488 older completed issue(s) archived in .along/ISSUES/done/ -->
