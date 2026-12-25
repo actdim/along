@@ -5,7 +5,6 @@
 
 ## Backlog
 - [ ] `(feat)` [worktree-merge-without-primary](ISSUES/feat--worktree-merge-without-primary.md)
-- [ ] `(bug)` [worktree-start-remove-gaps](ISSUES/bug--worktree-start-remove-gaps.md) - plan approved
 - [ ] `(feat)` [inline-issue-plan](ISSUES/feat--inline-issue-plan.md)
 - [ ] `(feat)` [standards-grounded-rules-and-review](ISSUES/feat--standards-grounded-rules-and-review.md)
 - [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
@@ -34,12 +33,13 @@
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
-<!-- 38 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
+<!-- 37 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [linux-test-run-gaps](ISSUES/done/2026/12/debt--linux-test-run-gaps.md)
 - [x] `(debt)` [installed-engine-drift](ISSUES/done/2026/12/debt--installed-engine-drift.md)
 - [x] `(debt)` [agent-refreshes-lagging-copy](ISSUES/done/2026/12/debt--agent-refreshes-lagging-copy.md)
+- [x] `(bug)` [worktree-start-remove-gaps](ISSUES/done/2026/12/bug--worktree-start-remove-gaps.md)
 - [x] `(bug)` [worktree-remove-revokes-approval](ISSUES/done/2026/12/bug--worktree-remove-revokes-approval.md)
-- [x] `(bug)` [migration-walks-worktrees](ISSUES/done/2026/12/bug--migration-walks-worktrees.md)
-<!-- 478 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 479 older completed issue(s) archived in .along/ISSUES/done/ -->

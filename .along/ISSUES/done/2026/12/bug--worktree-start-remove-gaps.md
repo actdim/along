@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: worktree-start-remove-gaps
 type: bug
-status: open
+status: done
+completed: 2026-12-25
 priority: medium
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 agent: claude-code
 tags: [worktree, lifecycle, cli]
 blocked_by: []
@@ -32,9 +33,9 @@ Observed on 2026-12-24 with `bug--affected-mode-test-live-tree`:
 - REQ-4: `along worktree remove` MUST refuse when the worktree has uncommitted changes outside compiled projections, unless `--force` is given, and MUST list those paths.
 
 ## Acceptance Criteria
-- [ ] Test: start --worktree with an uncommitted ticket; `along issue find` works in the worktree, or start refuses with guidance (REQ-1)
-- [ ] Start output names the bound branch consistently (REQ-2)
-- [ ] Test: after remove, `git worktree list` has no entry and a merged branch is gone (REQ-3)
-- [ ] Test: remove refuses on a dirty non-projection file and lists it; `--force` removes (REQ-4)
-- [ ] `docs/topic--cli-reference.md` updated for start --worktree and worktree remove
-- [ ] Automated tests passing
+- [x] Test: start --worktree with an uncommitted ticket; `along issue find` works in the worktree, or start refuses with guidance (REQ-1)
+- [x] Start output names the bound branch consistently (REQ-2)
+- [x] Test: after remove, `git worktree list` has no entry and a merged branch is gone (REQ-3)
+- [x] Test: remove refuses on a dirty non-projection file and lists it; `--force` removes (REQ-4)
+- [x] `docs/topic--cli-reference.md` updated for start --worktree and worktree remove
+- [x] Automated tests passing

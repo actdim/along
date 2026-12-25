@@ -23,3 +23,9 @@ Related: `bug--worktree-remove-revokes-approval` also changes `worktree.remove_w
 ## 4. Close
 - Commit via `/along-commit` (refs #worktree-start-remove-gaps).
 - `along wrap worktree-start-remove-gaps --summary "..." --no-decisions`.
+
+## Revision 2 (2026-12-25T15:15:07Z, along plan revise)
+
+Reason: a single recorded branch would refuse either the worktree commits or the wrap commit; record both
+
+Step 2.2 (REQ-2) changed: instead of re-recording the session branch as `along/<slug>`, `along start --worktree` keeps the start branch and records the worktree branch next to it (`worktree_branch`, `session.record_worktree_branch`); `session.branch_drift` accepts both. The session state is shared with the worktree, so a single recorded branch would refuse either the commits in the worktree or the wrap commit in the primary. Work ran in the main checkout without a worktree, at the user's request.
