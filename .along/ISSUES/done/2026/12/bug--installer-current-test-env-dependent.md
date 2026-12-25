@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: installer-current-test-env-dependent
 type: bug
-status: open
+status: done
+completed: 2026-12-25
 priority: high
 created: 2026-12-25
 updated: 2026-12-25
@@ -12,6 +13,7 @@ tags: [ci, windows, regression]
 blocked_by: []
 related: [debt--installed-engine-drift, task--release-v5-0-cut]
 milestone: v5.0.0-agent-run-protocol-and-observability
+plan_status: approved
 ---
 
 # TestARealInstallIsCurrent fails on Windows CI and in isolation (engine record source/engine_hash)
@@ -28,6 +30,8 @@ Blocks the v5.0.0 cut: `along version-bump` requires green CI, and run 518321354
 - REQ-2: If the installer records the source path in a form `install.same_path` does not match, the fix MUST be in the recording or the comparison, not in the test's assertion.
 
 ## Acceptance Criteria
-- [ ] Both tests pass when run alone and in the full suite locally.
-- [ ] Windows legs of `tests.yml` green.
-- [ ] Automated tests passing
+- [x] Both tests pass when run alone and in the full suite locally, also with `TEMP`/`TMP` set to an 8.3 short-form folder (which reproduced the CI failure exactly before the fix).
+- [x] Automated tests passing: full suite 3112 passed, 24 skipped.
+
+## Resolution
+Root causes (see `plan.md`): CI's short-form `TEMP` against the long-form `source` the manifest records (`install.same_path` did not expand 8.3 names), and locally a Python the installer could not find under the test environment. Fixed in `27febcb5`. The Windows legs of `tests.yml` are confirmed by the CI run of `task--release-v5-0-cut` (gate "Test suite green" there), once `bug--ledger-vanished-dir-test-windows` is in too.

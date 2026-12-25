@@ -4,7 +4,6 @@
 - [ ] `(task)` [release-v5-0-cut](ISSUES/task--release-v5-0-cut.md) - plan approved
 
 ## Backlog
-- [ ] `(bug)` [installer-current-test-env-dependent](ISSUES/bug--installer-current-test-env-dependent.md)
 - [ ] `(bug)` [ledger-vanished-dir-test-windows](ISSUES/bug--ledger-vanished-dir-test-windows.md)
 - [ ] `(debt)` [schema-driven-data-structures](ISSUES/debt--schema-driven-data-structures.md)
 - [ ] `(feat)` [change-impact-test-selection](ISSUES/feat--change-impact-test-selection.md)
@@ -34,7 +33,8 @@
 - [ ] `(feat)` [system-invariants-and-health-probes](ISSUES/feat--system-invariants-and-health-probes.md)
 - [ ] `(feat)` [orchestrator-delegated-subagents](ISSUES/feat--orchestrator-delegated-subagents.md)
 - [ ] `(docs)` [operations-and-autonomous-systems-paradigm](ISSUES/docs--operations-and-autonomous-systems-paradigm.md)
-<!-- 50 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [cli-black-box-contract](ISSUES/feat--cli-black-box-contract.md)
+<!-- 49 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(docs)` [readme-branding-and-diagrams](ISSUES/done/2026/12/docs--readme-branding-and-diagrams.md)
@@ -42,4 +42,4 @@
 - [x] `(debt)` [installed-engine-drift](ISSUES/done/2026/12/debt--installed-engine-drift.md)
 - [x] `(debt)` [agent-refreshes-lagging-copy](ISSUES/done/2026/12/debt--agent-refreshes-lagging-copy.md)
 - [x] `(bug)` [worktree-start-remove-gaps](ISSUES/done/2026/12/bug--worktree-start-remove-gaps.md)
-<!-- 485 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 486 older completed issue(s) archived in .along/ISSUES/done/ -->
