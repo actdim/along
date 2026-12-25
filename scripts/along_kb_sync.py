@@ -500,12 +500,14 @@ class LinkIntegrityResult(tuple):
     entry_point_violations: list
     legacy_kb_references: list
 
-    def __new__(cls, broken_links, total_checked, entry_point_violations=None, legacy_kb_references=None):
+    def __new__(cls, broken_links, total_checked, entry_point_violations=None, legacy_kb_references=None,
+                historical_links=None):
         inst = super().__new__(cls, (broken_links, total_checked))
         inst.broken_links = broken_links
         inst.total_checked = total_checked
         inst.entry_point_violations = entry_point_violations or []
         inst.legacy_kb_references = legacy_kb_references or []
+        inst.historical_links = historical_links or []
         return inst
 
 
@@ -516,13 +518,21 @@ class LinkIntegrityTriple(tuple):
     entry_point_violations: list
     legacy_kb_references: list
 
-    def __new__(cls, broken_links, total_checked, entry_point_violations, legacy_kb_references=None):
+    def __new__(cls, broken_links, total_checked, entry_point_violations, legacy_kb_references=None,
+                historical_links=None):
         inst = super().__new__(cls, (broken_links, total_checked, entry_point_violations))
         inst.broken_links = broken_links
         inst.total_checked = total_checked
         inst.entry_point_violations = entry_point_violations
         inst.legacy_kb_references = legacy_kb_references or []
+        inst.historical_links = historical_links or []
         return inst
+
+
+def _is_session_log(rel_file: str) -> bool:
+    """A session log under `.along/SESSIONS/` (the files `[gate: session-record-append-only]` guards)."""
+    parts = rel_file.split("/")
+    return ".along" in parts and "SESSIONS" in parts[parts.index(".along"):]
 
 
 def validate_repo_link_integrity(repo_root, return_violations=False):
@@ -531,9 +541,16 @@ def validate_repo_link_integrity(repo_root, return_violations=False):
     relative link [text](target) physically resolves to an existing file on disk.
     Also validates the Stable Entry Point Rule: relative links in files outside .along/
     must not target internal .along/ service files directly.
+
+    A broken link on an append-only line of a session log (a `## Blackboard Record` line, which
+    `[gate: session-record-append-only]` forbids changing) is history, not a defect: it goes to
+    `historical_links`, not `broken_links`. [bug--link-gate-append-only-conflict]
     """
+    from alongkit.gitgates import record_line_numbers
+
     repo_root = os.path.abspath(repo_root)
     broken_links = []
+    historical_links = []
     entry_point_violations = []
     legacy_kb_references = []
     total_checked = 0
@@ -554,6 +571,8 @@ def validate_repo_link_integrity(repo_root, return_violations=False):
                     lines = fp.readlines()
             except (OSError, UnicodeDecodeError):
                 continue
+
+            record_lines = record_line_numbers("".join(lines)) if _is_session_log(rel_file) else set()
 
             in_code_fence = False
             for line_idx, line in enumerate(lines, 1):
@@ -617,7 +636,7 @@ def validate_repo_link_integrity(repo_root, return_violations=False):
                             })
 
                         if not os.path.exists(resolved_path):
-                            broken_links.append({
+                            (historical_links if line_idx in record_lines else broken_links).append({
                                 "file": rel_file,
                                 "line": line_idx,
                                 "text": link_text,
@@ -657,8 +676,10 @@ def validate_repo_link_integrity(repo_root, return_violations=False):
                         })
 
     if return_violations:
-        return LinkIntegrityTriple(broken_links, total_checked, entry_point_violations, legacy_kb_references)
-    return LinkIntegrityResult(broken_links, total_checked, entry_point_violations, legacy_kb_references)
+        return LinkIntegrityTriple(broken_links, total_checked, entry_point_violations, legacy_kb_references,
+                                   historical_links)
+    return LinkIntegrityResult(broken_links, total_checked, entry_point_violations, legacy_kb_references,
+                               historical_links)
 
 
 
@@ -1483,6 +1504,13 @@ def _kb_validate_integrity_and_cleanup(
             print(f"      - {bl['file']}:{bl['line']} -> [{bl['text']}]({bl['target']}) (target missing on disk)")
     else:
         print(f"   [OK] All {total_checked} relative Markdown link(s) verified on disk.")
+
+    historical_links = getattr(integrity_res, "historical_links", [])
+    if historical_links:
+        print(f"   [NOTICE] {len(historical_links)} link(s) in append-only session records point to "
+              "removed files (history, not counted as broken):")
+        for hl in historical_links:
+            print(f"      - {hl['file']}:{hl['line']} -> [{hl['text']}]({hl['target']})")
 
     if entry_point_violations:
         print(f"   [WARN] Stable Entry Point Rule: {len(entry_point_violations)} inbound link(s) from outside .along/ point directly into .along/:")

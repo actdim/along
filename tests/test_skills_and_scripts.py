@@ -1312,6 +1312,43 @@ class TestAlongSkillsAndScripts(unittest.TestCase):
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
+    def test_17b2_append_only_record_links_are_history_not_broken(self):
+        """A broken link on a Blackboard Record line (append-only, may not be fixed) is history:
+        reported apart, not failed. Editable sections, docs and issues still fail.
+        [bug--link-gate-append-only-conflict] REQ-1, REQ-2"""
+        scripts_dir = os.path.join(REPO_ROOT, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import along_kb_sync
+
+        temp_dir = tempfile.mkdtemp(prefix="along_link_records_")
+        try:
+            sessions_dir = os.path.join(temp_dir, ".along", "SESSIONS", "2026")
+            os.makedirs(sessions_dir, exist_ok=True)
+            os.makedirs(os.path.join(temp_dir, ".along", "ISSUES"), exist_ok=True)
+            os.makedirs(os.path.join(temp_dir, "docs"), exist_ok=True)
+            with open(os.path.join(sessions_dir, "2026-10-09--old.md"), "w", encoding="utf-8") as f:
+                f.write("# Session\n\n## Summary\n- Editable: [Gone](./summary-gone.md)\n\n"
+                        "## Blackboard Record\n\n- Target: [shellparse.py](../../../scripts/removed.py)\n"
+                        "```\n## not a heading inside a fence\n```\n- Also: [x](./record-gone.md)\n")
+            with open(os.path.join(temp_dir, "docs", "topic--a.md"), "w", encoding="utf-8") as f:
+                f.write("# A\n\n[Gone](./doc-gone.md)\n")
+            with open(os.path.join(temp_dir, ".along", "ISSUES", "bug--x.md"), "w", encoding="utf-8") as f:
+                f.write("# X\n\n[Gone](./issue-gone.md)\n")
+
+            res = along_kb_sync.validate_repo_link_integrity(temp_dir, return_violations=True)
+            broken = sorted(bl["target"] for bl in res.broken_links)
+            history = sorted(hl["target"] for hl in res.historical_links)
+            self.assertEqual(broken, ["./doc-gone.md", "./issue-gone.md", "./summary-gone.md"])
+            self.assertEqual(history, ["../../../scripts/removed.py", "./record-gone.md"])
+            self.assertEqual(len(res), 3, "the tuple shape stays (broken, checked, violations)")
+
+            plain = along_kb_sync.validate_repo_link_integrity(temp_dir)
+            self.assertEqual(len(plain), 2)
+            self.assertEqual(len(plain.historical_links), 2)
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
     def test_17c_link_rewriter_covers_along_directory(self):
         """Verify that rewrite_inbound_links updates legacy links located in .along/ (REQ-1, REQ-6)."""
         scripts_dir = os.path.join(REPO_ROOT, "scripts")
