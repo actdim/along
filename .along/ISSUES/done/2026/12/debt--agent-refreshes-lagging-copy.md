@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: agent-refreshes-lagging-copy
 type: debt
-status: in-progress
+status: done
+completed: 2026-12-25
 priority: medium
 created: 2026-12-25
 updated: 2026-12-25
@@ -42,8 +43,8 @@ repository.
 - REQ-4: The skill, the protocol reference and the setup article MUST state the same rule.
 
 ## Acceptance Criteria
-- [ ] With a clean engine folder the refusal and the session notice tell the agent to run the refresh command and go on.
-- [ ] With uncommitted engine changes they tell the agent to stop and report to the user.
-- [ ] The two other stops still read as the user's command.
-- [ ] `skills/along-update/SKILL.md`, `skills/along-init/protocol-reference.md` (and the regenerated `.along/PROTOCOL.md`) and `docs/topic--setup-and-workflow.md` state the rule.
-- [ ] Automated tests passing
+- [x] With a clean engine folder the refusal and the session notice tell the agent to run the refresh command and go on.
+- [x] With uncommitted engine changes they tell the agent to stop and report to the user.
+- [x] The two other stops still read as the user's command.
+- [x] `skills/along-update/SKILL.md`, `skills/along-init/protocol-reference.md` (and the regenerated `.along/PROTOCOL.md`) and `docs/topic--setup-and-workflow.md` state the rule.
+- [x] Automated tests passing
