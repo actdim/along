@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(task)` [release-v5-0-cut](ISSUES/task--release-v5-0-cut.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(debt)` [schema-driven-data-structures](ISSUES/debt--schema-driven-data-structures.md)
@@ -37,9 +37,9 @@
 <!-- 48 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(task)` [release-v5-0-cut](ISSUES/done/2026/12/task--release-v5-0-cut.md)
 - [x] `(docs)` [readme-branding-and-diagrams](ISSUES/done/2026/12/docs--readme-branding-and-diagrams.md)
 - [x] `(debt)` [linux-test-run-gaps](ISSUES/done/2026/12/debt--linux-test-run-gaps.md)
 - [x] `(debt)` [installed-engine-drift](ISSUES/done/2026/12/debt--installed-engine-drift.md)
 - [x] `(debt)` [agent-refreshes-lagging-copy](ISSUES/done/2026/12/debt--agent-refreshes-lagging-copy.md)
-- [x] `(bug)` [worktree-start-remove-gaps](ISSUES/done/2026/12/bug--worktree-start-remove-gaps.md)
-<!-- 488 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 489 older completed issue(s) archived in .along/ISSUES/done/ -->

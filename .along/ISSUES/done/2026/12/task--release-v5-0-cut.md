@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: release-v5-0-cut
 type: task
-status: in-progress
+status: done
+completed: 2026-12-26
 priority: high
 created: 2026-12-19
-updated: 2026-12-25
+updated: 2026-12-26
 agent: claude-code
 tags: []
 milestone: v5.0.0-agent-run-protocol-and-observability
@@ -28,8 +29,10 @@ Original state (2026-12-19): Milestone `v5.0.0-agent-run-protocol-and-observabil
 - REQ-3: The cut MUST NOT happen while `python .along/scripts/test.py` fails or `along doctor` reports errors.
 
 ## Acceptance Criteria
-- [ ] Every v5.0.0 target issue is done or moved, and the milestone `target_issues` list matches.
-- [ ] Test suite green at the cut commit.
-- [ ] `along doctor` reports 0 errors.
-- [ ] CHANGELOG has a 5.0.0 section and the milestone is marked completed.
-- [ ] Tag `v5.0.0` created after operator approval.
+- [x] Every v5.0.0 target issue is done or moved, and the milestone `target_issues` list matches (`along milestone show`: only this issue open).
+- [x] Test suite green at the cut commit: full local suite 3113 passed; CI run 51859225384 on `0e683b0b` green on all Python legs (one Windows leg after a rerun of the known leak flake, `bug--subproc-pool-temp-leak-windows`).
+- [x] `along doctor` reports 0 errors (28 warnings).
+- [x] Operator approval of the cut: "сейчас выпусти релиз 5.0" (2026-12-25).
+
+## Release
+The CHANGELOG 5.0.0 section, the milestone's completed status and the annotated tag `v5.0.0` are written by `along version-bump 5.0.0 -c`, which refuses while this issue is open; it runs right after this wrap. Blockers fixed on the way: `bug--shell-snapshot-steals-foreign-writes`, `bug--installer-current-test-env-dependent`, `bug--ledger-vanished-dir-test-windows`, `bug--link-gate-append-only-conflict`.
