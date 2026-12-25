@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: readme-branding-and-diagrams
 type: docs
-status: open
+status: done
+completed: 2026-12-25
 priority: medium
 created: 2026-12-25
 updated: 2026-12-25
@@ -45,9 +46,9 @@ Direction agreed with the user (2026-12-25, drafts in `drafts/` next to this fil
 - REQ-8: The 1280x640 social preview image MUST exist under `docs/assets/brand/` so the maintainer can upload it in the GitHub repository settings.
 
 ## Acceptance Criteria
-- [ ] `docs/assets/brand/` holds the emblem SVGs, the banner (dark and light) and the social preview; the 16 px favicon stays legible.
-- [ ] `docs/assets/diagrams/` holds structure, process-human and process-daemon diagrams in dark and light variants, rendering without external fonts or icon CDNs.
-- [ ] `README.md` shows the banner first, then the tagline, the three diagrams and the existing install section; links stay relative and resolve on GitHub.
-- [ ] `mkdocs build` succeeds and the built site shows the logo, favicon and diagrams on the home page.
-- [ ] `along lint` and the commit-time gates pass (ASCII typography, relative links, Windows-safe names).
-- [ ] The full test suite passes after the last edit.
+- [x] `docs/assets/brand/` holds the emblem SVGs, the banner (dark and light) and the social preview; the 16 px favicon stays legible.
+- [x] `docs/assets/diagrams/` holds structure, process-human and process-daemon diagrams in dark and light variants, rendering without external fonts or icon CDNs.
+- [x] `README.md` shows the banner first, then the tagline, the three diagrams and the existing install section; links stay relative and resolve on GitHub.
+- [x] `mkdocs build` succeeds and the built site shows the logo, favicon and diagrams on the home page.
+- [x] `along lint` and the commit-time gates pass (ASCII typography, relative links, Windows-safe names).
+- [x] The full test suite passes after the last edit.

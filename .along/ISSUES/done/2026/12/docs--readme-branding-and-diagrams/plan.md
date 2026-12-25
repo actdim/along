@@ -12,7 +12,7 @@ the visual language consistent.
 
 - The docs site home page is `README.md` itself: `hooks/rewrite_links.py` (`on_files`) injects it
   as the virtual `index.md`. One edit to README updates both GitHub and the site.
-- The same hook rewrites Markdown links `[..](docs/...)` to site paths, but not HTML attributes.
+- The same hook rewrites Markdown links `[..](docs)` to site paths, but not HTML attributes.
   A `<picture>` / `<img src="docs/assets/...">` block in README would break on the site, so the
   hook needs to rewrite `src`/`srcset` too.
 - `mkdocs.yml` uses Material with `custom_dir: overrides`, palette deep purple / amber, no
@@ -72,3 +72,13 @@ the visual language consistent.
 - Rewriting the rest of README below the new top section, and `docs/topic--system-comparisons.md`
   (`write_policy: manual`).
 - Use-case card diagrams (possible follow-up issue).
+
+## Revision 2 (2026-12-25T16:31:57Z, along plan revise)
+
+Reason: own icons, generator with the ticket, softened claims, strict-build warning predates the issue
+
+Deviations found while doing the work:
+- Icons: no Tabler Icons copy is available offline (no CDN allowed in the assets), so the diagrams use a small set of stroke icons drawn for this project; no third-party attribution file (`docs/assets/README.md`) is needed.
+- The SVGs come from one generator kept with the ticket (`drafts/generate_assets.py`), so the dark and light variants share geometry and text; the committed SVGs are the deliverable.
+- Claims softened to what the docs support: the CI node is labeled "tests and gates" (not a replayed WebDev scenario); the daemon edge from the operator is "run, answers" and the whole diagram is labeled preview.
+- `mkdocs build --strict` stops on a warning that predates this issue (README link `scripts/bench_kb_search.py` resolved into `docs/`); verification uses the plain build CI runs, and that link bug is filed as its own issue.

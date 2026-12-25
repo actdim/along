@@ -6,7 +6,6 @@
 ## Backlog
 - [ ] `(debt)` [schema-driven-data-structures](ISSUES/debt--schema-driven-data-structures.md)
 - [ ] `(bug)` [hook-otel-export-noop](ISSUES/bug--hook-otel-export-noop.md)
-- [ ] `(docs)` [readme-branding-and-diagrams](ISSUES/docs--readme-branding-and-diagrams.md) - plan approved
 - [ ] `(docs)` [telemetry-schema](ISSUES/docs--telemetry-schema.md)
 - [ ] `(feat)` [diagnostic-levels-and-progress-events](ISSUES/feat--diagnostic-levels-and-progress-events.md)
 - [ ] `(feat)` [worktree-merge-without-primary](ISSUES/feat--worktree-merge-without-primary.md)
@@ -34,12 +33,13 @@
 - [ ] `(feat)` [telegram-gateway-extended](ISSUES/feat--telegram-gateway-extended.md)
 - [ ] `(debt)` [daemon-run-record-retention](ISSUES/debt--daemon-run-record-retention.md)
 - [ ] `(feat)` [unified-along-gitignore](ISSUES/feat--unified-along-gitignore.md) - plan approved
-<!-- 44 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [along-acp-agent-server](ISSUES/feat--along-acp-agent-server.md)
+<!-- 43 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(docs)` [readme-branding-and-diagrams](ISSUES/done/2026/12/docs--readme-branding-and-diagrams.md)
 - [x] `(debt)` [linux-test-run-gaps](ISSUES/done/2026/12/debt--linux-test-run-gaps.md)
 - [x] `(debt)` [installed-engine-drift](ISSUES/done/2026/12/debt--installed-engine-drift.md)
 - [x] `(debt)` [agent-refreshes-lagging-copy](ISSUES/done/2026/12/debt--agent-refreshes-lagging-copy.md)
 - [x] `(bug)` [worktree-start-remove-gaps](ISSUES/done/2026/12/bug--worktree-start-remove-gaps.md)
-- [x] `(bug)` [worktree-remove-revokes-approval](ISSUES/done/2026/12/bug--worktree-remove-revokes-approval.md)
-<!-- 481 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 482 older completed issue(s) archived in .along/ISSUES/done/ -->
