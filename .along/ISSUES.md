@@ -4,6 +4,7 @@
 - [ ] `(bug)` [affected-mode-test-live-tree](ISSUES/bug--affected-mode-test-live-tree.md) - plan approved
 
 ## Backlog
+- [ ] `(docs)` [readme-branding-and-diagrams](ISSUES/docs--readme-branding-and-diagrams.md) - plan approved
 - [ ] `(feat)` [worktree-merge-without-primary](ISSUES/feat--worktree-merge-without-primary.md)
 - [ ] `(feat)` [inline-issue-plan](ISSUES/feat--inline-issue-plan.md)
 - [ ] `(feat)` [standards-grounded-rules-and-review](ISSUES/feat--standards-grounded-rules-and-review.md)
@@ -33,8 +34,7 @@
 - [ ] `(docs)` [dita-topics-and-drift](ISSUES/docs--dita-topics-and-drift.md)
 - [ ] `(feat)` [trivial-fix-lifecycle](ISSUES/feat--trivial-fix-lifecycle.md)
 - [ ] `(feat)` [feedback-maintainer-telegram-email-channels](ISSUES/feat--feedback-maintainer-telegram-email-channels.md)
-- [ ] `(debt)` [triage-silent-exception-handlers](ISSUES/debt--triage-silent-exception-handlers.md)
-<!-- 37 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+<!-- 38 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [linux-test-run-gaps](ISSUES/done/2026/12/debt--linux-test-run-gaps.md)

@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Along branding drafts: emblem D1 and three diagrams</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@800&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3/dist/tabler-icons.min.css" rel="stylesheet">
+<style>
+:root{--text-primary:#1F1E1C;--text-secondary:#5E5D59;--surface-2:#FFFFFF;--bg-neutral:#F1F0EC;--border:rgba(0,0,0,.1);--border-strong:rgba(0,0,0,.2);--border-stronger:rgba(0,0,0,.3);--border-danger:#E24B4A;--text-danger:#A32D2D;--font-mono:ui-monospace,Consolas,monospace}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text-primary);background:#FAF9F6;max-width:760px;margin:24px auto;padding:0 16px}
+h1{font-size:22px;font-weight:500}h2{font-size:18px;font-weight:500;margin-top:36px}
+.note{font-size:13px;color:var(--text-secondary)}
+.tile{background:#0E1621;border-radius:12px;padding:24px;text-align:center;width:260px}
+.wm{font-family:'Nunito',sans-serif;font-weight:800;font-size:40px;color:#F4F7FA;line-height:1;margin-top:8px}
+.sizes{display:flex;gap:16px;align-items:center;margin-top:12px}
+.mp{display:grid;grid-template-columns:1fr 160px;gap:10px}
+.ly{border-radius:12px;padding:10px 12px;margin-bottom:8px;font-size:12px;line-height:1.45}
+.lt{font-size:13px;font-weight:500;margin:0 0 6px;display:flex;align-items:center;gap:6px}
+.lt small{font-family:var(--font-mono);font-weight:400;font-size:11px;opacity:.75}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12px;padding:3px 9px;border-radius:999px;background:var(--surface-2);border:.5px solid var(--border);color:var(--text-secondary);display:flex;align-items:center;gap:4px}
+.ag{border:.5px solid var(--border);color:var(--text-secondary)}.ag .lt{color:var(--text-primary)}
+.gt{background:#E1F5EE;color:#085041;border:.5px solid #0F6E56}
+.two{display:grid;grid-template-columns:1.4fr 1fr;gap:8px}
+.repo{border:1.5px dashed var(--border-stronger);border-radius:14px;padding:10px 12px 12px;margin-bottom:8px}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.cell{border-radius:10px;padding:9px 10px;font-size:12px;line-height:1.45}
+.mem{background:#EEEDFE;color:#3C3489;border:.5px solid #534AB7}
+.cod{background:#E1F5EE;color:#085041;border:.5px solid #0F6E56}
+.hist{margin-top:8px;border-radius:10px;padding:7px 10px;font-size:12px;background:var(--bg-neutral);color:var(--text-secondary);display:flex;align-items:center;gap:6px}
+.hist b{font-weight:500;color:var(--text-primary)}
+.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}
+.tool{border:.5px solid var(--border);border-radius:10px;padding:8px 10px;font-size:12px;color:var(--text-secondary);line-height:1.45}
+.tool .lt{color:var(--text-primary);margin-bottom:3px}
+.hu{background:#FAEEDA;color:#633806;border:.5px solid #854F0B;border-radius:12px;padding:10px;font-size:12px;line-height:1.5}
+.hu div{display:flex;gap:6px;align-items:flex-start;margin-bottom:6px}
+.no{display:flex;gap:8px;flex-wrap:wrap}
+.nx{flex:1;min-width:150px;border:.5px dashed var(--border-danger);border-radius:10px;padding:7px 10px;font-size:12px;color:var(--text-danger);display:flex;align-items:center;gap:6px}
+.fw{position:relative;width:680px;margin:4px auto}
+.fw svg{position:absolute;left:0;top:0}
+.n{position:absolute;display:flex;align-items:center;justify-content:center;gap:7px;border-radius:10px;font-size:13px;font-weight:500;box-sizing:border-box}
+.n i{font-size:18px}
+.hun{background:#FAEEDA;color:#633806;border:.5px solid #854F0B}
+.agn{background:#E1F5EE;color:#085041;border:.5px solid #0F6E56}
+.men{background:#EEEDFE;color:#3C3489;border:.5px solid #534AB7}
+.nen{background:var(--surface-2);color:var(--text-primary);border:.5px solid var(--border-strong)}
+.pool{flex-direction:column;gap:3px}.pool span{font-size:11px;font-weight:400;opacity:.85}
+.lb{font-size:12px;fill:var(--text-secondary)}
+</style>
+</head>
+<body>
+<h1>Along branding drafts</h1>
+<p class="note">Draft assets for issue docs--readme-branding-and-diagrams. Approved direction: emblem D1, three diagrams, block name "Project state" (not "memory"). Final assets are produced from these drafts.</p>
+
+<h2>Emblem D1</h2>
+<div class="tile"><img src="emblem-d1.svg" width="120" height="120" alt="Along emblem"><div class="wm">along</div>
+<div class="sizes" style="justify-content:center"><img src="emblem-d1.svg" width="48" height="48" alt=""><img src="emblem-d1.svg" width="24" height="24" alt=""><img src="emblem-d1.svg" width="16" height="16" alt=""></div></div>
+
+<h2>1. Structure</h2>
+<div class="mp"><div>
+<div class="two">
+<div class="ly ag"><p class="lt"><i class="ti ti-robot"></i>Agent runtime</p>Any harness, we do not build our own.
+<div class="chips" style="margin-top:6px"><span class="chip">Claude Code</span><span class="chip">Codex</span><span class="chip">Cursor</span><span class="chip">Antigravity</span><span class="chip">OpenCode</span><span class="chip">DeepSeek</span><span class="chip">Pi</span><span class="chip" style="color:#085041;border-color:#0F6E56"><i class="ti ti-cpu"></i>Local LLM</span></div></div>
+<div class="ly ag"><p class="lt"><i class="ti ti-server-2"></i>Daemon</p>Runs issues headless. Profiles route each role to a runtime and model, local ones included. Driven from Telegram or Dashboard.</div>
+</div>
+<div class="ly gt"><p class="lt" style="margin:0 0 3px"><i class="ti ti-shield-lock"></i>Gates <small>hooks, git hooks, CI</small></p>An agent can ignore an instruction, not a hook. No issue and approved plan, no edits. A blocked step is reported, never dropped.</div>
+<div class="repo"><p class="lt"><i class="ti ti-brand-git"></i>Git repository: the single source of truth</p>
+<div class="cols">
+<div class="cell mem"><p class="lt"><i class="ti ti-books"></i>Knowledge base <small>docs/</small></p>One wiki for humans and agents. DITA topics, progressive disclosure. Checked against the code.</div>
+<div class="cell mem"><p class="lt"><i class="ti ti-list-check"></i>Project state <small>.along/</small></p>Issues, decisions, milestones, sessions. Structured metadata and steps, not only for software.</div>
+<div class="cell cod"><p class="lt"><i class="ti ti-topology-star-3"></i>Code graph</p>Blast radius: which modules, tests and docs a change touches.</div>
+</div>
+<div class="hist"><i class="ti ti-history"></i><b>Git history</b> every state change is a commit: who, when, why. Reviewable, revertible.</div></div>
+<div class="tools">
+<div class="tool"><p class="lt"><i class="ti ti-search"></i>KB search</p>TF-IDF snippets, not whole files</div>
+<div class="tool"><p class="lt"><i class="ti ti-test-pipe"></i>Verification</p>Tests plus WebDev: plain-language requirements become browser scenarios, replayed in CI</div>
+<div class="tool"><p class="lt"><i class="ti ti-users-group"></i>Agent team</p>Scout, architect, implementer, reviewer</div>
+</div>
+<div class="chips" style="margin-bottom:8px"><span class="chip"><i class="ti ti-git-merge"></i>Parallel sessions, no merge conflicts</span><span class="chip"><i class="ti ti-folders"></i>Subprojects and monorepos</span><span class="chip"><i class="ti ti-package"></i>Agent docs from dependencies</span><span class="chip"><i class="ti ti-tag"></i>Releases with rollback</span></div>
+<div class="no">
+<div class="nx"><i class="ti ti-database-off"></i>No vector database</div>
+<div class="nx"><i class="ti ti-cloud-off"></i>No external services</div>
+<div class="nx"><i class="ti ti-eye-off"></i>No hidden state, no silent drift</div>
+</div></div>
+<div class="hu"><p class="lt"><i class="ti ti-user"></i>Human</p>
+<div><i class="ti ti-circle-check"></i>Approves the plan</div>
+<div><i class="ti ti-file-text"></i>Reads the same docs as the agent</div>
+<div><i class="ti ti-git-commit"></i>Sees the history in Git</div>
+<p class="lt" style="margin-top:10px"><i class="ti ti-layout-dashboard"></i>Dashboard</p>
+<div><i class="ti ti-chart-dots-3"></i>Status and issue graph</div>
+<div><i class="ti ti-git-branch"></i>Worktrees and sessions: who works on what</div>
+<div><i class="ti ti-player-play"></i>Starts daemon runs</div>
+</div></div>
+
+<h2>2. Process with a human</h2>
+<div class="fw" style="height:572px">
+<svg width="680" height="572" viewBox="0 0 680 572" aria-hidden="true">
+<defs><marker id="ah1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#5E5D59" stroke-width="1.5"/></marker></defs>
+<g fill="none" stroke="#5E5D59" stroke-width="1.2" marker-end="url(#ah1)">
+<path d="M90 148 L90 62 L266 62"/><path d="M345 86 L345 146"/><path d="M268 166 L164 166"/><path d="M162 192 L266 192"/>
+<path d="M422 172 L516 172"/><path d="M590 148 L590 88"/><path d="M422 196 L470 196 L470 282 L516 282"/>
+<path d="M345 212 L345 256"/><path d="M345 306 L345 366"/><path d="M268 392 L240 392 L240 202 L266 202"/>
+<path d="M422 392 L516 392" marker-start="url(#ah1)"/><path d="M345 416 L345 476"/><path d="M422 502 L516 502"/>
+<path d="M590 416 L590 476"/><path d="M90 212 L90 366"/><path d="M345 526 L345 552 L670 552 L670 18 L345 18 L345 36"/><path d="M590 18 L590 36"/>
+</g>
+<text class="lb" x="178" y="54">opens issue</text><text class="lb" x="353" y="120">session start</text>
+<text class="lb" x="190" y="158" text-anchor="middle">plan</text><text class="lb" x="200" y="210" text-anchor="middle">approve</text>
+<text class="lb" x="469" y="164" text-anchor="middle">search</text><text class="lb" x="478" y="240">blast radius</text>
+<text class="lb" x="353" y="238">edit</text><text class="lb" x="353" y="340">allowed</text><text class="lb" x="246" y="300">fail</text>
+<text class="lb" x="469" y="384" text-anchor="middle">scenario</text><text class="lb" x="353" y="450">commit</text>
+<text class="lb" x="469" y="494" text-anchor="middle">push</text><text class="lb" x="598" y="450">same scenario</text>
+<text class="lb" x="98" y="292">tracks</text><text class="lb" x="500" y="546" text-anchor="middle">wrap: state and docs updated</text>
+<text class="lb" x="460" y="12" text-anchor="middle">next session starts here</text>
+</svg>
+<div class="n hun" style="left:20px;top:150px;width:140px;height:60px"><i class="ti ti-user"></i>Human</div>
+<div class="n nen" style="left:20px;top:370px;width:140px;height:44px"><i class="ti ti-layout-dashboard"></i>Dashboard</div>
+<div class="n men" style="left:270px;top:40px;width:150px;height:44px"><i class="ti ti-list-check"></i>Project state</div>
+<div class="n agn" style="left:270px;top:150px;width:150px;height:60px"><i class="ti ti-robot"></i>Agent runtime</div>
+<div class="n agn" style="left:270px;top:260px;width:150px;height:44px"><i class="ti ti-shield-lock"></i>Gates</div>
+<div class="n agn" style="left:270px;top:370px;width:150px;height:44px"><i class="ti ti-test-pipe"></i>Verification</div>
+<div class="n men" style="left:270px;top:480px;width:150px;height:44px"><i class="ti ti-history"></i>Git history</div>
+<div class="n men" style="left:520px;top:40px;width:140px;height:44px"><i class="ti ti-books"></i>Knowledge base</div>
+<div class="n nen" style="left:520px;top:150px;width:140px;height:44px"><i class="ti ti-search"></i>KB search</div>
+<div class="n nen" style="left:520px;top:260px;width:140px;height:44px"><i class="ti ti-topology-star-3"></i>Code graph</div>
+<div class="n agn" style="left:520px;top:370px;width:140px;height:44px"><i class="ti ti-browser"></i>WebDev</div>
+<div class="n nen" style="left:520px;top:480px;width:140px;height:44px"><i class="ti ti-rocket"></i>CI pipeline</div>
+</div>
+
+<h2>3. Process through the daemon (preview)</h2>
+<div class="fw" style="height:640px">
+<svg width="680" height="640" viewBox="0 0 680 640" aria-hidden="true">
+<defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#5E5D59" stroke-width="1.5"/></marker></defs>
+<g fill="none" stroke="#5E5D59" stroke-width="1.2" marker-end="url(#ah2)">
+<path d="M162 62 L266 62"/><path d="M422 62 L516 62"/><path d="M422 78 L470 78 L470 152 L516 152"/><path d="M590 176 L590 216"/>
+<path d="M345 86 L345 126"/><path d="M345 176 L345 216"/><path d="M345 266 L345 306"/><path d="M345 356 L345 396"/>
+<path d="M345 446 L345 486"/><path d="M268 512 L240 512 L240 436 L266 436"/><path d="M422 512 L516 512" marker-start="url(#ah2)"/>
+<path d="M345 536 L345 576"/><path d="M268 332 L90 332 L90 88"/><path d="M268 410 L130 410 L130 88"/>
+<path d="M268 602 L50 602 L50 88"/><path d="M422 602 L670 602 L670 62 L664 62"/>
+</g>
+<path d="M518 262 L426 244" fill="none" stroke="#5E5D59" stroke-width="1.2" stroke-dasharray="4 4" marker-end="url(#ah2)"/>
+<text class="lb" x="214" y="54" text-anchor="middle">/run, answers</text><text class="lb" x="469" y="54" text-anchor="middle">reads issue</text>
+<text class="lb" x="478" y="116">profile</text><text class="lb" x="598" y="202">routes roles</text>
+<text class="lb" x="353" y="110">claim</text><text class="lb" x="353" y="200">start</text><text class="lb" x="436" y="278">runs each role</text>
+<text class="lb" x="353" y="290">research</text><text class="lb" x="353" y="380">plan</text><text class="lb" x="353" y="470">step done</text>
+<text class="lb" x="246" y="480">fail</text><text class="lb" x="469" y="504" text-anchor="middle">tests, WebDev</text>
+<text class="lb" x="353" y="560">all steps pass</text><text class="lb" x="178" y="324" text-anchor="middle">approve or auto</text>
+<text class="lb" x="200" y="402" text-anchor="middle">question</text><text class="lb" x="160" y="594" text-anchor="middle">report</text>
+<text class="lb" x="540" y="594" text-anchor="middle">results and history</text>
+</svg>
+<div class="n hun" style="left:20px;top:40px;width:140px;height:46px"><i class="ti ti-user"></i>Operator</div>
+<div class="n agn" style="left:270px;top:40px;width:150px;height:46px"><i class="ti ti-server-2"></i>Daemon</div>
+<div class="n men" style="left:520px;top:40px;width:140px;height:46px"><i class="ti ti-list-check"></i>Project state</div>
+<div class="n nen" style="left:270px;top:130px;width:150px;height:46px"><i class="ti ti-git-branch"></i>Worktree</div>
+<div class="n nen" style="left:520px;top:130px;width:140px;height:46px"><i class="ti ti-adjustments"></i>Profile</div>
+<div class="n agn" style="left:270px;top:220px;width:150px;height:46px"><i class="ti ti-binoculars"></i>Scout</div>
+<div class="n nen pool" style="left:520px;top:220px;width:140px;height:84px"><div style="display:flex;gap:6px;align-items:center"><i class="ti ti-stack-2"></i>Runtimes</div><span>Claude Code, Codex</span><span>OpenCode, Pi</span><span>Local LLM</span></div>
+<div class="n agn" style="left:270px;top:310px;width:150px;height:46px"><i class="ti ti-compass"></i>Architect</div>
+<div class="n agn" style="left:270px;top:400px;width:150px;height:46px"><i class="ti ti-code"></i>Implementer</div>
+<div class="n agn" style="left:270px;top:490px;width:150px;height:46px"><i class="ti ti-eye-check"></i>Reviewer</div>
+<div class="n agn" style="left:520px;top:490px;width:140px;height:46px"><i class="ti ti-test-pipe"></i>Verification</div>
+<div class="n men" style="left:270px;top:580px;width:150px;height:46px"><i class="ti ti-archive"></i>Wrap</div>
+</div>
+</body>
+</html>
