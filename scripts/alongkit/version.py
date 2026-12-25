@@ -26,7 +26,7 @@ CURRENT_PROTOCOL_VERSION = "4.9.1"
 MIN_SUPPORTED_PROTOCOL_VERSION = "4.8.0"
 
 #: Toolchain package SemVer (`actdim-along` distribution, CLI, and engines).
-CURRENT_VERSION = "4.9.5"
+CURRENT_VERSION = "5.0.0"
 __version__ = CURRENT_VERSION
 
 

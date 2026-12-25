@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-# ActDim Along (v4.9.5)
+# ActDim Along (v5.0.0)
 
 **Shared state and guardrails for every coding agent, in your Git repository.**
 
