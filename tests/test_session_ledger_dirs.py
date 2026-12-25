@@ -156,7 +156,12 @@ class LedgerDirTests(unittest.TestCase):
         real_open = builtins.open
 
         def vanishing_open(file, *args, **kwargs):
-            if isinstance(file, (str, os.PathLike)) and os.path.abspath(os.fspath(file)) == os.path.abspath(target):
+            # Compare canonical paths: `append_event` opens the file through `live_context`
+            # (a realpath), which expands a Windows 8.3 short TEMP such as the CI runner's.
+            # [bug--ledger-vanished-dir-test-windows]
+            if isinstance(file, (str, os.PathLike)) and \
+                    os.path.normcase(os.path.realpath(os.fspath(file))) == \
+                    os.path.normcase(os.path.realpath(target)):
                 hermetic.rmtree(sdir)
                 self._write_issue(slug, "done")
                 raise FileNotFoundError(2, "No such file or directory", os.fspath(file))
