@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(bug)` [shell-snapshot-steals-foreign-writes](ISSUES/bug--shell-snapshot-steals-foreign-writes.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(debt)` [schema-driven-data-structures](ISSUES/debt--schema-driven-data-structures.md)
@@ -42,4 +42,4 @@
 - [x] `(debt)` [installed-engine-drift](ISSUES/done/2026/12/debt--installed-engine-drift.md)
 - [x] `(debt)` [agent-refreshes-lagging-copy](ISSUES/done/2026/12/debt--agent-refreshes-lagging-copy.md)
 - [x] `(bug)` [worktree-start-remove-gaps](ISSUES/done/2026/12/bug--worktree-start-remove-gaps.md)
-<!-- 484 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 485 older completed issue(s) archived in .along/ISSUES/done/ -->

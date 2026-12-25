@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: shell-snapshot-steals-foreign-writes
 type: bug
-status: in-progress
+status: done
+completed: 2026-12-25
 priority: high
 created: 2026-12-25
 updated: 2026-12-25
@@ -37,7 +38,7 @@ Introduced by `b4982cc9` under `bug--stop-gate-false-positives` (REQ-4), in `scr
 - REQ-4: A regression test MUST reproduce the overlap: session A PreToolUse shell, session B explicit write of `src/x.py`, session A PostToolUse shell, session A Stop: no denial for `src/x.py`.
 
 ## Acceptance Criteria
-- [ ] REQ-4 test fails at HEAD and passes after the fix.
-- [ ] Existing `tests/test_gates_traceability.py` Stop tests still pass.
-- [ ] A path changed only by an untraced writer during A's shell window still counts for A (no new bypass).
-- [ ] Automated tests passing
+- [x] REQ-4 test fails at HEAD and passes after the fix (4 of the 6 new tests failed at HEAD, including `test_other_sessions_shell_diff_does_not_excuse_untraced`, the symmetric bypass).
+- [x] Existing `tests/test_gates_traceability.py` Stop tests still pass (22 passed).
+- [x] A path changed only by an untraced writer during A's shell window still counts for A (no new bypass): `test_untraced_change_during_own_shell_still_counts`, `test_own_shell_write_still_counts`.
+- [x] Automated tests passing: full suite 3108 passed, 24 skipped.
