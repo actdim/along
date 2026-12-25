@@ -5399,6 +5399,27 @@ reader accepts. See [ADR-2026-09-01--frontmatter-on-ruamel-yaml](./decisions/ADR
 The dashboard (`/along-dash`) additionally needs FastAPI, Uvicorn, Pydantic, and Rich,
 declared as the `dash` extra and resolved automatically by `uv run scripts/along_dash.py`.
 
+### The full suite on Linux, from any machine
+
+`docker/run-tests.sh` runs the suite in a throwaway Linux container without touching the
+checkout (mount it read-only):
+
+```bash
+docker run --rm -v "<checkout>:/src:ro" python:3.12-slim bash /src/docker/run-tests.sh -q
+```
+
+The script copies the checkout to a scratch folder inside the container (no `.git`,
+`node_modules`, virtual environments, worktrees or session state), makes a throwaway git
+repository there, installs the test dependencies CI uses (`.github/workflows/tests.yml`)
+into a virtual environment and runs `.along/scripts/test.py` with the arguments it was given
+(test files, `-q`, `-k <pattern>`). It needs bash, tar, Python 3.11+ and access to PyPI; git
+is installed with `apt-get` when the image lacks it and the container runs as root.
+`ALONG_TEST_KEEP=1` keeps the scratch folder.
+
+A clean image is the closest to CI. In the `along-autonomous` image one test fails by
+design of the image: `test_runtime_clis_are_not_on_the_suite_path`, because the image
+installs the agent CLIs into `/usr/bin` next to git.
+
 ### Test isolation
 
 The test runner (`.along/scripts/test.py`) and raw `pytest` sessions (`tests/conftest.py`)
@@ -5419,6 +5440,14 @@ start a shared run-scoped fixture via `alongkit.testenv.start_run()`:
   suite, keeping the interpreter's and git's directories. A test that needs a runtime binary
   stubs it (`--binary`, `service_config.resolve_runner_binary`). Set `ALONG_TEST_KEEP_RUNTIMES=1`
   (or `ALONG_LIVE_LLM_TESTS=1`) to keep them for a live run.
+- The host's Along install stays out: `start_run()` removes `ALONG_ENGINE_DIR`,
+  `ALONG_HOOK_SCRIPT` and `ALONG_CONTAINER` (`testenv.HOST_ENGINE_ENV_VARS`; the container
+  image sets all three) and `finish_run()` restores them for the owner.
+- No dependence on `uvx`: `start_run()` writes a stand-in for each program in
+  `testenv.HOST_STUBS` (`uvx`) into `<run_root>/host-stubs` and puts that folder first on
+  `PATH`. The stand-in answers every call with exit code 0 and no output, so `along doctor`
+  in a test gives the same answer with or without uv, offline, and without waiting for a
+  package download. A test about a missing or failing `uvx` patches it itself.
 - Tests should allocate per-test temp directories and homes through `tests/hermetic.py`:
   - `hermetic.temp_dir(self, name)` creates an `along-test-<name>-*` directory outside
     `REPO_ROOT` and registers `addCleanup(hermetic.rmtree, path)` immediately so failed

@@ -2,7 +2,6 @@
 
 ## Active
 - [ ] `(bug)` [affected-mode-test-live-tree](ISSUES/bug--affected-mode-test-live-tree.md) - plan approved
-- [ ] `(debt)` [linux-test-run-gaps](ISSUES/debt--linux-test-run-gaps.md) - plan approved
 
 ## Backlog
 - [ ] `(feat)` [worktree-merge-without-primary](ISSUES/feat--worktree-merge-without-primary.md)
@@ -38,9 +37,9 @@
 <!-- 39 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(debt)` [linux-test-run-gaps](ISSUES/done/2026/12/debt--linux-test-run-gaps.md)
 - [x] `(debt)` [installed-engine-drift](ISSUES/done/2026/12/debt--installed-engine-drift.md)
 - [x] `(bug)` [migration-walks-worktrees](ISSUES/done/2026/12/bug--migration-walks-worktrees.md)
 - [x] `(debt)` [unify-lifecycle-decisions](ISSUES/done/2026/12/debt--unify-lifecycle-decisions.md)
 - [x] `(debt)` [release-ci-precondition-skipped-jobs](ISSUES/done/2026/12/debt--release-ci-precondition-skipped-jobs.md)
-- [x] `(debt)` [done-archive-month-partition](ISSUES/done/2026/12/debt--done-archive-month-partition.md)
-<!-- 475 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 476 older completed issue(s) archived in .along/ISSUES/done/ -->

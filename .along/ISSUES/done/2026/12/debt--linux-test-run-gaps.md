@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: linux-test-run-gaps
 type: debt
-status: in-progress
+status: done
+completed: 2026-12-25
 priority: medium
 created: 2026-12-25
 updated: 2026-12-25
