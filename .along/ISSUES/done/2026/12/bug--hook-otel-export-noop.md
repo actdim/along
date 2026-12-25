@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: hook-otel-export-noop
 type: bug
-status: open
+status: done
+completed: 2026-12-25
 priority: medium
 created: 2026-12-25
 updated: 2026-12-25
@@ -13,6 +14,7 @@ milestone: v5.1.0-language-ecosystem-expansion
 blocked_by: []
 related: [feat--run-telemetry-projection, docs--telemetry-schema]
 parent: feat--agent-run-protocol-and-observability
+plan_status: approved
 ---
 
 # Hook OTel export never fires: the hook looks for a tracer that lives only in the orchestrator process
@@ -36,6 +38,6 @@ OTel export is done by the ledger exporter of `feat--run-telemetry-projection`, 
 - REQ-3: A test MUST prove that an orchestrated-run hook call (`ALONG_RUN_ID` set, separate process) leaves those fields in `events.jsonl`.
 
 ## Acceptance Criteria
-- [ ] No hook code path depends on `Tracer.get_active()`.
-- [ ] Ledger records of PreToolUse/PostToolUse carry runtime, decision, exit code and duration when the runtime supplies them.
-- [ ] Automated tests passing (`python .along/scripts/test.py -q`).
+- [x] No hook code path depends on `Tracer.get_active()`.
+- [x] Ledger records of PreToolUse/PostToolUse carry runtime, decision, exit code and duration when the runtime supplies them.
+- [x] Automated tests passing (`python .along/scripts/test.py -q`).
