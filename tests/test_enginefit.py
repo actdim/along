@@ -270,9 +270,75 @@ class TestCopyState(_SourceCase):
         verdict = enginefit.copy_state(self.source)
         self.assertEqual(verdict.state, enginefit.COPY_BEHIND)
         self.assertTrue(verdict.stops)
-        self.assertEqual(verdict.actor, enginefit.USER)
         self.assertIn("update --global", verdict.remedy)
         self.assertIn(self.source.replace("\\", "/"), verdict.remedy.replace("\\", "/"))
+
+    # [debt--agent-refreshes-lagging-copy] who runs the refresh
+    AGENT_WORDS = "An agent runs this refresh itself"
+    USER_WORDS = "Refreshing the global install is the user's command"
+
+    def _lag_by_a_commit(self) -> None:
+        self._install()
+        self._edit_engine()
+        self._commit("feat: engine change")
+
+    def test_committed_lag_with_a_clean_engine_folder_is_the_agents_step(self) -> None:
+        self._lag_by_a_commit()
+        verdict = enginefit.copy_state(self.source)
+        self.assertEqual(verdict.actor, enginefit.AGENT)
+        self.assertIn(self.AGENT_WORDS, verdict.message())
+        self.assertNotIn(self.USER_WORDS, verdict.message())
+        notice = enginefit.session_notice(self.source)
+        self.assertIn(self.AGENT_WORDS, notice)
+        self.assertIn("Run the refresh now", notice)
+        self.assertNotIn("Tell the user now", notice)
+
+    def test_a_change_outside_the_engine_folder_does_not_take_the_step_from_the_agent(self) -> None:
+        self._lag_by_a_commit()
+        textio.write_text(os.path.join(self.source, "README.md"), "# Source, in progress\n")
+        self.assertEqual(enginefit.copy_state(self.source).actor, enginefit.AGENT)
+
+    def test_committed_lag_with_unfinished_engine_work_stays_with_the_user(self) -> None:
+        self._lag_by_a_commit()
+        self._edit_engine("print('unfinished')\n")
+        verdict = enginefit.copy_state(self.source)
+        self.assertEqual(verdict.state, enginefit.COPY_BEHIND)
+        self.assertEqual(verdict.actor, enginefit.USER)
+        self.assertIn("uncommitted", verdict.detail)
+        self.assertIn(self.USER_WORDS, verdict.message())
+        self.assertNotIn(self.AGENT_WORDS, verdict.message())
+        notice = enginefit.session_notice(self.source)
+        self.assertIn("Tell the user now", notice)
+        self.assertNotIn("Run the refresh now", notice)
+
+    def test_a_new_untracked_engine_file_stays_with_the_user(self) -> None:
+        self._lag_by_a_commit()
+        textio.write_text(os.path.join(self.source, "scripts", "along_new.py"), "x = 1\n")
+        self.assertEqual(enginefit.copy_state(self.source).actor, enginefit.USER)
+
+    def test_a_dirty_install_that_moved_on_stays_with_the_user(self) -> None:
+        self._edit_engine()
+        self._install()
+        self._edit_engine("print('three')\n")
+        self.assertEqual(enginefit.copy_state(self.source).actor, enginefit.USER)
+
+    def test_a_worktree_sees_the_same_actor_as_the_source(self) -> None:
+        self._install()
+        worktree = os.path.join(self.base, "wt-actor")
+        self._git(["worktree", "add", "-q", "-b", "side-actor", worktree])
+        self._edit_engine()
+        self._commit("feat: engine change")
+        self.assertEqual(enginefit.copy_state(worktree).actor, enginefit.AGENT)
+        self._edit_engine("print('unfinished')\n")
+        self.assertEqual(enginefit.copy_state(worktree).actor, enginefit.USER)
+
+    def test_the_refusal_of_start_wrap_and_done_carries_the_same_words(self) -> None:
+        self._lag_by_a_commit()
+        text = enginefit.lagging_copy_refusal(self.source, "along wrap", guarded=False)
+        self.assertIn(self.AGENT_WORDS, text)
+        self._edit_engine("print('unfinished')\n")
+        text = enginefit.lagging_copy_refusal(self.source, "along wrap", guarded=False)
+        self.assertIn(self.USER_WORDS, text)
 
     def test_a_commit_outside_the_engine_keeps_the_copy_current(self) -> None:
         self._install()

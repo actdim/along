@@ -128,7 +128,7 @@ When a stage or session completes, agents MUST execute in this order:
 5. [ ] **Projections** [gate: projection_sync_before_stop]: Run `/along-issue-sync` and `/along-decision-sync`.
 <!-- /profile -->
 
-**Engine and repository must fit.** A stop that says the engine does not fit the repository, or that the installed engine lags behind its source, is never worked around: report the printed fix to the user and wait. Refreshing the global install (`along update --global`) is the user's command. In the Along source repository a change to the engine's own contract (a projection format, a layout step, a protocol version) goes in this order: change the engine and its tests, the user refreshes the installed engine, `along update` regenerates the repository's state with it, then commit.
+**Engine and repository must fit.** A stop that says the engine does not fit the repository, or that the installed engine lags behind its source, is never worked around: report the printed fix to the user and wait. Refreshing the global install (`along update --global`) is the user's command, with one exception the message itself names ("An agent runs this refresh itself"): in the Along source repository, when the installed engine lags behind committed engine code and `scripts/` holds no uncommitted changes, the agent runs the printed refresh command itself, repeats what was refused and tells the user. In the Along source repository a change to the engine's own contract (a projection format, a layout step, a protocol version) goes in this order: change the engine and its tests, the installed engine is refreshed (by the agent once they are committed, otherwise by the user), `along update` regenerates the repository's state with it, then commit.
 
 ## Multi-Agent Routing
 

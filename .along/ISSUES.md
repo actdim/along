@@ -2,6 +2,7 @@
 
 ## Active
 - [ ] `(bug)` [affected-mode-test-live-tree](ISSUES/bug--affected-mode-test-live-tree.md) - plan approved
+- [ ] `(debt)` [agent-refreshes-lagging-copy](ISSUES/debt--agent-refreshes-lagging-copy.md) - plan approved
 
 ## Backlog
 - [ ] `(feat)` [worktree-merge-without-primary](ISSUES/feat--worktree-merge-without-primary.md)

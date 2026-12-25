@@ -12,7 +12,7 @@ sources:
   - path: skills/along-kb-sync/SKILL.md
     hash: "de21b4bfb49f9c19ee803123814309bf476f64272aca45dd790e76b13b8407c3"
   - path: skills/along-update/SKILL.md
-    hash: "cebced50c887baa6dd5dd475f6af84bb2677d8cf6dcfaef879a2ceb2789de4ec"
+    hash: "34e66cf3c096c3fcb1033276f01177c80536f5c26d3616bfaf26fc479b9ad46e"
 ---
 
 # Skills & Slash Commands Technical Reference
@@ -96,7 +96,7 @@ flowchart TD
 ### `along-update`
 - **What it is**: Automated protocol, skill, and runtime hook synchronizer. Checks and pulls latest Along skills, migrations, and protocol definitions across user home directories (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.dsh`, `~/.cursor`, `~/.config/opencode`) and local repositories, reconciles commit attribution (`~/.claude/settings.json`, `~/.cursor/cli-config.json`), and reconciles global runtime lifecycle hooks across supported agent environments (keeping global Cursor hooks opt-in via `along hook install --runtime cursor --global`).
 - **Architectural Rationale**:
-  - Eliminates skill drift across multiple developer machines while isolating updates to the target repository by default (global machine skills update requires an explicit `--global` flag). Refreshing the global install is the user's command: an agent runs `--global` only when asked for exactly that, and it is the fix named when the installed engine lags behind its source or a repository is newer than the engine (see [One Installed Engine](./topic--setup-and-workflow.md#one-installed-engine)).
+  - Eliminates skill drift across multiple developer machines while isolating updates to the target repository by default (global machine skills update requires an explicit `--global` flag). Refreshing the global install is the user's command: an agent runs `--global` only when asked for exactly that or when a lagging-copy message in the Along source repository hands it the refresh, and it is the fix named when the installed engine lags behind its source or a repository is newer than the engine (see [One Installed Engine](./topic--setup-and-workflow.md#one-installed-engine)).
   - Automatically executes retroactive migration scripts (`scripts/migrate_protocol.py`) to upgrade legacy front-matter schemas and directory layouts without data loss.
   - Reconciles global runtime lifecycle hooks (`~/.gemini/config/hooks.json`, `~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.config/opencode/plugins/along-gates.js`, `~/.dsh/profiles/*/cordis.patch.yml`), reconciles Claude and Cursor commit attribution (`cli-config.json`), and purges legacy local hooks (including `.cursor/hooks.json`) from consumer repositories while preserving user rules and unrelated keys.
 - **Invocation Triggers**:

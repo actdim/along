@@ -25,7 +25,7 @@ along update [target_root] [options]
 - `--dry-run`: Simulate updates and migrations without writing to disk.
 - `--force`: Force reinstallation and refresh even if versions match.
 - `--local-only`: Skip remote GitHub check and use local installation.
-- `--global`: Synchronize global skills installation on the host machine (dev repo -> host, or GitHub -> host). By default, updates are strictly isolated to the target repository. Refreshing the global install is the user's command: an agent runs it only when the user asked for exactly that, and otherwise reports the refresh command and stops.
+- `--global`: Synchronize global skills installation on the host machine (dev repo -> host, or GitHub -> host). By default, updates are strictly isolated to the target repository. Refreshing the global install is the user's command: an agent runs it only when the user asked for exactly that, or when a lagging-copy message in the Along source repository says the agent runs the refresh itself (see below); otherwise it reports the refresh command and stops.
 - `--no-hooks`: Skip automatic reconciliation of runtime lifecycle hooks.
 - `--kb-sync`: Run Knowledge Base sync (`/along-kb-sync`) across all contexts.
 - `--dep-scan`: Run multi-project dependencies scan (`/along-dep-scan`) across all contexts.
@@ -35,7 +35,7 @@ along update [target_root] [options]
 ## When the engine and the repository do not fit
 - The repository is newer than the installed engine (protocol version or `.along/.layout-revision`): every state-changing command, `along update` included, exits 2 and the hooks deny writes and commands. The engine must be refreshed first (`along update --global` from a current source checkout, its installer, or `uv tool upgrade actdim-along`); that is the user's command.
 - The repository is below the supported range: `along update` (or `along migrate --apply`) is the fix and still runs from a terminal; the hooks deny it to an agent, so the user runs it.
-- In the Along source repository, a committed engine change makes the installed copy lag: starting, wrapping and closing an issue and cutting a release refuse until the user refreshes it with `along -C <source checkout> update --global`.
+- In the Along source repository, a committed engine change makes the installed copy lag: starting, wrapping and closing an issue and cutting a release refuse until it is refreshed with `along -C <source checkout> update --global`. This one refresh is the agent's own step: when the message says "An agent runs this refresh itself", run the printed command as one call, repeat what was refused, and tell the user. When the engine folder (`scripts/`) holds uncommitted changes the message keeps the refresh with the user, because it would install unfinished work: stop and report.
 
 ## What the update changes in each context
 For every folder with `AGENTS.md`, `.along/` or `.agents/` (root first, then nested):

@@ -57,9 +57,17 @@ TREE_ENGINE_MIX = "tree-engine-mix"
 SOURCE_NOT_FOUND = "source not found"
 NOT_INSTALLED = "not installed"
 
-#: Who runs the remedy. Refreshing the global install is never the agent's own step.
+#: Who runs the remedy. Refreshing the global install is the user's command, with one case
+#: handed to the agent: the copy lags behind committed engine code of its own source checkout
+#: and that checkout holds no unfinished engine work (`copy_state`).
 USER = "user"
+AGENT = "agent"
 ANYONE = "anyone"
+
+_USER_LINE = ("Refreshing the global install is the user's command: an agent stops here and "
+              "reports this, it does not reinstall on its own.")
+_AGENT_LINE = ("An agent runs this refresh itself, as one command of its own, then repeats "
+               "what was refused; it tells the user that it did.")
 
 #: Folder of the engine inside an install (`install.Homes.bin`) and inside a checkout.
 _BIN = "bin"
@@ -84,8 +92,9 @@ class Verdict:
         if self.remedy:
             lines.append(f"Fix: {self.remedy}")
         if self.actor == USER:
-            lines.append("Refreshing the global install is the user's command: an agent stops "
-                         "here and reports this, it does not reinstall on its own.")
+            lines.append(_USER_LINE)
+        elif self.actor == AGENT:
+            lines.append(_AGENT_LINE)
         return "\n".join(lines)
 
 
@@ -154,6 +163,11 @@ def _tree_id(source_root: str) -> str:
     return _git_value(source_root, ["rev-parse", "--verify", "--quiet", f"HEAD:{_SCRIPTS}"])
 
 
+def _engine_folder_dirty(source_root: str) -> bool:
+    """True when the engine folder of `source_root` holds uncommitted changes."""
+    return bool(_git_value(source_root, ["status", "--porcelain", "--", _SCRIPTS]))
+
+
 def source_facts(source_root: str, copy_dir: str) -> Dict[str, object]:
     """What an install records about its source, written by `install.sync_manifest`."""
     inside_git = bool(_git_value(source_root, ["rev-parse", "--git-dir"]))
@@ -161,8 +175,7 @@ def source_facts(source_root: str, copy_dir: str) -> Dict[str, object]:
         "source_commit": _git_value(source_root, ["rev-parse", "--verify", "--quiet", "HEAD"])
         if inside_git else "",
         "source_tree": _tree_id(source_root) if inside_git else "",
-        "source_dirty": bool(inside_git and _git_value(
-            source_root, ["status", "--porcelain", "--", _SCRIPTS])),
+        "source_dirty": bool(inside_git and _engine_folder_dirty(source_root)),
         "engine_hash": engine_hash(copy_dir, source_root),
     }
 
@@ -227,13 +240,19 @@ def copy_state(repo_root: str) -> Verdict:
     if _copy_matches(record, source_root):
         return Verdict(COPY_CURRENT, detail="the installed engine matches its source")
     commit = str(record.get("source_commit") or "")[:8] or "an unrecorded commit"
-    return Verdict(
-        COPY_BEHIND, stops=True, actor=USER,
-        detail=(f"The installed Along engine ({_copy_dir()}) lags behind its source "
-                f"({source_root}): it was installed from {commit} and the engine there has "
-                "changed since. 'along' and the hooks still run the old code."),
-        remedy=_refresh_command(source_root),
-    )
+    detail = (f"The installed Along engine ({_copy_dir()}) lags behind its source "
+              f"({source_root}): it was installed from {commit} and the engine there has "
+              "changed since. 'along' and the hooks still run the old code.")
+    if _engine_folder_dirty(source_root):
+        # A refresh now would install unfinished work, possibly another session's.
+        return Verdict(
+            COPY_BEHIND, stops=True, actor=USER,
+            detail=detail + (f" The engine folder there ({_SCRIPTS}/) also holds uncommitted "
+                             "changes, which a refresh would install."),
+            remedy=_refresh_command(source_root),
+        )
+    return Verdict(COPY_BEHIND, stops=True, actor=AGENT, detail=detail,
+                   remedy=_refresh_command(source_root))
 
 
 def tree_engine_on_own_repo(repo_root: str) -> Verdict:
@@ -294,8 +313,10 @@ def session_notice(repo_root: Optional[str]) -> str:
     verdict = copy_state(repo_root)
     if not verdict.stops:
         return ""
+    closing = ("Run the refresh now, before other work." if verdict.actor == AGENT
+               else "Tell the user now.")
     return ("[Along] " + verdict.message() + "\nUntil then 'along start', 'along wrap', "
-            "'along issue done' and 'along version-bump' refuse here. Tell the user now.")
+            "'along issue done' and 'along version-bump' refuse here. " + closing)
 
 
 def describe_install() -> Dict[str, object]:

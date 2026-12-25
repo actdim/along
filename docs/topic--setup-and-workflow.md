@@ -140,12 +140,21 @@ it is not current, in that repository and its worktrees:
 - `along doctor` reports a failure and `along status` an error line;
 - the first prompt of a session tells the agent.
 
-Other repositories are not affected. Refreshing the global install is the user's command,
-never an agent's own step:
+Other repositories are not affected. The fix is one command:
 
 ```bash
 along -C <source checkout> update --global
 ```
+
+Who runs it depends on the state of the source checkout, and the message says which:
+
+| Engine folder (`scripts/`) of the source checkout | Who refreshes |
+| :--- | :--- |
+| no uncommitted changes (the copy lags behind committed code) | the agent: it runs the command as one call, repeats what was refused and tells the user |
+| uncommitted changes, tracked or new files | the user: a refresh would install unfinished work, possibly another session's |
+
+Everywhere else refreshing the global install stays the user's command: a repository newer
+than the engine, a tree engine on its own repository, and any `--global` run nobody asked for.
 
 A tree engine refuses to change the repository it lives in while the installed copy is
 different code, so one repository's state is never written by two engines.
@@ -154,7 +163,8 @@ different code, so one repository's state is never written by two engines.
 protocol version):
 
 1. Change the engine and its tests; leave the repository's own state as it is.
-2. The user refreshes the installed engine from that checkout.
+2. The installed engine is refreshed from that checkout: by the agent once the engine change
+   is committed, otherwise by the user.
 3. `along update` migrates and regenerates the repository's state with the installed engine.
 4. Commit.
 
