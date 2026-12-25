@@ -10,8 +10,8 @@ updated: 2026-12-25
 agent: claude-code
 tags: [telemetry, otel, schema]
 milestone: v5.1.0-language-ecosystem-expansion
-blocked_by: []
-related: [feat--run-telemetry-projection, feat--diagnostic-levels-and-progress-events, feat--harness-artifact-pointers]
+blocked_by: [debt--schema-driven-data-structures]
+related: [debt--schema-driven-data-structures, feat--run-telemetry-projection, feat--diagnostic-levels-and-progress-events, feat--harness-artifact-pointers]
 parent: feat--agent-run-protocol-and-observability
 ---
 
@@ -38,6 +38,7 @@ Today each file has its own shape and its own readers:
 - `.along/.daemon/runs/<run_id>.events.jsonl`: read by the daemon for Live Status Cards (`scripts/alongkit/daemon.py`).
 
 ## Requirements
+- REQ-0: The schema language, validator, codegen and version layout MUST be the ones decided in `debt--schema-driven-data-structures` (this issue applies them to telemetry and diagnostics; it does not choose its own). Where the options below differ from that decision, the decision wins.
 - REQ-1: `docs/topic--telemetry-schema.md` MUST map every ledger kind, hook transcript line and ACP run event to a span or span event with its required and optional attributes.
 - REQ-2: The schema MUST use OpenInference, OTel GenAI and OTel process keys where they exist and `along.*` only where none does.
 - REQ-3: The schema MUST define trace and span id derivation from run id and session key (session-level trace when there is no run id), matching `ADR-2026-12-09--run-telemetry-dual-source`.

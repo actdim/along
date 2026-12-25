@@ -5,11 +5,13 @@
 
 ## Backlog
 - [ ] `(bug)` [telemetry-spool-not-gitignored](ISSUES/bug--telemetry-spool-not-gitignored.md)
+- [ ] `(debt)` [schema-driven-data-structures](ISSUES/debt--schema-driven-data-structures.md)
 - [ ] `(bug)` [hook-otel-export-noop](ISSUES/bug--hook-otel-export-noop.md)
 - [ ] `(docs)` [readme-branding-and-diagrams](ISSUES/docs--readme-branding-and-diagrams.md) - plan approved
 - [ ] `(docs)` [telemetry-schema](ISSUES/docs--telemetry-schema.md)
 - [ ] `(feat)` [diagnostic-levels-and-progress-events](ISSUES/feat--diagnostic-levels-and-progress-events.md)
 - [ ] `(feat)` [worktree-merge-without-primary](ISSUES/feat--worktree-merge-without-primary.md)
+- [ ] `(feat)` [run-telemetry-projection](ISSUES/feat--run-telemetry-projection.md)
 - [ ] `(feat)` [harness-artifact-pointers](ISSUES/feat--harness-artifact-pointers.md)
 - [ ] `(feat)` [inline-issue-plan](ISSUES/feat--inline-issue-plan.md)
 - [ ] `(feat)` [standards-grounded-rules-and-review](ISSUES/feat--standards-grounded-rules-and-review.md)
@@ -24,7 +26,6 @@
 - [ ] `(feat)` [operational-assets-and-playbooks](ISSUES/feat--operational-assets-and-playbooks.md)
 - [ ] `(feat)` [system-invariants-and-health-probes](ISSUES/feat--system-invariants-and-health-probes.md)
 - [ ] `(feat)` [orchestrator-delegated-subagents](ISSUES/feat--orchestrator-delegated-subagents.md)
-- [ ] `(feat)` [run-telemetry-projection](ISSUES/feat--run-telemetry-projection.md)
 - [ ] `(docs)` [operations-and-autonomous-systems-paradigm](ISSUES/docs--operations-and-autonomous-systems-paradigm.md)
 - [ ] `(feat)` [cli-black-box-contract](ISSUES/feat--cli-black-box-contract.md)
 - [ ] `(task)` [release-v5-0-cut](ISSUES/task--release-v5-0-cut.md) - plan approved
@@ -33,8 +34,7 @@
 - [ ] `(feat)` [telegram-gateway-extended](ISSUES/feat--telegram-gateway-extended.md)
 - [ ] `(debt)` [daemon-run-record-retention](ISSUES/debt--daemon-run-record-retention.md)
 - [ ] `(feat)` [unified-along-gitignore](ISSUES/feat--unified-along-gitignore.md) - plan approved
-- [ ] `(feat)` [along-acp-agent-server](ISSUES/feat--along-acp-agent-server.md)
-<!-- 43 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+<!-- 44 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [linux-test-run-gaps](ISSUES/done/2026/12/debt--linux-test-run-gaps.md)

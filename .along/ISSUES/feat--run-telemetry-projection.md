@@ -6,12 +6,12 @@ type: feat
 status: open
 priority: medium
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-25
 agent: claude-code
 tags: [telemetry, otel, ledger, observability]
 milestone: v5.1.0-language-ecosystem-expansion
-blocked_by: []
-related: [feat--acp-runtime-bridge, feat--agent-run-protocol-and-observability]
+blocked_by: [debt--schema-driven-data-structures, docs--telemetry-schema]
+related: [feat--acp-runtime-bridge, feat--agent-run-protocol-and-observability, debt--schema-driven-data-structures, docs--telemetry-schema, bug--hook-otel-export-noop]
 parent: feat--agent-run-protocol-and-observability
 ---
 

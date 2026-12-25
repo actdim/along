@@ -10,7 +10,7 @@ updated: 2026-12-25
 agent: claude-code
 tags: [telemetry, hooks, diagnostics, runtimes]
 milestone: v5.1.0-language-ecosystem-expansion
-blocked_by: []
+blocked_by: [debt--schema-driven-data-structures, docs--telemetry-schema]
 related: [docs--telemetry-schema, feat--diagnostic-levels-and-progress-events]
 parent: feat--agent-run-protocol-and-observability
 ---
