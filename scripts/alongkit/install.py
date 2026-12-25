@@ -582,14 +582,48 @@ def path_key(path: str) -> str:
     return os.path.abspath(path).replace("\\", "/")
 
 
+def _long_form(path: str) -> str:
+    """`path` absolute, with Windows 8.3 short components (`RUNNER~1`) expanded.
+
+    Expands the longest existing prefix with `GetLongPathNameW` and re-joins the rest. Links
+    are not resolved, unlike `realpath`: callers that refuse paths reached through a link keep
+    their meaning. Elsewhere, and when the call fails, the absolute path is returned as is.
+    [bug--installer-current-test-env-dependent]
+    """
+    absolute = os.path.abspath(path)
+    if os.name != "nt" or "~" not in absolute:
+        return absolute
+    try:
+        import ctypes
+        get_long = ctypes.windll.kernel32.GetLongPathNameW
+    except (ImportError, AttributeError, OSError):
+        return absolute
+    head, tail = absolute, ""
+    while head and not os.path.exists(head):
+        parent, name = os.path.split(head)
+        if parent == head:
+            return absolute
+        head, tail = parent, os.path.join(name, tail) if tail else name
+    buf = ctypes.create_unicode_buffer(32768)
+    if not get_long(head, buf, len(buf)):
+        return absolute
+    return os.path.join(buf.value, tail) if tail else buf.value
+
+
+def _path_key(path: str) -> str:
+    return os.path.normcase(_long_form(path))
+
+
 def same_path(left: str, right: str) -> bool:
-    return os.path.normcase(os.path.abspath(left)) == os.path.normcase(os.path.abspath(right))
+    """True when both name the same location, case-folded where the platform folds and with
+    Windows 8.3 short names expanded."""
+    return _path_key(left) == _path_key(right)
 
 
 def under(path: str, root: str) -> bool:
-    """True when `path` is inside `root`, case-folded where the platform folds."""
-    root_abs = os.path.normcase(os.path.abspath(root)) + os.sep
-    return os.path.normcase(os.path.abspath(path)).startswith(root_abs)
+    """True when `path` is inside `root`, case-folded where the platform folds and with
+    Windows 8.3 short names expanded."""
+    return _path_key(path).startswith(_path_key(root).rstrip(os.sep) + os.sep)
 
 
 def file_digest(path: str) -> str:

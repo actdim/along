@@ -157,18 +157,18 @@ class InstallerCase(unittest.TestCase):
             self.skipTest("powershell is unavailable")
         return found
 
-    def run_sh(self, arguments):
+    def run_sh(self, arguments, env=None):
         command = [self.bash(), os.path.join(self.checkout, "install.sh")] + arguments
-        result = proc.run_capture(command, cwd=self.checkout, timeout=600)
+        result = proc.run_capture(command, cwd=self.checkout, timeout=600, env=env)
         self.assertTrue(result.ok,
                         f"install.sh failed ({result.returncode})\n"
                         f"{result.stdout}\n{result.stderr}")
         return result
 
-    def run_ps1(self, arguments):
+    def run_ps1(self, arguments, env=None):
         command = [self.powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass",
                    "-File", os.path.join(self.checkout, "install.ps1")] + arguments
-        result = proc.run_capture(command, cwd=self.checkout, timeout=600)
+        result = proc.run_capture(command, cwd=self.checkout, timeout=600, env=env)
         self.assertTrue(result.ok,
                         f"install.ps1 failed ({result.returncode})\n"
                         f"{result.stdout}\n{result.stderr}")
@@ -478,10 +478,21 @@ class TestARealInstallIsCurrent(InstallerCase):
     """[debt--installed-engine-drift] REQ-1, REQ-2: what each real installer puts on disk is
     the engine of its source, byte for byte, so a fresh install is never reported as lagging."""
 
-    def _assert_current(self, home):
+    @staticmethod
+    def _env_with_test_python():
+        # The installers look for `python` on PATH; put the interpreter running these tests
+        # first, so the result does not depend on what PATH resolves under the test run (a
+        # version-manager shim may not). [bug--installer-current-test-env-dependent]
+        env = dict(os.environ)
+        env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + env.get("PATH", "")
+        return env
+
+    def _assert_current(self, home, result):
         from unittest import mock
         from alongkit import enginefit
         homes = self.homes_for(home)
+        self.assertTrue(os.path.isfile(install.manifest_path(homes.along)),
+                        f"the installer wrote no manifest\n{result.stdout}\n{result.stderr}")
         with mock.patch.dict(os.environ, {"ALONG_HOME": homes.along}):
             os.environ.pop("ALONG_ENGINE_DIR", None)
             record = enginefit.install_record()
@@ -489,19 +500,57 @@ class TestARealInstallIsCurrent(InstallerCase):
                 record["engine_hash"],
                 enginefit.engine_hash(os.path.join(self.checkout, "scripts"), self.checkout),
                 "the installer changed an engine file while copying it")
-            self.assertTrue(install.same_path(record["source"], self.checkout))
+            self.assertTrue(install.same_path(record["source"], self.checkout),
+                            f"recorded source {record['source']!r} is not {self.checkout!r}")
             self.assertEqual(enginefit.copy_state(self.checkout).state, enginefit.COPY_CURRENT)
             self.assertEqual(enginefit.describe_install()["source_state"], enginefit.COPY_CURRENT)
 
     def test_bash_install_is_current(self):
         home = self.make_home()
-        self.run_sh(["--target=claude"] + self.home_arguments(home, "sh"))
-        self._assert_current(home)
+        result = self.run_sh(["--target=claude"] + self.home_arguments(home, "sh"),
+                             env=self._env_with_test_python())
+        self._assert_current(home, result)
 
     def test_powershell_install_is_current(self):
         home = self.make_home()
-        self.run_ps1(["-Target", "claude"] + self.home_arguments(home, "ps1"))
-        self._assert_current(home)
+        result = self.run_ps1(["-Target", "claude"] + self.home_arguments(home, "ps1"),
+                              env=self._env_with_test_python())
+        self._assert_current(home, result)
+
+
+@unittest.skipUnless(sys.platform == "win32", "8.3 short names exist only on Windows")
+class TestShortNamePaths(unittest.TestCase):
+    """`install.same_path` and `install.under` see a folder reached through its 8.3 short name
+    as the same folder (the GitHub Windows runner's TEMP is a short form).
+    [bug--installer-current-test-env-dependent]"""
+
+    def setUp(self):
+        import ctypes
+        self.long = tempfile.mkdtemp(prefix="along-long-folder-name-")
+        self.addCleanup(shutil.rmtree, self.long, ignore_errors=True)
+        buf = ctypes.create_unicode_buffer(1024)
+        n = ctypes.windll.kernel32.GetShortPathNameW(self.long, buf, len(buf))
+        self.short = buf.value if n else self.long
+        if os.path.normcase(self.short) == os.path.normcase(self.long):
+            self.skipTest("this volume does not generate 8.3 short names")
+
+    def test_same_path_matches_short_and_long_form(self):
+        self.assertTrue(install.same_path(self.short, self.long))
+        self.assertTrue(install.same_path(self.long, self.short))
+
+    def test_same_path_matches_a_missing_child_through_the_short_form(self):
+        self.assertTrue(install.same_path(os.path.join(self.short, "not", "there"),
+                                          os.path.join(self.long, "not", "there")))
+
+    def test_under_matches_short_and_long_form(self):
+        self.assertTrue(install.under(os.path.join(self.short, "a.txt"), self.long))
+        self.assertTrue(install.under(os.path.join(self.long, "a.txt"), self.short))
+
+    def test_different_folders_stay_different(self):
+        other = tempfile.mkdtemp(prefix="along-other-folder-name-")
+        self.addCleanup(shutil.rmtree, other, ignore_errors=True)
+        self.assertFalse(install.same_path(self.short, other))
+        self.assertFalse(install.under(os.path.join(other, "a.txt"), self.short))
 
 
 class TestMcpRegistrationContract(InstallerCase):
