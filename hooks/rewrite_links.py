@@ -57,8 +57,14 @@ def on_files(files, config):
     return files
 
 
-def resolve_link(target: str, src_path: str) -> str:
-    """Universally resolve any markdown link target given the source file path."""
+def resolve_link(target: str, src_path: str, base_dir=None) -> str:
+    """Universally resolve any markdown link target given the source file path.
+
+    `base_dir` is the directory the source file really lives in, when that is not its
+    place under `docs/` (README.md, served as `index.md`, lives at the repository root).
+    Targets are normalized against it; site-relative paths are still computed from the
+    page's location under `docs/`. [bug--site-readme-links-resolve-wrong]
+    """
     clean_target = target.strip()
 
     # 1. Ignore web URLs, anchors, mailto, etc.
@@ -77,7 +83,7 @@ def resolve_link(target: str, src_path: str) -> str:
         rel_from_root = path_part[7:] if path_part.startswith("./docs/") else path_part[5:]
         norm_full = os.path.normpath(os.path.join(str(DOCS_DIR), rel_from_root))
     else:
-        norm_full = os.path.normpath(os.path.join(current_dir, path_part))
+        norm_full = os.path.normpath(os.path.join(str(base_dir) if base_dir else current_dir, path_part))
 
     norm_path = Path(norm_full)
 
@@ -164,19 +170,19 @@ _HTML_IMAGE_TAG = re.compile(r"<(?:img|source)\b[^>]*>", re.IGNORECASE)
 _SRC_ATTR = re.compile(r"""\b(src|srcset)=(["'])(.*?)\2""", re.IGNORECASE)
 
 
-def _resolve_srcset(value: str, src_path: str) -> str:
+def _resolve_srcset(value: str, src_path: str, base_dir=None) -> str:
     """Resolve every candidate URL of a `srcset` (`a.svg 1x, b.svg 2x`), keeping descriptors."""
     candidates = []
     for candidate in value.split(","):
         parts = candidate.strip().split(None, 1)
         if not parts:
             continue
-        parts[0] = resolve_link(parts[0], src_path)
+        parts[0] = resolve_link(parts[0], src_path, base_dir)
         candidates.append(" ".join(parts))
     return ", ".join(candidates)
 
 
-def rewrite_html_images(markdown: str, src_path: str) -> str:
+def rewrite_html_images(markdown: str, src_path: str, base_dir=None) -> str:
     """Resolve `src`/`srcset` of inline `<img>` and `<source>` tags like Markdown links.
 
     README.md opens with `<picture>` blocks whose paths (`docs/assets/...`) are right on
@@ -187,9 +193,9 @@ def rewrite_html_images(markdown: str, src_path: str) -> str:
         def _attr(attr: re.Match) -> str:
             name, quote, value = attr.group(1), attr.group(2), attr.group(3)
             if name.lower() == "srcset":
-                resolved = _resolve_srcset(value, src_path)
+                resolved = _resolve_srcset(value, src_path, base_dir)
             else:
-                resolved = resolve_link(value, src_path)
+                resolved = resolve_link(value, src_path, base_dir)
             return f"{name}={quote}{resolved}{quote}"
         return _SRC_ATTR.sub(_attr, match.group(0))
 
@@ -199,12 +205,17 @@ def rewrite_html_images(markdown: str, src_path: str) -> str:
 def on_page_markdown(markdown: str, page, config, files) -> str:
     """Pre-process markdown before MkDocs builds HTML and navigation."""
     src_path = page.file.src_path
+    # README.md is served as index.md but its links are written from the repository root.
+    abs_src = getattr(page.file, "abs_src_path", None)
+    is_readme = bool(abs_src) and os.path.normcase(os.path.abspath(str(abs_src))) == \
+        os.path.normcase(str(REPO_ROOT / "README.md"))
+    base_dir = REPO_ROOT if is_readme else None
 
     def _replace_link(match: re.Match) -> str:
         text = match.group(1)
         target = match.group(2)
-        resolved = resolve_link(target, src_path)
+        resolved = resolve_link(target, src_path, base_dir)
         return f"[{text}]({resolved})"
 
-    markdown = rewrite_html_images(markdown, src_path)
+    markdown = rewrite_html_images(markdown, src_path, base_dir)
     return re.sub(r'\[([^\]]+)\]\(([^)]+)\)', _replace_link, markdown)
