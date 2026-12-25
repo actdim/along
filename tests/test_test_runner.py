@@ -171,33 +171,6 @@ class TestTestRunnerSubprocessExecution(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0, "test.py must exit non-zero when pattern matches 0 tests")
         self.assertIn("No tests collected", res.stdout + res.stderr)
 
-    def test_affected_mode_runs_subset_for_changed_test_and_probe(self):
-        fd, attr_path = tempfile.mkstemp(prefix="along-attr-test-", suffix=".txt")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-                handle.write(".along/ISSUES/debt--test-runner-affected-mode.md\n")
-                handle.write("tests/conformance/acp_probe.py\n")
-                handle.write("tests/test_cli_chdir.py\n")
-            res = self._run_test_runner(
-                ["-q"],
-                extra_env={
-                    "ALONG_TEST_MODE": "affected",
-                    "ALONG_ATTRIBUTED_FILES": attr_path,
-                },
-            )
-        finally:
-            if os.path.exists(attr_path):
-                os.unlink(attr_path)
-
-        combined = res.stdout + res.stderr
-        self.assertEqual(res.returncode, 0, f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}")
-        self.assertIn("-> [affected] Running ", combined)
-        self.assertIn("tests/test_acp_probe_logger.py", combined)
-        self.assertIn("tests/test_cli_chdir.py", combined)
-        self.assertIn("tests/test_alongkit.py", combined)
-        self.assertIn("tests/test_zz_hermetic_suite.py", combined)
-        self.assertNotIn("falling back to full suite", combined)
-
     def test_explicit_cli_target_overrides_affected_mode(self):
         res = self._run_test_runner(
             ["tests/test_cli_chdir.py::TestCliChdir::test_chdir_chained"],
@@ -493,6 +466,68 @@ class TestAffectedModeResolution(unittest.TestCase):
             self.assertEqual(mock_discover.call_args.kwargs.get("pattern"), "test_*.py")
             mock_record.assert_called_once()
             self.assertEqual(mock_record.call_args.kwargs.get("mode"), "full")
+        finally:
+            if os.path.exists(attr_path):
+                os.unlink(attr_path)
+
+    def test_affected_mode_runs_subset_for_changed_test_and_probe(self):
+        """main() wires affected mode end to end without running tests against the live tree.
+
+        A nested run executed the real guard tests on the live checkout and failed whenever the
+        tree changed meanwhile; the suite is mocked here, so nothing reads the working tree.
+        [bug--affected-mode-test-live-tree]
+        """
+        fd, attr_path = tempfile.mkstemp(prefix="along-attr-test-", suffix=".txt")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(".along/ISSUES/debt--test-runner-affected-mode.md\n")
+                handle.write("tests/conformance/acp_probe.py\n")
+                handle.write("tests/test_cli_chdir.py\n")
+
+            fake_result = mock.Mock(testsRun=7, durations=[])
+            fake_result.wasSuccessful.return_value = True
+            fake_suite = mock.Mock()
+            fake_suite.countTestCases.return_value = 7
+
+            buf = io.StringIO()
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "ALONG_TEST_MODE": "affected",
+                    "ALONG_ATTRIBUTED_FILES": attr_path,
+                    "ALONG_NO_XDIST": "1",
+                },
+                clear=False,
+            ):
+                with (
+                    mock.patch.object(sys, "argv", [TEST_SCRIPT, "-q"]),
+                    mock.patch.object(test_runner.gates, "syntax_gate", return_value=True),
+                    mock.patch.object(test_runner, "_load_targets_suite", return_value=fake_suite) as mock_load,
+                    mock.patch.object(unittest.TestLoader, "discover") as mock_discover,
+                    mock.patch.object(test_runner.TimingTestRunner, "run", return_value=fake_result),
+                    mock.patch.object(test_runner.testruns, "tree_hash", return_value="deadbeef"),
+                    mock.patch.object(test_runner.testruns, "record_run") as mock_record,
+                    redirect_stdout(buf),
+                ):
+                    with self.assertRaises(SystemExit) as cm:
+                        test_runner.main()
+
+            self.assertEqual(cm.exception.code, 0)
+            out = buf.getvalue()
+            self.assertIn("-> [affected] Running ", out)
+            self.assertNotIn("falling back to full suite", out)
+            mock_load.assert_called_once()
+            targets = mock_load.call_args.args[2]
+            for expected in (
+                "tests/test_acp_probe_logger.py",
+                "tests/test_cli_chdir.py",
+                "tests/test_alongkit.py",
+                "tests/test_zz_hermetic_suite.py",
+            ):
+                self.assertIn(expected, targets)
+            mock_discover.assert_not_called()
+            mock_record.assert_called_once()
+            self.assertEqual(mock_record.call_args.kwargs.get("mode"), "affected")
         finally:
             if os.path.exists(attr_path):
                 os.unlink(attr_path)
