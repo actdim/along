@@ -4,11 +4,11 @@ slug: setup-and-workflow
 title: Setup & Developer Workflow
 type: setup-workflow
 created: 2026-08-30
-updated: 2026-11-25
+updated: 2026-12-25
 tags: [setup-workflow, installation, lifecycle, runners, developer-workflow, testing, cursor, pi]
 sources:
   - path: README.md
-    hash: "c3204ed05fef67282b1d30b5d1427141747a14918110567ee9bc968f010cac3a"
+    hash: "2185d8e4df864066f0cc05268471e61cc78403cedd225687ec921a5a24454cfe"
   - path: AGENTS.md
     hash: "ce59ca2437e9816289b4972e5d86709c909d67900ebc99864f44d5e018003fd8"
 ---
@@ -638,6 +638,28 @@ or the **release** entry of **CI: run job on GitHub**) and wait for it before bu
 message prints that command. Any run on the commit counts, a manual dispatch included. `gates`
 and `docker` are not release jobs: `docker` stays in `all`, and neither blocks a release when
 skipped or red.
+
+### Brand Assets and Diagrams
+
+The emblem, banners and README diagrams are static SVG files with no web fonts and no icon CDN:
+
+| Path | Contents |
+| :--- | :--- |
+| `docs/assets/brand/` | `along-mark.svg` (emblem), `along-mark-mono.svg` (`currentColor`), `favicon.svg` (tuned for 16-32 px), `along-lockup-{dark,light}.svg` (emblem and wordmark), `banner-{dark,light}.svg`, `social-preview.svg` and `social-preview.png` (1280x640), `extra.css` (docs-site palette). |
+| `docs/assets/diagrams/` | `structure-*`, `process-human-*` and `process-daemon-*` in `dark` and `light` variants. |
+
+- **Colors carry meaning**: gold is a human decision, teal is the agent and the gates, violet is
+  repository state and docs. Block names match the docs: Agent runtime, Daemon, Gates,
+  Knowledge base, Project state, Code graph, Git history, KB search, Verification, WebDev.
+- **README and the site share the files**: `README.md` embeds them with `<picture>` (dark or light
+  by `prefers-color-scheme`); on the site `hooks/rewrite_links.py` rewrites `src`/`srcset` of those
+  tags to site paths. `mkdocs.yml` sets `theme.logo` and `theme.favicon`; the dashboard embeds the
+  favicon as a data URI in `packages/dashboard-ui/index.html`.
+- **Social preview**: GitHub does not read it from the repository. A maintainer uploads
+  `docs/assets/brand/social-preview.png` under the repository's Settings, General, Social preview.
+  To regenerate the PNG after changing the SVG, take a 1280x640 headless browser screenshot:
+  `msedge --headless=new --window-size=1280,640 --screenshot=social-preview.png social-preview.svg`
+  (Chrome takes the same flags).
 
 ---
 

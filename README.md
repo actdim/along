@@ -1,8 +1,43 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/banner-dark.svg">
+    <img src="docs/assets/brand/banner-light.svg" alt="Along: shared state and guardrails for every coding agent, in your Git repository" width="100%">
+  </picture>
+</p>
+
 # ActDim Along (v4.9.5)
+
+**Shared state and guardrails for every coding agent, in your Git repository.**
 
 [![Tests](https://github.com/actdim/along/actions/workflows/tests.yml/badge.svg)](https://github.com/actdim/along/actions/workflows/tests.yml) - Python 3.11-3.13 on Linux and Windows.
 
 ActDim Along is a provider-agnostic context and memory protocol for AI coding agents (`ALONG-PROTOCOL v4.9.1`) that provides persistent in-repo task tracking, an evergreen architecture wiki, and quality gates across Claude Code, Google Antigravity, OpenAI Codex, OpenCode, DeepSeek Harness, Cursor, and Pi Coding Agent.
+
+- **State lives in Git.** Issues, decisions, sessions and the knowledge base are plain files in your repository: no vector database, no external service, every change a reviewable commit. See [System Architecture](./docs/topic--architecture.md).
+- **Gates agents cannot bypass.** Runtime hooks, git hooks and CI refuse an edit without an issue and an approved plan, and a denied step is reported, never dropped. See [Runtime Hooks & Gates](./docs/topic--runtime-hooks-and-gates.md).
+- **One protocol for every runtime.** The same rules and state work across hosted agents and local models, interactively or through the daemon. See [Multi-Runtime Orchestration](./docs/topic--multi-runtime-orchestration.md).
+
+### How it fits together
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/structure-dark.svg">
+    <img src="docs/assets/diagrams/structure-light.svg" alt="Along structure: agent runtimes and the daemon work through gates on one Git repository that holds the knowledge base, the project state, the code graph and the history" width="100%">
+  </picture>
+</p>
+
+Any agent runtime works on one Git repository through the gates: the knowledge base (`docs/`), the project state (`.along/`) and the code graph sit next to the code, and the human approves plans and reads the same docs. See [LLM-Wiki Architecture](./docs/topic--llm-wiki-architecture.md).
+
+### A task with a human in the loop
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/process-human-dark.svg">
+    <img src="docs/assets/diagrams/process-human-light.svg" alt="Along process: the human opens an issue and approves the plan, the agent edits through the gates, verifies, commits, and wrap updates state and docs for the next session" width="720">
+  </picture>
+</p>
+
+The human opens an issue and approves the plan; the agent searches the knowledge base and checks the blast radius, edits only where the gates allow, verifies with tests and WebDev, and `along wrap` records the state for the next session. See [Setup, Installation & Workflows](./docs/topic--setup-and-workflow.md) and [WebDev Verification](./docs/topic--webdev-verification.md).
 
 ---
 
@@ -196,6 +231,16 @@ Along provides **22 singular automation skills** structured across 6 core lifecy
 | **`along-version-bump`** (`/along-version-bump`) | Multi-stack version bump and release orchestrator (Node, Python, Rust, .NET). |
 
 ### 2. Orchestration, Planning & Multi-Agent Teams
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/process-daemon-dark.svg">
+    <img src="docs/assets/diagrams/process-daemon-light.svg" alt="Along autonomous mode (preview): the daemon claims an issue in a worktree, a profile routes each role to a runtime, and wrap records results and history" width="720">
+  </picture>
+</p>
+
+Autonomous mode (preview): the daemon claims an issue in a worktree, a named profile routes each role (scout, architect, implementer, reviewer) to a runtime and model, local ones included, and the operator answers questions or approves when asked. See [Autonomous Environment](./docs/topic--autonomous-environment.md) and [Local Inference](./docs/topic--local-inference.md).
+
 | Skill / Command | Purpose |
 | :--- | :--- |
 | **`along-team`** (`/along-team`) | Sequential multi-agent autonomous development engine and living plan. |

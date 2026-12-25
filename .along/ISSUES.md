@@ -11,6 +11,7 @@
 - [ ] `(feat)` [diagnostic-levels-and-progress-events](ISSUES/feat--diagnostic-levels-and-progress-events.md)
 - [ ] `(feat)` [worktree-merge-without-primary](ISSUES/feat--worktree-merge-without-primary.md)
 - [ ] `(feat)` [run-telemetry-projection](ISSUES/feat--run-telemetry-projection.md)
+- [ ] `(bug)` [site-readme-links-resolve-wrong](ISSUES/bug--site-readme-links-resolve-wrong.md)
 - [ ] `(feat)` [harness-artifact-pointers](ISSUES/feat--harness-artifact-pointers.md)
 - [ ] `(feat)` [inline-issue-plan](ISSUES/feat--inline-issue-plan.md)
 - [ ] `(feat)` [standards-grounded-rules-and-review](ISSUES/feat--standards-grounded-rules-and-review.md)
@@ -33,8 +34,7 @@
 - [ ] `(feat)` [telegram-gateway-extended](ISSUES/feat--telegram-gateway-extended.md)
 - [ ] `(debt)` [daemon-run-record-retention](ISSUES/debt--daemon-run-record-retention.md)
 - [ ] `(feat)` [unified-along-gitignore](ISSUES/feat--unified-along-gitignore.md) - plan approved
-- [ ] `(feat)` [along-acp-agent-server](ISSUES/feat--along-acp-agent-server.md)
-<!-- 43 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+<!-- 44 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(debt)` [linux-test-run-gaps](ISSUES/done/2026/12/debt--linux-test-run-gaps.md)

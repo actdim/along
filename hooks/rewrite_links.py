@@ -160,6 +160,42 @@ def resolve_link(target: str, src_path: str) -> str:
     return target
 
 
+_HTML_IMAGE_TAG = re.compile(r"<(?:img|source)\b[^>]*>", re.IGNORECASE)
+_SRC_ATTR = re.compile(r"""\b(src|srcset)=(["'])(.*?)\2""", re.IGNORECASE)
+
+
+def _resolve_srcset(value: str, src_path: str) -> str:
+    """Resolve every candidate URL of a `srcset` (`a.svg 1x, b.svg 2x`), keeping descriptors."""
+    candidates = []
+    for candidate in value.split(","):
+        parts = candidate.strip().split(None, 1)
+        if not parts:
+            continue
+        parts[0] = resolve_link(parts[0], src_path)
+        candidates.append(" ".join(parts))
+    return ", ".join(candidates)
+
+
+def rewrite_html_images(markdown: str, src_path: str) -> str:
+    """Resolve `src`/`srcset` of inline `<img>` and `<source>` tags like Markdown links.
+
+    README.md opens with `<picture>` blocks whose paths (`docs/assets/...`) are right on
+    GitHub; on the site the same file is `index.md`, so they need the site path.
+    [docs--readme-branding-and-diagrams]
+    """
+    def _tag(match: re.Match) -> str:
+        def _attr(attr: re.Match) -> str:
+            name, quote, value = attr.group(1), attr.group(2), attr.group(3)
+            if name.lower() == "srcset":
+                resolved = _resolve_srcset(value, src_path)
+            else:
+                resolved = resolve_link(value, src_path)
+            return f"{name}={quote}{resolved}{quote}"
+        return _SRC_ATTR.sub(_attr, match.group(0))
+
+    return _HTML_IMAGE_TAG.sub(_tag, markdown)
+
+
 def on_page_markdown(markdown: str, page, config, files) -> str:
     """Pre-process markdown before MkDocs builds HTML and navigation."""
     src_path = page.file.src_path
@@ -170,4 +206,5 @@ def on_page_markdown(markdown: str, page, config, files) -> str:
         resolved = resolve_link(target, src_path)
         return f"[{text}]({resolved})"
 
+    markdown = rewrite_html_images(markdown, src_path)
     return re.sub(r'\[([^\]]+)\]\(([^)]+)\)', _replace_link, markdown)

@@ -1,0 +1,31 @@
+/* Along brand palette for the docs site (Material `primary: custom`, `accent: custom`).
+   Teal = agent and gates, gold = human decision, violet = repository state and docs. */
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #0E1621;
+  --md-primary-fg-color--light: #233041;
+  --md-primary-fg-color--dark: #070B11;
+  --md-primary-bg-color: #F4F7FA;
+  --md-primary-bg-color--light: rgba(244, 247, 250, 0.7);
+  --md-accent-fg-color: #138A7D;
+  --md-accent-fg-color--transparent: rgba(19, 138, 125, 0.1);
+  --md-typeset-a-color: #138A7D;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-hue: 215;
+  --md-default-bg-color: #0E1621;
+  --md-primary-fg-color: #0A1019;
+  --md-primary-fg-color--light: #16202D;
+  --md-primary-fg-color--dark: #05080C;
+  --md-primary-bg-color: #F4F7FA;
+  --md-primary-bg-color--light: rgba(244, 247, 250, 0.7);
+  --md-accent-fg-color: #F2B33D;
+  --md-accent-fg-color--transparent: rgba(242, 179, 61, 0.1);
+  --md-typeset-a-color: #2EC5E8;
+}
+
+.md-header__button.md-logo img,
+.md-nav__button.md-logo img {
+  height: 1.6rem;
+}

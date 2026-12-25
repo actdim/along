@@ -17,18 +17,20 @@ hooks:
 theme:
   name: material
   custom_dir: overrides
+  logo: assets/brand/along-mark.svg
+  favicon: assets/brand/favicon.svg
   palette:
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: deep purple
-      accent: amber
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: deep purple
-      accent: amber
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
@@ -88,6 +90,9 @@ markdown_extensions:
   - md_in_html
   - def_list
   - meta
+
+extra_css:
+  - assets/brand/extra.css
 
 extra:
   social:
