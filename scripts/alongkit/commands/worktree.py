@@ -118,11 +118,23 @@ def handle_worktree_command(repo_root: str, args: List[str]):
         parsed, extra = parser.parse_known_args(sub_args)
         check_unknown_args(extra, "along worktree remove")
 
-        removed = worktree.remove_worktree(
-            repo_root, parsed.slug,
-            force=parsed.force,
-            delete_branch=not parsed.keep_branch,
-        )
+        try:
+            removed = worktree.remove_worktree(
+                repo_root, parsed.slug,
+                force=parsed.force,
+                delete_branch=not parsed.keep_branch,
+            )
+        except worktree.WorktreeDirtyError as exc:
+            # [bug--worktree-start-remove-gaps] REQ-4
+            shown = "\n".join(f"  - {p}" for p in exc.paths[:20])
+            more = f"\n  ... and {len(exc.paths) - 20} more" if len(exc.paths) > 20 else ""
+            raise CommandError(
+                f"Refusing to remove worktree '{parsed.slug}': {len(exc.paths)} uncommitted change(s) "
+                f"outside projections would be lost:\n{shown}{more}\n"
+                f"Commit them in the worktree, or pass --force to discard them: "
+                f"along worktree remove {parsed.slug} --force",
+                exit_code=1,
+            )
         if removed:
             print(f"-> Successfully removed worktree for '{parsed.slug}'.")
             return 0

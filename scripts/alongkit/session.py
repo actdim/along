@@ -257,9 +257,24 @@ def branch_drift(repo_root: str, slug: str) -> Optional[Tuple[str, str]]:
     if not recorded:
         return None
     current = current_branch(repo_root)
-    if not current or current == recorded:
+    # The issue's worktree branch is its own too: work is committed there, the wrap commit
+    # lands on the start branch. [bug--worktree-start-remove-gaps] REQ-2
+    if not current or current in (recorded, str(st.get("worktree_branch") or "")):
         return None
     return recorded, current
+
+
+def record_worktree_branch(repo_root: str, slug: str, branch: str) -> None:
+    """Record the branch of `slug`'s worktree next to its start branch (`along start --worktree`).
+
+    [bug--worktree-start-remove-gaps] REQ-2
+    """
+    with state_lock(repo_root, slug):
+        st = load_state(repo_root, slug)
+        if st is None:
+            return
+        st["worktree_branch"] = branch
+        save_state(repo_root, slug, st)
 
 
 def load_blackboard(repo_root: str, slug: str) -> Optional[Dict[str, Any]]:

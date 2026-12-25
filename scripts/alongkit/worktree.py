@@ -432,6 +432,41 @@ def _flush_session_state(repo_root: str, worktree_path: str, slug: str) -> None:
                 pass
 
 
+def carry_issue_files(repo_root: str, worktree_path: str, issue_path: str) -> List[str]:
+    """Copy the ticket and its folder from the primary into a fresh worktree where they differ.
+
+    A worktree is cut from a commit, so a ticket that is uncommitted (or changed by `along start`
+    itself, `status: in-progress`) is missing or stale there. Returns the copied paths, relative
+    to the checkout root. [bug--worktree-start-remove-gaps] REQ-1
+    """
+    repo_root_abs = os.path.abspath(repo_root)
+    worktree_abs = os.path.abspath(worktree_path)
+    sources: List[str] = []
+    if os.path.isfile(issue_path):
+        sources.append(os.path.abspath(issue_path))
+    folder = os.path.splitext(issue_path)[0]
+    if os.path.isdir(folder):
+        for root, _dirs, files in os.walk(folder):
+            sources.extend(os.path.join(root, name) for name in sorted(files))
+    copied: List[str] = []
+    for src in sources:
+        rel = repo.safe_relpath(src, repo_root_abs)
+        dst = os.path.join(worktree_abs, rel)
+        try:
+            with open(src, "rb") as handle:
+                data = handle.read()
+            if os.path.isfile(dst):
+                with open(dst, "rb") as handle:
+                    if handle.read() == data:
+                        continue
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(src, dst)
+            copied.append(repo.normalize_posix(rel))
+        except OSError as exc:
+            print(f"[Warning] Could not copy {rel} into the worktree: {exc}", file=sys.stderr)
+    return copied
+
+
 def _carry_approvals(repo_root: str, worktree_path: str) -> None:
     """Merge the worktree's plan-approval log into the primary and rebind sessions bound to it.
 
@@ -582,11 +617,18 @@ def remove_worktree(
         except OSError:
             pass
 
+    branch = f"along/{clean_slug}"
     if not os.path.exists(worktree_path):
         proc.git(["worktree", "prune"], cwd=repo_root_abs)
         if delete_branch:
-            proc.git(["branch", "-D", f"along/{clean_slug}"], cwd=repo_root_abs)
+            _delete_branch(repo_root_abs, branch, force=force)
         return True
+
+    # 1a. Never drop uncommitted work silently. [bug--worktree-start-remove-gaps] REQ-4
+    if not force:
+        dirty = uncommitted_paths(worktree_path)
+        if dirty:
+            raise WorktreeDirtyError(worktree_path, dirty)
 
     # 2. Flush session blackboard back to primary repository
     _flush_session_state(repo_root_abs, worktree_path, clean_slug)
@@ -597,9 +639,10 @@ def remove_worktree(
     # 3. Unlink all junctions/symlinks
     unlink_environment(worktree_path)
 
-    # 4. Remove worktree via Git with backoff retry loop
+    # 4. Remove worktree via Git with backoff retry loop. The dirty check above already ran, so
+    # `--force` only covers what it allows (projections, Along runtime files, or --force itself).
     removed = False
-    remove_cmd = ["worktree", "remove", "--force", worktree_path] if force else ["worktree", "remove", worktree_path]
+    remove_cmd = ["worktree", "remove", "--force", worktree_path]
     for _ in range(4):
         res = proc.git(remove_cmd, cwd=repo_root_abs)
         if res.ok or not os.path.exists(worktree_path):
@@ -623,11 +666,80 @@ def remove_worktree(
             except OSError:
                 _register_pending_trash(repo_root_abs, worktree_path)
 
+    # 5a. No registration left behind (a directory removed outside git stays 'prunable').
+    # [bug--worktree-start-remove-gaps] REQ-3
+    proc.git(["worktree", "prune"], cwd=repo_root_abs)
+
     # 6. Delete branch if requested
     if delete_branch:
-        proc.git(["branch", "-D", f"along/{clean_slug}"], cwd=repo_root_abs)
+        _delete_branch(repo_root_abs, branch, force=force)
 
     return removed
+
+
+class WorktreeDirtyError(RuntimeError):
+    """`remove_worktree` refused: the worktree has uncommitted changes outside projections."""
+
+    def __init__(self, path: str, paths: List[str]):
+        self.path = path
+        self.paths = list(paths)
+        super().__init__(f"worktree {path} has {len(paths)} uncommitted change(s)")
+
+
+def _worktree_ignorable(rel: str) -> bool:
+    """Along runtime files and compiled projections: recompiled, never work of their own."""
+    from . import closeout
+    norm = rel.replace("\\", "/").strip().strip('"')
+    if norm == MANIFEST_FILENAME or norm.startswith((".along/.session/", ".agents/.session/")):
+        return True
+    projections = closeout.PROJECTION_FILES + (".along/DECISIONS.md", ".along/CONSTRAINTS.md")
+    return norm in projections
+
+
+def uncommitted_paths(worktree_path: str) -> List[str]:
+    """Paths with uncommitted changes in `worktree_path`, minus projections and Along runtime files.
+
+    Parsed from `git status --porcelain -z`, so leading status spaces and quoted names survive.
+    [bug--worktree-start-remove-gaps] REQ-4
+    """
+    res = proc.git(["status", "--porcelain", "-z", "--untracked-files=all"], cwd=worktree_path)
+    if not res.ok:
+        return [f"(git status failed: {(res.stderr or res.stdout).strip()})"]
+    out: List[str] = []
+    tokens = (res.stdout or "").split("\0")
+    i = 0
+    while i < len(tokens):
+        entry = tokens[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        status, rel = entry[:2], entry[3:]
+        if status[0] in "RC":
+            i += 1  # the rename/copy source follows as its own token
+        if not _worktree_ignorable(rel):
+            out.append(rel)
+    return out
+
+
+def _delete_branch(repo_root: str, branch: str, force: bool) -> None:
+    """Delete `branch` once merged (`git branch -d`); keep an unmerged one unless `force`.
+
+    [bug--worktree-start-remove-gaps] REQ-3
+    """
+    if not proc.git(["rev-parse", "--verify", "-q", f"refs/heads/{branch}"], cwd=repo_root).ok:
+        return
+    res = proc.git(["branch", "-d", branch], cwd=repo_root)
+    if res.ok:
+        print(f"-> Deleted merged branch '{branch}'.")
+        return
+    if force:
+        forced = proc.git(["branch", "-D", branch], cwd=repo_root)
+        if forced.ok:
+            print(f"-> Deleted branch '{branch}' (--force; it was not merged).")
+            return
+        res = forced
+    print(f"[Warning] Kept branch '{branch}': {(res.stderr or res.stdout).strip()} "
+          f"Delete it with 'git branch -D {branch}' if its commits are not needed.", file=sys.stderr)
 
 
 def merge_worktree(repo_root: str, slug: str, strategy: str = "squash") -> proc.Result:

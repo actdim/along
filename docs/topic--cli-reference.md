@@ -6,7 +6,7 @@ title: Along CLI Command Reference
 type: reference
 curated: true
 created: 2026-09-14
-updated: 2026-12-23
+updated: 2026-12-25
 tags: [cli, commands, router, lifecycle, tools, reference, cursor]
 ---
 
@@ -269,7 +269,7 @@ Atomically marks an issue as `in-progress`, updates `updated: YYYY-MM-DD`, recom
   - `--allow-dirty`: Bypasses the Clean Start Guard to proceed despite uncommitted working tree changes.
   - `--approved`: Mark the plan approved at once (scripted and runner use only). Held to the same check as `along plan approve`: refused when the plan changed after the user's last message.
   - A plan approved ahead (ticket `plan_status: approved` with an approval logged by `along plan approve` on this machine) is used as is: the session starts in `execution` with "Using the approved plan in .along/ISSUES/<key>/plan.md" and no further approval. `approved` without a logged approval here (approved elsewhere, or written by hand) leaves the session in `planning` with a note to show the plan and ask; `needs-rework` does the same.
-  - `--worktree`: Enforces git worktree workspace isolation. Verifies environment readiness, provisions an isolated worktree at `.along/worktrees/<slug>` on branch `along/<slug>`, links heavy dependencies (`node_modules`, `.venv`) via NTFS junctions on Windows or symlinks on POSIX, copies untracked configuration (`.env*`), and points agent execution to the worktree path.
+  - `--worktree`: Enforces git worktree workspace isolation. Verifies environment readiness, provisions an isolated worktree at `.along/worktrees/<slug>` on branch `along/<slug>`, links heavy dependencies (`node_modules`, `.venv`) via NTFS junctions on Windows or symlinks on POSIX, copies untracked configuration (`.env*`), and points agent execution to the worktree path. The worktree is cut from HEAD, so the ticket and its folder are copied in where they are not committed (including the `status: in-progress` edit start just made; commit them with the work); if the issue still does not resolve in the worktree, start refuses and says how to fix it. The output names the worktree branch: commits for the issue are accepted on `along/<slug>` and on the branch start ran on (merge and wrap), refused on any other ([bug--worktree-start-remove-gaps]).
   - `--read-root <path>` (repeatable; alias `--allow-root`): Adds `path` to the issue's `read_roots` frontmatter: extra read-only roots for `[gate: workspace-containment]` (for example a sibling contracts repository).
   - `--write-scope <path>` (repeatable): Adds `path` to the issue's `write_scope` frontmatter: once set, workspace writes are limited to these subfolders plus `.along/`.
 - **Usage**:
@@ -404,7 +404,7 @@ Manages ephemeral multi-agent session blackboard memory (`.along/.session/<slug>
 Manages runtime Git worktree workspace isolation for parallel or multi-agent execution, enforcing the 3-part Environment Readiness Contract.
 - **Subcommands**:
   - `along worktree create <slug> [--branch <name>] [--base-ref <ref>]`: Provisions an isolated worktree at `.along/worktrees/<slug>`, links heavy dependencies (`node_modules`, `.venv`) via NTFS directory junctions on Windows (`mklink /J`) or symlinks on POSIX, copies untracked `.env*` files, and shares the session blackboard.
-  - `along worktree remove <slug> [--force] [--keep-branch]`: Safely unlinks dependency junctions (`os.rmdir`) without touching parent files, resets CWD, and prunes the worktree with an exponential backoff loop for Windows file handle lock resilience.
+  - `along worktree remove <slug> [--force] [--keep-branch]`: Safely unlinks dependency junctions (`os.rmdir`) without touching parent files, resets CWD, and prunes the worktree with an exponential backoff loop for Windows file handle lock resilience. Without `--force` it refuses when the worktree has uncommitted changes outside compiled projections (`ISSUES.md`, `HISTORY.md`, `DECISIONS.md`, `CONSTRAINTS.md`, compiled indexes) and Along runtime files, and lists them; `--force` discards them. It always runs `git worktree prune`, so no registration is left behind. The branch `along/<slug>` is deleted once merged (`git branch -d`); an unmerged branch is kept with a warning (deleted with `--force`); `--keep-branch` keeps it ([bug--worktree-start-remove-gaps]).
   - `along worktree merge <slug> [--squash|--ff]`: Merges changes from the worktree branch into the primary working branch. Default is squash-staging (`--squash` is kept as a no-op alias), leaving changes staged without committing so they go through `/along-commit` before `along wrap`. Pass `--ff` for a fast-forward merge; `--ff` and `--squash` are mutually exclusive.
   - `along worktree list [--json]`: Lists active worktrees, branches, and linked dependencies.
   - `along worktree status [--json]`: Displays environment readiness and filesystem capability matrix.

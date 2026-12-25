@@ -258,8 +258,11 @@ def handle_start_command(repo_root: str, args: List[str]):
           f"(phase: {st.get('phase')}, plan_approved: {str(bool(st.get('plan_approved'))).lower()})")
     # Commits refuse when the checkout later sits on another branch. [feat--shared-checkout-branch-guard]
     start_branch = session.record_branch(repo_root, issue["slug"])
-    if start_branch:
-        print(f"-> Work starts on branch '{start_branch}'; commits for '{issue['slug']}' are refused on another branch.")
+    branch_line = (f"-> Work starts on branch '{start_branch}'; commits for '{issue['slug']}' are refused "
+                   f"on another branch.") if start_branch else ""
+    # With --worktree the line names the worktree branch, printed once it exists. [bug--worktree-start-remove-gaps] REQ-2
+    if branch_line and "--worktree" not in args:
+        print(branch_line)
     if binding:
         print(f"-> Bound agent session {binding['key']} to '{issue['slug']}'.")
     else:
@@ -291,15 +294,20 @@ def handle_start_command(repo_root: str, args: List[str]):
         force_cross = "--force-cross-os" in args
         if not force_cross and worktree.is_cross_os_mount(repo_root):
             print("[Warning] Worktree unavailable on cross-OS mount; degrading to in-place mode.", file=sys.stderr)
+            if branch_line:
+                print(branch_line)
             print(f"-> Ready to work on issue '{issue['slug']}'. Active issue bound.")
         else:
             try:
                 info = worktree.create_worktree(repo_root, issue["slug"], force_cross_os=force_cross)
                 print(f"-> Created isolated worktree: {info.path}")
+                _prepare_worktree_issue(repo_root, info, issue["slug"], fpath)
                 print("-> Ready to work in worktree. Run tests and edits there.")
             except RuntimeError as exc:
                 if "cross-os" in str(exc).lower():
                     print(f"[Warning] Worktree unavailable on cross-OS mount: {exc}; degrading to in-place mode.", file=sys.stderr)
+                    if branch_line:
+                        print(branch_line)
                     print(f"-> Ready to work on issue '{issue['slug']}'. Active issue bound.")
                 else:
                     raise
@@ -307,6 +315,35 @@ def handle_start_command(repo_root: str, args: List[str]):
         print(f"-> Ready to work on issue '{issue['slug']}'. Active issue bound.")
 
     return 0
+
+
+def _prepare_worktree_issue(repo_root: str, info: Any, slug: str, issue_path: str) -> None:
+    """Make the issue available in a fresh worktree and bind the commit guard to its branch.
+
+    The worktree is cut from HEAD: an uncommitted ticket (or the `in-progress` edit start just
+    made) is copied in; if the issue still does not resolve there, start refuses with the fix.
+    The session state is shared with the worktree, so the guard records the worktree branch.
+    [bug--worktree-start-remove-gaps] REQ-1, REQ-2
+    """
+    from alongkit import worktree
+    copied = worktree.carry_issue_files(repo_root, info.path, issue_path)
+    if copied:
+        print("-> Copied the ticket files not in HEAD into the worktree (commit them with the work): "
+              + ", ".join(copied))
+    if not entities.find_issue_by_slug(info.path, slug):
+        rel = repo.normalize_posix(repo.safe_relpath(issue_path, repo_root))
+        raise CommandError(
+            f"Issue '{slug}' is not available in the new worktree {info.path}: its ticket {rel} could not be "
+            f"carried over. Commit the ticket in this checkout, then run 'along worktree remove {slug} --force' "
+            f"and 'along start {slug} --worktree' again.",
+            exit_code=1,
+        )
+    wt_branch = session.current_branch(info.path) or info.branch
+    session.record_worktree_branch(repo_root, slug, wt_branch)
+    start_branch = str((session.load_state(repo_root, slug) or {}).get("branch") or "")
+    also = f" and '{start_branch}' (merge and wrap)" if start_branch and start_branch != wt_branch else ""
+    print(f"-> Work happens on branch '{wt_branch}' in {info.path}; commits for '{slug}' are accepted on "
+          f"'{wt_branch}'{also}, refused on any other branch.")
 
 
 def _resolve_plan_target(

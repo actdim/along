@@ -390,6 +390,41 @@ class TestWorktreeIsolation(unittest.TestCase):
         wt_path = os.path.join(self.root, ".along", "worktrees", "degrade-test")
         self.assertFalse(os.path.exists(wt_path), "Worktree directory must not be created when degraded")
 
+    def test_13b_start_worktree_carries_uncommitted_ticket_and_names_branch(self):
+        # [bug--worktree-start-remove-gaps] REQ-1, REQ-2
+        from alongkit import entities, session
+        slug = "carry-ticket"
+        issue_file = os.path.join(self.root, ".along", "ISSUES", f"task--{slug}.md")
+        textio.write_text(issue_file, (
+            "---\nprotocol: along\nprotocol_version: '4.2.0'\n"
+            f"slug: {slug}\ntype: task\nstatus: open\npriority: medium\n---\n# Carry Ticket\n"
+        ))
+        textio.write_text(os.path.join(self.root, ".along", "ISSUES", f"task--{slug}", "notes.md"), "# Notes\n")
+        import along_exec
+
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            try:
+                code = along_exec.handle_start_command(self.root, [slug, "--worktree"])
+            except SystemExit as ctx:
+                code = ctx.code
+        self.assertEqual(code or 0, 0, out.getvalue())
+        wt_path = worktree.get_worktree_path(self.root, slug)
+        self.addCleanup(worktree.unlink_environment, wt_path)
+        found = entities.find_issue_by_slug(wt_path, slug)
+        self.assertIsNotNone(found, "the uncommitted ticket must resolve inside the worktree")
+        self.assertEqual(found.get("status"), "in-progress")
+        self.assertTrue(os.path.isfile(os.path.join(wt_path, ".along", "ISSUES", f"task--{slug}", "notes.md")))
+        text = out.getvalue()
+        self.assertIn("Copied the ticket files not in HEAD into the worktree", text)
+        self.assertIn(f"Work happens on branch 'along/{slug}'", text)
+        self.assertNotIn("Work starts on branch", text)
+        # The guard accepts the worktree branch and the start branch, nothing else.
+        self.assertIsNone(session.branch_drift(wt_path, slug))
+        self.assertIsNone(session.branch_drift(self.root, slug))
+        proc.git(["checkout", "-q", "-b", "elsewhere"], cwd=wt_path)
+        self.assertIsNotNone(session.branch_drift(wt_path, slug))
+
     def test_14_submodule_not_classified_as_worktree(self):
         # 1. Set up a submodule directory with gitdir pointing to modules/
         sub_dir = os.path.join(self.root, "packages", "app-submodule")
@@ -696,6 +731,79 @@ class TestWorktreeLifecycleHardening(unittest.TestCase):
         self.assertEqual(head, tip)
         self.assertTrue(proc.git(["diff", "--cached", "--quiet"], cwd=self.root).ok)
         self.assertNotIn("are staged, not committed", out.getvalue())
+
+    def _registered(self, path: str) -> bool:
+        listing = proc.git(["worktree", "list", "--porcelain"], cwd=self.root).stdout
+        want = os.path.normcase(os.path.realpath(path))
+        for line in listing.splitlines():
+            if line.startswith("worktree ") and \
+                    os.path.normcase(os.path.realpath(line.split(" ", 1)[1].strip())) == want:
+                return True
+        return False
+
+    def _branch_exists(self, branch: str) -> bool:
+        return proc.git(["rev-parse", "--verify", "-q", f"refs/heads/{branch}"], cwd=self.root).ok
+
+    def test_remove_after_merge_leaves_no_registration_or_branch(self):
+        # [bug--worktree-start-remove-gaps] REQ-3
+        from alongkit.commands import worktree as wt_cmd
+        slug = self._setup_issue("rm-merged-wt")
+        info = worktree.create_worktree(self.root, slug)
+        textio.write_text(os.path.join(info.path, "m.txt"), "merged\n")
+        proc.git(["add", "m.txt"], cwd=info.path)
+        proc.git(["commit", "-m", "m"], cwd=info.path)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(wt_cmd.handle_worktree_command(self.root, ["merge", slug, "--ff"]), 0)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(wt_cmd.handle_worktree_command(self.root, ["remove", slug]), 0)
+        self.assertFalse(os.path.exists(info.path))
+        self.assertFalse(self._registered(info.path))
+        self.assertFalse(self._branch_exists(f"along/{slug}"))
+        self.assertIn(f"Deleted merged branch 'along/{slug}'", out.getvalue())
+
+    def test_remove_keeps_unmerged_branch_without_force(self):
+        # [bug--worktree-start-remove-gaps] REQ-3
+        slug = self._setup_issue("rm-unmerged-wt")
+        info = worktree.create_worktree(self.root, slug)
+        textio.write_text(os.path.join(info.path, "u.txt"), "unmerged\n")
+        proc.git(["add", "u.txt"], cwd=info.path)
+        proc.git(["commit", "-m", "u"], cwd=info.path)
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            self.assertTrue(worktree.remove_worktree(self.root, slug, force=False))
+        self.assertFalse(self._registered(info.path))
+        self.assertTrue(self._branch_exists(f"along/{slug}"))
+        self.assertIn(f"Kept branch 'along/{slug}'", err.getvalue())
+
+    def test_remove_refuses_dirty_worktree_and_lists_paths(self):
+        # [bug--worktree-start-remove-gaps] REQ-4
+        from alongkit.commands import worktree as wt_cmd
+        from alongkit.exceptions import CommandError
+        slug = self._setup_issue("rm-dirty-wt")
+        info = worktree.create_worktree(self.root, slug)
+        textio.write_text(os.path.join(info.path, "work.txt"), "unsaved work\n")
+        with self.assertRaises(CommandError) as ctx:
+            wt_cmd.handle_worktree_command(self.root, ["remove", slug])
+        self.assertIn("work.txt", str(ctx.exception))
+        self.assertIn("--force", str(ctx.exception))
+        self.assertTrue(os.path.isfile(os.path.join(info.path, "work.txt")))
+        self.assertTrue(self._registered(info.path))
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(wt_cmd.handle_worktree_command(self.root, ["remove", slug, "--force"]), 0)
+        self.assertFalse(os.path.exists(info.path))
+        self.assertFalse(self._registered(info.path))
+
+    def test_remove_ignores_dirty_projection(self):
+        # [bug--worktree-start-remove-gaps] REQ-4: a compiled projection is not work of its own
+        slug = self._setup_issue("rm-proj-wt")
+        info = worktree.create_worktree(self.root, slug)
+        board = os.path.join(info.path, ".along", "ISSUES.md")
+        textio.write_text(board, textio.read_text(board) + "\n<!-- recompiled -->\n")
+        self.assertEqual(worktree.uncommitted_paths(info.path), [])
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertTrue(worktree.remove_worktree(self.root, slug, force=False))
+        self.assertFalse(os.path.exists(info.path))
 
     def test_merge_ff_and_squash_mutually_exclusive(self):
         from alongkit.commands import worktree as wt_cmd
