@@ -429,6 +429,30 @@ def ensure_diagnostics_dir(repo_root: str) -> str:
     return path
 
 
+def telemetry_dir(repo_root: str) -> str:
+    """`<repo_root>/.along/telemetry/`: the telemetry spool's directory (not created here)."""
+    return os.path.join(os.path.abspath(repo_root), STATE_DIR, "telemetry")
+
+
+def ensure_telemetry_dir(repo_root: str) -> str:
+    """Create `.along/telemetry/` with a `*` .gitignore, so spooled spans never enter git.
+
+    Spans carry commands, paths and attributes; the directory ignores itself, like
+    `ensure_diagnostics_dir`, so the user's `.gitignore` is never edited.
+    [bug--telemetry-spool-not-gitignored] REQ-1
+    """
+    path = telemetry_dir(repo_root)
+    os.makedirs(path, exist_ok=True)
+    marker = os.path.join(path, ".gitignore")
+    if not os.path.isfile(marker):
+        try:
+            with open(marker, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write("*\n")
+        except OSError:
+            pass
+    return path
+
+
 def bundled_engines_dir() -> str:
     """Directory of engines shipped inside an installed wheel (`alongkit/engines/`).
 

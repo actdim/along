@@ -43,6 +43,9 @@ class Spooler:
         else:
             record = dict(span)
 
+        # The telemetry directory ignores itself first. [bug--telemetry-spool-not-gitignored]
+        from .. import repo
+        repo.ensure_telemetry_dir(self.repo_root)
         wal_dir = os.path.dirname(self.wal_path)
         os.makedirs(wal_dir, exist_ok=True)
 

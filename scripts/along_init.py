@@ -256,6 +256,12 @@ def scaffold_state_dir(mig, root, report, nested=False):
         mig.makedirs(art_dir)
         _note(report, "created", art_dir, root)
     write_if_missing(mig, os.path.join(art_dir, ".gitignore"), "*\n!.gitignore\n", report, root)
+    # Telemetry spool: spans carry commands and paths. [bug--telemetry-spool-not-gitignored] REQ-1
+    tel_dir = os.path.join(along_dir, "telemetry")
+    if not os.path.isdir(tel_dir):
+        mig.makedirs(tel_dir)
+        _note(report, "created", tel_dir, root)
+    write_if_missing(mig, os.path.join(tel_dir, ".gitignore"), "*\n", report, root)
 
 
 def scaffold_vision(mig, root, report, nested=False):

@@ -8,8 +8,9 @@ blobs, `--ci` passes every tracked path and reads the checked-out tree. A check 
 
 - `check_windows_safe_filenames`  no `<>:"|?*`, control chars, trailing dot/space or
                                   reserved device names (CON, NUL, COM1, ...) in a path.
-- `check_untracked_exports`       `.along/dashboard.html`, `.along/DASHBOARD.md` and the
-                                  per-machine `.along/diagnostics/` stay out of git.
+- `check_untracked_exports`       `.along/dashboard.html`, `.along/DASHBOARD.md`, the
+                                  per-machine `.along/diagnostics/` and the telemetry spool
+                                  `.along/telemetry/` stay out of git.
 - `check_code_fence_language`     every opening Markdown fence names a language.
 - `check_portable_links`          Markdown link targets use no `file://` and no backslashes.
 - `check_stable_entry_point`      `README.md` and `docs/` never link into `.along/`.
@@ -48,6 +49,7 @@ _RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL",
 _BAD_CHARS_RE = re.compile(r'[<>:"|?*\x00-\x1f]')
 _EXPORTS = ("dashboard.html", "DASHBOARD.md")
 _DIAGNOSTICS_RE = re.compile(r"(?:^|/)\.along/diagnostics/")
+_TELEMETRY_RE = re.compile(r"(?:^|/)\.along/telemetry/")
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _INLINE_CODE_RE = re.compile(r"(`+)(?:(?!\1).)+?\1")
 _LINK_RE = re.compile(r"!?\[[^\]\n]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
@@ -161,6 +163,10 @@ def check_untracked_exports(paths: Sequence[str], read: Reader,
         elif is_diagnostics_path(path):
             findings.append((path, "per-machine diagnostics must not be tracked; `git rm --cached` it "
                                    "(the directory ignores itself) or run `along migrate --apply`"))
+        elif _TELEMETRY_RE.search(norm):
+            # Spooled spans carry commands, paths and attributes. [bug--telemetry-spool-not-gitignored] REQ-2
+            findings.append((path, "telemetry spool must not be tracked; `git rm --cached` it "
+                                   "(the directory ignores itself via .along/telemetry/.gitignore)"))
         elif ".along/artifacts/" in norm or norm.startswith(".along/artifacts/"):
             findings.append((path, "local runtime artifact must not be tracked; `git rm --cached` it "
                                    "(the directory ignores itself via .along/artifacts/.gitignore)"))

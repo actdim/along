@@ -55,6 +55,9 @@ site/
 .along/diagnostics/
 .along/.daemon/
 
+# Telemetry spool: spans buffered while the OTLP collector is unreachable
+.along/telemetry/
+
 # Raw command output offloaded by telemetry and distilled lifecycle runs
 .along/artifacts/
 

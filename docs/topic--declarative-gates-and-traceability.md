@@ -4,7 +4,7 @@ slug: declarative-gates-and-traceability
 title: Declarative Gate Engine & Protocol Traceability Matrix
 type: architecture
 created: 2026-09-13
-updated: 2026-12-23
+updated: 2026-12-25
 tags: [hooks, gates, declarative, traceability, verification, protocol, predicates]
 sources:
   - path: scripts/alongkit/hooks/default_gates.yaml
@@ -98,7 +98,7 @@ The shared-checkout branch gate `head_switch_drift` (`along commit`, the `commit
 Repository-state gates (17-23) declare `enforcement: [git, ci]` and no runtime layer, so the runtime pipeline skips them. `along gates check` runs their `alongkit.repochecks` handlers over the staged blobs (pre-commit) or every tracked file (`--ci`). A line containing `along: allow-<gate-id>` is exempt (for fixtures), and `exclude_paths` (fnmatch globs) exempts whole files:
 
 17. `windows_safe_filenames`: No `<>:"|?*`, control characters, trailing dot/space or reserved device names (`CON`, `NUL`, `COM1`, ...) in any path component.
-18. `untracked_exports`: `.along/dashboard.html`, `.along/DASHBOARD.md` and per-machine `.along/diagnostics/` files (any context depth) are never tracked. Untracking (`git rm --cached`) passes; migration Step 14 untracks diagnostics committed before the directory ignored itself, and `along doctor` reports any that remain.
+18. `untracked_exports`: `.along/dashboard.html`, `.along/DASHBOARD.md`, per-machine `.along/diagnostics/` files and the telemetry spool `.along/telemetry/` (any context depth) are never tracked ([bug--telemetry-spool-not-gitignored]). Untracking (`git rm --cached`) passes; migration Step 14 untracks diagnostics committed before the directory ignored itself, and `along doctor` reports any that remain.
 19. `code_fence_language`: Every opening Markdown code fence names a language (`text` for plain output).
 20. `portable_links`: Markdown link targets use no `file://` scheme and no backslashes. Inline code and fenced blocks are ignored.
 21. `stable_entry_point`: Files in `scope` (default `README.md`, `docs/*`) never link into `.along/`.

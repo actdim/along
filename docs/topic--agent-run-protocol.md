@@ -4,7 +4,7 @@ slug: agent-run-protocol
 title: Agent Run Protocol (ARP/AEP) & OpenTelemetry Engine
 type: architecture
 created: 2026-09-25
-updated: 2026-12-23
+updated: 2026-12-25
 tags: [telemetry, opentelemetry, openinference, tracing, arp, aep, redactor, offloader, spool]
 sources:
   - path: scripts/alongkit/telemetry/models.py
@@ -133,6 +133,7 @@ Large terminal outputs, build logs, and multi-megabyte tool payloads degrade OTe
 If network export fails or the OTel collector endpoint is unreachable, the engine never crashes or interrupts agent workflows:
 - Disk WAL Spool: Records spans immediately as newline-delimited JSON (JSON lines) into `.along/telemetry/spool/<run_id>.wal`.
 - Durability: Flushes and executes `os.fsync` after writing each span line.
+- Out of git: spans carry commands, paths and attributes, so `.along/telemetry/` ignores itself (a `*` `.gitignore` written by `repo.ensure_telemetry_dir` before the first WAL line and by `along init`), and the `untracked_exports` commit gate refuses any staged path under it ([bug--telemetry-spool-not-gitignored]).
 - Re-read & Clearance: Supports atomic extraction (`read_spool()`) and safe deletion (`clear()`) once exported.
 
 ### 2.6 OTLP Exporter (`OTLPExporter`)
