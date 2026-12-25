@@ -16,7 +16,6 @@
 - [ ] `(feat)` [skill-trigger-eval-set](ISSUES/feat--skill-trigger-eval-set.md)
 - [ ] `(feat)` [worktree-merge-without-primary](ISSUES/feat--worktree-merge-without-primary.md)
 - [ ] `(feat)` [run-telemetry-projection](ISSUES/feat--run-telemetry-projection.md)
-- [ ] `(bug)` [site-readme-links-resolve-wrong](ISSUES/bug--site-readme-links-resolve-wrong.md)
 - [ ] `(feat)` [daemon-auto-resume](ISSUES/feat--daemon-auto-resume.md)
 - [ ] `(feat)` [harness-artifact-pointers](ISSUES/feat--harness-artifact-pointers.md)
 - [ ] `(feat)` [instruction-ownership-map](ISSUES/feat--instruction-ownership-map.md)
@@ -34,7 +33,8 @@
 - [ ] `(feat)` [system-invariants-and-health-probes](ISSUES/feat--system-invariants-and-health-probes.md)
 - [ ] `(feat)` [orchestrator-delegated-subagents](ISSUES/feat--orchestrator-delegated-subagents.md)
 - [ ] `(docs)` [operations-and-autonomous-systems-paradigm](ISSUES/docs--operations-and-autonomous-systems-paradigm.md)
-<!-- 51 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [cli-black-box-contract](ISSUES/feat--cli-black-box-contract.md)
+<!-- 50 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(docs)` [readme-branding-and-diagrams](ISSUES/done/2026/12/docs--readme-branding-and-diagrams.md)
@@ -42,4 +42,4 @@
 - [x] `(debt)` [installed-engine-drift](ISSUES/done/2026/12/debt--installed-engine-drift.md)
 - [x] `(debt)` [agent-refreshes-lagging-copy](ISSUES/done/2026/12/debt--agent-refreshes-lagging-copy.md)
 - [x] `(bug)` [worktree-start-remove-gaps](ISSUES/done/2026/12/bug--worktree-start-remove-gaps.md)
-<!-- 482 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 483 older completed issue(s) archived in .along/ISSUES/done/ -->
