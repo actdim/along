@@ -3,10 +3,10 @@ protocol: along
 protocol_version: "4.9.1"
 slug: release-v5-0-cut
 type: task
-status: open
+status: in-progress
 priority: high
 created: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-25
 agent: claude-code
 tags: []
 milestone: v5.0.0-agent-run-protocol-and-observability
@@ -18,7 +18,9 @@ plan_status: approved
 # Release v5.0.0: readiness gaps and cut plan
 
 ## Problem
-Milestone `v5.0.0-agent-run-protocol-and-observability` is in progress. Its target set still has open items: the parent epic `feat--agent-run-protocol-and-observability`, `feat--agent-execution-gate-telegram`, `feat--agent-interactive-stdin-bridge`, `feat--acp-runtime-bridge`, `feat--operational-assets-and-playbooks`, `feat--system-invariants-and-health-probes`, `feat--run-telemetry-projection`, `feat--orchestrator-delegated-subagents`, `feat--autonomous-multi-runtime-mvp`, `feat--harness-config-only-routing`, `bug--codex-acp-headless-gaps`, `bug--linux-container-acp-hook-gaps`, `docs--operations-and-autonomous-systems-paradigm`, plus the new `feat--otlp-grpc-transport` and `feat--telegram-approval-callback-and-timeout`. The ASSETS/PLAYBOOKS and invariant-probe DoD items have no implementation. The current version is 4.9.5 (`pyproject.toml`, `package.json`), last tag v4.9.5.
+Update 2026-12-25: the scope split is done. Every other target issue of the milestone is closed (including `bug--shell-snapshot-steals-foreign-writes`, fixed before the cut); this issue is the last one. What remains is release mechanics, see `plan.md`.
+
+Original state (2026-12-19): Milestone `v5.0.0-agent-run-protocol-and-observability` is in progress. Its target set still has open items: the parent epic `feat--agent-run-protocol-and-observability`, `feat--agent-execution-gate-telegram`, `feat--agent-interactive-stdin-bridge`, `feat--acp-runtime-bridge`, `feat--operational-assets-and-playbooks`, `feat--system-invariants-and-health-probes`, `feat--run-telemetry-projection`, `feat--orchestrator-delegated-subagents`, `feat--autonomous-multi-runtime-mvp`, `feat--harness-config-only-routing`, `bug--codex-acp-headless-gaps`, `bug--linux-container-acp-hook-gaps`, `docs--operations-and-autonomous-systems-paradigm`, plus the new `feat--otlp-grpc-transport` and `feat--telegram-approval-callback-and-timeout`. The ASSETS/PLAYBOOKS and invariant-probe DoD items have no implementation. The current version is 4.9.5 (`pyproject.toml`, `package.json`), last tag v4.9.5.
 
 ## Requirements
 - REQ-1: Each open target issue MUST be either closed with evidence or moved to a milestone (v5.1.0) by an explicit operator decision, before the cut.
