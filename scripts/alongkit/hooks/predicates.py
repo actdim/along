@@ -711,6 +711,7 @@ def record_tool_activity(event: HookEvent, repo_root: str) -> Optional[str]:
         trace["prev_turn_writes"] = list(trace.get("turn_writes") or [])[-500:]
         trace["prev_turn_end"] = session._utc_now_iso()
         trace["turn_writes"] = []
+        trace["turn_shell_writes"] = []
         trace.pop("shell_pending", None)
 
         # Baseline of plan approval state for this session [bug--autonomous-gate-residual-holes] REQ-2
@@ -768,12 +769,15 @@ def record_tool_activity(event: HookEvent, repo_root: str) -> Optional[str]:
             changed_trace = False
             pending = trace.pop("shell_pending", None)
             if isinstance(pending, dict):
-                writes = trace.setdefault("turn_writes", [])
+                # The tree diff takes in every write made while the command ran, by any session,
+                # so it is kept apart from explicit writes: Stop weighs it as a weaker claim and
+                # other sessions never read it as an excuse. [bug--shell-snapshot-steals-foreign-writes]
+                writes = trace.setdefault("turn_shell_writes", [])
                 for p in turnstate.changed_since(repo_root, pending.get("snap") or {}):
                     norm_p = repo.normalize_posix(p)
                     if norm_p not in writes:
                         writes.append(norm_p)
-                trace["turn_writes"] = writes[-500:]
+                trace["turn_shell_writes"] = writes[-500:]
                 changed_trace = True
             if _extract_target_files(event):
                 _record_write_targets(event, repo_root, trace, key, now_iso)
@@ -1479,10 +1483,11 @@ def check_mutation_authorization(event: HookEvent, repo_root: str, options: Opti
 
         writes = trace.get("turn_writes")
         if isinstance(writes, list):
+            # Only explicit writes hold a path against another session's claim. A shell command's
+            # tree diff (`turn_shell_writes`, or a pending snapshot) also takes in what other
+            # sessions wrote meanwhile, so it cannot; such a path still counts when no other
+            # session claims it, like any untraced change. [bug--shell-snapshot-steals-foreign-writes]
             mine = set(writes)
-            pending = trace.get("shell_pending")
-            if isinstance(pending, dict):  # a shell command without PostToolUse: count it
-                mine.update(turnstate.changed_since(repo_root, pending.get("snap") or {}))
             real_root = os.path.realpath(repo_root)
 
             def _norm_k(p: str) -> str:

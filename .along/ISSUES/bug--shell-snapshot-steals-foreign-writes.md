@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: shell-snapshot-steals-foreign-writes
 type: bug
-status: open
+status: in-progress
 priority: high
 created: 2026-12-25
 updated: 2026-12-25
@@ -12,7 +12,7 @@ tags: [gates, regression]
 blocked_by: []
 related: [bug--stop-gate-false-positives, bug--stop-gate-empty-writes-fallback, bug--stop-hook-uncommitted-false-positives]
 milestone: v5.0.0-agent-run-protocol-and-observability
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Stop plan gate charges a session for another session's write made during its shell command

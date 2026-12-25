@@ -1,10 +1,9 @@
 # Active Issues
 
 ## Active
-<!-- No active issues -->
+- [ ] `(bug)` [shell-snapshot-steals-foreign-writes](ISSUES/bug--shell-snapshot-steals-foreign-writes.md) - plan approved
 
 ## Backlog
-- [ ] `(bug)` [shell-snapshot-steals-foreign-writes](ISSUES/bug--shell-snapshot-steals-foreign-writes.md) - plan: needs approval
 - [ ] `(debt)` [schema-driven-data-structures](ISSUES/debt--schema-driven-data-structures.md)
 - [ ] `(feat)` [change-impact-test-selection](ISSUES/feat--change-impact-test-selection.md)
 - [ ] `(feat)` [failure-remedy-catalog](ISSUES/feat--failure-remedy-catalog.md)
@@ -34,7 +33,8 @@
 - [ ] `(feat)` [orchestrator-delegated-subagents](ISSUES/feat--orchestrator-delegated-subagents.md)
 - [ ] `(docs)` [operations-and-autonomous-systems-paradigm](ISSUES/docs--operations-and-autonomous-systems-paradigm.md)
 - [ ] `(feat)` [cli-black-box-contract](ISSUES/feat--cli-black-box-contract.md)
-<!-- 50 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(task)` [release-v5-0-cut](ISSUES/task--release-v5-0-cut.md) - plan approved
+<!-- 49 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(docs)` [readme-branding-and-diagrams](ISSUES/done/2026/12/docs--readme-branding-and-diagrams.md)

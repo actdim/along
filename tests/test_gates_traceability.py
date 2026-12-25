@@ -525,6 +525,66 @@ class TestStopUntracedChanges(unittest.TestCase):
         self._own_write("shared.py")
         self.assertIn("src/shared.py", str(self._stop()).replace("\\", "/"))
 
+    # [bug--shell-snapshot-steals-foreign-writes] A shell command's tree diff takes in every write
+    # made while it runs, by any session. Such a path is only a shell claim: it must not outweigh
+    # another session's explicit write, and it must not excuse anything for another session.
+
+    def _shell(self, phase, conversation_id=None):
+        from alongkit.hooks.models import HookEvent, HookEventType
+        from alongkit.hooks.predicates import record_tool_activity
+        event_type = HookEventType.PRE_TOOL_USE if phase == "pre" else HookEventType.POST_TOOL_USE
+        record_tool_activity(HookEvent(
+            event_type=event_type, tool_name="run_command", tool_args={"CommandLine": "along doctor"},
+            workspace_root=self.tmp, runtime="claude", conversation_id=conversation_id or self.SID), self.tmp)
+
+    def test_foreign_write_during_own_shell_command_is_excused(self):
+        self._prompt()
+        self._shell("pre")
+        self._own_write("x.py", conversation_id="sess-2")
+        self._shell("post")
+        self.assertIsNone(self._stop())
+
+    def test_foreign_live_issue_path_during_own_shell_is_excused(self):
+        from unittest import mock
+        self._prompt()
+        self._shell("pre")
+        self._untraced_write("live.py")
+        self._shell("post")
+        with mock.patch("alongkit.hooks.predicates._other_live_session_paths",
+                        return_value={"src/live.py"}):
+            self.assertIsNone(self._stop())
+
+    def test_own_shell_write_still_counts(self):
+        self._prompt()
+        self._shell("pre")
+        self._untraced_write("sh.py")  # the command's own output
+        self._shell("post")
+        self.assertIn("src/sh.py", str(self._stop()).replace("\\", "/"))
+
+    def test_untraced_change_during_own_shell_still_counts(self):
+        self._prompt()
+        self._shell("pre")
+        self._own_write("theirs.py", conversation_id="sess-2")
+        self._untraced_write("nobody.py")
+        self._shell("post")
+        res = str(self._stop()).replace("\\", "/")
+        self.assertIn("src/nobody.py", res)
+        self.assertNotIn("src/theirs.py", res)
+
+    def test_other_sessions_shell_diff_does_not_excuse(self):
+        self._prompt()
+        self._shell("pre", conversation_id="sess-2")
+        self._own_write("mine.py")
+        self._shell("post", conversation_id="sess-2")
+        self.assertIn("src/mine.py", str(self._stop()).replace("\\", "/"))
+
+    def test_other_sessions_shell_diff_does_not_excuse_untraced(self):
+        self._prompt()
+        self._shell("pre", conversation_id="sess-2")
+        self._untraced_write("nobody.py")
+        self._shell("post", conversation_id="sess-2")
+        self.assertIn("src/nobody.py", str(self._stop()).replace("\\", "/"))
+
 
 class TestNoMicroEditExemption(unittest.TestCase):
     """Verifies that the protocol text and mutation authorization agree: no micro-edit exemption. REQ-6 (D1: A)"""
