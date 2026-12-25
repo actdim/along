@@ -272,6 +272,104 @@ class TestTempRedirection(unittest.TestCase):
         self.assertEqual(found, [os.path.abspath(old_match)])
 
 
+class TestRunIsCutOffFromTheHost(unittest.TestCase):
+    """[debt--linux-test-run-gaps] The suite gives the same answer on any machine."""
+
+    def setUp(self):
+        prev_tempdir = tempfile.tempdir
+        self.addCleanup(setattr, tempfile, "tempdir", prev_tempdir)
+
+    def _start(self, env):
+        run = testenv.start_run(environ=env)
+        self.addCleanup(testenv.rmtree_robust, run.root)
+        return run
+
+    def test_engine_variables_of_the_host_are_removed_and_restored(self):
+        env = {
+            "ALONG_ENGINE_DIR": "/opt/along",
+            "ALONG_HOOK_SCRIPT": "/opt/along/bin/along_hook.py",
+            "ALONG_CONTAINER": "1",
+            "PATH": os.environ.get("PATH", ""),
+        }
+        before = dict(env)
+        run = self._start(env)
+        for key in testenv.HOST_ENGINE_ENV_VARS:
+            self.assertNotIn(key, env)
+
+        testenv.finish_run(run)
+        self.assertEqual({key: env.get(key) for key in before}, before)
+
+    def test_image_variables_are_all_covered(self):
+        # Every ALONG_* variable the container image sets must be on the list.
+        with open(os.path.join(REPO_ROOT, "docker", "Dockerfile"), encoding="utf-8") as handle:
+            text = handle.read()
+        import re
+
+        env_block = text.split("ARG ", 1)[0]
+        declared = set(re.findall(r"\b(ALONG_[A-Z_]+)=", env_block))
+        self.assertTrue(declared)
+        self.assertEqual(declared - set(testenv.HOST_ENGINE_ENV_VARS), set())
+
+    def test_stand_in_is_first_on_path_and_runs(self):
+        import shutil
+
+        env = {"PATH": os.environ.get("PATH", "")}
+        run = self._start(env)
+        stub_dir = os.path.join(run.root, testenv.STUB_DIRNAME)
+        self.assertEqual(env["PATH"].split(os.pathsep)[0], stub_dir)
+        for name in testenv.HOST_STUBS:
+            found = shutil.which(name, path=env["PATH"])
+            self.assertIsNotNone(found)
+            self.assertEqual(
+                os.path.normcase(os.path.dirname(os.path.abspath(found))),
+                os.path.normcase(os.path.abspath(stub_dir)),
+            )
+            res = subprocess.run(
+                [found, "anything==1.0", "--help"],
+                capture_output=True, text=True, check=False, env=env,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.strip(), "")
+
+    def test_reused_root_does_not_stack_path_entries(self):
+        env = {"PATH": os.environ.get("PATH", "")}
+        run = self._start(env)
+        first = env["PATH"]
+        testenv.start_run(environ=env)
+        self.assertEqual(env["PATH"], first)
+        stub_dir = os.path.join(run.root, testenv.STUB_DIRNAME)
+        self.assertEqual(env["PATH"].split(os.pathsep).count(stub_dir), 1)
+
+    def test_this_run_has_the_stand_in_and_no_host_engine(self):
+        # The run the suite itself is in: both runners go through start_run.
+        import shutil
+
+        for key in testenv.HOST_ENGINE_ENV_VARS:
+            self.assertNotIn(key, os.environ)
+        root = os.environ[testenv.RUN_ROOT_ENV]
+        found = shutil.which("uvx")
+        self.assertIsNotNone(found)
+        self.assertTrue(
+            os.path.normcase(os.path.realpath(found)).startswith(
+                os.path.normcase(os.path.realpath(root))
+            ),
+            found,
+        )
+
+    def test_graph_probe_of_doctor_answers_from_the_stand_in(self):
+        import json
+
+        fixture = hermetic.make_repo_fixture(test=self)
+        res = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS_DIR, "along_graph_check.py"),
+             "--repo", fixture, "--json"],
+            capture_output=True, text=True, check=False,
+        )
+        report = json.loads(res.stdout)
+        self.assertTrue(report["probe_success"], res.stdout + res.stderr)
+        self.assertIn(testenv.STUB_DIRNAME, report["uvx_path"])
+
+
 class TestHermeticHelpers(unittest.TestCase):
     def test_temp_dir_removed_when_test_body_raises(self):
         recorded: list[str] = []

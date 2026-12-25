@@ -22,6 +22,9 @@ Public API:
   `along-test-run-*` directories in the original system temp dir.
 - `legacy_temp_candidates(prefixes, max_age_hours=24, temp_root=None)`: list
   aged legacy suite temp directories (never symlinks, never bare `along`).
+- `HOST_ENGINE_ENV_VARS`, `HOST_STUBS`: what `start_run` hides of the host - the variables
+  that select an engine, and the programs replaced by a do-nothing stand-in first on `PATH`.
+- `write_host_stubs(stub_dir, names=HOST_STUBS)`: write those stand-ins.
 - `seed_home(along_home, source_dir, files=...)`: copy-only helper for seeding
   config files into the writable temp home without touching `source_dir`.
 - `rmtree_robust(path, retries=5, delay=0.2)`: cross-platform removal that
@@ -51,6 +54,14 @@ from . import repo
 RUN_ROOT_ENV = "ALONG_TEST_RUN_ROOT"
 RUN_PREFIX = "along-test-run-"
 TEMP_ENV_VARS = ("TMP", "TEMP", "TMPDIR")
+#: Host variables that pick an engine or a hook script (an Along container image sets all three).
+#: A run that kept them would test the machine's install instead of this checkout.
+HOST_ENGINE_ENV_VARS = ("ALONG_ENGINE_DIR", "ALONG_HOOK_SCRIPT", "ALONG_CONTAINER")
+#: Host programs the suite must not depend on: each gets a stand-in, first on PATH, that answers
+#: every call with exit code 0 and no output. `along doctor` probes `uvx`, which on a real machine
+#: needs an installed uv, the network on first use and an answer within seconds.
+HOST_STUBS = ("uvx",)
+STUB_DIRNAME = "host-stubs"
 _ORIG_TEMP_ROOT: Optional[str] = None
 _RUN_ENVS: Dict[str, MutableMapping[str, str]] = {}
 _RUN_PREV_ORIG_TEMP: Dict[str, Optional[str]] = {}
@@ -219,15 +230,51 @@ def legacy_temp_candidates(
     return sorted(found)
 
 
+def write_host_stubs(stub_dir: str, names: Sequence[str] = HOST_STUBS) -> List[str]:
+    """Write a do-nothing stand-in for each program in `names`; return the paths written."""
+    os.makedirs(stub_dir, exist_ok=True)
+    written: List[str] = []
+    for name in names:
+        if os.name == "nt":
+            path = os.path.join(stub_dir, name + ".cmd")
+            body = "@exit /b 0\r\n"
+        else:
+            path = os.path.join(stub_dir, name)
+            body = "#!/bin/sh\nexit 0\n"
+        if not os.path.isfile(path):
+            with open(path, "w", encoding="ascii", newline="") as handle:
+                handle.write(body)
+            if os.name != "nt":
+                os.chmod(path, 0o755)
+        written.append(path)
+    return written
+
+
+def _isolate_from_host(environ: MutableMapping[str, str], root: str) -> None:
+    """Drop the host's engine variables and put the stand-ins first on PATH."""
+    for key in HOST_ENGINE_ENV_VARS:
+        environ.pop(key, None)
+    stub_dir = os.path.join(root, STUB_DIRNAME)
+    write_host_stubs(stub_dir)
+    entries = [e for e in (environ.get("PATH") or "").split(os.pathsep) if e]
+    if not entries or not repo._same_path(entries[0], stub_dir):
+        entries = [stub_dir] + [e for e in entries if not repo._same_path(e, stub_dir)]
+    environ["PATH"] = os.pathsep.join(entries)
+
+
 def start_run(
     environ: MutableMapping[str, str] = os.environ,
     seed_home_from: Optional[str] = None,
     seed_files: Sequence[str] = ("config.yaml", ".env"),
 ) -> TestRun:
-    """Create or reuse a run root and redirect `ALONG_HOME` and temp vars inside it."""
+    """Create or reuse a run root and redirect `ALONG_HOME` and temp vars inside it.
+
+    The run is also cut off from the host: `HOST_ENGINE_ENV_VARS` are removed and a stand-in
+    for each of `HOST_STUBS` goes first on `PATH`. `finish_run` puts all of it back.
+    """
     global _ORIG_TEMP_ROOT
     saved_temp: Dict[str, Optional[str]] = {
-        key: environ.get(key) for key in TEMP_ENV_VARS
+        key: environ.get(key) for key in TEMP_ENV_VARS + HOST_ENGINE_ENV_VARS + ("PATH",)
     }
     saved_temp["tempfile.tempdir"] = tempfile.tempdir
 
@@ -259,6 +306,7 @@ def start_run(
     for key in TEMP_ENV_VARS:
         environ[key] = tmp_dir
     tempfile.tempdir = tmp_dir
+    _isolate_from_host(environ, root)
 
     hostconfig_mod = sys.modules.get("alongkit.hostconfig")
     if hostconfig_mod is not None:
@@ -310,7 +358,7 @@ def finish_run(run: TestRun) -> RunReport:
     finally:
         target_env = _RUN_ENVS.pop(run.root, None)
         if target_env is not None:
-            for key in TEMP_ENV_VARS:
+            for key in TEMP_ENV_VARS + HOST_ENGINE_ENV_VARS + ("PATH",):
                 if key in run.saved_temp:
                     val = run.saved_temp[key]
                     if val is None:

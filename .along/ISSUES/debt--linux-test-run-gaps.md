@@ -3,7 +3,7 @@ protocol: along
 protocol_version: "4.9.1"
 slug: linux-test-run-gaps
 type: debt
-status: open
+status: in-progress
 priority: medium
 created: 2026-12-25
 updated: 2026-12-25
@@ -11,6 +11,7 @@ agent: claude-code
 tags: []
 blocked_by: []
 related: []
+plan_status: approved
 ---
 
 # Tests on Linux: the container image cannot run the full suite and three doctor tests need uvx on the host
@@ -51,7 +52,17 @@ item 2, or has `uvx` on PATH and hides it.
   image or a documented command).
 
 ## Acceptance Criteria
-- [ ] The three tests of item 2 pass on a Linux host without `uvx`.
-- [ ] The suite passes with `ALONG_ENGINE_DIR` and `ALONG_HOOK_SCRIPT` set in the environment.
-- [ ] The full suite runs on Linux locally and the way to do it is documented.
-- [ ] Automated tests passing
+- [x] The three tests of item 2 pass on a Linux host without `uvx`.
+- [x] The suite passes with `ALONG_ENGINE_DIR` and `ALONG_HOOK_SCRIPT` set in the environment.
+- [x] The full suite runs on Linux locally and the way to do it is documented.
+- [x] Automated tests passing
+
+## Result (2026-12-25)
+- Linux, `python:3.12-slim` (Python 3.12.16, no uv, no agent CLIs), with `ALONG_ENGINE_DIR`,
+  `ALONG_HOOK_SCRIPT` and `ALONG_CONTAINER` set: 3062 passed, 31 skipped.
+- Linux, `along-autonomous:test`: 3063 passed, 1 failed -
+  `test_runtime_clis_are_not_on_the_suite_path`, because the image installs `claude` into
+  `/usr/bin` next to git. A property of the image, documented, not changed here.
+- Windows: 3069 passed, 24 skipped.
+- Answer to the open question: CI installs uv (`astral-sh/setup-uv`), so `uvx` was on PATH
+  there and item 2 never showed.
