@@ -25,3 +25,9 @@ Worktree: `.along/worktrees/affected-mode-test-live-tree`, branch `along/affecte
 ## 4. Close
 - Commit via `/along-commit` on `along/affected-mode-test-live-tree`, merge with `along worktree merge affected-mode-test-live-tree` after the user's yes.
 - `along wrap affected-mode-test-live-tree --summary "..." --no-decisions`.
+
+## Revision 2 (2026-12-25T16:07:48Z, along plan revise)
+
+Reason: worked in main instead of a worktree; close without worktree merge
+
+Work ran in the main checkout, not in a worktree (the earlier worktree was removed on 2026-12-24 before any code change; git history and reflog show no implementation). Close: commit via `along commit` on `main`, then `along wrap`; no worktree merge. The test change itself is as planned (2.1), verified with a tracked file (`.along/GLOSSARY.md`) edited and restored in a loop during two runs.

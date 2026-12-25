@@ -1,7 +1,7 @@
 # Active Issues
 
 ## Active
-- [ ] `(bug)` [affected-mode-test-live-tree](ISSUES/bug--affected-mode-test-live-tree.md) - plan approved
+<!-- No active issues -->
 
 ## Backlog
 - [ ] `(bug)` [telemetry-spool-not-gitignored](ISSUES/bug--telemetry-spool-not-gitignored.md)
@@ -42,4 +42,4 @@
 - [x] `(debt)` [agent-refreshes-lagging-copy](ISSUES/done/2026/12/debt--agent-refreshes-lagging-copy.md)
 - [x] `(bug)` [worktree-start-remove-gaps](ISSUES/done/2026/12/bug--worktree-start-remove-gaps.md)
 - [x] `(bug)` [worktree-remove-revokes-approval](ISSUES/done/2026/12/bug--worktree-remove-revokes-approval.md)
-<!-- 479 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 480 older completed issue(s) archived in .along/ISSUES/done/ -->

@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: affected-mode-test-live-tree
 type: bug
-status: in-progress
+status: done
+completed: 2026-12-25
 priority: medium
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 agent: claude-code
 tags: [tests, flaky, hermetic, test-runner]
 blocked_by: []
@@ -34,7 +35,7 @@ Direction: test the affected-mode mapping in-process through `_resolve_affected_
 - REQ-3: The test MUST pass when a file in the checkout changes while it runs.
 
 ## Acceptance Criteria
-- [ ] The nested run no longer runs `test_zz_hermetic_suite` or `test_alongkit` against the live checkout (REQ-1)
-- [ ] Mapping assertions preserved, in-process or on a hermetic fixture (REQ-2)
-- [ ] Verified by editing a tracked file while the test runs (REQ-3)
-- [ ] Automated tests passing
+- [x] The nested run no longer runs `test_zz_hermetic_suite` or `test_alongkit` against the live checkout (REQ-1)
+- [x] Mapping assertions preserved, in-process or on a hermetic fixture (REQ-2)
+- [x] Verified by editing a tracked file while the test runs (REQ-3)
+- [x] Automated tests passing
