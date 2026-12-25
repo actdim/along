@@ -52,12 +52,14 @@ the approach instead of inventing their own.
 - REQ-6: The dashboard Pydantic models and `openapi.json` MUST be generated from the same schemas, making schema -> Python -> OpenAPI -> TypeScript client one chain.
 - REQ-7: Reference docs (`docs/topic--domain-model.md`, config reference) MUST be generated from or checked against the schemas.
 - REQ-8: The chosen approach MUST be recorded as an ADR and in a `docs/topic--schemas.md` guide that the telemetry and diagnostics issues reference.
-- REQ-9: Rollout MUST be split into child issues; proposed order: (1) configs (schemas already exist), (2) entity front matter (most magic strings), (3) ledgers and events together with `docs--telemetry-schema`, (4) dashboard and OpenAPI.
+- REQ-9: Strict typing with static (pre-run) checks is the goal: generated models MUST be fully typed (no `Any` in their fields; enums as `Literal`/`Enum`, optional fields explicit), boundary codecs return those models instead of `Dict[str, Any]`, and a static type checker (`mypy --strict` or `pyright` strict, choice recorded in the ADR) MUST run on generated code and on every module migrated to models, in the test suite or CI, failing the build on errors. Today there is no type checker configuration in the repo and `Dict[str, Any]` appears about 823 times in `scripts/`; strict mode is widened module by module as structures migrate, never relaxed. TypeScript consumers (dashboard) keep `strict` with zero `any`/`as`, fed by the generated OpenAPI client.
+- REQ-10: Rollout MUST be split into child issues; proposed order: (1) configs (schemas already exist), (2) entity front matter (most magic strings), (3) ledgers and events together with `docs--telemetry-schema`, (4) dashboard and OpenAPI.
 
 ## Options to evaluate (decided when the issue is planned)
 - Schema language: JSON Schema 2020-12 per structure and version (standard, editor and LLM friendly, also covers YAML configs and front matter); OTel Weaver registry for telemetry attribute keys; Protobuf rejected for file formats read by LLMs unless a strong reason appears.
 - Validation: a small stdlib validator for the JSON Schema subset in use (type, enum, required, pattern, additionalProperties, items, $ref) vs optional `jsonschema` with generated checks on hot paths (hooks).
 - Codegen: own small generator (schema -> dataclasses + constants + docs) vs existing tools (`datamodel-code-generator`, Weaver templates) run at dev time with generated code committed and a drift check in tests.
+- Type checker: `mypy --strict` vs `pyright` (strict), as a dev-time tool invoked from the test suite or CI; per-module strictness list that only grows.
 - Direction for existing code-first schemas (webdev scenarios, ACP events): flip to schema-first or keep code-first with exported schema plus drift test.
 
 ## Acceptance Criteria
@@ -65,4 +67,5 @@ the approach instead of inventing their own.
 - [ ] Child issues filed for the four rollout steps and linked.
 - [ ] Pilot on repo and host config: validation runs from the JSON Schema files, hand-written chains removed, models generated.
 - [ ] Magic-string lint/test in place for migrated structures.
+- [ ] Static type checker configured in strict mode for generated models and migrated modules, run by the test suite or CI and failing on errors.
 - [ ] Automated tests passing (`python .along/scripts/test.py -q`).
