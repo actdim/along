@@ -8,9 +8,10 @@ priority: high
 created: 2026-12-27
 updated: 2026-12-27
 agent: unknown
-tags: [lifecycle, tests, linux]
+tags: [lifecycle, tests, linux, windows]
 blocked_by: []
 related: []
+plan_status: needs-approval
 ---
 
 # along test runs project tests in the engine venv and commits a host path
@@ -23,6 +24,8 @@ The synthesized `.along/scripts/test.py` also stores the absolute interpreter pa
 Reproduction (5.0.0): a repository with `[tool.pytest.ini_options]`, a `.venv` with pytest and one test; `along init`; `along test`.
 
 Cause: `lifecycle.detect_test_candidates` builds the command from `sys.executable` (`scripts/alongkit/lifecycle.py:645-646`). When the engine re-executed into its cached runtime, that interpreter carries only `ruamel.yaml`.
+
+Windows is affected too (checked 2026-12-27): `along test` ran `~/.along/venv/Scripts/python.exe -m pytest` with the project's `.venv` active, and a foreign interpreter path in the generated hook gave `FileNotFoundError`.
 
 ## Requirements
 - REQ-1: `along test` MUST run Python tests with the project's interpreter: the active virtual environment, else `<repo>/.venv`, else the interpreter on `PATH`.

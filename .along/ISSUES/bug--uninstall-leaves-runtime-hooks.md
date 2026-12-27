@@ -11,6 +11,7 @@ agent: unknown
 tags: [installer, hooks]
 blocked_by: []
 related: []
+plan_status: needs-approval
 ---
 
 # Uninstall leaves runtime hooks that point at a deleted engine
@@ -21,6 +22,8 @@ related: []
 The entries run `python3 ~/.along/bin/along_hook.py`, which no longer exists, and Python exits 2. `docs/topic--runtime-hooks-and-gates.md` (4, item 5) states that Claude Code reads this exit code as a block on every tool. No command removes the entries: `along hook install --uninstall` works only with `--git`. The effect was checked by exit code, not in a live Claude Code session.
 
 Cause: `install.uninstall` (`scripts/alongkit/install.py:856`) works from the manifest file list, and edits of provider settings are not recorded there.
+
+Reproduced on Windows with `install.sh` in a throwaway home (2026-12-27): 638 of 638 recorded files removed, all hook entries left, the leftover command exits 2. `install.ps1 -Uninstall` calls the same `install_manifest.py uninstall`; it was read, not run.
 
 ## Requirements
 - REQ-1: `install.sh --uninstall` and `install.ps1 -Uninstall` MUST remove every Along hook entry that the install registered from provider configuration files.

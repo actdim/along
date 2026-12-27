@@ -4,12 +4,12 @@
 <!-- No active issues -->
 
 ## Backlog
-- [ ] `(bug)` [bridges-run-repo-local-hook](ISSUES/bug--bridges-run-repo-local-hook.md)
-- [ ] `(bug)` [opencode-read-containment-bypass](ISSUES/bug--opencode-read-containment-bypass.md)
-- [ ] `(bug)` [test-runner-uses-engine-venv](ISSUES/bug--test-runner-uses-engine-venv.md)
-- [ ] `(bug)` [uninstall-leaves-runtime-hooks](ISSUES/bug--uninstall-leaves-runtime-hooks.md)
-- [ ] `(bug)` [worktree-links-not-ignored-posix](ISSUES/bug--worktree-links-not-ignored-posix.md)
-- [ ] `(bug)` [hooks-fail-open-in-subfolders](ISSUES/bug--hooks-fail-open-in-subfolders.md)
+- [ ] `(bug)` [bridges-run-repo-local-hook](ISSUES/bug--bridges-run-repo-local-hook.md) - plan: needs approval
+- [ ] `(bug)` [opencode-read-containment-bypass](ISSUES/bug--opencode-read-containment-bypass.md) - plan: needs approval
+- [ ] `(bug)` [test-runner-uses-engine-venv](ISSUES/bug--test-runner-uses-engine-venv.md) - plan: needs approval
+- [ ] `(bug)` [uninstall-leaves-runtime-hooks](ISSUES/bug--uninstall-leaves-runtime-hooks.md) - plan: needs approval
+- [ ] `(bug)` [worktree-links-not-ignored-posix](ISSUES/bug--worktree-links-not-ignored-posix.md) - plan: needs approval
+- [ ] `(bug)` [hooks-fail-open-in-subfolders](ISSUES/bug--hooks-fail-open-in-subfolders.md) - plan: needs approval
 - [ ] `(debt)` [schema-driven-data-structures](ISSUES/debt--schema-driven-data-structures.md)
 - [ ] `(feat)` [change-impact-test-selection](ISSUES/feat--change-impact-test-selection.md)
 - [ ] `(feat)` [failure-remedy-catalog](ISSUES/feat--failure-remedy-catalog.md)

@@ -11,6 +11,7 @@ agent: unknown
 tags: [hooks, opencode, containment, security]
 blocked_by: []
 related: []
+plan_status: needs-approval
 ---
 
 # OpenCode read and grep calls skip workspace containment

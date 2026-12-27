@@ -11,6 +11,7 @@ agent: unknown
 tags: [hooks, opencode, pi, security]
 blocked_by: []
 related: []
+plan_status: needs-approval
 ---
 
 # OpenCode and Pi bridges run along_hook.py from the opened repository

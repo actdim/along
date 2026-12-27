@@ -11,6 +11,7 @@ agent: unknown
 tags: [worktree, linux]
 blocked_by: []
 related: []
+plan_status: needs-approval
 ---
 
 # Linked dependencies in a worktree show as untracked on Linux and block wrap
@@ -26,6 +27,8 @@ Effects (5.0.0):
 Reproduction: ignore `.venv/` and `node_modules/`, create both folders, `along start <slug> --worktree`, commit in the worktree, `along worktree merge <slug>`, commit, `along wrap <slug>`.
 
 Cause: `worktree.py` creates the links (`scripts/alongkit/worktree.py:237-245`), while `_ensure_git_exclude` (line 505) excludes only Along's own paths.
+
+On Windows the links are junctions, which git ignores as directories (checked 2026-12-27). An account that may create symlinks gets real ones, so the same defect is expected there; that was not run.
 
 ## Requirements
 - REQ-1: `along worktree create` MUST exclude every dependency link it creates from git status in the worktree.

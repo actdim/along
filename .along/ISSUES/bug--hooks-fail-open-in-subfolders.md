@@ -8,9 +8,10 @@ priority: critical
 created: 2026-12-27
 updated: 2026-12-27
 agent: unknown
-tags: [hooks, gates, linux, security]
+tags: [hooks, gates, linux, windows, security]
 blocked_by: []
 related: []
+plan_status: needs-approval
 ---
 
 # Runtime hooks fail open when the session's working directory is a subfolder
@@ -23,6 +24,8 @@ Reproduction (5.0.0): install with `install.sh --target=all`, then feed `along_h
 Side effect: in a repository without Along the same error is printed on every hooked tool call.
 
 Cause: `hookpreflight.preflight` runs before `bootstrap.ensure_deps` and calls `repo.find_hook_root`. For a folder without its own `.along/`, `repo.declared_root` reads `context_roots` through `hostconfig.load_host_config()`, which needs `ruamel.yaml`. `repo.configured_context_roots` (`scripts/alongkit/repo.py:127-131`) catches `HostConfigError`, `OSError` and `ValueError`, but `bootstrap.MissingDependency` is a `RuntimeError`, so it reaches the fail-open handler in `along_hook.py` before the re-exec into `~/.along/venv`. The YAML read came with 387b0250. Without `~/.along/config.yaml`, or when the hook runs under an interpreter that has the package, the gates work.
+
+Windows is affected too (checked 2026-12-27 against the installed 5.0.0 engine): the registered command is `python .../along_hook.py`, and that Python has no `ruamel.yaml`. The trigger is the session's `cwd`, not the folder of the edited file. Local transcripts of this repository show the error in 9 sessions from 2026-12-17 to 2026-12-25 (56 `PreToolUse` and 2 `Stop` calls passed unchecked). Whether any of those calls should have been denied was not checked.
 
 ## Requirements
 - REQ-1: `along_hook.py` MUST return the same decision for a payload whose `cwd` is a subfolder as for one whose `cwd` is the repository root, when the interpreter lacks `ruamel.yaml`.
