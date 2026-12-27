@@ -91,3 +91,21 @@ Touches: `scripts/along_hook.py`, `scripts/alongkit/repo.py`, `scripts/alongkit/
 
 ## Out of scope
 - Changing the fail-open policy for internal errors.
+
+## Revision 2 (2026-12-27T16:55:15Z, along plan revise)
+
+Reason: Independent review of the doctor probe: it must not run repository code and must not depend on the caller's environment
+
+Changes to Step 3, within the ticket's requirements:
+
+- The probe never runs code that the inspected repository brings along. For OpenCode and Pi it starts the installed
+  hook, not the project's `scripts/along_hook.py`, which their bridges still prefer until
+  `bug--bridges-run-repo-local-hook` is done. For a manifest inside the repository it calls the hook only when the
+  manifest names the installed script; otherwise it prints `[WARN]`.
+- A hand-written command that uses shell syntax is not called and gives `[WARN]`, not `[FAIL]`.
+- `python3` or `python` is looked up without the virtual environment doctor runs in, so an activated environment does
+  not hide a missing package.
+- The 15 second limit is extended by the build limit of the runtime environment while that environment is not built.
+- `Gate enforcement: mechanical` stays when another registered hook of the same runtime passed the probe.
+- The Codex and Cursor doctor tests registered a hook that could not run or depended on the machine's `python3`; their
+  fixtures now provide a working engine and runtime environment. `docs/topic--cli-reference.md` is updated too.

@@ -86,8 +86,29 @@ def _doctor_runtime_checks(repo_root: str, errors: int, warnings: int, *, fix: b
     agent = entities.detect_agent()
     report = runtime.runtime_report(repo_root, agent)
     print(f"\n--- Runtime: {agent} ---")
-    tag = "[OK]" if report["enforcement"] == runtime.MECHANICAL else "[WARN]"
-    print(f"{tag} Gate enforcement: {report['enforcement']}. {report['explanation']}")
+    probes = runtime.probe_registered_hooks(repo_root)
+    failed_probes = [p for p in probes if p["ok"] is False]
+    passed = sorted({p["runtime"] for p in probes if p["ok"]})
+    hook_name = runtime.HOOK_RUNTIME_NAMES.get(agent, agent)
+    gates_off = (report["enforcement"] == runtime.MECHANICAL
+                 and hook_name not in passed
+                 and any(p["runtime"] == hook_name for p in failed_probes))
+    if gates_off:
+        print(f"[FAIL] Gate enforcement: none. Along hooks are registered for {agent}, "
+              "but a test call did not reach the gates (see below).")
+    else:
+        tag = "[OK]" if report["enforcement"] == runtime.MECHANICAL else "[WARN]"
+        print(f"{tag} Gate enforcement: {report['enforcement']}. {report['explanation']}")
+    if passed:
+        print(f"[OK] Hook probe ({', '.join(passed)}): a test write from a subfolder is denied.")
+    for probe in failed_probes:
+        print(f"[FAIL] Hook probe ({probe['runtime']}, {probe['source']}): a test write from a "
+              f"subfolder did not reach the gates: {probe['reason']}")
+        errors += 1
+    for probe in probes:
+        if probe["ok"] is None:
+            print(f"[WARN] Hook probe ({probe['runtime']}, {probe['source']}): not called: {probe['reason']}.")
+            warnings += 1
     if agent == "opencode":
         oc_audit = runtime.opencode_plugin_audit(repo_root)
         if oc_audit["duplicate_paths"]:

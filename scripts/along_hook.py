@@ -66,9 +66,21 @@ def _read_stdin() -> str:
 
 
 def _preflight_or_load(raw_input: str, runtime: str, event_name: str, repo_root: str | None):
-    """(exit code, response) when hookpreflight answers, else (None, hooks package)."""
-    answer = hookpreflight.preflight(raw_input, runtime, event_name, repo_root=repo_root,
-                                     project_dir=os.environ.get("CLAUDE_PROJECT_DIR"))
+    """(exit code, response) when hookpreflight answers, else (None, hooks package).
+
+    Root resolution needs `ruamel.yaml` when the host config may declare `context_roots`.
+    `_hooks()` then re-executes this process under an interpreter that has it, and returns only
+    if the package can be imported here after all. [bug--hooks-fail-open-in-subfolders]
+    """
+    def ask():
+        return hookpreflight.preflight(raw_input, runtime, event_name, repo_root=repo_root,
+                                       project_dir=os.environ.get("CLAUDE_PROJECT_DIR"))
+
+    try:
+        answer = ask()
+    except bootstrap.MissingDependency:
+        _hooks()
+        answer = ask()
     if answer is not None:
         return answer, None
     return None, _hooks()

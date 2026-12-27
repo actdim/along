@@ -35,10 +35,13 @@ import atexit
 import contextlib
 import os
 import shutil
+import subprocess
 import sys
+import sysconfig
 import tempfile
 from typing import Optional
 import unittest
+import venv
 from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -313,6 +316,45 @@ def isolated_home_env(base: dict | None = None) -> dict:
     for var in PROVIDER_HOME_VARS:
         env.pop(var, None)
     return env
+
+
+def _create_venv(test: unittest.TestCase, name: str) -> str:
+    path = temp_dir(test, name)
+    venv.EnvBuilder(with_pip=False, symlinks=os.name != "nt").create(path)
+    return path
+
+
+def bare_interpreter(test: unittest.TestCase) -> str:
+    """Interpreter of a fresh virtual environment without `ruamel.yaml`.
+
+    The suite itself runs under an interpreter that has the package, so a hook started with
+    `sys.executable` never meets the state of an ordinary system Python.
+    See [bug--hooks-fail-open-in-subfolders].
+    """
+    python = bootstrap.venv_python(_create_venv(test, "bare-python"))
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME")}
+    probe = subprocess.run([python, "-c", "import ruamel.yaml"], env=env, capture_output=True, timeout=60)
+    test.assertIn(b"ModuleNotFoundError", probe.stderr,
+                  "the bare interpreter must run and must not have ruamel.yaml")
+    return python
+
+
+def cached_runtime(test: unittest.TestCase) -> str:
+    """Stand-in for `~/.along/venv`, built without the network; pass it as `ALONG_VENV`.
+
+    It borrows the suite's own `ruamel.yaml` through a `.pth` file and carries the stamp that
+    `bootstrap` checks before it re-executes a hook there.
+    """
+    import importlib.util
+
+    path = _create_venv(test, "runtime-venv")
+    package = importlib.util.find_spec("ruamel.yaml")
+    packages_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(package.origin))))
+    site_dir = sysconfig.get_path("purelib", "venv", vars={"base": path, "platbase": path})
+    textio.write_text(os.path.join(site_dir, "along-suite.pth"), packages_dir + "\n")
+    textio.write_text(os.path.join(path, bootstrap._VENV_STAMP),
+                      "\n".join(bootstrap.RUNTIME_DEPENDENCIES) + "\n")
+    return path
 
 
 #: What an installer needs from a checkout, and nothing else: no `.along/`, no `.git`,

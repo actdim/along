@@ -32,14 +32,14 @@
 - [ ] `(docs)` [conflict-check-clean-level](ISSUES/docs--conflict-check-clean-level.md)
 - [ ] `(docs)` [kb-sync-strict-fresh-clone](ISSUES/docs--kb-sync-strict-fresh-clone.md)
 - [ ] `(docs)` [run-proxy-post-tool-use](ISSUES/docs--run-proxy-post-tool-use.md)
-- [ ] `(bug)` [hooks-fail-open-in-subfolders](ISSUES/bug--hooks-fail-open-in-subfolders.md) - plan approved
 - [ ] `(debt)` [schema-driven-data-structures](ISSUES/debt--schema-driven-data-structures.md)
-<!-- 79 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(feat)` [change-impact-test-selection](ISSUES/feat--change-impact-test-selection.md)
+<!-- 78 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(bug)` [hooks-fail-open-in-subfolders](ISSUES/done/2026/12/bug--hooks-fail-open-in-subfolders.md)
 - [x] `(task)` [release-v5-0-cut](ISSUES/done/2026/12/task--release-v5-0-cut.md)
 - [x] `(docs)` [readme-branding-and-diagrams](ISSUES/done/2026/12/docs--readme-branding-and-diagrams.md)
 - [x] `(debt)` [linux-test-run-gaps](ISSUES/done/2026/12/debt--linux-test-run-gaps.md)
 - [x] `(debt)` [installed-engine-drift](ISSUES/done/2026/12/debt--installed-engine-drift.md)
-- [x] `(debt)` [agent-refreshes-lagging-copy](ISSUES/done/2026/12/debt--agent-refreshes-lagging-copy.md)
-<!-- 489 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 490 older completed issue(s) archived in .along/ISSUES/done/ -->

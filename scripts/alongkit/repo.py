@@ -117,15 +117,69 @@ def _pointer_from_agents_md(directory: str) -> Optional[str]:
     return os.path.normpath(os.path.join(directory, match.group(1).strip().strip("'\"`")))
 
 
+#: A top-level `key:` line of a block mapping, plain and unquoted.
+_YAML_TOP_KEY_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$")
+
+#: Characters `str.splitlines` or some YAML version takes for a line break, besides CR and LF.
+_YAML_ODD_BREAK_RE = re.compile("[\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
+
+#: An empty flow list, with an optional trailing comment.
+_YAML_EMPTY_LIST_RE = re.compile(r"\[[ \t]*\](?:[ \t]+#.*)?[ \t]*$")
+
+
+def _context_roots_absent(global_dir: Optional[str]) -> bool:
+    """True when `<global_dir>/config.yaml` certainly declares no `context_roots`.
+
+    Standard library only: a runtime hook asks this under an interpreter that may lack
+    `ruamel.yaml`. It is no YAML parser. It knows one shape, a block mapping of plain keys that
+    starts at column 0 (the default host config), and answers False for anything else (a quoted
+    key, a flow mapping, a document marker, an undecodable file, a legacy `config.json` next to
+    it), so the caller loads the file properly. [bug--hooks-fail-open-in-subfolders]
+    """
+    from . import hostconfig
+
+    if not global_dir or os.path.lexists(os.path.join(global_dir, hostconfig.LEGACY_JSON_NAME)):
+        return False
+    try:
+        with open(os.path.join(global_dir, hostconfig.HOST_CONFIG_NAME), "r", encoding="utf-8-sig") as handle:
+            text = handle.read()
+    except (OSError, UnicodeDecodeError):
+        return False
+    if _YAML_ODD_BREAK_RE.search(text):
+        return False
+    in_mapping = False
+    for line in text.split("\n"):
+        content = line.strip(" \t")
+        if not content or content.startswith("#"):
+            continue
+        if line[0] in " \t":
+            if not in_mapping:      # the whole document may be indented
+                return False
+            continue
+        match = _YAML_TOP_KEY_RE.match(line)
+        if not match:
+            return False
+        in_mapping = True
+        if match.group(1) == "context_roots" and not _YAML_EMPTY_LIST_RE.match(match.group(2) or ""):
+            return False
+    return True
+
+
 def configured_context_roots() -> List[Tuple[str, str]]:
     """`context_roots` of `~/.along/config.yaml` as (workspace, root) absolute pairs.
 
     `[{"workspace": "<dir>", "root": "<dir holding .along/>"}]`; a relative root resolves
     against its workspace. A personal declaration, for repositories whose shared files
     must not mention Along.
-    """
-    from . import hostconfig
 
+    Raises `bootstrap.MissingDependency` when the file must be parsed and `ruamel.yaml` is
+    absent. It is not turned into "no roots": a repository declared only here would silently
+    lose its gates. `along_hook.py` bootstraps and asks again.
+    """
+    from . import hostconfig, service_config
+
+    if _context_roots_absent(service_config.resolve_global_dir()):
+        return []
     try:
         return list(hostconfig.load_host_config().context_roots)
     except (hostconfig.HostConfigError, OSError, ValueError):

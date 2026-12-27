@@ -3,7 +3,8 @@ protocol: along
 protocol_version: "4.9.1"
 slug: hooks-fail-open-in-subfolders
 type: bug
-status: open
+status: done
+completed: 2026-12-27
 priority: critical
 created: 2026-12-27
 updated: 2026-12-27
@@ -33,7 +34,7 @@ Windows is affected too (checked 2026-12-27 against the installed 5.0.0 engine):
 - REQ-3: `along doctor` MUST report a failure when a probe hook call from a subfolder does not reach the gate pipeline.
 
 ## Acceptance Criteria
-- [ ] A test runs the hook under an interpreter without `ruamel.yaml`, with the default host config and `cwd` in a subfolder, and gets a denial for a projection write.
-- [ ] The same test covers `Stop` and a credential-store read.
-- [ ] A hook call outside any Along context exits 0 with empty stderr.
-- [ ] Automated tests passing
+- [x] A test runs the hook under an interpreter without `ruamel.yaml`, with the default host config and `cwd` in a subfolder, and gets a denial for a projection write.
+- [x] The same test covers `Stop` and a credential-store read.
+- [x] A hook call outside any Along context exits 0 with empty stderr.
+- [x] Automated tests passing

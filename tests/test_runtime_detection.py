@@ -236,6 +236,8 @@ class TestDoctorRuntimeSection(unittest.TestCase):
         env["HOME"] = home
         env["USERPROFILE"] = home
         env["ALONG_AGENT"] = "cursor"
+        # `along doctor` calls the registered hook: give it its runtime environment.
+        env[bootstrap.VENV_ENV] = hermetic.cached_runtime(self)
         with hermetic.repo_fixture(prefix="along-rt-doc-cursor-") as fixture:
             res_adv = proc.run_capture([sys.executable, along_exec, "doctor"], cwd=fixture, env=env)
             self.assertIn("--- Runtime: cursor ---", res_adv.stdout)

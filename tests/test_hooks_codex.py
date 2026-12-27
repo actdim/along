@@ -573,6 +573,10 @@ class TestCodexDoctorAndFormatAudit(unittest.TestCase):
         self.env["HOME"] = self.home
         self.env["USERPROFILE"] = self.home
         self.env["ALONG_HOME"] = self.along_home
+        # `along doctor` calls the registered hook, so the fixture needs an engine that works.
+        shutil.copytree(os.path.join(SCRIPTS_DIR, "alongkit"), os.path.join(self.along_home, "bin", "alongkit"),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        self.env[bootstrap.VENV_ENV] = hermetic.cached_runtime(self)
 
     def tearDown(self):
         shutil.rmtree(self.base, ignore_errors=True)

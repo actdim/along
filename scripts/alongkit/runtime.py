@@ -23,8 +23,11 @@ if __name__ == "__main__":
 import json
 import os
 import re
+import shlex
+import shutil
 import sys
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+import tempfile
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 #: Runtime capability matrix. `runtime_hooks` means Along's own installer can register
 #: PreToolUse/Stop hooks for that runtime today.
@@ -476,6 +479,219 @@ def enforcement_level(runtime: str, repo_root: Optional[str] = None) -> Tuple[st
     return ADVISORY, (f"{runtime} does not load Along hooks; the agent must self-apply the gates and use "
                       "the along CLI for tests, commits and entity changes. Git hooks and CI are the "
                       "portable enforcement baseline.")
+
+
+#: Upper bound for one probe call, in seconds.
+PROBE_TIMEOUT = 15.0
+
+#: Not passed to a probe: what ties a call to the caller's session or project, and the user's own
+#: switches for the gates. The probe asks whether a call reaches the pipeline at all.
+_PROBE_ENV_DROP: Tuple[str, ...] = (
+    "CLAUDE_PROJECT_DIR", "ALONG_RUN_ID", "ALONG_HOOK_MODE", "ALONG_HOOK_TRANSCRIPT",
+    "ALONG_PROFILE", "ALONG_AUTONOMOUS",
+)
+
+_PRE_TOOL_COMMAND_RE = re.compile(r"--event[ =]PreToolUse\b")
+
+
+#: Shell syntax a hand-written hook command may use; it is not started without a shell.
+_SHELL_SYNTAX_RE = re.compile(r"[|&;<>$`]|^\s*\w+=")
+
+
+class _NotProbed(Exception):
+    """This registered command is left alone: the probe can say nothing about it."""
+
+
+def _path_outside_own_env() -> str:
+    """`PATH` without the virtual environment this process runs in or was started from.
+
+    Such an environment usually has `ruamel.yaml`, while a runtime started elsewhere resolves
+    `python3` to the system one, so a probe through it would report gates that do not work there.
+    """
+    from . import bootstrap
+
+    path = os.environ.get("PATH", "")
+    prefixes = [os.environ.get("VIRTUAL_ENV") or ""]
+    if sys.prefix != sys.base_prefix:
+        prefixes.append(sys.prefix)
+    own = {os.path.normcase(os.path.realpath(os.path.dirname(bootstrap.venv_python(p)))) for p in prefixes if p}
+    return os.pathsep.join(d for d in path.split(os.pathsep)
+                           if d and os.path.normcase(os.path.realpath(d)) not in own)
+
+
+def _find_interpreter(name: str) -> Optional[str]:
+    return shutil.which(name, path=_path_outside_own_env()) or shutil.which(name)
+
+
+def _split_hook_command(command: str) -> Tuple[List[str], str]:
+    """(argv, error) of a registered hook command, to be started without a shell."""
+    if _SHELL_SYNTAX_RE.search(command):
+        raise _NotProbed("the command uses shell syntax")
+    try:
+        tokens = [t.strip("\"'") for t in shlex.split(command, posix=os.name != "nt")]
+    except ValueError as exc:
+        raise _NotProbed(f"the command cannot be parsed ({exc})") from exc
+    at = next((i for i, t in enumerate(tokens) if t.replace("\\", "/").lower().endswith("along_hook.py")), 0)
+    if not at:
+        raise _NotProbed("the command does not start along_hook.py with an interpreter")
+    interpreter = _find_interpreter(tokens[0])
+    if not interpreter:
+        return [], f"interpreter '{tokens[0]}' was not found on PATH"
+    script = os.path.expanduser(tokens[at])
+    if not os.path.isfile(script):
+        return [], f"script '{script}' does not exist"
+    return [interpreter, *tokens[1:at], script, *tokens[at + 1:]], ""
+
+
+def _project_hook_argv(command: str, runtime: str, repo_root: str) -> Tuple[List[str], str]:
+    """(argv, error) for a command from a manifest inside the repository.
+
+    That file is the repository's, and `along doctor` must not run what a repository brings
+    along. Nothing is taken from the command but the script path, and only the installed hook is
+    started, by the interpreter Along itself registers.
+    """
+    from . import repo
+    from .hooks import config as hook_config
+
+    script = hook_config.extract_hook_script_path(command, base_dir=repo_root)
+    installed = hook_config.resolve_installed_hook_script()
+    if not script or not installed or not repo._same_path(script, installed):
+        raise _NotProbed("the repository's own hook file does not start the installed along_hook.py")
+    interpreter = _find_interpreter(hook_config._hook_python())
+    if not interpreter:
+        return [], f"interpreter '{hook_config._hook_python()}' was not found on PATH"
+    return [interpreter, installed, "--runtime", runtime, "--event", "PreToolUse"], ""
+
+
+def _bridge_hook_argv(runtime: str) -> Tuple[List[str], str]:
+    """(argv, error) of the installed hook as the OpenCode and Pi bridges start it.
+
+    Same order as their `findAlongHook` and `resolvePythonCommand`, without the candidates
+    inside the project: `along doctor` must not run a script a repository brings along
+    ([bug--bridges-run-repo-local-hook]).
+    """
+    from . import bootstrap, repo
+
+    homes = [repo.global_along_dir(), os.path.join(os.path.expanduser("~"), ".along")]
+    scripts = [os.path.join(h, "bin", "along_hook.py") for h in homes]
+    scripts.append((os.environ.get("ALONG_HOOK_SCRIPT") or "").strip())
+    script = next((os.path.abspath(p) for p in scripts if p and os.path.isfile(p)), None)
+    if not script:
+        return [], "no installed along_hook.py was found, so the plugin is inactive"
+    pythons = [(os.environ.get("ALONG_PYTHON") or "").strip()]
+    pythons += [bootstrap.venv_python(os.path.join(h, "venv")) for h in homes]
+    start = next(([p] for p in pythons if p and os.path.isfile(p)), None)
+    if not start:
+        launcher = shutil.which("py") if os.name == "nt" else None
+        python = _find_interpreter("python" if os.name == "nt" else "python3")
+        start = [launcher, "-3"] if launcher else [python] if python else None
+    if not start:
+        return [], "no Python interpreter was found on PATH"
+    return [*start, script, "--runtime", runtime, "--event", "PreToolUse"], ""
+
+
+def _denies_probe(result: Any) -> bool:
+    """The gate's own denial in any adapter's form. It names the file; a Python or argparse
+    error, which exits 2 as well, does not."""
+    if "ISSUES.md" not in result.stdout + result.stderr:
+        return False
+    if result.returncode == 2:
+        return True
+    try:
+        answer = json.loads(result.stdout)
+    except ValueError:
+        return False
+    if not isinstance(answer, dict):
+        return False
+    nested = answer.get("hookSpecificOutput")
+    verdicts = [answer.get("decision"), answer.get("permission")]
+    if isinstance(nested, dict):
+        verdicts.append(nested.get("permissionDecision"))
+    return any(v in ("deny", "block") for v in verdicts)
+
+
+def _probe_hook_argv(argv: List[str]) -> Tuple[bool, str]:
+    from . import bootstrap, proc, session
+
+    env = dict(os.environ)
+    for var in (*_PROBE_ENV_DROP, *session.SESSION_ENV_VARS, bootstrap.GUARD_ENV):
+        env.pop(var, None)
+    env["PATH"] = _path_outside_own_env()
+    env.pop("VIRTUAL_ENV", None)
+    # The first hook call on a machine builds the runtime environment and needs that long.
+    built = bootstrap._venv_is_current(bootstrap.runtime_venv_dir(), bootstrap.RUNTIME_DEPENDENCIES)
+    limit = PROBE_TIMEOUT if built else PROBE_TIMEOUT + bootstrap._VENV_BUILD_TIMEOUT
+    with tempfile.TemporaryDirectory(prefix="along-probe-", ignore_cleanup_errors=True) as root:
+        board = os.path.join(root, ".along", "ISSUES.md")
+        sub = os.path.join(root, "sub", "folder")
+        os.makedirs(os.path.dirname(board))
+        os.makedirs(sub)
+        with open(board, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("# Active Issues\n")
+        payload = {
+            "hook_event_name": "PreToolUse", "session_id": "along-doctor-probe",
+            "cwd": sub, "workspacePaths": [sub],
+            "tool_name": "Write", "tool_input": {"file_path": board, "content": "probe\n"},
+            "toolCall": {"name": "write_to_file", "args": {"TargetFile": board, "CodeContent": "probe\n"}},
+        }
+        result = proc.run_capture(argv, cwd=sub, env=env, timeout=limit,
+                                  stdin_bytes=json.dumps(payload).encode("utf-8"))
+    if _denies_probe(result):
+        return True, ""
+    said = next((ln.strip() for ln in result.stderr.splitlines() if ln.strip()), "")
+    return False, said or f"the call was not denied (exit code {result.returncode})"
+
+
+def probe_hook_enforcement(command: str) -> Tuple[bool, str]:
+    """(ok, reason) of one real call of a hook command registered in the user's home.
+
+    Feeds a projection write in a throwaway repository, with the session in a subfolder of it.
+    `ok` means the gate pipeline denied it; otherwise `reason` is the first line the hook printed
+    on stderr, or why it could not run. Nothing is written to the user's repository. Raises
+    `_NotProbed` for a command that needs a shell. [bug--hooks-fail-open-in-subfolders] REQ-3
+    """
+    argv, error = _split_hook_command(command)
+    return _probe_hook_argv(argv) if argv else (False, error)
+
+
+def probe_registered_hooks(repo_root: Optional[str] = None) -> List[Dict[str, Any]]:
+    """One probe per registered PreToolUse command: `runtime`, `source`, `ok`, `reason`.
+
+    `runtime` is the hook's name for the runtime (`HOOK_RUNTIME_NAMES`); `ok` is None for a
+    command that was not called. OpenCode and Pi register a bridge file, not a command: the
+    installed hook that bridge starts is probed.
+    """
+    from .hooks import config as hook_config
+
+    results: List[Dict[str, Any]] = []
+
+    def record(name: str, source: str, resolve: Callable[[], Tuple[List[str], str]]) -> None:
+        try:
+            argv, reason = resolve()
+            ok: Optional[bool] = False
+            if argv:
+                ok, reason = _probe_hook_argv(argv)
+        except _NotProbed as exc:
+            ok, reason = None, str(exc)
+        results.append({"runtime": name, "source": source, "ok": ok, "reason": reason})
+
+    for name, path, is_project, _fix in hook_config._iter_command_manifest_candidates(repo_root):
+        try:
+            with open(path, "r", encoding="utf-8-sig") as handle:
+                data = json.loads(handle.read() or "{}")
+        except (OSError, ValueError):
+            continue
+        commands = dict.fromkeys(c for _event, c in hook_config._iter_manifest_event_commands(name, data)
+                                 if "along_hook.py" in c and _PRE_TOOL_COMMAND_RE.search(c))
+        for command in commands:
+            if is_project:
+                record(name, path, lambda: _project_hook_argv(command, name, repo_root or ""))
+            else:
+                record(name, path, lambda: _split_hook_command(command))
+    for name in ("opencode", "pi"):
+        if along_hooks_registered(name, repo_root):
+            record(name, f"{name} plugin", lambda: _bridge_hook_argv(name))
+    return results
 
 
 def python_supported(version_info: Tuple[int, ...] = tuple(sys.version_info)) -> bool:
