@@ -9,6 +9,7 @@
 - [ ] `(bug)` [test-runner-uses-engine-venv](ISSUES/bug--test-runner-uses-engine-venv.md) - plan approved
 - [ ] `(bug)` [uninstall-leaves-runtime-hooks](ISSUES/bug--uninstall-leaves-runtime-hooks.md) - plan approved
 - [ ] `(bug)` [worktree-links-not-ignored-posix](ISSUES/bug--worktree-links-not-ignored-posix.md) - plan approved
+- [ ] `(feat)` [portable-plan-approval](ISSUES/feat--portable-plan-approval.md) - plan: needs approval
 - [ ] `(bug)` [dashboard-tests-call-telegram](ISSUES/bug--dashboard-tests-call-telegram.md)
 - [ ] `(bug)` [decision-conflict-false-positive](ISSUES/bug--decision-conflict-false-positive.md)
 - [ ] `(bug)` [dep-scan-erases-dependency-docs](ISSUES/bug--dep-scan-erases-dependency-docs.md)
@@ -33,8 +34,7 @@
 - [ ] `(docs)` [kb-sync-strict-fresh-clone](ISSUES/docs--kb-sync-strict-fresh-clone.md)
 - [ ] `(docs)` [run-proxy-post-tool-use](ISSUES/docs--run-proxy-post-tool-use.md)
 - [ ] `(debt)` [schema-driven-data-structures](ISSUES/debt--schema-driven-data-structures.md)
-- [ ] `(feat)` [change-impact-test-selection](ISSUES/feat--change-impact-test-selection.md)
-<!-- 78 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+<!-- 79 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(bug)` [hooks-fail-open-in-subfolders](ISSUES/done/2026/12/bug--hooks-fail-open-in-subfolders.md)
