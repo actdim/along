@@ -4,11 +4,11 @@
 <!-- No active issues -->
 
 ## Backlog
-- [ ] `(bug)` [bridges-run-repo-local-hook](ISSUES/bug--bridges-run-repo-local-hook.md) - plan: needs approval
-- [ ] `(bug)` [opencode-read-containment-bypass](ISSUES/bug--opencode-read-containment-bypass.md) - plan: needs approval
-- [ ] `(bug)` [test-runner-uses-engine-venv](ISSUES/bug--test-runner-uses-engine-venv.md) - plan: needs approval
-- [ ] `(bug)` [uninstall-leaves-runtime-hooks](ISSUES/bug--uninstall-leaves-runtime-hooks.md) - plan: needs approval
-- [ ] `(bug)` [worktree-links-not-ignored-posix](ISSUES/bug--worktree-links-not-ignored-posix.md) - plan: needs approval
+- [ ] `(bug)` [bridges-run-repo-local-hook](ISSUES/bug--bridges-run-repo-local-hook.md) - plan approved
+- [ ] `(bug)` [opencode-read-containment-bypass](ISSUES/bug--opencode-read-containment-bypass.md) - plan approved
+- [ ] `(bug)` [test-runner-uses-engine-venv](ISSUES/bug--test-runner-uses-engine-venv.md) - plan approved
+- [ ] `(bug)` [uninstall-leaves-runtime-hooks](ISSUES/bug--uninstall-leaves-runtime-hooks.md) - plan approved
+- [ ] `(bug)` [worktree-links-not-ignored-posix](ISSUES/bug--worktree-links-not-ignored-posix.md) - plan approved
 - [ ] `(bug)` [dashboard-tests-call-telegram](ISSUES/bug--dashboard-tests-call-telegram.md)
 - [ ] `(bug)` [decision-conflict-false-positive](ISSUES/bug--decision-conflict-false-positive.md)
 - [ ] `(bug)` [dep-scan-erases-dependency-docs](ISSUES/bug--dep-scan-erases-dependency-docs.md)
@@ -32,7 +32,7 @@
 - [ ] `(docs)` [conflict-check-clean-level](ISSUES/docs--conflict-check-clean-level.md)
 - [ ] `(docs)` [kb-sync-strict-fresh-clone](ISSUES/docs--kb-sync-strict-fresh-clone.md)
 - [ ] `(docs)` [run-proxy-post-tool-use](ISSUES/docs--run-proxy-post-tool-use.md)
-- [ ] `(bug)` [hooks-fail-open-in-subfolders](ISSUES/bug--hooks-fail-open-in-subfolders.md) - plan: needs approval
+- [ ] `(bug)` [hooks-fail-open-in-subfolders](ISSUES/bug--hooks-fail-open-in-subfolders.md) - plan approved
 - [ ] `(debt)` [schema-driven-data-structures](ISSUES/debt--schema-driven-data-structures.md)
 <!-- 79 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
