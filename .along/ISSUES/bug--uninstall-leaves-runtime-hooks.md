@@ -11,7 +11,7 @@ agent: unknown
 tags: [installer, hooks]
 blocked_by: []
 related: []
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Uninstall leaves runtime hooks that point at a deleted engine

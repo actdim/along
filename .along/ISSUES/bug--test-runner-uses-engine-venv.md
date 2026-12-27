@@ -11,7 +11,7 @@ agent: unknown
 tags: [lifecycle, tests, linux, windows]
 blocked_by: []
 related: []
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # along test runs project tests in the engine venv and commits a host path

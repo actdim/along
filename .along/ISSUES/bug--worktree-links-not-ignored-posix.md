@@ -11,7 +11,7 @@ agent: unknown
 tags: [worktree, linux]
 blocked_by: []
 related: []
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Linked dependencies in a worktree show as untracked on Linux and block wrap

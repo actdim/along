@@ -11,7 +11,7 @@ agent: unknown
 tags: [hooks, gates, linux, windows, security]
 blocked_by: []
 related: []
-plan_status: needs-approval
+plan_status: approved
 ---
 
 # Runtime hooks fail open when the session's working directory is a subfolder
