@@ -9,32 +9,32 @@
 - [ ] `(bug)` [test-runner-uses-engine-venv](ISSUES/bug--test-runner-uses-engine-venv.md) - plan: needs approval
 - [ ] `(bug)` [uninstall-leaves-runtime-hooks](ISSUES/bug--uninstall-leaves-runtime-hooks.md) - plan: needs approval
 - [ ] `(bug)` [worktree-links-not-ignored-posix](ISSUES/bug--worktree-links-not-ignored-posix.md) - plan: needs approval
+- [ ] `(bug)` [dashboard-tests-call-telegram](ISSUES/bug--dashboard-tests-call-telegram.md)
+- [ ] `(bug)` [decision-conflict-false-positive](ISSUES/bug--decision-conflict-false-positive.md)
+- [ ] `(bug)` [dep-scan-erases-dependency-docs](ISSUES/bug--dep-scan-erases-dependency-docs.md)
+- [ ] `(bug)` [installer-reports-false-success](ISSUES/bug--installer-reports-false-success.md)
+- [ ] `(bug)` [killed-agent-recorded-done](ISSUES/bug--killed-agent-recorded-done.md)
+- [ ] `(bug)` [run-proxy-ignores-cwd](ISSUES/bug--run-proxy-ignores-cwd.md)
+- [ ] `(bug)` [update-global-version-mismatch](ISSUES/bug--update-global-version-mismatch.md)
+- [ ] `(bug)` [worktree-merge-ticket-overwrite](ISSUES/bug--worktree-merge-ticket-overwrite.md)
+- [ ] `(debt)` [antigravity-stop-coverage](ISSUES/debt--antigravity-stop-coverage.md)
+- [ ] `(debt)` [provenance-sources-without-hash](ISSUES/debt--provenance-sources-without-hash.md)
+- [ ] `(debt)` [stop-hook-repeated-entity-scans](ISSUES/debt--stop-hook-repeated-entity-scans.md)
+- [ ] `(bug)` [doctor-fails-without-code-graph](ISSUES/bug--doctor-fails-without-code-graph.md)
+- [ ] `(bug)` [init-writes-stale-issues-board](ISSUES/bug--init-writes-stale-issues-board.md)
+- [ ] `(bug)` [installer-mistakes-cwd-for-checkout](ISSUES/bug--installer-mistakes-cwd-for-checkout.md)
+- [ ] `(bug)` [issue-show-ignores-title](ISSUES/bug--issue-show-ignores-title.md)
+- [ ] `(bug)` [plan-approval-second-precision](ISSUES/bug--plan-approval-second-precision.md)
+- [ ] `(bug)` [stub-check-line-numbers](ISSUES/bug--stub-check-line-numbers.md)
+- [ ] `(debt)` [ast-str-lookup-in-gates](ISSUES/debt--ast-str-lookup-in-gates.md)
+- [ ] `(debt)` [commit-binding-unknown-issue](ISSUES/debt--commit-binding-unknown-issue.md)
+- [ ] `(debt)` [otlp-test-leaves-temp-home](ISSUES/debt--otlp-test-leaves-temp-home.md)
+- [ ] `(docs)` [conflict-check-clean-level](ISSUES/docs--conflict-check-clean-level.md)
+- [ ] `(docs)` [kb-sync-strict-fresh-clone](ISSUES/docs--kb-sync-strict-fresh-clone.md)
+- [ ] `(docs)` [run-proxy-post-tool-use](ISSUES/docs--run-proxy-post-tool-use.md)
 - [ ] `(bug)` [hooks-fail-open-in-subfolders](ISSUES/bug--hooks-fail-open-in-subfolders.md) - plan: needs approval
 - [ ] `(debt)` [schema-driven-data-structures](ISSUES/debt--schema-driven-data-structures.md)
-- [ ] `(feat)` [change-impact-test-selection](ISSUES/feat--change-impact-test-selection.md)
-- [ ] `(feat)` [failure-remedy-catalog](ISSUES/feat--failure-remedy-catalog.md)
-- [ ] `(feat)` [gate-profile-floor](ISSUES/feat--gate-profile-floor.md)
-- [ ] `(bug)` [subproc-pool-temp-leak-windows](ISSUES/bug--subproc-pool-temp-leak-windows.md)
-- [ ] `(docs)` [telemetry-schema](ISSUES/docs--telemetry-schema.md)
-- [ ] `(feat)` [diagnostic-levels-and-progress-events](ISSUES/feat--diagnostic-levels-and-progress-events.md)
-- [ ] `(feat)` [rule-pack-local-overlays](ISSUES/feat--rule-pack-local-overlays.md)
-- [ ] `(feat)` [skill-install-profiles](ISSUES/feat--skill-install-profiles.md)
-- [ ] `(feat)` [skill-trigger-eval-set](ISSUES/feat--skill-trigger-eval-set.md)
-- [ ] `(feat)` [test-failure-names-persisted](ISSUES/feat--test-failure-names-persisted.md)
-- [ ] `(feat)` [worktree-merge-without-primary](ISSUES/feat--worktree-merge-without-primary.md)
-- [ ] `(feat)` [run-telemetry-projection](ISSUES/feat--run-telemetry-projection.md)
-- [ ] `(feat)` [daemon-auto-resume](ISSUES/feat--daemon-auto-resume.md)
-- [ ] `(feat)` [harness-artifact-pointers](ISSUES/feat--harness-artifact-pointers.md)
-- [ ] `(feat)` [instruction-ownership-map](ISSUES/feat--instruction-ownership-map.md)
-- [ ] `(feat)` [inline-issue-plan](ISSUES/feat--inline-issue-plan.md)
-- [ ] `(feat)` [standards-grounded-rules-and-review](ISSUES/feat--standards-grounded-rules-and-review.md)
-- [ ] `(feat)` [acp-runtime-bridge](ISSUES/feat--acp-runtime-bridge.md) - plan approved
-- [ ] `(feat)` [autonomous-multi-runtime-mvp](ISSUES/feat--autonomous-multi-runtime-mvp.md) - plan approved
-- [ ] `(feat)` [agent-execution-gate-telegram](ISSUES/feat--agent-execution-gate-telegram.md) - plan approved
-- [ ] `(task)` [orchestration-runner-reliability-followup](ISSUES/task--orchestration-runner-reliability-followup.md) - plan approved
-- [ ] `(task)` [opencode-live-run-verification](ISSUES/task--opencode-live-run-verification.md)
-- [ ] `(feat)` [otlp-grpc-transport](ISSUES/feat--otlp-grpc-transport.md) - plan approved
-<!-- 56 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+<!-- 79 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(task)` [release-v5-0-cut](ISSUES/done/2026/12/task--release-v5-0-cut.md)
