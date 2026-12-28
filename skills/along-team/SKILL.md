@@ -235,6 +235,9 @@ When running in autonomous `/goal` mode:
   1. All acceptance criteria pass and tests are green.
   2. Max retry limit is exceeded on a blocking flaw.
 
+### Handing the Issue to a Running Daemon
+Where a runner daemon works on this repository (`along daemon status`), it can run the same roles without this session: `along daemon run <slug> --follow`. It stops with exit code `3` when the plan or a question waits for the user, and prints the commands that continue the run. Do this only when the user asks for it, and do not work on the issue here at the same time. `along daemon --help` lists every way to give the daemon a task and links the guide.
+
 ### Phase 7: Finish & Reconcile
 1. Merge branch workspace changes (if isolated worktree was used).
 2. **Dual-Track Walkthrough & Gate Projection**:

@@ -514,6 +514,33 @@ class TestDashboardRunsAndAuthApi(unittest.TestCase):
         self.assertEqual({r["run_id"] for r in listed.json()}, {run_id, paused_id})
 
     @hermetic.requires_dashboard_deps
+    def test_list_survives_agent_sidecar_and_unknown_targets_answer_400(self) -> None:
+        """[feat--daemon-run-and-follow]"""
+        from dashboard.app import create_app
+
+        d = self._make_daemon()
+        client = _AsgiClient(create_app(self.agents_dir, service_mode=True, supervisor=d, auth_provider=d.auth_provider))
+        csrf, _ = self._login_via_challenge(client, d)
+        daemon.save_run_record(self.repo, {
+            "schema": 1, "run_id": "run-killed", "kind": "issue", "target": "fixture-sample-task",
+            "slug": "fixture-sample-task", "status": "interrupted", "created_at": "2026-12-01T00:00:00Z",
+        })
+        # A killed worker leaves this file beside its record.
+        textio.write_text(daemon.get_run_agent_path(self.repo, "run-killed"), '{"pid": 1, "pid_token": "x"}')
+        listed = client.get("/api/runs")
+        self.assertEqual(listed.status_code, 200, listed.text)
+        self.assertEqual([r["run_id"] for r in listed.json()], ["run-killed"])
+
+        for body, name in (
+            ({"kind": "issue", "slug": "no-such-issue"}, "no-such-issue"),
+            ({"kind": "pipeline", "pipeline": "no-such-file"}, "no-such-file"),
+        ):
+            res = client.post("/api/runs", json={**body, "dry_run": False}, headers={"X-CSRF-Token": csrf})
+            self.assertEqual(res.status_code, 400, res.text)
+            self.assertIn(name, res.json()["detail"])
+        self.assertEqual(len(daemon.list_run_records(self.repo)), 1)
+
+    @hermetic.requires_dashboard_deps
     def test_post_runs_preflight_returns_422_for_unset_or_missing_runtime_and_accepts_shell_pipeline(self) -> None:
         from dashboard.app import create_app
 

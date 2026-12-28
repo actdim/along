@@ -4,7 +4,7 @@ slug: INDEX
 title: ActDim Along - Knowledge Base Topic Index
 type: index
 created: 2026-09-10
-updated: 2026-12-25
+updated: 2026-12-28
 tags: [index, kb, topics, map]
 ---
 
@@ -25,6 +25,8 @@ flowchart TD
     INDEX --> T_AUTONOMOUS_ENVIRONMENT
     T_CLI_REFERENCE["Along CLI Command Reference"]
     INDEX --> T_CLI_REFERENCE
+    T_DAEMON_TASKS["Give the Daemon a Task: Terminal, Launch File, REST API, Telegram"]
+    INDEX --> T_DAEMON_TASKS
     T_DECLARATIVE_GATES_AND_TRACEABILITY["Declarative Gate Engine & Protocol Traceability Matrix"]
     INDEX --> T_DECLARATIVE_GATES_AND_TRACEABILITY
     T_DEPENDENCIES["Dependencies & Submodules AI Documentation and Rules"]
@@ -67,12 +69,17 @@ flowchart TD
     T_ARCHITECTURE -.->|references| T_VPS_SERVICE_AND_ACCESS
     T_AUTONOMOUS_ENVIRONMENT -.->|references| T_LOCAL_INFERENCE
     T_AUTONOMOUS_ENVIRONMENT -.->|references| T_VPS_SERVICE_AND_ACCESS
+    T_AUTONOMOUS_ENVIRONMENT -.->|references| T_DAEMON_TASKS
     T_CLI_REFERENCE -.->|references| T_SETUP_AND_WORKFLOW
     T_CLI_REFERENCE -.->|references| T_RUNTIME_HOOKS_AND_GATES
     T_CLI_REFERENCE -.->|references| T_PARALLEL_SESSIONS
     T_CLI_REFERENCE -.->|references| T_SESSION_LIFECYCLE
     T_CLI_REFERENCE -.->|references| T_LOCAL_INFERENCE
+    T_CLI_REFERENCE -.->|references| T_DAEMON_TASKS
     T_CLI_REFERENCE -.->|references| T_VPS_SERVICE_AND_ACCESS
+    T_DAEMON_TASKS -.->|references| T_VPS_SERVICE_AND_ACCESS
+    T_DAEMON_TASKS -.->|references| T_LOCAL_INFERENCE
+    T_DAEMON_TASKS -.->|references| T_MULTI_RUNTIME_ORCHESTRATION
     T_DECLARATIVE_GATES_AND_TRACEABILITY -.->|references| T_RUNTIME_HOOKS_AND_GATES
     T_DOMAIN_MODEL -.->|references| T_MIGRATIONS
     T_LLM_WIKI_ARCHITECTURE -.->|references| T_SYSTEM_COMPARISONS
@@ -83,6 +90,7 @@ flowchart TD
     T_LOCAL_INFERENCE -.->|references| T_CLI_REFERENCE
     T_LOCAL_INFERENCE -.->|references| T_MULTI_RUNTIME_ORCHESTRATION
     T_MIGRATIONS -.->|references| T_SETUP_AND_WORKFLOW
+    T_MULTI_RUNTIME_ORCHESTRATION -.->|references| T_DAEMON_TASKS
     T_MULTI_RUNTIME_ORCHESTRATION -.->|references| T_LOCAL_INFERENCE
     T_PARALLEL_SESSIONS -.->|references| T_SESSION_LIFECYCLE
     T_PARALLEL_SESSIONS -.->|references| T_CLI_REFERENCE
@@ -104,6 +112,7 @@ flowchart TD
     T_TROUBLESHOOTING -.->|references| T_SETUP_AND_WORKFLOW
     T_TROUBLESHOOTING -.->|references| T_CLI_REFERENCE
     T_TROUBLESHOOTING -.->|references| T_RUNTIME_HOOKS_AND_GATES
+    T_VPS_SERVICE_AND_ACCESS -.->|references| T_DAEMON_TASKS
     T_VPS_SERVICE_AND_ACCESS -.->|references| T_AUTONOMOUS_ENVIRONMENT
 ```
 
@@ -115,6 +124,7 @@ flowchart TD
 - **[System Architecture & Flow](./topic--architecture.md)** (architecture) `architecture`, `boundaries`, `multi-agent`, `blackboard`, `concurrency`, `ast`, `flow`, `cursor`
 - **[Autonomous Environment Architecture & Docker Isolation](./topic--autonomous-environment.md)** (topic) `architecture`, `docker`, `isolation`, `autonomous`, `environment`, `security`, `vps`
 - **[Along CLI Command Reference](./topic--cli-reference.md)** (reference) `cli`, `commands`, `router`, `lifecycle`, `tools`, `reference`, `cursor`
+- **[Give the Daemon a Task: Terminal, Launch File, REST API, Telegram](./topic--daemon-tasks.md)** (guide) `daemon`, `task`, `run`, `rest-api`, `cli`, `pipeline`, `telegram`, `observability`
 - **[Declarative Gate Engine & Protocol Traceability Matrix](./topic--declarative-gates-and-traceability.md)** (architecture) `hooks`, `gates`, `declarative`, `traceability`, `verification`, `protocol`, `predicates`
 - **[Dependencies & Submodules AI Documentation and Rules](./topic--dependencies.md)** (topic) `dependencies`, `ai-context`, `submodules`, `vendor`, `rules`
 - **[Domain Model & Entity Ecosystem](./topic--domain-model.md)** (domain-model) `domain-model`, `entities`, `schemas`, `dag`, `metadata`, `issues`, `milestones`, `spikes`, `sessions`

@@ -187,8 +187,8 @@ Entity Management Commands:
   question       Agent questions for the operator (list|show|answer|create)
   orchestrate    Execute cross-runtime multi-agent loop or stages pipeline (along orchestrate [<slug>|pipeline <cfg>])
   team           Along team multi-agent orchestration (along team orchestrate <slug> [options])
-  daemon         VPS runner host daemon and Telegram ingress dispatcher
-  serve          Unified Along daemon supervisor and authenticated web dashboard service
+  daemon         Runner daemon: give it issues or pipelines and follow them (start|stop|status|logs|run|runs)
+  serve          Runner daemon together with its REST API and the web dashboard
   env            Isolated Docker environment management (up, down, status, logs, shell, update)
   budget         Measure context footprint and check token budgets (--json, --check)
   context-budget Measure context footprint and check token budgets (--json, --check)

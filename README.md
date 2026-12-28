@@ -239,7 +239,7 @@ Along provides **22 singular automation skills** structured across 6 core lifecy
   </picture>
 </p>
 
-Autonomous mode (preview): the daemon claims an issue in a worktree, a named profile routes each role (scout, architect, implementer, reviewer) to a runtime and model, local ones included, and the operator answers questions or approves when asked. See [Autonomous Environment](./docs/topic--autonomous-environment.md) and [Local Inference](./docs/topic--local-inference.md).
+Autonomous mode (preview): the daemon claims an issue in a worktree, a named profile routes each role (scout, architect, implementer, reviewer) to a runtime and model, local ones included, and the operator answers questions or approves when asked. Give the running daemon a task from the terminal (`along daemon run <slug> --follow`), a launch file, the REST API or Telegram: see [Give the Daemon a Task](./docs/topic--daemon-tasks.md). See also [Autonomous Environment](./docs/topic--autonomous-environment.md) and [Local Inference](./docs/topic--local-inference.md).
 
 | Skill / Command | Purpose |
 | :--- | :--- |

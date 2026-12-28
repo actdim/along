@@ -6,7 +6,7 @@ type: topic
 category: architecture
 status: active
 created: 2026-10-23
-updated: 2026-12-21
+updated: 2026-12-28
 tags: [architecture, docker, isolation, autonomous, environment, security, vps]
 ---
 
@@ -295,6 +295,8 @@ When docker build/pull or compose up fails, `along env update` reports the error
 ### Runner daemon (`along daemon` and `along serve`)
 
 `along daemon start` (background headless) or `--foreground` (systemd), as well as the unified authenticated dashboard service `along serve` / `along daemon --web`, poll the Telegram Bot API and dispatch worker subprocesses through the orchestrator (`CrossRuntimeOrchestrator`). For full host configuration, fail-closed auth, and remote Windows/Linux VPS deployment guides, see [VPS Service Mode, Operator Auth & Remote Dashboard Access](./topic--vps-service-and-access.md).
+
+To give the daemon a task from the terminal, a launch file, the REST API or Telegram, see [Give the Daemon a Task](./topic--daemon-tasks.md).
 
 Runtime files live in git-ignored `.along/.daemon/`:
 

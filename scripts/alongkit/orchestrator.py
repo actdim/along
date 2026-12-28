@@ -143,6 +143,48 @@ def resolve_orchestrator_issue(repo_root: str, slug: Optional[str] = None) -> st
     raise ValueError("No issue slug specified and no active in-progress issue found.")
 
 
+#: Longest failure cause kept in a run record; the full text stays in the transcript.
+FAILURE_CAUSE_MAX_CHARS = 200
+#: Terminal control in agent output: OSC and CSI sequences, then any other control character.
+_TERMINAL_CONTROL_RE = re.compile(
+    r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-Z\\-_]|[\x00-\x08\x0e-\x1f\x7f-\x9f]"
+)
+
+
+def one_line_cause(text: Any, limit: int = FAILURE_CAUSE_MAX_CHARS) -> str:
+    """`text` as one redacted line of at most `limit` characters, without terminal control codes.
+
+    Redacted before it is cut, so a secret at the cut is never left half visible.
+    [feat--daemon-run-and-follow]
+    """
+    from .acp import events as acp_events
+
+    plain = _TERMINAL_CONTROL_RE.sub("", str(text or ""))
+    line = " ".join(acp_events.redact_event_text(plain).split())
+    return line if len(line) <= limit else line[: limit - 3].rstrip() + "..."
+
+
+def describe_run_failure(role: str, runner: Any, record: Mapping[str, Any], timeout: Optional[int] = None) -> str:
+    """Why an agent run ended: `<role>: <runtime> exited with code N: <message>`.
+
+    The message is the agent's parsed text, else the runner's error, else the last stderr line.
+    """
+    runtime = str(record.get("runtime") or getattr(runner, "runtime", None) or "agent")
+    last = getattr(runner, "last_result", None)
+    if record.get("outcome") == "timeout":
+        after = f" after {int(timeout)}s" if timeout else ""
+        return one_line_cause(f"{role}: {runtime} timed out{after}")
+    stderr_lines = [ln for ln in str(getattr(last, "stderr", "") or "").splitlines() if ln.strip()]
+    message = (
+        str(getattr(last, "text", "") or record.get("text") or "").strip()
+        or str(record.get("error") or "").strip()
+        or (stderr_lines[-1].strip() if stderr_lines else "")
+    )
+    code = record.get("exit_code")
+    head = f"{role}: {runtime} exited with code {code}" if code else f"{role}: {runtime} reported a failure"
+    return one_line_cause(f"{head}: {message}" if message else head)
+
+
 class CrossRuntimeOrchestrator:
     """Supervises sequential multi-agent execution across heterogeneous CLI runtimes."""
 
@@ -188,6 +230,8 @@ class CrossRuntimeOrchestrator:
         self.transport: Optional[str] = str(transport).strip().lower() if transport else None
         self._role_transport_fallback: Dict[str, str] = {}
         self.events: List[Dict[str, Any]] = []
+        #: The stage whose last event is a start or a retry; closed when the run ends.
+        self._open_stage: Optional[Dict[str, Any]] = None
         self._event_assembler: Optional[Any] = None
 
         self.tracer: Optional[Any] = None
@@ -226,6 +270,16 @@ class CrossRuntimeOrchestrator:
         eff_status = "skipped" if event == "stage_skipped" and not status else status
         dur = round(float(duration_ms), 1)
         det = str(detail or "")
+        if event in ("stage_started", "stage_retry"):
+            self._open_stage = {
+                "stage_id": stage_id, "attempt": attempt, "runtime": runtime, "model": model,
+                "since": time.monotonic(),
+            }
+        elif event in ("stage_finished", "stage_skipped", "needs_input"):
+            opened = self._open_stage
+            if opened is not None and opened["stage_id"] == stage_id and not dur:
+                dur = round((time.monotonic() - opened["since"]) * 1000.0, 1)
+            self._open_stage = None
         legacy_fields: Dict[str, Any] = {
             "pipeline": self.slug,
             "event": event,
@@ -258,6 +312,17 @@ class CrossRuntimeOrchestrator:
         )
         self.events.append(payload)
         return payload
+
+    def _role_agent(self, role: str) -> Dict[str, Optional[str]]:
+        """`runtime` and `model` of the agent configured for `role`, named as its runner names them."""
+        from .runner import registry as runner_registry
+
+        r_cfg = self.role_config.get(role, {})
+        spec = runner_registry.get_spec(r_cfg.get("runtime")) if r_cfg.get("runtime") else None
+        return {
+            "runtime": spec.canonical_name if spec is not None else r_cfg.get("runtime"),
+            "model": r_cfg.get("model"),
+        }
 
     def _role_timeout(self, role: str) -> int:
         """Per-run timeout for `role`: role config, then the orchestrator's, then DEFAULT_TIMEOUT."""
@@ -406,11 +471,17 @@ class CrossRuntimeOrchestrator:
 
         if outcome == "timeout":
             session.update_state(self.repo_root, self.slug, status="failed")
-            return {"phase": "scout", "status": "timeout", "outcome": outcome}
+            return {
+                "phase": "scout", "status": "timeout", "outcome": outcome,
+                "reason": describe_run_failure("scout", runner, record, self._role_timeout("scout")),
+            }
 
         if outcome == "fail":
             session.update_state(self.repo_root, self.slug, status="failed")
-            return {"phase": "scout", "status": "failed", "outcome": outcome}
+            return {
+                "phase": "scout", "status": "failed", "outcome": outcome,
+                "reason": describe_run_failure("scout", runner, record),
+            }
 
         # Assert research.md exists and is populated
         session_dir = session.get_session_dir(self.repo_root, self.slug)
@@ -464,11 +535,17 @@ class CrossRuntimeOrchestrator:
 
         if outcome == "timeout":
             session.update_state(self.repo_root, self.slug, status="failed")
-            return {"phase": "architect", "status": "timeout", "outcome": outcome}
+            return {
+                "phase": "architect", "status": "timeout", "outcome": outcome,
+                "reason": describe_run_failure("architect", runner, record, self._role_timeout("architect")),
+            }
 
         if outcome == "fail":
             session.update_state(self.repo_root, self.slug, status="failed")
-            return {"phase": "architect", "status": "failed", "outcome": outcome}
+            return {
+                "phase": "architect", "status": "failed", "outcome": outcome,
+                "reason": describe_run_failure("architect", runner, record),
+            }
 
         # Validate plan.md and requirement extraction
         plan_file = session.plan_path(self.repo_root, self.slug)
@@ -611,9 +688,15 @@ class CrossRuntimeOrchestrator:
                             f"(exit code {rev_record.get('exit_code')})."),
         }]
 
-    def _record_step_failure(self, step: int, defects: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    def _record_step_failure(
+        self,
+        step: int,
+        defects: List[Dict[str, Any]],
+        cause: str = "",
+    ) -> Optional[Dict[str, Any]]:
         """Count a failed attempt of `step` and feed its defects to the next one.
 
+        `cause` says why the attempt failed; without it the first defect does.
         Returns the terminal `failed` result once the retry limit is exhausted, else None.
         """
         _st, retry_exhausted = session.update_state(
@@ -639,9 +722,13 @@ class CrossRuntimeOrchestrator:
             step_status="failed",
             status="failed",
         )
+        if not cause and defects:
+            first = defects[0]
+            cause = "reviewer: " + str(first.get("description") if isinstance(first, dict) else first)
+        reason = f"Retry limit ({self.max_retries}) exhausted on step {step}"
         return {
             "status": "failed",
-            "reason": f"Retry limit ({self.max_retries}) exhausted on step {step}",
+            "reason": one_line_cause(f"{reason}: {cause}" if cause else reason),
             "current_step": step,
             "defects": defects,
         }
@@ -831,11 +918,14 @@ class CrossRuntimeOrchestrator:
                     "phase": "implementer",
                     "step": current_step,
                     "outcome": impl_outcome,
+                    "reason": describe_run_failure(
+                        "implementer", impl_runner, impl_record, self._role_timeout("implementer")),
                 }
 
             if impl_outcome == "fail":
                 # A failed implementation is a failed attempt; there is nothing to review.
                 # [bug--orchestrator-review-fail-open] REQ-3
+                cause = describe_run_failure("implementer", impl_runner, impl_record)
                 self._emit_event(
                     "stage_retry",
                     stage_id=f"step-{current_step}",
@@ -844,12 +934,12 @@ class CrossRuntimeOrchestrator:
                     runtime=getattr(impl_runner, "runtime", None),
                     model=getattr(impl_runner, "model", None),
                     duration_ms=(time.monotonic() - impl_t0) * 1000.0,
-                    detail=f"Implementer failed (exit code {impl_record.get('exit_code')})",
+                    detail=cause,
                 )
                 failure = self._record_step_failure(current_step, [{
                     "severity": "blocking",
                     "description": f"Implementer run failed (exit code {impl_record.get('exit_code')}).",
-                }])
+                }], cause=cause)
                 if failure:
                     return failure
                 continue
@@ -923,6 +1013,8 @@ class CrossRuntimeOrchestrator:
                     "phase": "reviewer",
                     "step": current_step,
                     "outcome": rev_outcome,
+                    "reason": describe_run_failure(
+                        "reviewer", rev_runner, rev_record, self._role_timeout("reviewer")),
                 }
 
             verdict, defects = self._evaluate_review(current_step, rev_runner, rev_record)
@@ -963,6 +1055,7 @@ class CrossRuntimeOrchestrator:
                         step_status="pending",
                     )
             else:
+                rev_cause = describe_run_failure("reviewer", rev_runner, rev_record) if rev_outcome == "fail" else ""
                 self._emit_event(
                     "stage_retry",
                     stage_id=f"step-{current_step}",
@@ -971,9 +1064,9 @@ class CrossRuntimeOrchestrator:
                     runtime=getattr(rev_runner, "runtime", None),
                     model=getattr(rev_runner, "model", None),
                     duration_ms=(time.monotonic() - impl_t0) * 1000.0,
-                    detail=f"Reviewer verdict FAIL on step {current_step}",
+                    detail=rev_cause or f"Reviewer verdict FAIL on step {current_step}",
                 )
-                failure = self._record_step_failure(current_step, defects)
+                failure = self._record_step_failure(current_step, defects, cause=rev_cause)
                 if failure:
                     return failure
 
@@ -984,12 +1077,26 @@ class CrossRuntimeOrchestrator:
             "total_steps": total_steps,
         }
 
+    def _emit_failed_start(self, exc: BaseException) -> None:
+        """Leave the cause in the event stream when a run ends before its `run_started` event."""
+        cause = one_line_cause(f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__)
+        self._emit_event("run_started", status="running", detail=f"Starting issue '{self.slug}'")
+        self._emit_event("run_finished", status="failed", detail=cause)
+
     def orchestrate(
         self,
         skip_scout: bool = False,
         skip_architect: bool = False,
     ) -> Dict[str, Any]:
         """Execute complete orchestration lifecycle."""
+        try:
+            return self._orchestrate(skip_scout=skip_scout, skip_architect=skip_architect)
+        except Exception as exc:
+            if not self.events:
+                self._emit_failed_start(exc)
+            raise
+
+    def _orchestrate(self, skip_scout: bool = False, skip_architect: bool = False) -> Dict[str, Any]:
         run_start = time.monotonic()
         if self.dry_run:
             self._emit_event("run_started", status="dry-run", detail=f"Dry-run issue '{self.slug}'")
@@ -1033,10 +1140,20 @@ class CrossRuntimeOrchestrator:
             force=self.force,
         )
         if not claimed:
-            res = {
-                "status": "blocked",
-                "reason": f"Issue '{self.slug}' is currently claimed by another process in state.json.",
-            }
+            if session.issue_file(self.repo_root, self.slug):
+                res = {
+                    "status": "blocked",
+                    "reason": f"Issue '{self.slug}' is currently claimed by another process in state.json.",
+                }
+            else:
+                # Without a ticket there is no blackboard to hold a claim: nobody else has it.
+                res = {
+                    "status": "blocked",
+                    "reason": (
+                        f"Issue '{self.slug}' has no file in this working tree. Commit it: a worktree holds "
+                        f"committed files only. If branch 'along/{self.slug}' exists, merge the commit into it."
+                    ),
+                }
             self._emit_event("run_started", status="running", detail=f"Starting issue '{self.slug}'")
             self._emit_event(
                 "run_finished",
@@ -1097,7 +1214,10 @@ class CrossRuntimeOrchestrator:
                     pass
 
             if not skip_scout:
-                self._emit_event("stage_started", stage_id="scout", attempt=1, status="running", detail="Scout phase")
+                self._emit_event(
+                    "stage_started", stage_id="scout", attempt=1, status="running",
+                    detail="Scout phase", **self._role_agent("scout"),
+                )
                 scout_res = self.run_scout_phase()
                 if scout_res.get("status") != "done":
                     final_res = scout_res
@@ -1105,7 +1225,12 @@ class CrossRuntimeOrchestrator:
                 self._emit_event("stage_finished", stage_id="scout", attempt=1, status="passed", detail="passed")
 
             if not skip_architect:
-                self._emit_event("stage_started", stage_id="architect", attempt=1, status="running", detail="Plan / architect phase")
+                # An issue that brings its own plan runs no agent here.
+                has_plan = session.issue_plan_state(self.repo_root, self.slug) is not None
+                self._emit_event(
+                    "stage_started", stage_id="architect", attempt=1, status="running",
+                    detail="Plan / architect phase", **({} if has_plan else self._role_agent("architect")),
+                )
                 arch_res = self.run_issue_plan_phase() or self.run_architect_phase()
                 if arch_res.get("status") != "done":
                     final_res = arch_res
@@ -1115,14 +1240,40 @@ class CrossRuntimeOrchestrator:
             final_res = self.run_step_loop()
             return final_res
 
+        except SystemExit:
+            final_res = {"status": "failed", "reason": "The worker was stopped by a signal"}
+            raise
+        except KeyboardInterrupt:
+            final_res = {"status": "failed", "reason": "Interrupted from the keyboard"}
+            raise
+        except Exception as exc:
+            final_res = {
+                "status": "failed",
+                "reason": one_line_cause(f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__),
+            }
+            raise
         finally:
             end_status = str(final_res.get("status") or "failed")
             end_detail = str(final_res.get("reason") or f"Issue '{self.slug}' finished with status '{end_status}'")
+            open_stage = self._open_stage
             if end_status == "needs-input" and not any(e.get("event") == "needs_input" for e in self.events):
                 self._emit_event(
                     "needs_input",
-                    stage_id=str(final_res.get("phase") or f"step-{final_res.get('step', 1)}"),
+                    stage_id=str((open_stage or {}).get("stage_id") or final_res.get("phase")
+                                 or f"step-{final_res.get('step', 1)}"),
                     status="needs-input",
+                    detail=end_detail,
+                )
+            elif open_stage is not None and end_status not in ("completed", "needs-input"):
+                # The stage that ended the run ends with it.
+                self._emit_event(
+                    "stage_finished",
+                    stage_id=open_stage["stage_id"],
+                    attempt=open_stage["attempt"],
+                    status="timeout" if end_status == "timeout" else "failed",
+                    runtime=open_stage["runtime"],
+                    model=open_stage["model"],
+                    duration_ms=(time.monotonic() - open_stage["since"]) * 1000.0,
                     detail=end_detail,
                 )
             self._emit_event(

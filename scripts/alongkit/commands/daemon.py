@@ -15,14 +15,44 @@ import argparse
 import json
 import os
 from pathlib import Path
+import signal
 import sys
 import threading
 from typing import Any, Dict, List, Optional
 import webbrowser
 
-from alongkit import auth, daemon, service_config
+from alongkit import auth, daemon, daemon_runs, service_config
 from alongkit.exceptions import CommandError, ValidationError
 from .common import check_unknown_args
+
+
+#: How long the web server waits for open requests at shutdown.
+WEB_SHUTDOWN_SECONDS = 5
+#: Time the daemon needs after its grace period to kill what is left.
+SUPERVISOR_KILL_SECONDS = 10.0
+
+DOCS_PAGE_URL = "https://github.com/actdim/along/blob/main/docs/topic--daemon-tasks.md"
+
+DAEMON_HELP = f"""Usage: along daemon [--web [options]] | [start|stop|status|logs|run|runs] [options]
+Subcommands:
+  --web   [--host <ip>] [--port <n>] [--config <path>] [--concurrency <n>] [--worktree] [--poll-interval <sec>] [--dry-run] [--allow-insecure-bind] [--no-browser]
+  start   [--poll-interval <sec>] [--concurrency <n>] [--worktree] [--dry-run] [--foreground] [--config <path>] [--web]
+  stop    Stop the daemon; active runs become 'interrupted' and can be resumed
+  status  [--json]
+  logs    [-f] [--tail <n>]
+  run     <slug> [--runtime <name>] [--model <id>] [--timeout <sec>] [--auto-approve-plan] [--follow] [--json]
+  run     --pipeline <name|path> [--issue <slug>] [--set KEY=VAL ...] [--runtime <name>] [--model <id>] [--timeout <sec>] [--follow] [--json]
+  run     --resume <run-id> [--follow] [--json]
+  runs    [<run-id>] [--limit <n>] [--follow] [--json]
+
+Ways to give the daemon a task:
+  Terminal      along daemon run <slug> --follow
+  Launch file   along daemon run --pipeline <name>    (.along/orchestration/<name>.yaml: prompt, runtime, model)
+  REST API      POST /api/runs on 'along serve'       (operator signed in through Telegram)
+  Telegram      /run <slug> or /task "<title>"        (bot token and operator id)
+Without a daemon: along orchestrate <slug>
+Exit codes of a followed or named run: 0 completed, 1 failed or stopped, 3 waits for you, 130 view ended with Ctrl+C.
+Guide: {DOCS_PAGE_URL}"""
 
 
 def _add_service_runtime_flags(parser: argparse.ArgumentParser) -> None:
@@ -42,8 +72,11 @@ def build_parser() -> argparse.ArgumentParser:
     """Construct command-line parser for along daemon."""
     parser = argparse.ArgumentParser(
         prog="along daemon",
-        usage="Usage: along daemon [--web [options]] | [start|stop|status|logs] [options]",
-        description="VPS host runner daemon, unified web dashboard service, and Telegram ingress dispatcher.",
+        usage="Usage: along daemon [--web [options]] | [start|stop|status|logs|run|runs] [options]",
+        description=(
+            "Runner daemon that executes issues and pipelines given to it from the terminal, "
+            "the REST API or Telegram."
+        ),
         allow_abbrev=False,
     )
     parser.add_argument("--web", action="store_true", help="Run unified daemon + authenticated web dashboard service in foreground")
@@ -72,6 +105,39 @@ def build_parser() -> argparse.ArgumentParser:
     p_logs = sub.add_parser("logs", help="View or tail daemon execution logs")
     p_logs.add_argument("-f", "--follow", action="store_true", help="Follow log output in real time")
     p_logs.add_argument("--tail", "-n", type=int, default=50, help="Number of trailing lines to view (default: 50)")
+
+    # along daemon run
+    p_run = sub.add_parser(
+        "run",
+        usage="along daemon run (<slug> | --pipeline <name|path> | --resume <run-id>) [options]",
+        help="Give the running daemon an issue, a pipeline file or a paused run",
+        allow_abbrev=False,
+    )
+    p_run.add_argument("slug", nargs="?", help="Issue to run")
+    p_run.add_argument("--pipeline", default=None, help="Launch file: name in .along/orchestration/ or path")
+    p_run.add_argument("--resume", default=None, metavar="RUN_ID", help="Continue a paused, interrupted or failed run")
+    p_run.add_argument("--issue", default=None, help="Issue the pipeline works on")
+    p_run.add_argument("--set", dest="set_vars", action="append", default=[], metavar="KEY=VAL",
+                       help="Pipeline variable (repeatable)")
+    p_run.add_argument("--runtime", default=None, help="Agent runtime for every stage, e.g. claude-code or codex")
+    p_run.add_argument("--model", default=None, help="Model id for every stage")
+    p_run.add_argument("--timeout", type=int, default=None, help="Seconds an agent may work on one stage")
+    p_run.add_argument("--auto-approve-plan", action="store_true",
+                       help="Approve the architect's plan for this run without showing it to you")
+    p_run.add_argument("--follow", "-f", action="store_true", help="Show progress until the run ends or pauses")
+    p_run.add_argument("--json", action="store_true", help="Print the run object as JSON")
+
+    # along daemon runs
+    p_runs = sub.add_parser(
+        "runs",
+        usage="along daemon runs [<run-id>] [--limit <n>] [--follow] [--json]",
+        help="List runs, or show and follow one",
+        allow_abbrev=False,
+    )
+    p_runs.add_argument("run_id", nargs="?", help="Run to show")
+    p_runs.add_argument("--limit", type=int, default=20, help="Newest runs to list (default: 20)")
+    p_runs.add_argument("--follow", "-f", action="store_true", help="Follow the named run")
+    p_runs.add_argument("--json", action="store_true", help="Format output as JSON")
 
     return parser
 
@@ -214,7 +280,11 @@ def run_web_service(
         auth_provider=daemon_inst.auth_provider,
     )
 
-    uv_config = uvicorn.Config(app, host=cfg.host, port=cfg.port, log_level="warning")
+    # An open event stream (SSE) would otherwise hold the shutdown back for as long as it is read.
+    uv_config = uvicorn.Config(
+        app, host=cfg.host, port=cfg.port, log_level="warning",
+        timeout_graceful_shutdown=WEB_SHUTDOWN_SECONDS,
+    )
     server = uvicorn.Server(uv_config)
     daemon_exit: Dict[str, int] = {"code": 0}
 
@@ -245,6 +315,25 @@ def run_web_service(
         except (webbrowser.Error, OSError):
             pass
 
+    # Uvicorn repeats the signal to the handler it found once it has shut down. With the default
+    # handler that ends this process before the workers are stopped. [feat--daemon-run-and-follow]
+    server_exit = getattr(server, "handle_exit", None)
+
+    def _on_signal(signum: int, frame: Any) -> None:
+        daemon_inst.request_stop()
+        if callable(server_exit):
+            server_exit(signum, frame)
+
+    if callable(server_exit):
+        server.handle_exit = _on_signal
+    previous = {}
+    for name in ("SIGTERM", "SIGINT"):
+        signum = getattr(signal, name, None)
+        try:
+            previous[signum] = signal.signal(signum, _on_signal)
+        except (TypeError, ValueError, OSError):
+            continue  # not the main thread, or no such signal here
+
     daemon_thread.start()
     try:
         server.run()
@@ -252,10 +341,130 @@ def run_web_service(
         pass
     finally:
         daemon_inst.request_stop()
-        daemon_thread.join(timeout=max(5.0, daemon_inst.stop_grace_seconds + 2.0))
+        daemon_thread.join(timeout=daemon_inst.stop_grace_seconds + SUPERVISOR_KILL_SECONDS)
         daemon.remove_pid(repo_root)
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
 
     return int(daemon_exit.get("code", 0))
+
+
+def _active_run_label(run: Dict[str, Any]) -> str:
+    where = run.get("stage") if run.get("status") == "running" else run.get("status")
+    return (f"{run.get('run_id')} {run.get('target')}, {where or 'starting'}, "
+            f"{daemon_runs.format_duration(run.get('elapsed_s'))}")
+
+
+def _status_with_runs(repo_root: str) -> Dict[str, Any]:
+    """Daemon status plus the runs that work now and the ones that wait for the user."""
+    active, waiting = daemon_runs.active_and_waiting(repo_root)
+    return {
+        **daemon.get_daemon_status(repo_root),
+        "active_runs": [
+            {key: v[key] for key in ("run_id", "target", "status", "stage", "elapsed_s")} for v in active
+        ],
+        "waiting_runs": [{key: v[key] for key in ("run_id", "target", "reason", "next")} for v in waiting],
+    }
+
+
+def _parse_set_vars(items: List[str]) -> Dict[str, str]:
+    values: Dict[str, str] = {}
+    for item in items:
+        key, sep, value = item.partition("=")
+        if not sep or not key.strip():
+            raise ValidationError(f"along daemon run: --set expects KEY=VAL, got '{item}'.", exit_code=2)
+        values[key.strip()] = value
+    return values
+
+
+def _run_overrides(parsed: argparse.Namespace) -> Dict[str, Any]:
+    given = {"runtime": parsed.runtime, "model": parsed.model, "timeout": parsed.timeout}
+    return {key: value for key, value in given.items() if value is not None}
+
+
+def _handle_run(repo_root: str, parsed: argparse.Namespace) -> int:
+    """`along daemon run`: queue a run for the daemon that is running, and follow it if asked."""
+    prog = "along daemon run"
+    chosen = [name for name, value in (
+        ("<slug>", parsed.slug), ("--pipeline", parsed.pipeline), ("--resume", parsed.resume)) if value]
+    if len(chosen) != 1:
+        raise ValidationError(
+            f"{prog}: give one of <slug>, --pipeline <name|path> or --resume <run-id>"
+            + (f", not {' and '.join(chosen)}." if chosen else "."), exit_code=2)
+    if not parsed.pipeline and (parsed.issue or parsed.set_vars):
+        raise ValidationError(f"{prog}: --issue and --set belong to --pipeline.", exit_code=2)
+    overrides = _run_overrides(parsed)
+    if parsed.resume and (overrides or parsed.auto_approve_plan):
+        raise ValidationError(f"{prog}: --resume continues the run with the settings it was started with.", exit_code=2)
+    if parsed.pipeline and parsed.auto_approve_plan:
+        raise ValidationError(f"{prog}: --auto-approve-plan belongs to an issue run.", exit_code=2)
+    if parsed.timeout is not None and parsed.timeout < 1:
+        raise ValidationError(f"{prog}: --timeout must be at least 1 second.", exit_code=2)
+    set_vars = _parse_set_vars(parsed.set_vars)
+
+    offset = 0
+    try:
+        daemon_runs.require_running_daemon(repo_root)
+        if parsed.resume:
+            old = daemon.load_run_record(repo_root, parsed.resume) or {}
+            # The view of a resumed run starts after what it has already shown.
+            _, offset = daemon.read_run_events(str(old.get("events_file") or ""), 0)
+            rec = daemon_runs.submit_resume(repo_root, parsed.resume)
+        elif parsed.pipeline:
+            rec = daemon_runs.submit_run(
+                repo_root, kind="pipeline", pipeline=parsed.pipeline, slug=parsed.issue,
+                set_vars=set_vars, overrides=overrides, requested_by="cli",
+            )
+        else:
+            rec = daemon_runs.submit_run(
+                repo_root, kind="issue", slug=parsed.slug, overrides=overrides,
+                auto_approve_plan=parsed.auto_approve_plan, requested_by="cli",
+            )
+    except (daemon_runs.DaemonNotRunningError, daemon.RunNotFoundError, ValueError) as exc:
+        raise CommandError(str(exc), exit_code=1) from exc
+
+    run_id = str(rec["run_id"])
+    if not parsed.json:
+        print(f"-> {run_id} queued: {rec['target']}", flush=True)
+        if not parsed.follow:
+            print(f"   follow: along daemon runs {run_id} --follow")
+    elif not parsed.follow:
+        print(json.dumps(daemon_runs.run_view(repo_root, rec), indent=2))
+    if not parsed.follow:
+        return 0
+    return daemon_runs.follow_run(repo_root, run_id, offset=offset, as_json=parsed.json)
+
+
+def _handle_runs(repo_root: str, parsed: argparse.Namespace) -> int:
+    """`along daemon runs`: the list, one run, or one run as it goes on."""
+    prog = "along daemon runs"
+    if parsed.limit < 1:
+        raise ValidationError(f"{prog}: --limit must be at least 1.", exit_code=2)
+    if not parsed.run_id:
+        if parsed.follow:
+            raise ValidationError(f"{prog}: --follow needs a run id.", exit_code=2)
+        views = [daemon_runs.run_view(repo_root, rec)
+                 for rec in daemon.list_run_records(repo_root, limit=parsed.limit)]
+        status = daemon.get_daemon_status(repo_root)
+        running = bool(status.get("running"))
+        if parsed.json:
+            print(json.dumps({
+                "schema": 1,
+                "daemon": {"running": running, "pid": status.get("pid") if running else None},
+                "runs": views,
+            }, indent=2))
+        else:
+            print(daemon_runs.format_runs_table(views, daemon_running=running))
+        return 0
+
+    rec = daemon.load_run_record(repo_root, parsed.run_id)
+    if rec is None:
+        raise CommandError(f"Run '{parsed.run_id}' not found. See 'along daemon runs'.", exit_code=1)
+    if parsed.follow:
+        return daemon_runs.follow_run(repo_root, parsed.run_id, as_json=parsed.json)
+    view = daemon_runs.run_view(repo_root, rec)
+    print(json.dumps(view, indent=2) if parsed.json else daemon_runs.format_run(view))
+    return daemon_runs.view_exit_code(view)
 
 
 def format_status_text(status: dict) -> str:
@@ -277,6 +486,8 @@ def format_status_text(status: dict) -> str:
     else:
         uptime_str = "N/A"
 
+    active = status.get("active_runs") or []
+    waiting = status.get("waiting_runs") or []
     current_task = status.get("current_task") or "None (idle)"
     worktree_mode = "Enabled" if status.get("worktree") else "Disabled"
     poll_interval = f"{status.get('poll_interval', 5.0)}s"
@@ -288,6 +499,8 @@ def format_status_text(status: dict) -> str:
         f"  Process State:       {status_str}",
         f"  Uptime:              {uptime_str}",
         f"  Active Task:         {current_task}",
+        "  Active Runs:         " + (f"{len(active)} ({'; '.join(_active_run_label(v) for v in active)})" if active else "0"),
+        "  Waiting for you:     " + (f"{len(waiting)} (see: along daemon runs)" if waiting else "0"),
         f"  Worktree Isolation:  {worktree_mode}",
         f"  Poll Interval:       {poll_interval}",
     ]
@@ -309,13 +522,7 @@ def _reject_web_flags_without_web(parsed: argparse.Namespace, prog: str) -> None
 def handle_daemon_command(repo_root: str, args: List[str]) -> int:
     """CLI handler for `along daemon [subcmd] [options]`."""
     if not args or args[0] in ("-h", "--help", "help"):
-        print("Usage: along daemon [--web [options]] | [start|stop|status|logs] [options]")
-        print("Subcommands:")
-        print("  --web   [--host <ip>] [--port <n>] [--config <path>] [--concurrency <n>] [--worktree] [--poll-interval <sec>] [--dry-run] [--allow-insecure-bind] [--no-browser]")
-        print("  start   [--poll-interval <sec>] [--concurrency <n>] [--worktree] [--dry-run] [--foreground] [--config <path>] [--web]")
-        print("  stop")
-        print("  status  [--json]")
-        print("  logs    [-f] [--tail <n>]")
+        print(DAEMON_HELP)
         return 0
 
     parser = build_parser()
@@ -368,7 +575,7 @@ def handle_daemon_command(repo_root: str, args: List[str]) -> int:
         )
 
     elif subcmd == "stop":
-        ok, msg = daemon.stop_daemon(repo_root)
+        ok, msg = daemon.stop_daemon(repo_root, notify=lambda text: print(f"-> {text}", flush=True))
         if ok:
             print(f"-> {msg}")
             return 0
@@ -377,12 +584,18 @@ def handle_daemon_command(repo_root: str, args: List[str]) -> int:
             return 1
 
     elif subcmd == "status":
-        status_info = daemon.get_daemon_status(repo_root)
+        status_info = _status_with_runs(repo_root)
         if parsed.json:
             print(json.dumps(status_info, indent=2))
         else:
             print(format_status_text(status_info))
         return 0 if status_info.get("running") else 1
+
+    elif subcmd == "run":
+        return _handle_run(repo_root, parsed)
+
+    elif subcmd == "runs":
+        return _handle_runs(repo_root, parsed)
 
     elif subcmd == "logs":
         daemon.tail_daemon_logs(

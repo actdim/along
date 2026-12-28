@@ -6,7 +6,7 @@ title: Along CLI Command Reference
 type: reference
 curated: true
 created: 2026-09-14
-updated: 2026-12-25
+updated: 2026-12-28
 tags: [cli, commands, router, lifecycle, tools, reference, cursor]
 ---
 
@@ -957,14 +957,20 @@ Manage file-based operator question entities under `.along/.session/<slug>/quest
   ```
 
 ### `along serve` & `along daemon`
-Unified host execution supervisor, Telegram Bot ingress dispatcher, and authenticated FastAPI web dashboard service (`scripts/alongkit/commands/daemon.py`). Headless `along daemon start` remains 100% FastAPI-free (`actdim-along` core); `along serve` and `along daemon --web` lazy-import the optional `[dash]` stack.
+Runner daemon that executes issues and pipelines given to it from the terminal, the REST API or Telegram (`scripts/alongkit/commands/daemon.py`). `along daemon start` runs the daemon alone; `along serve` runs the daemon, the REST API and the dashboard. Headless `along daemon start` remains 100% FastAPI-free (`actdim-along` core); `along serve` and `along daemon --web` lazy-import the optional `[dash]` stack.
 
 - **Subcommands (`along daemon`)**:
   - `--web`: Launch unified foreground daemon supervisor + authenticated FastAPI web dashboard (equivalent to `along serve`).
   - `start [--foreground] [--concurrency <N>] [--worktree] [--dry-run] [--poll-interval <sec>] [--config <path>]`: Start headless background/foreground runner daemon.
-  - `stop`: Gracefully terminate running daemon process verified by PID + identity token.
-  - `status [--json]`: Display daemon state, uptime, concurrency, and active task.
+  - `run <slug> [--runtime <name>] [--model <id>] [--timeout <sec>] [--auto-approve-plan] [--follow] [--json]`: Give the running daemon an issue.
+  - `run --pipeline <name|path> [--issue <slug>] [--set KEY=VAL ...] [--runtime <name>] [--model <id>] [--timeout <sec>] [--follow] [--json]`: Give it a launch file.
+  - `run --resume <run-id> [--follow] [--json]`: Continue a paused, interrupted or failed run.
+  - `runs [<run-id>] [--limit <n>] [--follow] [--json]`: List runs with status, stage, working time and failure cause, or show and follow one.
+  - `stop`: Terminate the daemon verified by PID + identity token. It waits up to 20 s for active runs (not on Windows), ends their workers and agents, marks them `interrupted`, and exits `1` naming the PID when one is still alive.
+  - `status [--json]`: Display daemon state, uptime, active runs and the runs that wait for you (`active_runs`, `waiting_runs` in JSON).
   - `logs [-f] [--tail <N>]`: View or follow `.along/.daemon/daemon.log`.
+- **Exit codes of `run` and `runs`**: `0` accepted or `completed` / `dry-run` (without `--follow` also `queued` and `running`), `1` refused, failed or stopped, `2` usage error, `3` `needs-input`, `130` view ended with Ctrl+C. `runs` without a run id exits `0`.
+- **JSON**: `run --json` and `runs <run-id> --json` print one run object (`run_id`, `kind`, `target`, `slug`, `status`, `stage`, `runtime`, `model`, `stages`, `created_at`, `started_at`, `finished_at`, `elapsed_s`, `reason`, `next`, `worker_alive`, `worktree_path`, `events_file`, `log_file`); `runs --json` prints `{"schema": 1, "daemon": {...}, "runs": [...]}`; with `--follow` each change is one object on its own line.
 - **Web Service Options (`along serve` / `along daemon --web`)**:
   - `--host <ip>`: Web bind host (default: `127.0.0.1`; non-localhost binds fail unless TLS proxy or `--allow-insecure-bind` is set).
   - `--port <port>`: Web server port (default: `8787`).
@@ -982,8 +988,10 @@ Unified host execution supervisor, Telegram Bot ingress dispatcher, and authenti
   along daemon --web --port 8787 --no-browser
   along daemon start --worktree
   along daemon status --json
+  along daemon run my-feature --follow
+  along daemon runs
   ```
-See [VPS Service Mode, Operator Auth & Remote Dashboard Access](./topic--vps-service-and-access.md) for deployment topologies.
+See [Give the Daemon a Task](./topic--daemon-tasks.md) for every way to start a run and the `/api/runs` reference, and [VPS Service Mode, Operator Auth & Remote Dashboard Access](./topic--vps-service-and-access.md) for deployment topologies.
 
 ### `along webdev`
 Substrate for web development services, interactive browser sessions, visual proof capture, and Playwright verification (`scripts/along_webdev.py`).

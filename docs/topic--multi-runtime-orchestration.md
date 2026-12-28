@@ -4,7 +4,7 @@ slug: multi-runtime-orchestration
 title: Multi-Runtime Orchestration, Named Profiles & OpenObserve Observability
 type: architecture
 created: 2026-11-14
-updated: 2026-12-20
+updated: 2026-12-28
 tags: [orchestration, profiles, pipeline, opencode, antigravity, claude, codex, deepseek, pi, envcfg, caching, openobserve, telemetry, worktree]
 sources:
   - path: scripts/alongkit/orchestrator.py
@@ -178,6 +178,8 @@ along orchestrate pipeline tests/pipelines/opencode-two-stage/pipeline.yaml \
   --events-file testing/opencode-smoke/events.jsonl
 ```
 
+To hand a pipeline file to the runner daemon instead of running it in the terminal, use `along daemon run --pipeline <name>`: see [Give the Daemon a Task](./topic--daemon-tasks.md).
+
 #### Pipeline Schema & Stage Fields
 
 A pipeline file declares top-level `stages:` (validated by `alongkit.orchestration_profiles.validate_pipeline_dict()`):
@@ -225,6 +227,7 @@ along orchestrate pipeline webdev-verify --from-stage verify_browser --set out=s
 - **Transcripts**: `BaseRunner.execute_run` writes the agent stdout/stderr (also for failed, spawn-failed and timed-out runs) to `<runs dir>/<run_id>.transcript.log`, redacted with `telemetry.redactor` and capped at 2 MiB (head and tail kept, atomic write). The run record carries the repo-relative path in `transcript`, and `text` is set before the record is written.
 - **Cancel**: `BaseRunner` kills the agent tree on `SystemExit` / `KeyboardInterrupt` / any error while waiting. Under the daemon it writes `<daemon runs dir>/<run_id>.agent.json` (pid plus identity token); `RunnerDaemon.stop_run` kills the worker tree and, when the token still matches, the agent tree (POSIX agents live in their own session). Kills run outside `_queue_lock`; afterwards the daemon appends the missing `run_finished` (`cancelled`) event and releases the run's claim, so a hard kill (Windows `taskkill /F`) leaves no stale state and the slug can be re-enqueued at once. Orphan reconciliation after a daemon restart uses the same sidecar.
 - **Resume**: `PipelineOrchestrator` writes its checkpoint after every finished stage and on failure (`status`: `running` / `failed` / `completed` / `needs-input`) including `attempt_counts`, `retry_counts` and `pending_feedback`, and restores all three on `--resume`, so the retry budget survives. Resume loads only the run's own checkpoint (`--checkpoint-file`, or `<run_id>.checkpoint.json` with `--run-id`); the old "newest checkpoint of the issue" fallback is gone. `RunnerDaemon.resume_run` refuses a `failed` / `interrupted` pipeline run whose checkpoint file is missing (`RunConflictError` naming the file).
+- **Failure cause**: a run that ends early sends `stage_finished` (`failed` or `timeout`) for its last stage and a `run_finished` whose `detail` names the role, the runtime, the exit code and the agent's own last message, redacted and cut to 200 characters. `along daemon stop` settles the records of the runs it cut short as `interrupted`.
 - **Stage options**: routed runners (`ClaudeCodeRunner`, `CodexRunner`, `OpenCodeRunner`, `PiRunner`, `DeepSeekHarnessRunner`) declare `SUPPORTED_STAGE_OPTIONS = frozenset({"inference"})`. Routed stages resolve `inference.default` when `inference:` is omitted (exit/fail with a hint if unset); legacy stage `base_url` was removed and fails validation naming `inference.endpoints` / `inference: <name>`. A pipeline stage using an option its runtime does not support fails at the start of the run with `run_finished` (`failed`); `inference` endpoints are ensured once per pipeline run per endpoint name (never during `dry_run`); a runner construction error inside `run()` becomes a failed stage the same way. Issue-run `effort` overrides are passed to the worker. See [Host Local Inference Endpoints](./topic--local-inference.md).
 - **Codex transport and isolated runtime home contract**: `BaseRunner._runtime_home_env` carries ephemeral per-run home variables (applied after `env_overrides` and before `Launch.env` / `secret_env`, cleared in `finally:`), keeping `env_overrides` separate for routing rules. When `inference` is set, `CodexRunner` provisions an isolated `CODEX_HOME` with `config.toml` and `hooks.json` via `alongkit.runtime_home` and passes `--dangerously-bypass-hook-trust` after probing `codex exec --help` (failing closed if absent); runs without `inference` remain unchanged. Because `runtime_home.CODEX_ACP_HOOKS_TRUSTED` is `False`, Codex stays on the one-shot transport until upstream `codex-acp` trusts user hooks; `runtime_home.codex_sandbox_mode(environ, transport=...)` selects `workspace-write` on hosts and `danger-full-access` / `agent-full-access` only when `ALONG_CONTAINER=1` (never ACP `agent`).
 - **State locking and daemon housekeeping**: `textio.file_lock` (O_EXCL lock file, stale recovery) guards every `state.json` / `blackboard.json` read-modify-write (`session.state_lock`); a lock timeout raises instead of dropping the update. The daemon honours `stop_grace_seconds` at shutdown, counts stopping workers toward `concurrency`, and folds run events incrementally from a cached byte offset.

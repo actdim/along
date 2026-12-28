@@ -37,9 +37,9 @@
 <!-- 81 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(feat)` [daemon-run-and-follow](ISSUES/done/2026/12/feat--daemon-run-and-follow.md)
 - [x] `(bug)` [hooks-fail-open-in-subfolders](ISSUES/done/2026/12/bug--hooks-fail-open-in-subfolders.md)
 - [x] `(task)` [release-v5-0-cut](ISSUES/done/2026/12/task--release-v5-0-cut.md)
 - [x] `(docs)` [readme-branding-and-diagrams](ISSUES/done/2026/12/docs--readme-branding-and-diagrams.md)
 - [x] `(debt)` [linux-test-run-gaps](ISSUES/done/2026/12/debt--linux-test-run-gaps.md)
-- [x] `(debt)` [installed-engine-drift](ISSUES/done/2026/12/debt--installed-engine-drift.md)
-<!-- 490 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 491 older completed issue(s) archived in .along/ISSUES/done/ -->

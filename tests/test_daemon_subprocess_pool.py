@@ -191,6 +191,13 @@ class TestDaemonSubprocessPool(unittest.TestCase):
                 f"    run: '\"{sys.executable}\" -c \"import time; time.sleep(10)\"'",
             ]) + "\n",
         )
+        # Every run names an issue that exists. [feat--daemon-run-and-follow] REQ-8
+        for name in ("alpha", "beta"):
+            textio.write_text(
+                os.path.join(self.repo, ".along", "ISSUES", f"feat--{name}.md"),
+                hermetic.FIXTURE_ISSUE.format(version="4.9.1").replace("fixture-sample-task", name)
+                .replace("type: task", "type: feat"),
+            )
         proc.git(["add", "."], cwd=self.repo, check=True)
         proc.git(["commit", "-m", "add sleep pipe"], cwd=self.repo, check=True)
 

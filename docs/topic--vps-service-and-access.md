@@ -6,7 +6,7 @@ type: topic
 category: architecture
 status: active
 created: 2026-12-08
-updated: 2026-12-21
+updated: 2026-12-28
 tags: [architecture, daemon, dashboard, security, telegram, vps, windows, linux]
 ---
 
@@ -23,6 +23,8 @@ Running Along on a persistent host combines two execution modes over a single di
 - **Headless Mode (`along daemon start`)**: Polls Telegram (`getUpdates`), manages isolated child worker subprocesses, and stays 100% pure stdlib + `ruamel.yaml` with zero FastAPI/Uvicorn imports (`[dash]` extra is optional).
 - **Unified Web Service (`along serve` / `along daemon --web`)**: Runs the same `RunnerDaemon` supervisor loop alongside an authenticated FastAPI/Uvicorn SPA + REST + SSE server in one process (`scripts/along_exec.py` -> `alongkit.commands.daemon`, lazy-importing `dashboard.app` and `uvicorn`).
 - **Standalone Local Viewer (`along dash --web`)**: Starts `create_app(..., service_mode=False)` for localhost read-only browsing of repository metrics, KB, and entities; mutating supervisor endpoints return HTTP `503`.
+
+How to give this daemon a task (terminal, launch file, `POST /api/runs`, Telegram) and how to follow it is described in [Give the Daemon a Task](./topic--daemon-tasks.md).
 
 All run state is persisted outside git history in `.along/.daemon/`:
 - `runs/<run_id>.json`: Authoritative queued, running, needs-input, and terminal run record (`pid`, identity token, worktree branch, stage list).
