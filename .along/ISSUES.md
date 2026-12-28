@@ -4,6 +4,7 @@
 <!-- No active issues -->
 
 ## Backlog
+- [ ] `(bug)` [subproc-pool-temp-leak-windows](ISSUES/bug--subproc-pool-temp-leak-windows.md) - plan: needs approval
 - [ ] `(bug)` [bridges-run-repo-local-hook](ISSUES/bug--bridges-run-repo-local-hook.md) - plan approved
 - [ ] `(bug)` [opencode-read-containment-bypass](ISSUES/bug--opencode-read-containment-bypass.md) - plan approved
 - [ ] `(bug)` [test-runner-uses-engine-venv](ISSUES/bug--test-runner-uses-engine-venv.md) - plan approved
@@ -33,7 +34,6 @@
 - [ ] `(debt)` [otlp-test-leaves-temp-home](ISSUES/debt--otlp-test-leaves-temp-home.md)
 - [ ] `(docs)` [conflict-check-clean-level](ISSUES/docs--conflict-check-clean-level.md)
 - [ ] `(docs)` [kb-sync-strict-fresh-clone](ISSUES/docs--kb-sync-strict-fresh-clone.md)
-- [ ] `(docs)` [run-proxy-post-tool-use](ISSUES/docs--run-proxy-post-tool-use.md)
 <!-- 80 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
