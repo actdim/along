@@ -13,6 +13,7 @@
 - [ ] `(bug)` [dashboard-tests-call-telegram](ISSUES/bug--dashboard-tests-call-telegram.md)
 - [ ] `(bug)` [decision-conflict-false-positive](ISSUES/bug--decision-conflict-false-positive.md)
 - [ ] `(bug)` [dep-scan-erases-dependency-docs](ISSUES/bug--dep-scan-erases-dependency-docs.md)
+- [ ] `(bug)` [docs-only-gitlinks-run-tests](ISSUES/bug--docs-only-gitlinks-run-tests.md) - plan approved
 - [ ] `(bug)` [installer-reports-false-success](ISSUES/bug--installer-reports-false-success.md)
 - [ ] `(bug)` [killed-agent-recorded-done](ISSUES/bug--killed-agent-recorded-done.md)
 - [ ] `(bug)` [run-proxy-ignores-cwd](ISSUES/bug--run-proxy-ignores-cwd.md)
@@ -33,8 +34,7 @@
 - [ ] `(docs)` [conflict-check-clean-level](ISSUES/docs--conflict-check-clean-level.md)
 - [ ] `(docs)` [kb-sync-strict-fresh-clone](ISSUES/docs--kb-sync-strict-fresh-clone.md)
 - [ ] `(docs)` [run-proxy-post-tool-use](ISSUES/docs--run-proxy-post-tool-use.md)
-- [ ] `(debt)` [schema-driven-data-structures](ISSUES/debt--schema-driven-data-structures.md)
-<!-- 79 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+<!-- 80 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(bug)` [hooks-fail-open-in-subfolders](ISSUES/done/2026/12/bug--hooks-fail-open-in-subfolders.md)
