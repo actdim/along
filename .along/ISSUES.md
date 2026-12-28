@@ -4,6 +4,7 @@
 <!-- No active issues -->
 
 ## Backlog
+- [ ] `(feat)` [git-hooks-by-default](ISSUES/feat--git-hooks-by-default.md) - plan: needs approval
 - [ ] `(bug)` [subproc-pool-temp-leak-windows](ISSUES/bug--subproc-pool-temp-leak-windows.md) - plan: needs approval
 - [ ] `(bug)` [bridges-run-repo-local-hook](ISSUES/bug--bridges-run-repo-local-hook.md) - plan approved
 - [ ] `(bug)` [opencode-read-containment-bypass](ISSUES/bug--opencode-read-containment-bypass.md) - plan approved
@@ -33,8 +34,7 @@
 - [ ] `(debt)` [commit-binding-unknown-issue](ISSUES/debt--commit-binding-unknown-issue.md)
 - [ ] `(debt)` [otlp-test-leaves-temp-home](ISSUES/debt--otlp-test-leaves-temp-home.md)
 - [ ] `(docs)` [conflict-check-clean-level](ISSUES/docs--conflict-check-clean-level.md)
-- [ ] `(docs)` [kb-sync-strict-fresh-clone](ISSUES/docs--kb-sync-strict-fresh-clone.md)
-<!-- 80 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+<!-- 81 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(bug)` [hooks-fail-open-in-subfolders](ISSUES/done/2026/12/bug--hooks-fail-open-in-subfolders.md)
