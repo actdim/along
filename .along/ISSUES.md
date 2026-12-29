@@ -4,8 +4,8 @@
 <!-- No active issues -->
 
 ## Backlog
-- [ ] `(feat)` [git-hooks-by-default](ISSUES/feat--git-hooks-by-default.md) - plan: needs approval
 - [ ] `(bug)` [subproc-pool-temp-leak-windows](ISSUES/bug--subproc-pool-temp-leak-windows.md) - plan: needs approval
+- [ ] `(feat)` [git-hooks-by-default](ISSUES/feat--git-hooks-by-default.md) - plan: needs approval
 - [ ] `(bug)` [bridges-run-repo-local-hook](ISSUES/bug--bridges-run-repo-local-hook.md) - plan approved
 - [ ] `(bug)` [opencode-read-containment-bypass](ISSUES/bug--opencode-read-containment-bypass.md) - plan approved
 - [ ] `(bug)` [test-runner-uses-engine-venv](ISSUES/bug--test-runner-uses-engine-venv.md) - plan approved

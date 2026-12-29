@@ -3,7 +3,7 @@
 Execution Mode: Role-Based
 Order: 1
 Depends on: none
-Touches: `scripts/alongkit/proc.py`, `scripts/alongkit/orchestrator.py`, `scripts/alongkit/runner/base.py`, `tests/test_process_tree.py` (new), `tests/test_daemon_subprocess_pool.py`, `docs/topic--autonomous-environment.md`, the ticket; on a temporary branch only: `.github/workflows/diag-subproc-pool.yml`, `scripts/diag_subproc_pool.py`
+Touches: `scripts/alongkit/proc.py`, `scripts/alongkit/orchestrator.py`, `scripts/alongkit/runner/base.py`, `scripts/alongkit/daemon.py`, `tests/test_process_tree.py` (new), `tests/test_daemon_subprocess_pool.py`, `tests/test_daemon_runs_cli.py`, `docs/topic--autonomous-environment.md`, `docs/topic--daemon-tasks.md`, the ticket; on a temporary branch only: `.github/workflows/diag-subproc-pool.yml`, `scripts/diag_subproc_pool.py`
 
 ## Problem & Root Cause
 
@@ -11,23 +11,26 @@ The leak is a symptom. The daemon can report a run as `cancelled` while the comm
 only makes this visible, because Windows does not remove a folder that a live process uses as its working directory.
 
 ### Confirmed in the CI logs
-- 8 of the 133 Windows legs since 2026-12-19 left an `along-test-subproc-pool-*` folder. The three known cases (25 and 27
-  December) were red only for this; five earlier ones (19, 22 and 23 December) were hidden behind other failures. No newer
-  run has it: the last one with Python jobs is the run for `6c3ba82`.
+- 8 of the 136 Windows legs since 2026-12-19 left an `along-test-subproc-pool-*` folder. The three known cases (25 and 27
+  December) were red only for this; five earlier ones (19, 22 and 23 December) were hidden behind other failures. The three
+  legs for `36992b4` (28 December) are clean. That proves nothing: at this rate three legs are clean about 5 times in 6.
 - In all 8 the run root was removed at the end of the suite. The holder went away by itself, so it is not a permanent
   service or a lost handle of the test process.
 - All tests passed each time, so the product's own answer was `cancelled`.
 
-### Confirmed on Linux, 0fa5cea, product code unchanged
+### Confirmed on Linux, 0fa5cea and again 36992b4, product code unchanged
 - `test_exclusive_issue_lock_rejects_duplicate_and_allows_distinct` is the only test of the class that stops a run with
   a real stage. The stage sleeps 10 s and its working directory is `.along/worktrees/<slug>` inside the fixture.
   `rmtree_robust` retries for about 1 s.
-- When the run is stopped at the moment its stage process appears, the stage survives in 14 of 25 tries. `stop_run`
-  returns `cancelled` and the worktree is removed under the live process.
+- When the run is stopped at the moment its stage process appears, the stage survives in 14 of 25 tries on `0fa5cea`
+  and in 4 of 25 on `36992b4`; the number depends on timing. `stop_run` returns `cancelled` and the worktree is removed under the live process.
 - Cause on POSIX: the stage runs in its own session, so only the worker's SIGTERM handler can end it. The handler reads
-  `_active_process`, which is set after `Popen` returns (`orchestrator.py:1402`, `:1418`). A signal between the two finds
+  `_active_process`, which is set after `Popen` returns (`orchestrator.py:1553`, `:1569`). A signal between the two finds
   nothing to kill. With the signal placed exactly there the stage survives 5 of 5 times.
 - An agent has the same gap (`runner/base.py:574`, `:620`): 5 of 5. A stopped agent would go on editing files.
+
+- `along daemon stop` can still report success over a live process. `settle_running_runs` (`daemon.py:857`) checks the worker
+  and the agent named in the sidecar, not the command of a stage: in 1 of 12 tries it returned no survivors while the stage ran.
 
 ### Inferred for Windows, to be confirmed in Step 1
 - `kill_process_tree` runs `taskkill /T /F` once and checks nothing afterwards (`proc.py:583`). The assumption is that
@@ -49,8 +52,10 @@ only makes this visible, because Windows does not remove a folder that a live pr
     before the worker is assigned to the job.
 - **POSIX: hold the signal back** for the few milliseconds between starting a child and registering it, then deliver it.
   A blocked signal mask is no alternative: the child would inherit it.
-- **`kill_process_tree` returns the PIDs that are still alive**, an empty list on success. Existing callers ignore the result
-  and keep working. `stop_run` does not change here, see "Overlap".
+- **`kill_process_tree` returns the PIDs that are still alive**, an empty list on success. Callers that ignore the result
+  keep working. On POSIX the list of descendants is taken before the signal, because a stage and an agent have their own session.
+- **The daemon uses that answer** (Step 5). The first version of this plan left it to `feat--daemon-run-and-follow`, which has
+  landed first and is closed, so it belongs here now.
 - **If Step 1 shows another holder on Windows**, the work stops there and the plan goes back to the user
   (`along plan rework`).
 
@@ -75,6 +80,8 @@ only makes this visible, because Windows does not remove a folder that a live pr
 - SIGTERM exactly between `Popen` and registration, for a stage and for an agent: the child is gone (POSIX). Fails today.
 - The child selection as a pure function on made-up process lists: late child, reused parent PID, unrelated process.
 - A process that cannot be ended is returned, and the call ends within its time limit.
+- `stop_run`, `stop_supervisor` and `along daemon stop` with a stage process that cannot be ended: none reports success, and the PID
+  is named (`tests/test_daemon_runs_cli.py` for the command).
 - `defer_termination`: delivers one signal on exit, restores the handlers, does nothing outside the main thread.
 - The exclusive-lock test also asserts that no stage process is alive after `stop_run`.
 - `TestCancelKillsWholeTree` and `TestDaemonHousekeeping` get the same cleanup as the first class (`test=self`). All three
@@ -91,30 +98,34 @@ only makes this visible, because Windows does not remove a folder that a live pr
 **Files**: `scripts/alongkit/proc.py`, `scripts/alongkit/orchestrator.py`, `scripts/alongkit/runner/base.py`
 - `proc.defer_termination()`: a context manager around "start and register".
 - Use it in `_run_shell_command` and `execute_run`. In `execute_run` a signal delivered right after the start also ends the agent.
-- Tried on a copy: 0 of 5 survivors for the stage and for the agent, 0 of 25 with the stop at the moment the stage appears,
-  and `tests/test_daemon_subprocess_pool.py` passes.
+- Tried on a copy of `36992b4`: 0 of 5 survivors for the stage and for the agent, 0 of 25 with the stop at the moment the stage
+  appears; `tests/test_daemon_subprocess_pool.py` and `tests/test_daemon_runs_cli.py` pass.
 
-### Step 5: Prove it and document it
-**Files**: `docs/topic--autonomous-environment.md`, the ticket
+### Step 5: Let the daemon use the answer
+**Files**: `scripts/alongkit/daemon.py`
+- `kill_agent_from_sidecar` passes the survivors on. `settle_running_runs` adds them to its list, so `along daemon stop` exits 1 and
+  names a surviving stage process as it already does for a worker or an agent.
+- `stop_run` keeps the run `running` with a reason that names the PIDs, and does not remove its worktree. A second stop tries again.
+- `stop_supervisor` logs the survivors and leaves the record for `along daemon stop` to settle.
+
+### Step 6: Prove it and document it
+**Files**: `docs/topic--autonomous-environment.md`, `docs/topic--daemon-tasks.md`, the ticket
 - The Windows workflow of Step 1 again, now with the fix: 0 folders and 0 surviving processes in every loop.
-- The paragraph on process groups says what a stop guarantees on each system.
+- The paragraph on process groups says what a stop guarantees on each system; the daemon page says when a stop fails.
 - Delete the temporary branch.
 
 ## Overlap with open tickets
-- `feat--daemon-run-and-follow` (plan not approved yet) adds an honest `along daemon stop`. It has to know whether the
-  processes are gone, and that answer comes from here. **This ticket should land first.**
-  - Shared file: `orchestrator.py`, in different functions. `daemon.py` is changed only there, `proc.py` and
-    `runner/base.py` only here.
-  - After both: its Step 5 uses the returned PIDs, so that `daemon stop` exits 1 and names them, and `stop_run` does not
-    report `cancelled` over a live process.
-  - In the other order nothing breaks, but about one Windows leg in 17 stays red for a reason that is not its own.
+- `feat--daemon-run-and-follow` is done and in `main` (`36992b4`), so there is no order left to choose. This work starts from that
+  commit. It did not touch `proc.py` or `runner/base.py`; the start of a stage in `orchestrator.py` only moved.
+  - Its `along daemon stop` already waits, names survivors and exits 1, but knows only workers and agents. Step 5 closes that.
 - `bug--killed-agent-recorded-done` changes `is_pid_alive` in the same file. Not fixed here; the new tests must not depend on it.
+  It is the likely reason why the Linux 3.13 leg for `36992b4` is red, so one red leg of that test is not a result of this work.
 
 ## Verification
-- `python .along/scripts/test.py tests/test_process_tree.py tests/test_daemon_subprocess_pool.py -q`, then the full suite on Linux.
+- `python .along/scripts/test.py tests/test_process_tree.py tests/test_daemon_subprocess_pool.py tests/test_daemon_runs_cli.py -q`, then the full suite on Linux.
 - Windows, repeated: the loops of Step 1 before and after the fix, on three Python versions.
 - Windows, full suite: the `python` CI job (`[ci: python]`) for the final commit. One green run proves little at a rate of
-  8 in 133, so the repeated loops are the proof.
+  8 in 136, so the repeated loops are the proof.
 
 ## Out of scope
 - A child that detaches on purpose and whose parent ended before the stop.
