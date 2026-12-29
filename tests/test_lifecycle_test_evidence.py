@@ -11,7 +11,6 @@ re-arming test-before-stop unless the gate sets `count_docs`. Throwaway director
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import io
 import os
 import shutil
@@ -164,11 +163,14 @@ class TestResolveTestRunner(unittest.TestCase):
 
     def test_unittest_only_when_pytest_absent(self):
         textio.write_text(os.path.join(self.root, "tests", "test_a.py"), "import unittest\n")
-        with mock.patch.object(importlib.util, "find_spec", return_value=None):
+        # The project's interpreter answers, not the one running Along
+        # [bug--test-runner-uses-engine-venv].
+        with mock.patch.object(lifecycle, "project_python", return_value="project-python"), \
+                mock.patch.object(lifecycle, "_can_import", return_value=False):
             runner = lifecycle.resolve_test_runner(self.root)
         self.assertEqual(
             runner.commands,
-            [[sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]],
+            [["project-python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]],
         )
 
     def test_hand_written_hook_wins_in_member(self):

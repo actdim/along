@@ -214,6 +214,10 @@ _MISCONFIG_RES: Tuple[Tuple[re.Pattern, str], ...] = (
     (re.compile(r"'([\w.-]+)' is not recognized as an internal or external command", re.IGNORECASE),
      "runner '{0}' not found"),
     (re.compile(r"Could not start ([^:\s]+)", re.IGNORECASE), "runner '{0}' did not start"),
+    # The two messages of `lifecycle.runner_problem` and the generated test hook.
+    (re.compile(r"cannot import '([\w.]+)', the test runner of this project"),
+     "test runner '{0}' is missing from the project's Python"),
+    (re.compile(r"\[Error\] no (Python) interpreter found for the tests"), "no {0} interpreter found"),
     (re.compile(r"(?:Could not find|Cannot find|ENOENT)[^\n]*?((?:vitest|jest|pytest|tsconfig|vite)[\w.-]*\.(?:config\.)?(?:[jt]s|json|ini|toml|cfg))",
                 re.IGNORECASE), "runner config '{0}' not found"),
 )

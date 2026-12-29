@@ -207,6 +207,10 @@ def run_test_gate(repo_root: str, label: str = "Quality Gate",
         executed = None
         for idx, candidate in enumerate(candidates):
             cmd = candidate
+            problem = lifecycle.runner_problem(cmd, runner.root)
+            if problem:
+                print(f"[Error] {label}: {problem}.", file=sys.stderr)
+                return TESTS_MISCONFIGURED
             print(f"-> [{label}] Running automated tests: {' '.join(cmd)}")
             # No anomaly classification: a failing suite prints fixture signatures such as
             # "bad signature" [bug--breaker-trips-on-test-output].

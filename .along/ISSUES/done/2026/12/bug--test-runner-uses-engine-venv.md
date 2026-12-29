@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: test-runner-uses-engine-venv
 type: bug
-status: open
+status: done
+completed: 2026-12-29
 priority: high
 created: 2026-12-27
-updated: 2026-12-27
+updated: 2026-12-29
 agent: unknown
 tags: [lifecycle, tests, linux, windows]
 blocked_by: []
@@ -33,6 +34,6 @@ Windows is affected too (checked 2026-12-27): `along test` ran `~/.along/venv/Sc
 - REQ-3: `along test` MUST name the interpreter and the missing module when the selected interpreter cannot import the detected test runner.
 
 ## Acceptance Criteria
-- [ ] A pytest project with its own `.venv` passes `along test` when the engine runs from `~/.along/venv` (test).
-- [ ] The synthesized hook of that project contains no path outside the repository (test).
-- [ ] Automated tests passing
+- [x] A pytest project with its own `.venv` passes `along test` when the engine runs from `~/.along/venv` (test).
+- [x] The synthesized hook of that project contains no path outside the repository (test).
+- [x] Automated tests passing

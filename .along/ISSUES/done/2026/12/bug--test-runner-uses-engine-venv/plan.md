@@ -83,3 +83,20 @@ Touches: `scripts/alongkit/lifecycle.py`, `scripts/alongkit/bootstrap.py`, `scri
 
 ## Out of scope
 - Poetry, conda and other environment managers without an active environment or a `.venv` folder.
+
+## Revision 2 (2026-12-29T18:27:03Z, along plan revise)
+
+Reason: The saved environment must not outlive the re-exec, and uv run changes PATH as well
+
+Changes to Steps 2 and 3, within the ticket's requirements:
+
+- The caller's `VIRTUAL_ENV` is saved in `_reexec` as planned, but the re-executed process puts it back and drops
+  the saved copy, so the resolver reads plain `VIRTUAL_ENV`. A copy left in the environment would win over an
+  environment activated later in a shell that Along itself started.
+- `PATH` is saved and put back the same way: `uv run` also prepends its own environment there, and the resolver would
+  have found that interpreter first.
+- The re-exec into the project environment (`ensure_project_env`) saves nothing: that environment is meant to be active.
+- `scripts/alongkit/gates.py` and `scripts/alongkit/verify.py` are touched too: the test gate of commit and wrap
+  reports a missing pytest as a misconfigured hook, not as failing tests.
+- `test_unittest_only_when_pytest_absent` in `tests/test_lifecycle_test_evidence.py` expected the interpreter that runs
+  Along, which is the defect; it now expects the project's interpreter.

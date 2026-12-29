@@ -19,11 +19,13 @@ if __name__ == "__main__":
         "Run: along --help   (or: python scripts/along_exec.py --help)"
     )
 
+import ast
 from dataclasses import dataclass
 import glob
-import importlib.util
 import json
+import ntpath
 import os
+import posixpath
 import re
 import shlex
 import shutil
@@ -33,7 +35,7 @@ from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 from . import decisions as decide  # `decisions` is execute_wrap's ADR-list parameter
 from .entities import archive
-from . import closeout, entities, frontmatter, gates, history, markdown, proc, repo, session, testruns, textio, transaction, typography, verify, worktree
+from . import bootstrap, closeout, entities, frontmatter, gates, history, markdown, proc, repo, session, testruns, textio, transaction, typography, verify, worktree
 
 LIFECYCLE_ACTIONS: tuple = ("build", "test", "dev", "debug")
 
@@ -65,6 +67,73 @@ def build_interpreter_cmd(script_file: str, extra_args: Sequence[str] = ()) -> L
         return [cmd_bin, "/c", script_file, *args]
 
     return [script_file, *args]
+
+
+#: Stands for the project's interpreter as the first element of a command. Generated hooks store
+#: it instead of a path, and a detected command keeps it when no interpreter was found.
+PYTHON_TOKEN = "{python}"
+_INTERPRETER_NAME_RE = re.compile(r"^(?:python|pypy|py)[\d.]*(?:\.exe)?$", re.IGNORECASE)
+_IMPORT_CHECK_TIMEOUT = 10
+_import_checks: Dict[Tuple[str, str, str], Optional[bool]] = {}
+
+
+def project_python(repo_root: str) -> Optional[str]:
+    """The interpreter that runs this project's Python tests, or None.
+
+    Order: the active virtual environment, `<repo>/.venv`, `PATH`. Along's own runtime
+    environment is never the answer, active or on `PATH`: it has none of the project's
+    packages. The path is not resolved through symlinks, because `.venv/bin/python` is one on
+    POSIX and following it loses the environment. `VERIFIED_HOOK_TEMPLATE` carries the same
+    order for a hook started without `alongkit`. [bug--test-runner-uses-engine-venv] REQ-1
+    """
+    engine_env = bootstrap.runtime_venv_dir()
+    for env_dir in (os.environ.get("VIRTUAL_ENV"), os.path.join(os.path.abspath(repo_root), ".venv")):
+        if env_dir and not _same_dir(env_dir, engine_env):
+            python = bootstrap.venv_python(env_dir)
+            if os.path.isfile(python):
+                return python
+    engine_bin = os.path.dirname(bootstrap.venv_python(engine_env))
+    path = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep)
+                           if d and not _same_dir(d, engine_bin))
+    for name in (("python", "py") if sys.platform == "win32" else ("python3", "python")):
+        found = shutil.which(name, path=path)
+        if found:
+            return found
+    return None
+
+
+def _same_dir(a: str, b: str) -> bool:
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def _can_import(python: str, module: str, cwd: str) -> Optional[bool]:
+    """Whether `python -m <module>` started in `cwd` would find `module`; None when unknown."""
+    key = (python, module, os.path.abspath(cwd))
+    if key not in _import_checks:
+        code = f"import importlib.util, sys; sys.exit(importlib.util.find_spec({module!r}) is None)"
+        res = proc.run_capture([python, "-c", code], cwd=cwd, timeout=_IMPORT_CHECK_TIMEOUT)
+        _import_checks[key] = None if res.returncode == 124 else res.ok
+    return _import_checks[key]
+
+
+def runner_problem(cmd: Sequence[str], cwd: str) -> Optional[str]:
+    """Why a detected Python test command cannot run, or None. [bug--test-runner-uses-engine-venv] REQ-3
+
+    The hook template prints the same two messages; `verify.misconfiguration` recognizes them.
+    """
+    if cmd and cmd[0] == PYTHON_TOKEN:
+        return ("no Python interpreter found for the tests: activate the project's virtual environment, "
+                "create .venv, or put Python on PATH")
+    if list(cmd[1:3]) == ["-m", "pytest"] and _can_import(cmd[0], "pytest", cwd) is False:
+        return (f"{cmd[0]} cannot import 'pytest', the test runner of this project. Install it there "
+                f"(\"{cmd[0]}\" -m pip install pytest) or activate the environment that has it")
+    return None
+
+
+def _is_interpreter_path(arg: str) -> bool:
+    """True for an absolute path of a Python interpreter, in the form of any system."""
+    return ((ntpath.isabs(arg) or posixpath.isabs(arg))
+            and _INTERPRETER_NAME_RE.match(ntpath.basename(arg)) is not None)
 
 
 def get_lifecycle_script_path(repo_root: str, action: str) -> str:
@@ -404,6 +473,10 @@ def _run_lifecycle_command(
     env: Optional[Dict[str, str]] = None,
     fallback_cmds: Sequence[Sequence[str]] = (),
 ) -> int:
+    problem = runner_problem(cmd, repo_root) if action == "test" else None
+    if problem:
+        print(f"[Error] {problem}.", file=sys.stderr)
+        return 2
     if mode != "distill":
         if action != "test":
             return proc.run_passthrough(list(cmd), cwd=repo_root)
@@ -525,6 +598,44 @@ def _is_generated_hook(path: str) -> bool:
         return False
 
 
+def _repair_generated_hook(path: str) -> None:
+    """Render a generated hook again when it starts a fixed interpreter path.
+
+    Such a path belongs to the machine that created the hook and fails on any other. The hook
+    is read, not executed. A hand-written hook is never touched.
+    [bug--test-runner-uses-engine-venv] REQ-2
+    """
+    if not path.endswith(".py") or not _is_generated_hook(path):
+        return
+    try:
+        text = textio.read_text(path)
+        tree = ast.parse(text)
+    except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
+        return
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+                and node.targets[0].id == "base_cmd"):
+            continue
+        try:
+            cmd = ast.literal_eval(node.value)
+        except ValueError:
+            return
+        if not (isinstance(cmd, list) and cmd and all(isinstance(a, str) for a in cmd)
+                and _is_interpreter_path(cmd[0])):
+            return
+        action = os.path.splitext(os.path.basename(path))[0]
+        status = re.search(r"^# Status: (\S+)", text, re.MULTILINE)
+        try:
+            textio.write_text(path, render_lifecycle_script(action, cmd, status.group(1) if status else "verified"),
+                              newline=textio.newline_for_path(path))
+        except OSError as exc:
+            print(f"[Warning] {path} starts a fixed interpreter ({cmd[0]}) and could not be rewritten: {exc}",
+                  file=sys.stderr)
+            return
+        print(f"-> Rewrote the generated hook {path}: it started {cmd[0]}, now it finds the project's Python itself.")
+        return
+
+
 def _pyproject_uses_pytest(pyproject_path: str) -> bool:
     try:
         raw = textio.read_text(pyproject_path, strict=False)
@@ -577,7 +688,7 @@ def _pyproject_uses_pytest(pyproject_path: str) -> bool:
     return False
 
 
-def _pytest_configured_or_importable(repo_root: str) -> bool:
+def _pytest_configured_or_importable(repo_root: str, python: Optional[str]) -> bool:
     if os.path.isfile(os.path.join(repo_root, "pytest.ini")):
         return True
     if os.path.isfile(os.path.join(repo_root, "conftest.py")):
@@ -587,14 +698,15 @@ def _pytest_configured_or_importable(repo_root: str) -> bool:
     pyproject_path = os.path.join(repo_root, "pyproject.toml")
     if os.path.isfile(pyproject_path) and _pyproject_uses_pytest(pyproject_path):
         return True
-    try:
-        return importlib.util.find_spec("pytest") is not None
-    except (ImportError, ValueError):
-        return False
+    return bool(python) and _can_import(python, "pytest", repo_root) is True
 
 
 def detect_test_candidates(repo_root: str) -> List[List[str]]:
-    """Ordered test command candidates for `repo_root` across supported ecosystems."""
+    """Ordered test command candidates for `repo_root` across supported ecosystems.
+
+    Python commands start with `project_python`, or with `PYTHON_TOKEN` when there is none;
+    `runner_problem` then says so instead of a silent substitute.
+    """
     candidates: List[List[str]] = []
 
     # 1. Node.js
@@ -641,9 +753,10 @@ def detect_test_candidates(repo_root: str) -> List[List[str]]:
         except OSError:
             has_test_files = False
     if has_python_manifest or has_test_files:
-        if _pytest_configured_or_importable(repo_root):
-            candidates.append([sys.executable, "-m", "pytest", "-q"])
-        candidates.append([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"])
+        python = project_python(repo_root)
+        if _pytest_configured_or_importable(repo_root, python):
+            candidates.append([python or PYTHON_TOKEN, "-m", "pytest", "-q"])
+        candidates.append([python or PYTHON_TOKEN, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"])
 
     return candidates
 
@@ -656,6 +769,9 @@ def resolve_test_runner(repo_root: str) -> TestRunner:
     2. Workspace member (`repo.workspace_root_of`): enclosing hook if present, else skip.
        An auto-generated own hook in a member is ignored with a note (never deleted).
     3. Non-member: auto-generated own hook, else detected candidates, else none.
+
+    A generated hook that is about to run and starts a fixed interpreter path is rendered
+    again first (`_repair_generated_hook`).
     """
     abs_root = os.path.abspath(repo_root)
     own_hook = get_lifecycle_script_path(abs_root, "test")
@@ -673,6 +789,7 @@ def resolve_test_runner(repo_root: str) -> TestRunner:
         enclosing = enclosing_hook(abs_root, "test")
         if enclosing:
             ctx, script = enclosing
+            _repair_generated_hook(script)
             note = f"-> {rel} is a member of the workspace at {ws_root}: running its test hook there.{ignored}"
             return TestRunner(root=ctx, commands=[build_interpreter_cmd(script)], source="enclosing-hook", note=note)
         note = (
@@ -682,6 +799,7 @@ def resolve_test_runner(repo_root: str) -> TestRunner:
         return TestRunner(root=abs_root, commands=[], source="workspace-skip", note=note)
 
     if has_own_hook:
+        _repair_generated_hook(own_hook)
         return TestRunner(root=abs_root, commands=[build_interpreter_cmd(own_hook)], source="hook")
 
     candidates = detect_test_candidates(abs_root)
@@ -773,6 +891,8 @@ def main():
     # test_scope = os.environ.get("ALONG_TEST_SCOPE", "")          # name from verify.scopes
     # attr_files = os.environ.get("ALONG_ATTRIBUTED_FILES", "")    # path to file list
     base_cmd = {base_cmd_repr}
+    if base_cmd[:1] == ["{python_token}"]:
+        base_cmd[0] = resolve_python(repo_root, base_cmd)
     full_cmd = list(base_cmd) + sys.argv[1:]
     print(f"-> Running: {{' '.join(full_cmd)}}")
     target = shutil.which(full_cmd[0]) if (os.name == "nt" and full_cmd) else full_cmd[0]
@@ -782,6 +902,42 @@ def main():
     if record:
         finish_record(repo_root, record, res.returncode == 0)
     sys.exit(res.returncode)
+
+def project_python(repo_root):
+    # The active virtual environment, then .venv, then PATH; never Along's own environment.
+    windows = sys.platform == "win32"
+    def bin_dir(env_dir):
+        return os.path.join(env_dir, "Scripts" if windows else "bin")
+    def same(a, b):
+        return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+    engine = os.environ.get("ALONG_VENV") or os.path.join(os.path.expanduser("~"), ".along", "venv")
+    for env_dir in (os.environ.get("VIRTUAL_ENV"), os.path.join(repo_root, ".venv")):
+        if env_dir and not same(env_dir, engine):
+            python = os.path.join(bin_dir(env_dir), "python.exe" if windows else "python")
+            if os.path.isfile(python):
+                return python
+    path = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep)
+                           if d and not same(d, bin_dir(engine)))
+    for name in (("python", "py") if windows else ("python3", "python")):
+        found = shutil.which(name, path=path)
+        if found:
+            return found
+    return None
+
+def resolve_python(repo_root, cmd):
+    python = project_python(repo_root)
+    if not python:
+        print("[Error] no Python interpreter found for the tests: activate the project's virtual "
+              "environment, create .venv, or put Python on PATH.", file=sys.stderr)
+        sys.exit(2)
+    if cmd[1:3] == ["-m", "pytest"]:
+        code = "import importlib.util, sys; sys.exit(importlib.util.find_spec('pytest') is None)"
+        if subprocess.run([python, "-c", code], cwd=repo_root, stderr=subprocess.DEVNULL).returncode:
+            print(f"[Error] {{python}} cannot import 'pytest', the test runner of this project. Install it "
+                  f"there (\\"{{python}}\\" -m pip install pytest) or activate the environment that has it.",
+                  file=sys.stderr)
+            sys.exit(2)
+    return python
 
 def start_record(repo_root):
     # The Stop gate reads test runs from their records, never from command lines.
@@ -846,6 +1002,8 @@ def render_lifecycle_script(action: str,
 
     If `status_tag` is "unconfigured" or `base_cmd` is empty, renders the unconfigured notice template.
     Otherwise, splits command string into list at generation time and renders verified runner.
+    An absolute interpreter in the first position becomes `PYTHON_TOKEN`: the file is committed,
+    and a path of this machine fails on another. [bug--test-runner-uses-engine-venv] REQ-2
     """
     if status_tag == "unconfigured" or not base_cmd:
         return UNCONFIGURED_HOOK_TEMPLATE.format(status_tag="unconfigured", action=action)
@@ -854,11 +1012,14 @@ def render_lifecycle_script(action: str,
         cmd_list = shlex.split(base_cmd)
     else:
         cmd_list = list(base_cmd)
+    if cmd_list and (_is_interpreter_path(cmd_list[0]) or cmd_list[0] == sys.executable):
+        cmd_list[0] = PYTHON_TOKEN
 
     return VERIFIED_HOOK_TEMPLATE.format(
         status_tag=status_tag,
         action=action,
         base_cmd_repr=repr(cmd_list),
+        python_token=PYTHON_TOKEN,
     )
 
 

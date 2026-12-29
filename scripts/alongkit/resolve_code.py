@@ -25,7 +25,7 @@ import re
 import sys
 from typing import Dict, List, Optional, Set, Tuple, Union
 
-from . import closeout, gates, markdown, merge, proc, repo, textio, transaction, typography
+from . import closeout, gates, lifecycle, markdown, merge, proc, repo, textio, transaction, typography
 from .resolve import ConflictHunk, parse_conflict_hunks
 
 CODE_EXTENSIONS = frozenset({
@@ -361,7 +361,11 @@ def verify_code_gates(repo_root: str, target_files: List[str],
             if os.path.isfile(test_script):
                 cmd = [sys.executable, test_script, "-q"]
             else:
-                cmd = [sys.executable, "-m", "unittest"]
+                python = lifecycle.project_python(repo_root)
+                if not python:
+                    diagnostics.append("Test suite verification failed: no Python interpreter found for the project")
+                    return False, diagnostics
+                cmd = [python, "-m", "unittest"]
 
         res = proc.run_capture(cmd, cwd=repo_root)
         if not res.ok:

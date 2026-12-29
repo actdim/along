@@ -58,6 +58,12 @@ GUARD_ENV = "ALONGKIT_BOOTSTRAPPED"
 #: The same guard for the `uv run --project` re-exec of `ensure_project_env()`.
 PROJECT_GUARD_ENV = "ALONGKIT_PROJECT_ENV"
 
+#: The caller's `VIRTUAL_ENV` and `PATH`, saved for the re-executed process: `uv run` replaces
+#: the first and prepends its own environment to the second, and tests must run in the
+#: environment the user activated. See [bug--test-runner-uses-engine-venv].
+CALLER_VENV_ENV = "ALONG_CALLER_VIRTUAL_ENV"
+CALLER_PATH_ENV = "ALONG_CALLER_PATH"
+
 #: Overrides the location of the cached runtime environment (default `~/.along/venv`).
 VENV_ENV = "ALONG_VENV"
 
@@ -149,6 +155,22 @@ def _build_venv(uv: str, venv_dir: str, dependencies: Sequence[str]) -> bool:
     return _venv_is_current(venv_dir, dependencies)
 
 
+def _restore_caller_env() -> None:
+    """Undo what the re-exec did to `VIRTUAL_ENV` and `PATH`; a no-op outside a re-exec.
+
+    The saved values are consumed here, so an environment activated later in a descendant
+    shell is never mistaken for an older one.
+    """
+    path = os.environ.pop(CALLER_PATH_ENV, None)
+    if path:
+        os.environ["PATH"] = path
+    active = os.environ.pop(CALLER_VENV_ENV, None)
+    if active:
+        os.environ["VIRTUAL_ENV"] = active
+    elif active is not None:
+        os.environ.pop("VIRTUAL_ENV", None)
+
+
 def _reexec(command: List[str], missing_exit_code: int, guard: str = GUARD_ENV,
             stdin_data: Optional[bytes] = None) -> None:
     """Run `command` with the `guard` marker set and exit with its return code.
@@ -157,6 +179,10 @@ def _reexec(command: List[str], missing_exit_code: int, guard: str = GUARD_ENV,
     """
     env = dict(os.environ)
     env[guard] = "1"
+    if guard != PROJECT_GUARD_ENV:
+        # The project environment is entered on purpose and stays the active one.
+        env[CALLER_VENV_ENV] = env.get("VIRTUAL_ENV", "")
+        env[CALLER_PATH_ENV] = env.get("PATH", "")
     env.setdefault("PYTHONIOENCODING", "utf-8")
     env.setdefault("PYTHONUTF8", "1")
     try:
@@ -190,6 +216,7 @@ def ensure_deps(dependencies: Sequence[str] = RUNTIME_DEPENDENCIES,
     if have_deps(modules):
         # The marker guarded the re-exec that got us here; descendants start clean.
         os.environ.pop(GUARD_ENV, None)
+        _restore_caller_env()
         return
 
     if os.environ.get(GUARD_ENV) == "1":
@@ -267,6 +294,7 @@ def ensure_runtime(name: str,
     """
     if have_deps(modules):
         os.environ.pop(f"ALONGKIT_RUNTIME_{name.upper().replace('-', '_')}_BOOTSTRAPPED", None)
+        _restore_caller_env()
         return
 
     guard = f"ALONGKIT_RUNTIME_{name.upper().replace('-', '_')}_BOOTSTRAPPED"
