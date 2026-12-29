@@ -16,7 +16,8 @@ and makes a real uninstall possible.
 Stream contract (rules/platforms/cli.md): the report is the data. Without `--json` it is
 the readable report on stdout; with `--json` the JSON takes stdout and the readable form
 moves to stderr. Failures and usage errors always go to stderr. Exit 0 on success, 1 when
-a planned file never landed or a removal failed, 2 on a usage error.
+a planned file never landed, a removal failed or a hook file could not be changed, 2 on a
+usage error.
 """
 
 import json
@@ -36,7 +37,8 @@ USAGE = """Usage: python install_manifest.py <command> [options]
 Commands:
   sync        record the current install and remove files Along no longer ships
   show        print the recorded manifest
-  uninstall   remove every file the manifest records (and nothing else)
+  uninstall   unregister Along's runtime hooks, then remove every file the
+              manifest records (and nothing else)
 
 Options:
   --source DIR           the Along checkout that was installed (sync; default: cwd repo)
@@ -156,8 +158,22 @@ def main():
         return 0
 
     if command == "uninstall":
-        report = install.uninstall(resolved_homes.engine, dry_run=dry_run)
+        report = install.uninstall(resolved_homes.engine, dry_run=dry_run, homes=resolved_homes)
         verb = "would remove" if dry_run else "removed"
+        for line in report["hooks_removed"]:
+            log.write(f"   {verb} hooks: {line}\n")
+        for line in report["hooks_kept"]:
+            log.write(f"   kept {line}\n")
+        if report["hooks_failed"]:
+            for line in report["hooks_failed"]:
+                sys.stderr.write(f"   could not remove hooks: {line}\n")
+            sys.stderr.write("   No installed file was deleted, so Along keeps working. Repair the file above, or "
+                             "delete its\n   entries that run along_hook.py, then run the uninstall again.\n")
+            if as_json:
+                sys.stdout.write(json.dumps(report, indent=2) + "\n")
+            return 1
+        if report["hooks_removed"]:
+            log.write("   commit attribution settings were left as they are; they may be your own choice\n")
         log.write(f"   {verb} {len(report['removed'])} of {report['recorded']} "
                   f"recorded files\n")
         for key in report["skipped"]:

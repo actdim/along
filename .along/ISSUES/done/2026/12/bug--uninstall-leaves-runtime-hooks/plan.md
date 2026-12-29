@@ -82,3 +82,20 @@ Touches: `scripts/alongkit/hooks/config.py`, `scripts/alongkit/install.py`, `scr
 
 ## Out of scope
 - Hooks installed inside repositories, and git hooks (`along hook install --git --uninstall` exists).
+
+## Revision 2 (2026-12-29T18:39:28Z, along plan revise)
+
+Reason: Cases found while writing the tests
+
+Small additions to Steps 2 to 4, within the ticket's requirements:
+
+- An entry that runs the hook of the checkout Along was installed from is removed as well, and so is one with a
+  relative script path: Along wrote both, and a relative path is never a working global hook.
+- The DSH bridge entry stays, and is reported, when `along-hooks.json` still holds foreign hooks: without the bridge
+  they would stop working. An `along-hooks.json` that held only Along's hooks is deleted.
+- A bridge file is also recognised by the template of the installed engine, not only by the template of the running
+  code: the uninstall may be started from a newer checkout.
+- A provider file that does not mention Along is never parsed, so a broken file without Along hooks does not stop the
+  uninstall.
+- Documentation: also `docs/topic--setup-and-workflow.md`, `docs/topic--architecture.md` and `README.md`, which said
+  that the uninstall removes only the recorded files.

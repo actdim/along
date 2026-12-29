@@ -8,7 +8,6 @@
 - [ ] `(feat)` [git-hooks-by-default](ISSUES/feat--git-hooks-by-default.md) - plan: needs approval
 - [ ] `(bug)` [bridges-run-repo-local-hook](ISSUES/bug--bridges-run-repo-local-hook.md) - plan approved
 - [ ] `(bug)` [opencode-read-containment-bypass](ISSUES/bug--opencode-read-containment-bypass.md) - plan approved
-- [ ] `(bug)` [uninstall-leaves-runtime-hooks](ISSUES/bug--uninstall-leaves-runtime-hooks.md) - plan approved
 - [ ] `(feat)` [portable-plan-approval](ISSUES/feat--portable-plan-approval.md) - plan: needs approval
 - [ ] `(bug)` [dashboard-tests-call-telegram](ISSUES/bug--dashboard-tests-call-telegram.md)
 - [ ] `(bug)` [decision-conflict-false-positive](ISSUES/bug--decision-conflict-false-positive.md)
@@ -34,12 +33,13 @@
 - [ ] `(docs)` [conflict-check-clean-level](ISSUES/docs--conflict-check-clean-level.md)
 - [ ] `(docs)` [kb-sync-strict-fresh-clone](ISSUES/docs--kb-sync-strict-fresh-clone.md)
 - [ ] `(docs)` [run-proxy-post-tool-use](ISSUES/docs--run-proxy-post-tool-use.md)
-<!-- 79 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
+- [ ] `(debt)` [schema-driven-data-structures](ISSUES/debt--schema-driven-data-structures.md)
+<!-- 78 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
 - [x] `(bug)` [worktree-links-not-ignored-posix](ISSUES/done/2026/12/bug--worktree-links-not-ignored-posix.md)
+- [x] `(bug)` [uninstall-leaves-runtime-hooks](ISSUES/done/2026/12/bug--uninstall-leaves-runtime-hooks.md)
 - [x] `(bug)` [test-runner-uses-engine-venv](ISSUES/done/2026/12/bug--test-runner-uses-engine-venv.md)
 - [x] `(feat)` [daemon-run-and-follow](ISSUES/done/2026/12/feat--daemon-run-and-follow.md)
 - [x] `(bug)` [hooks-fail-open-in-subfolders](ISSUES/done/2026/12/bug--hooks-fail-open-in-subfolders.md)
-- [x] `(task)` [release-v5-0-cut](ISSUES/done/2026/12/task--release-v5-0-cut.md)
-<!-- 493 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 494 older completed issue(s) archived in .along/ISSUES/done/ -->

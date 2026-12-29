@@ -8,7 +8,7 @@ updated: 2026-12-25
 tags: [setup-workflow, installation, lifecycle, runners, developer-workflow, testing, cursor, pi]
 sources:
   - path: README.md
-    hash: "97ac3906bb1197f11ccca77d760d13503dfb2ba7764e845450ec0a821e1d77ce"
+    hash: "867dd487c0f32b016b6322430b5104ce1ccdff616a64c6790ab99e7d0950f903"
   - path: AGENTS.md
     hash: "07d8a3c392f0e69a356e2401e59602ed1c3ef56fe87a62582acc0c4d06fa3276"
 ---
@@ -179,9 +179,16 @@ outside the installed one.
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 ```
 
-The uninstall removes exactly the files listed in `~/.along/install-manifest.json` and
-nothing else: rules you wrote yourself, `~/.along/config.yaml`, `~/.along/.env`, and any provider
-configuration stay. The same manifest is what lets a re-install remove a file Along used
+The uninstall first takes Along's runtime hooks out of the provider settings (Claude, Codex,
+Antigravity, Cursor, DSH) and removes the OpenCode plugin and the Pi extension. Then it removes
+exactly the files listed in `~/.along/install-manifest.json`. Nothing else changes: rules you
+wrote yourself, `~/.along/config.yaml`, `~/.along/.env`, your own hooks and all other provider
+settings stay, the commit attribution settings included. If a settings file cannot be parsed or
+written, the uninstall names it, exits `1` and deletes no installed file, so no agent is left with a hook
+that starts a missing script; correct the file and run it again. What it keeps and reports is in
+[Runtime Lifecycle Hooks & Mechanical Gates](./topic--runtime-hooks-and-gates.md), section 4.
+
+The same manifest is what lets a re-install remove a file Along used
 to ship without deleting the directory that holds it. A recorded path that is now reached
 through a link (a copy install followed by a linked one), or that lies outside the root that
 owns it, is never deleted: it is reported as `skipped (linked)` and leaves the record. See

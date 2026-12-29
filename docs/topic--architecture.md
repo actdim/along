@@ -8,7 +8,7 @@ updated: 2026-12-08
 tags: [architecture, boundaries, multi-agent, blackboard, concurrency, ast, flow, cursor]
 sources:
   - path: README.md
-    hash: "97ac3906bb1197f11ccca77d760d13503dfb2ba7764e845450ec0a821e1d77ce"
+    hash: "867dd487c0f32b016b6322430b5104ce1ccdff616a64c6790ab99e7d0950f903"
   - path: dashboard/app.py
     hash: "3cf2c6b387646edf1f2260a3defb6f44acc4c60be4df48362ce68c376ac24a2b"
   - path: skills/along-dash/SKILL.md
@@ -245,7 +245,8 @@ it on every run. The delete existed to stop superseded files accumulating, so it
 replaced by knowledge rather than by force: `install_manifest.py` records every path an
 install wrote into `~/.along/install-manifest.json`, and the next run removes, by name,
 only the files the previous install wrote and this one no longer ships. The same record is
-what `-Uninstall` / `--uninstall` reads.
+what `-Uninstall` / `--uninstall` reads, after it has taken Along's runtime hooks out of the
+provider settings.
 
 The layout itself is described once, in `alongkit.install.planned_files`, and both
 installers are measured against it end to end, so `install.sh` cannot again ship without

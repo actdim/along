@@ -1090,6 +1090,18 @@ def install_antigravity_hooks(
     return "installed", f"updated {hooks_file} with {gate_key}"
 
 
+#: Key of Along's block in Antigravity `hooks.json`, and id of its entry in DSH `cordis.patch.yml`.
+ANTIGRAVITY_GATE_KEY: str = "along-runtime-gates"
+DSH_BRIDGE_ID: str = "along-hooks-bridge"
+
+#: Bridge files Along writes whole: (provider, path below its home, template beside this module).
+#: The second OpenCode name is the one older versions used.
+BRIDGE_FILES: Tuple[Tuple[str, Tuple[str, str], str], ...] = (
+    ("opencode", ("plugins", "along-gates.js"), "opencode_plugin.js"),
+    ("opencode", ("plugins", "along-opencode-plugin.js"), "opencode_plugin.js"),
+    ("pi", ("extensions", "along-gates.ts"), "pi_extension.ts"),
+)
+
 #: Seconds Claude Code waits for one Along hook process before it gives up on it.
 CLAUDE_HOOK_TIMEOUT: int = 30
 
@@ -1138,33 +1150,38 @@ def is_along_hook_entry(item: Any, event_name: Optional[str] = None) -> bool:
     return False
 
 
-def _strip_along_hooks(entries: List[Any]) -> Tuple[List[Any], bool]:
+def _strip_along_hooks(entries: List[Any],
+                       drop: Optional[Callable[[str], bool]] = None) -> Tuple[List[Any], bool]:
     """Remove Along commands from a hook event list, keeping every foreign hook.
 
-    A nested entry that mixes Along and foreign commands keeps its foreign commands.
+    A nested entry that mixes Along and foreign commands keeps its foreign commands. With
+    `drop` only the Along commands it accepts are removed.
     """
+    def ours(command: str) -> bool:
+        return "along_hook.py" in command and (drop is None or drop(command))
+
     kept: List[Any] = []
     modified = False
     for item in entries:
-        if not is_along_hook_entry(item):
+        if not any(ours(command) for command in hook_entry_commands(item)):
             kept.append(item)
             continue
         modified = True
         inner = item.get("hooks") if isinstance(item, dict) else None
         if isinstance(inner, list) and "command" not in item:
-            foreign = [h for h in inner if not (isinstance(h, dict) and "along_hook.py" in str(h.get("command", "")))]
+            foreign = [h for h in inner if not (isinstance(h, dict) and ours(str(h.get("command", ""))))]
             if foreign:
                 kept.append({**item, "hooks": foreign})
     return kept, modified
 
 
-def _strip_hooks_container(hooks_dict: Dict[str, Any]) -> bool:
+def _strip_hooks_container(hooks_dict: Dict[str, Any], drop: Optional[Callable[[str], bool]] = None) -> bool:
     """Strip Along hook entries from every event list in a hooks container."""
     modified = False
     for ev in list(hooks_dict.keys()):
         ev_list = hooks_dict[ev]
         if isinstance(ev_list, list):
-            new_list, ev_modified = _strip_along_hooks(ev_list)
+            new_list, ev_modified = _strip_along_hooks(ev_list, drop)
             if ev_modified:
                 modified = True
                 if new_list:
@@ -1172,6 +1189,45 @@ def _strip_hooks_container(hooks_dict: Dict[str, Any]) -> bool:
                 else:
                     del hooks_dict[ev]
     return modified
+
+
+def _hooks_container(runtime: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The `{event: [entries]}` mapping of a parsed hook manifest of `runtime`, or None."""
+    if runtime == "antigravity":
+        container = data.get(ANTIGRAVITY_GATE_KEY)
+    elif runtime in ("codex", "dsh"):
+        container = data.get("hooks", data)
+    else:
+        container = data.get("hooks")
+    return container if isinstance(container, dict) else None
+
+
+def _strip_manifest(runtime: str, data: Dict[str, Any], drop: Optional[Callable[[str], bool]] = None) -> bool:
+    """Remove Along's hooks from a parsed manifest of `runtime` in place; True when it changed.
+
+    Shared by `purge_local_along_hooks` (a repository, no `drop`) and `uninstall_global_hooks`
+    (provider homes), so the two cannot drift apart.
+    """
+    if runtime == "antigravity" and drop is None and ANTIGRAVITY_GATE_KEY in data:
+        del data[ANTIGRAVITY_GATE_KEY]
+        return True
+    container = _hooks_container(runtime, data)
+    if container is None or not _strip_hooks_container(container, drop):
+        return False
+    key = ANTIGRAVITY_GATE_KEY if runtime == "antigravity" else "hooks"
+    if key in data and not data[key]:
+        del data[key]
+    return True
+
+
+def _without_dsh_bridge(entries: Any) -> Optional[List[Any]]:
+    """The entries of a parsed `cordis.patch.yml` without Along's bridge; None when it has none."""
+    if isinstance(entries, dict):
+        entries = [entries]
+    if not isinstance(entries, list):
+        return None
+    kept = [item for item in entries if not (isinstance(item, dict) and item.get("id") == DSH_BRIDGE_ID)]
+    return kept if len(kept) != len(entries) else None
 
 
 def _nested_hook_entry(
@@ -2191,8 +2247,7 @@ def purge_local_along_hooks(repo_root: str, recursive: bool = True, dry_run: boo
             try:
                 content = textio.read_text(agents_hooks, strict=False)
                 data = json.loads(content) if content.strip() else {}
-                if isinstance(data, dict) and "along-runtime-gates" in data:
-                    del data["along-runtime-gates"]
+                if isinstance(data, dict) and _strip_manifest("antigravity", data):
                     if not data:
                         if not dry_run:
                             os.remove(agents_hooks)
@@ -2213,19 +2268,16 @@ def purge_local_along_hooks(repo_root: str, recursive: bool = True, dry_run: boo
             try:
                 content = textio.read_text(claude_settings, strict=False)
                 data = json.loads(content) if content.strip() else {}
-                if isinstance(data, dict) and "hooks" in data and isinstance(data["hooks"], dict):
-                    if _strip_hooks_container(data["hooks"]):
-                        if not data["hooks"]:
-                            del data["hooks"]
-                        if not data:
-                            if not dry_run:
-                                os.remove(claude_settings)
-                            actions.append(f"removed {claude_settings}")
-                            # Note: preserve .claude directory to protect active Claude processes
-                        else:
-                            if not dry_run:
-                                textio.write_text(claude_settings, json.dumps(data, indent=2) + "\n", newline="\n")
-                            actions.append(f"cleaned Along hooks from {claude_settings}")
+                if isinstance(data, dict) and _strip_manifest("claude", data):
+                    if not data:
+                        if not dry_run:
+                            os.remove(claude_settings)
+                        actions.append(f"removed {claude_settings}")
+                        # Note: preserve .claude directory to protect active Claude processes
+                    else:
+                        if not dry_run:
+                            textio.write_text(claude_settings, json.dumps(data, indent=2) + "\n", newline="\n")
+                        actions.append(f"cleaned Along hooks from {claude_settings}")
             except (OSError, ValueError):
                 pass
 
@@ -2235,20 +2287,16 @@ def purge_local_along_hooks(repo_root: str, recursive: bool = True, dry_run: boo
             try:
                 content = textio.read_text(codex_hooks, strict=False)
                 data = json.loads(content) if content.strip() else {}
-                if isinstance(data, dict):
-                    hooks_dict = data.get("hooks", data)
-                    if isinstance(hooks_dict, dict) and _strip_hooks_container(hooks_dict):
-                        if "hooks" in data and not data["hooks"]:
-                            del data["hooks"]
-                        if not data or (len(data) == 1 and "hooks" in data and not data["hooks"]):
-                            if not dry_run:
-                                os.remove(codex_hooks)
-                            actions.append(f"removed {codex_hooks}")
-                            # Note: preserve .codex directory to protect active Codex processes
-                        else:
-                            if not dry_run:
-                                textio.write_text(codex_hooks, json.dumps(data, indent=2) + "\n", newline="\n")
-                            actions.append(f"cleaned Along hooks from {codex_hooks}")
+                if isinstance(data, dict) and _strip_manifest("codex", data):
+                    if not data:
+                        if not dry_run:
+                            os.remove(codex_hooks)
+                        actions.append(f"removed {codex_hooks}")
+                        # Note: preserve .codex directory to protect active Codex processes
+                    else:
+                        if not dry_run:
+                            textio.write_text(codex_hooks, json.dumps(data, indent=2) + "\n", newline="\n")
+                        actions.append(f"cleaned Along hooks from {codex_hooks}")
             except (OSError, ValueError):
                 pass
 
@@ -2258,20 +2306,17 @@ def purge_local_along_hooks(repo_root: str, recursive: bool = True, dry_run: boo
             try:
                 content = textio.read_text(cursor_hooks, strict=False)
                 data = json.loads(content) if content.strip() else {}
-                if isinstance(data, dict) and "hooks" in data and isinstance(data["hooks"], dict):
-                    if _strip_hooks_container(data["hooks"]):
-                        if not data["hooks"]:
-                            del data["hooks"]
-                        keys_left = [k for k in data.keys() if k != "version"]
-                        if not keys_left:
-                            if not dry_run:
-                                os.remove(cursor_hooks)
-                            actions.append(f"removed {cursor_hooks}")
-                            # Note: preserve .cursor directory to protect active Cursor processes
-                        else:
-                            if not dry_run:
-                                textio.write_text(cursor_hooks, json.dumps(data, indent=2) + "\n", newline="\n")
-                            actions.append(f"cleaned Along hooks from {cursor_hooks}")
+                if isinstance(data, dict) and _strip_manifest("cursor", data):
+                    keys_left = [k for k in data.keys() if k != "version"]
+                    if not keys_left:
+                        if not dry_run:
+                            os.remove(cursor_hooks)
+                        actions.append(f"removed {cursor_hooks}")
+                        # Note: preserve .cursor directory to protect active Cursor processes
+                    else:
+                        if not dry_run:
+                            textio.write_text(cursor_hooks, json.dumps(data, indent=2) + "\n", newline="\n")
+                        actions.append(f"cleaned Along hooks from {cursor_hooks}")
             except (OSError, ValueError):
                 pass
 
@@ -2306,19 +2351,15 @@ def purge_local_along_hooks(repo_root: str, recursive: bool = True, dry_run: boo
                 try:
                     content = textio.read_text(dsh_hooks, strict=False)
                     data = json.loads(content) if content.strip() else {}
-                    if isinstance(data, dict):
-                        hooks_dict = data.get("hooks", data)
-                        if isinstance(hooks_dict, dict) and _strip_hooks_container(hooks_dict):
-                            if "hooks" in data and not data["hooks"]:
-                                del data["hooks"]
-                            if not data:
-                                if not dry_run:
-                                    os.remove(dsh_hooks)
-                                actions.append(f"removed {dsh_hooks}")
-                            else:
-                                if not dry_run:
-                                    textio.write_text(dsh_hooks, json.dumps(data, indent=2) + "\n", newline="\n")
-                                actions.append(f"cleaned Along hooks from {dsh_hooks}")
+                    if isinstance(data, dict) and _strip_manifest("dsh", data):
+                        if not data:
+                            if not dry_run:
+                                os.remove(dsh_hooks)
+                            actions.append(f"removed {dsh_hooks}")
+                        else:
+                            if not dry_run:
+                                textio.write_text(dsh_hooks, json.dumps(data, indent=2) + "\n", newline="\n")
+                            actions.append(f"cleaned Along hooks from {dsh_hooks}")
                 except (OSError, ValueError):
                     pass
 
@@ -2335,24 +2376,15 @@ def purge_local_along_hooks(repo_root: str, recursive: bool = True, dry_run: boo
                             loaded = yaml.load(content)
                         except ruamel.yaml.YAMLError:
                             loaded = None
-                        if isinstance(loaded, list):
-                            kept = [
-                                item for item in loaded
-                                if not (isinstance(item, dict) and item.get("id") == "along-hooks-bridge")
-                            ]
-                            if len(kept) != len(loaded):
-                                if not kept:
-                                    if not dry_run:
-                                        os.remove(dsh_patch)
-                                    actions.append(f"removed {dsh_patch}")
-                                else:
-                                    if not dry_run:
-                                        import io
-                                        buf = io.StringIO()
-                                        yaml.dump(kept, buf)
-                                        textio.write_text(dsh_patch, buf.getvalue(), newline="\n")
-                                    actions.append(f"cleaned along-hooks-bridge from {dsh_patch}")
-                        elif isinstance(loaded, dict) and loaded.get("id") == "along-hooks-bridge":
+                        kept = _without_dsh_bridge(loaded)
+                        if kept:
+                            if not dry_run:
+                                import io
+                                buf = io.StringIO()
+                                yaml.dump(kept, buf)
+                                textio.write_text(dsh_patch, buf.getvalue(), newline="\n")
+                            actions.append(f"cleaned along-hooks-bridge from {dsh_patch}")
+                        elif kept is not None:
                             if not dry_run:
                                 os.remove(dsh_patch)
                             actions.append(f"removed {dsh_patch}")
@@ -2378,6 +2410,151 @@ def purge_local_along_hooks(repo_root: str, recursive: bool = True, dry_run: boo
     return actions
 
 
+def uninstall_global_hooks(
+    homes: Dict[str, str],
+    engine_dir: str,
+    source_dir: str = "",
+    bridge_digests: Optional[Dict[str, str]] = None,
+    deleted_files: Sequence[str] = (),
+    dry_run: bool = False,
+) -> Dict[str, List[str]]:
+    """Take Along's hooks out of the provider homes; `removed`, `kept` and `failed`, one line each.
 
+    An entry goes when its `along_hook.py` lies in `engine_dir` (the engine being uninstalled)
+    or `source_dir` (the checkout it was installed from), is one of the `deleted_files` this
+    uninstall removes, or does not exist: Python exits 2 for a missing script, which Claude Code
+    reads as "block the tool". An entry that starts another existing engine stays. A bridge file
+    goes when it is the shipped one or has the digest in `bridge_digests` ({manifest key:
+    digest}); a changed one stays.
 
+    Every file is read and prepared before the first one is written, so a file that cannot be
+    parsed changes nothing anywhere. [bug--uninstall-leaves-runtime-hooks]
+    """
+    from .. import install
 
+    removed: List[str] = []
+    kept: List[str] = []
+    failed: List[str] = []
+    #: (path, new text or None to delete the file, report line)
+    changes: List[Tuple[str, Optional[str], str]] = []
+
+    deleted_hooks = [path for path in deleted_files if path.endswith("/along_hook.py")]
+
+    def drop(command: str) -> bool:
+        token = _extract_hook_script_token(command)
+        if not token:
+            return False
+        script = os.path.expanduser(os.path.expandvars(token))
+        if not (os.path.isabs(script) or re.match(r"^[A-Za-z]:[/\\]", script)):
+            return True  # depends on the folder of the session: never a working global hook
+        if any(root and install.under(script, root) for root in (engine_dir, source_dir)):
+            return True
+        return not os.path.isfile(script) or any(install.same_path(script, path) for path in deleted_hooks)
+
+    def read_if_ours(path: str, marker: str) -> Optional[str]:
+        """The text of a file that mentions `marker`; a file without it is not Along's concern."""
+        try:
+            with open(path, "rb") as handle:
+                if marker.encode("ascii") not in handle.read():
+                    return None
+            return textio.read_text(path).lstrip("\ufeff")
+        except FileNotFoundError:
+            return None
+        except (OSError, UnicodeDecodeError) as exc:
+            failed.append(f"{path}: cannot read ({exc})")
+            return None
+
+    def prepare_manifest(runtime: str, path: str, own_file: bool = False) -> bool:
+        """Plan the change of one JSON manifest; False when hooks stay in an `own_file`."""
+        text = read_if_ours(path, "along_hook.py")
+        if text is None:
+            return not (own_file and os.path.isfile(path))
+        try:
+            data = json.loads(text)
+        except ValueError as exc:
+            failed.append(f"{path}: cannot parse JSON ({exc})")
+            return False
+        if not isinstance(data, dict):
+            failed.append(f"{path}: the top level is not a JSON object")
+            return False
+        events: List[str] = []
+        for event, entries in (_hooks_container(runtime, data) or {}).items():
+            for entry in entries if isinstance(entries, list) else ():
+                for command in hook_entry_commands(entry):
+                    if "along_hook.py" not in command:
+                        continue
+                    if drop(command):
+                        events.append(event)
+                    else:
+                        kept.append(f"{path}: {event} starts another engine ({command})")
+        if _strip_manifest(runtime, data, drop):
+            delete = own_file and not data
+            new_text = None if delete else json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+            changes.append((path, new_text, f"{path} ({', '.join(dict.fromkeys(events))})"))
+        return not (own_file and data)
+
+    for runtime, name in (("claude", "settings.json"), ("codex", "hooks.json"),
+                          ("antigravity", "hooks.json"), ("cursor", "hooks.json")):
+        home = homes.get(runtime) or ""
+        if home:
+            prepare_manifest(runtime, os.path.join(home, name))
+
+    dsh_home = homes.get("dsh") or ""
+    profiles_dir = os.path.join(dsh_home, "profiles")
+    for profile in sorted(os.listdir(profiles_dir)) if dsh_home and os.path.isdir(profiles_dir) else ():
+        folder = os.path.join(profiles_dir, profile)
+        unused = prepare_manifest("dsh", os.path.join(folder, DSH_HOOKS_FILE_NAME), own_file=True)
+        patch_file = os.path.join(folder, "cordis.patch.yml")
+        text = read_if_ours(patch_file, DSH_BRIDGE_ID)
+        if text is None:
+            continue
+        if not unused:
+            kept.append(f"{patch_file}: {DSH_BRIDGE_ID} still mounts hooks in {DSH_HOOKS_FILE_NAME}")
+            continue
+        from .. import bootstrap
+        ruamel = bootstrap.require("ruamel.yaml")
+        yaml = ruamel.YAML()
+        yaml.default_flow_style = False
+        yaml.preserve_quotes = True
+        yaml.width = 4096
+        try:
+            entries_left = _without_dsh_bridge(yaml.load(text))
+        except (ruamel.YAMLError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            failed.append(f"{patch_file}: cannot parse YAML ({exc})")
+            continue
+        if entries_left is None:
+            continue
+        import io
+        buf = io.StringIO()
+        yaml.dump(entries_left, buf)
+        changes.append((patch_file, buf.getvalue(), f"{patch_file} ({DSH_BRIDGE_ID})"))
+
+    digests = bridge_digests or {}
+    template_dirs = (os.path.dirname(os.path.abspath(__file__)),
+                     os.path.join(engine_dir, "bin", "alongkit", "hooks"))
+    for provider, parts, template in BRIDGE_FILES:
+        home = homes.get(provider) or ""
+        path = os.path.join(home, *parts)
+        if not home or not os.path.isfile(path):
+            continue
+        if (install.file_digest(path) == digests.get(install.path_key(path))
+                or any(install.same_text(path, os.path.join(folder, template)) for folder in template_dirs)):
+            changes.append((path, None, path))
+        else:
+            kept.append(f"{path}: changed since Along wrote it (inactive without an engine)")
+
+    if failed:
+        return {"removed": [], "kept": kept, "failed": failed}
+    for path, new_text, line in changes:
+        if not dry_run:
+            try:
+                if new_text is None:
+                    os.remove(path)
+                else:
+                    # A linked settings file stays a link: its target is rewritten.
+                    textio.write_text(os.path.realpath(path), new_text, newline="\n")
+            except OSError as exc:
+                failed.append(f"{path}: {exc}")
+                break
+        removed.append(line)
+    return {"removed": removed, "kept": kept, "failed": failed}

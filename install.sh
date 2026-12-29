@@ -13,7 +13,7 @@
 #   ./install.sh --symlink              # symlink skill folders (claude/codex/antigravity/dsh/cursor/pi); opencode commands are always generated
 #   ./install.sh --migrate              # also migrate this repository's .along/ structure
 #   ./install.sh --register-mcp         # opt in to code-review-graph MCP registration (default: CLI only)
-#   ./install.sh --uninstall            # remove exactly what the install manifest records
+#   ./install.sh --uninstall            # remove Along's runtime hooks and exactly what the install manifest records
 #   ./install.sh --claude-home=DIR --codex-home=DIR --opencode-home=DIR --antigravity-home=DIR --dsh-home=DIR --cursor-home=DIR --pi-home=DIR
 set -euo pipefail
 
@@ -197,12 +197,15 @@ HOME_ARGS=(
 )
 
 if [ "$UNINSTALL" -eq 1 ]; then
-  echo "-> Uninstalling Along: removing exactly the files the install manifest records."
+  echo "-> Uninstalling Along: removing its runtime hooks from the provider settings, then the files the install manifest records."
   if [ -z "$PYTHON" ]; then
     echo "-> [Error] python3 not found; cannot read the install manifest." >&2
     exit 1
   fi
-  "$PYTHON" "$SCRIPT_DIR/scripts/install_manifest.py" uninstall "${HOME_ARGS[@]}"
+  if ! "$PYTHON" "$SCRIPT_DIR/scripts/install_manifest.py" uninstall "${HOME_ARGS[@]}"; then
+    echo "-> [Error] The uninstall is not complete; see the message above. It is safe to run it again." >&2
+    exit 1
+  fi
   echo "Done. Your own files in the provider homes were left untouched."
   exit 0
 fi
@@ -482,4 +485,4 @@ fi
 
 echo "Done. Claude/Codex/Antigravity/DSH/Cursor/Pi skills register next session as /along-* (/along-init, /along-update, /along-dash, etc.); OpenCode picks up /commands, and all read AGENTS.md natively."
 echo "     MCP cleanup is reported per provider above (CLI execution via uvx is default; --register-mcp to opt in)."
-echo "     To remove Along again: ./install.sh --uninstall  (removes only what the manifest records)."
+echo "     To remove Along again: ./install.sh --uninstall  (removes its runtime hooks and only what the manifest records)."

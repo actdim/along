@@ -11,7 +11,7 @@
 #   powershell ... -File install.ps1 -Symlink          # symlink skill folders (claude/codex/antigravity/dsh/cursor/pi)
 #   powershell ... -File install.ps1 -Migrate          # also migrate this repository's .along/ structure
 #   powershell ... -File install.ps1 -RegisterMcp      # opt in to code-review-graph MCP registration (default: CLI only)
-#   powershell ... -File install.ps1 -Uninstall        # remove exactly what the install manifest records
+#   powershell ... -File install.ps1 -Uninstall        # remove Along's runtime hooks and exactly what the install manifest records
 
 param(
     [ValidateSet('claude', 'codex', 'opencode', 'antigravity', 'dsh', 'cursor', 'pi', 'both', 'all')][string]$Target = 'all',
@@ -230,15 +230,19 @@ $HomeArgs = @(
 )
 
 if ($Uninstall) {
-    Write-Host "-> Uninstalling Along: removing exactly the files the install manifest records."
-    Configure-UserPath (Join-Path $AlongHome 'bin') -Remove
+    Write-Host "-> Uninstalling Along: removing its runtime hooks from the provider settings, then the files the install manifest records."
     $tool = Get-AlongTool 'install_manifest.py'
     if (-not $tool) {
         Write-Host "-> [Error] python not found; cannot read the install manifest."
         exit 1
     }
     & (Get-PythonExe) $tool @(@('uninstall') + $HomeArgs)
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "-> [Error] The uninstall is not complete; see the message above. It is safe to run it again."
+        exit $LASTEXITCODE
+    }
+    # Only now: after a stopped uninstall the install still works and needs its PATH entry.
+    Configure-UserPath (Join-Path $AlongHome 'bin') -Remove
     Write-Host "Done. Your own files in the provider homes were left untouched."
     exit 0
 }
@@ -574,4 +578,4 @@ if ($hasState) {
 
 Write-Host "Done. Claude/Codex/Antigravity/DSH/Cursor/Pi skills register next session as /along-* (/along-init, /along-update, /along-dash, etc.); OpenCode picks up /commands, and all read AGENTS.md natively."
 Write-Host "     MCP cleanup is reported per provider above (CLI execution via uvx is default; -RegisterMcp to opt in)."
-Write-Host "     To remove Along again: install.ps1 -Uninstall  (removes only what the manifest records)."
+Write-Host "     To remove Along again: install.ps1 -Uninstall  (removes its runtime hooks and only what the manifest records)."

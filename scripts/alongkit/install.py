@@ -638,6 +638,32 @@ def file_digest(path: str) -> str:
     return digest.hexdigest()[:16]
 
 
+def same_text(path: str, other: str) -> bool:
+    """True when both files exist and hold the same text, whatever their line endings."""
+    try:
+        with open(path, "rb") as left, open(other, "rb") as right:
+            return left.read().replace(b"\r\n", b"\n") == right.read().replace(b"\r\n", b"\n")
+    except OSError:
+        return False
+
+
+def _bridge_digests(source_root: str, homes: Homes, previous: dict) -> Dict[str, str]:
+    """Digests of the OpenCode and Pi bridge files as Along wrote them, for the uninstall.
+
+    They are recorded apart from `files`: the installers do not copy them, so the pruning of
+    `sync_manifest` must not see them. A file that differs from the template of this checkout
+    keeps the digest of the install that wrote it; the user may have changed it since.
+    """
+    from .hooks import config as hook_config
+
+    digests = {key: value for key, value in (previous.get("hook_files") or {}).items() if os.path.isfile(key)}
+    for provider, parts, template in hook_config.BRIDGE_FILES:
+        path = os.path.join(homes.provider_home(provider), *parts)
+        if same_text(path, os.path.join(source_root, "scripts", "alongkit", "hooks", template)):
+            digests[path_key(path)] = file_digest(path)
+    return dict(sorted(digests.items()))
+
+
 def read_manifest(along_home: str) -> dict:
     """The manifest of the previous install, or an empty one."""
     path = manifest_path(along_home)
@@ -832,6 +858,7 @@ def sync_manifest(source_root: str, homes: Homes, providers: Sequence[str],
                   "engine": path_key(homes.engine),
                   **{name: path_key(homes.provider_home(name)) for name in PROVIDERS}},
         "files": dict(sorted({**kept, **present}.items())),
+        "hook_files": _bridge_digests(source_root, homes, previous),
     }
     manifest = ""
     if not dry_run:
@@ -853,22 +880,38 @@ def sync_manifest(source_root: str, homes: Homes, providers: Sequence[str],
     }
 
 
-def uninstall(along_home: str, *, dry_run: bool = False) -> dict:
-    """Remove exactly the files the manifest records, and nothing else.
+def uninstall(along_home: str, *, dry_run: bool = False, homes: Optional[Homes] = None) -> dict:
+    """Unregister Along's runtime hooks, then remove exactly the files the manifest records.
 
     Not a directory tree removal: the provider homes hold the user's own skills,
     rules and configuration, and an uninstall that cannot tell them apart is a
     slower version of the bug this whole change exists to fix.
+
+    Hooks go first: an entry left behind starts a script that no longer exists, which Claude
+    Code reads as "block every tool". When a provider file cannot be parsed or written, no
+    file is deleted and the install keeps working. The hooks are looked up in the homes the
+    manifest records, else in `homes`. [bug--uninstall-leaves-runtime-hooks]
     """
+    from .hooks import config as hook_config  # before any deletion: this may be the installed copy
+
     manifest = read_manifest(along_home)
     files = sorted((manifest.get("files") or {}).keys())
     homes_recorded = manifest.get("homes") or {}
     stops = [value for value in homes_recorded.values() if value]
 
+    hook_homes = {name: homes_recorded.get(name) or (homes.provider_home(name) if homes else "")
+                  for name in PROVIDERS}
+    hooks = hook_config.uninstall_global_hooks(
+        hook_homes, along_home, source_dir=manifest.get("source") or "",
+        bridge_digests=manifest.get("hook_files"), deleted_files=files, dry_run=dry_run)
+
     removed: List[str] = []
     absent: List[str] = []
     failed: List[str] = []
     skipped: List[str] = []
+    recorded = len(files)
+    if hooks["failed"]:
+        files = []
     for key in files:
         if not os.path.lexists(key):
             absent.append(key)
@@ -894,10 +937,13 @@ def uninstall(along_home: str, *, dry_run: bool = False) -> dict:
 
     return {
         "manifest": path_key(path),
-        "recorded": len(files),
+        "recorded": recorded,
         "removed": removed,
         "absent": absent,
         "skipped": skipped,
         "failed": failed,
+        "hooks_removed": hooks["removed"],
+        "hooks_kept": hooks["kept"],
+        "hooks_failed": hooks["failed"],
         "dry_run": dry_run,
     }

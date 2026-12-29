@@ -22,6 +22,9 @@ The four guarantees, each tied to a way the previous installers were wrong
    would make an uninstall delete the source checkout, so the test uninstalls a linked
    install and counts the checkout's files afterwards.
 
+   The same uninstall takes Along's runtime hooks out of the provider settings first
+   (`[bug--uninstall-leaves-runtime-hooks]`), and leaves every foreign hook in place.
+
 4. **No claimed success that never happened.** MCP registration is written only where
    the contract is verified, an unparseable configuration file is left alone rather
    than replaced, and everything else is reported as skipped.
@@ -39,6 +42,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
@@ -47,6 +51,7 @@ for _path in (REPO_ROOT, SCRIPTS_DIR, os.path.dirname(os.path.abspath(__file__))
         sys.path.insert(0, _path)
 
 from alongkit import install, proc
+from alongkit.hooks import config as hook_config
 import hermetic
 
 
@@ -130,6 +135,12 @@ class InstallerCase(unittest.TestCase):
                 for name in files:
                     found.add(install.path_key(os.path.join(current, name)))
         return found
+
+    def _fake_install(self, homes, providers=install.PROVIDERS):
+        """Put the planned files on disk without running a shell installer."""
+        for dest, source in install.planned_files(self.checkout, homes, providers).items():
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.copy2(source, dest)
 
     def read_manifest(self, home):
         path = os.path.join(home, ".along", install.MANIFEST_NAME)
@@ -269,12 +280,6 @@ class TestInstalledLayoutPlan(InstallerCase):
 
 class TestInstallManifestLifecycle(InstallerCase):
 
-    def _fake_install(self, homes, providers=install.PROVIDERS):
-        """Put the planned files on disk without running a shell installer."""
-        for dest, source in install.planned_files(self.checkout, homes, providers).items():
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            shutil.copy2(source, dest)
-
     def test_a_second_sync_reports_everything_unchanged(self):
         home = self.make_home()
         homes = self.homes_for(home)
@@ -341,6 +346,292 @@ class TestInstallManifestLifecycle(InstallerCase):
         self.assertFalse(os.path.exists(
             os.path.join(homes.claude, "skills", "along-init", "SKILL.md")))
         self.assertFalse(os.path.isfile(install.manifest_path(homes.along)))
+
+
+class TestUninstallUnregistersHooks(InstallerCase):
+    """[bug--uninstall-leaves-runtime-hooks]: a hook entry left behind starts a deleted script, and
+    Python's exit code 2 reads as "block the tool" in Claude Code."""
+
+    FOREIGN_STOP = {"hooks": [{"type": "command", "command": "echo mine"}]}
+    FOREIGN_PATCH = "- id: mine\n  name: \"@me/plugin\" # keep\n"
+
+    def setUp(self):
+        self.home = self.make_home()
+        self.homes = self.homes_for(self.home)
+        env = {**os.environ, "HOME": self.home, "USERPROFILE": self.home, "ALONG_HOME": self.homes.along}
+        for var in ("ALONG_ENGINE_DIR", *hermetic.PROVIDER_HOME_VARS, "DSH_HOME"):
+            env.pop(var, None)
+        patcher = mock.patch.dict(os.environ, env, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def path(self, provider, *parts):
+        return os.path.join(self.homes.provider_home(provider), *parts)
+
+    def write(self, path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        return path
+
+    def read(self, path):
+        with io.open(path, "r", encoding="utf-8") as handle:
+            return handle.read()
+
+    def load(self, path):
+        return json.loads(self.read(path))
+
+    def install(self):
+        """The engine, the hooks of every runtime, Cursor's opt-in ones, and the manifest."""
+        self._fake_install(self.homes)
+        self.install_hooks()
+        install.sync_manifest(self.checkout, self.homes, install.PROVIDERS, "9.9.9")
+
+    def install_hooks(self):
+        for provider in install.PROVIDERS:
+            hook = getattr(hook_config, f"install_{provider}_hooks")
+            status, message = hook(is_global=True, target_home=self.homes.provider_home(provider))
+            self.assertEqual(status, "installed", message)
+
+    def mentions(self):
+        """Files below the home that still name the hook script."""
+        found = []
+        for current, _dirs, files in os.walk(self.home):
+            for name in files:
+                with open(os.path.join(current, name), "rb") as handle:
+                    if b"along_hook.py" in handle.read():
+                        found.append(os.path.join(current, name))
+        return found
+
+    def snapshot(self):
+        return {path: install.file_digest(path) for path in install.walk_tree(self.home)}
+
+    def test_nothing_starts_the_deleted_script(self):
+        self.install()
+        self.assertGreater(len(self.mentions()), 6)
+        report = install.uninstall(self.homes.engine)
+        self.assertEqual((report["hooks_failed"], report["hooks_kept"], report["failed"]), ([], [], []))
+        self.assertEqual(self.mentions(), [])
+        self.assertEqual(len(report["hooks_removed"]), 8, report["hooks_removed"])
+        for path in (self.path("opencode", "plugins", "along-gates.js"),
+                     self.path("pi", "extensions", "along-gates.ts"),
+                     self.path("dsh", "profiles", "desktop", hook_config.DSH_HOOKS_FILE_NAME)):
+            self.assertFalse(os.path.exists(path), path)
+        # Attribution is a setting the user may have chosen, so it stays.
+        self.assertIn("attribution", self.load(self.path("claude", "settings.json")))
+        self.assertEqual(self.load(self.path("codex", "hooks.json")), {})
+
+        before = self.snapshot()
+        again = install.uninstall(self.homes.engine, homes=self.homes)
+        self.assertEqual((again["hooks_removed"], again["hooks_failed"], again["failed"]), ([], [], []))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_foreign_hooks_and_settings_are_unchanged(self):
+        settings = self.path("claude", "settings.json")
+        self.write(settings, json.dumps({"model": "sonn\u00e9", "hooks": {"Stop": [self.FOREIGN_STOP]}}))
+        for profile in ("desktop", "work"):
+            self.write(self.path("dsh", "profiles", profile, "cordis.patch.yml"), self.FOREIGN_PATCH)
+        self.write(self.path("antigravity", "hooks.json"), json.dumps({"my-gates": {"PreToolUse": []}}))
+        self.install()
+
+        data = self.load(settings)
+        along = data["hooks"]["PreToolUse"][0]["hooks"][0]
+        mine = {"type": "command", "command": "echo mixed"}
+        data["hooks"]["PreToolUse"][0]["hooks"] = [along, mine]
+        self.write(settings, json.dumps(data))
+
+        report = install.uninstall(self.homes.engine)
+        self.assertEqual(report["hooks_failed"], [])
+        self.assertEqual(self.mentions(), [])
+        left = self.load(settings)
+        self.assertEqual(left["model"], "sonn\u00e9")
+        self.assertIn("sonn\u00e9", self.read(settings))
+        self.assertEqual(left["hooks"]["Stop"], [self.FOREIGN_STOP])
+        self.assertEqual(left["hooks"]["PreToolUse"][0]["hooks"], [mine])
+        self.assertEqual(sorted(left["hooks"]), ["PreToolUse", "Stop"])
+        self.assertEqual(self.load(self.path("antigravity", "hooks.json")), {"my-gates": {"PreToolUse": []}})
+        for profile in ("desktop", "work"):
+            patch = self.read(self.path("dsh", "profiles", profile, "cordis.patch.yml"))
+            self.assertNotIn(hook_config.DSH_BRIDGE_ID, patch)
+            self.assertIn("id: mine", patch)
+            self.assertIn("# keep", patch)
+
+    def test_a_bridge_of_foreign_dsh_hooks_stays(self):
+        self.install()
+        hooks_file = self.path("dsh", "profiles", "desktop", hook_config.DSH_HOOKS_FILE_NAME)
+        data = self.load(hooks_file)
+        data["hooks"]["Stop"].append(self.FOREIGN_STOP)
+        self.write(hooks_file, json.dumps(data))
+        report = install.uninstall(self.homes.engine)
+        self.assertEqual(self.load(hooks_file), {"hooks": {"Stop": [self.FOREIGN_STOP]}})
+        self.assertIn(hook_config.DSH_BRIDGE_ID,
+                      self.read(self.path("dsh", "profiles", "desktop", "cordis.patch.yml")))
+        self.assertEqual(len(report["hooks_kept"]), 1, report["hooks_kept"])
+        self.assertEqual(self.mentions(), [])
+
+    def test_a_changed_bridge_file_is_kept_and_reported(self):
+        self.install()
+        plugin = self.path("opencode", "plugins", "along-gates.js")
+        self.write(plugin, self.read(plugin) + "\n// my change\n")
+        report = install.uninstall(self.homes.engine)
+        self.assertTrue(os.path.isfile(plugin))
+        self.assertEqual([line for line in report["hooks_kept"] if plugin in line], report["hooks_kept"])
+        self.assertEqual(len(report["hooks_kept"]), 1)
+        self.assertFalse(os.path.exists(self.path("pi", "extensions", "along-gates.ts")))
+
+    def test_a_bridge_file_of_another_version_is_known_by_its_recorded_digest(self):
+        self.install()
+        plugin = self.path("opencode", "plugins", "along-gates.js")
+        self.write(plugin, "// what an older Along shipped\n")
+        manifest = install.read_manifest(self.homes.engine)
+        self.assertNotIn(install.path_key(plugin), manifest["files"])
+        manifest["hook_files"][install.path_key(plugin)] = install.file_digest(plugin)
+        install.write_manifest(self.homes.engine, manifest)
+
+        # A sync that did not write the plugin keeps what is known about it.
+        install.sync_manifest(self.checkout, self.homes, ["claude"], "9.9.9")
+        self.assertEqual(install.read_manifest(self.homes.engine)["hook_files"], manifest["hook_files"])
+        self.assertEqual(install.uninstall(self.homes.engine)["hooks_kept"], [])
+        self.assertFalse(os.path.exists(plugin))
+
+    def test_a_manifest_of_an_older_along_still_works(self):
+        self.install()
+        manifest = install.read_manifest(self.homes.engine)
+        del manifest["hook_files"]
+        install.write_manifest(self.homes.engine, manifest)
+        self.assertEqual(install.uninstall(self.homes.engine)["hooks_kept"], [])
+        self.assertEqual(self.mentions(), [])
+
+    def test_an_unreadable_file_stops_the_uninstall_before_any_change(self):
+        cases = {
+            ("claude", "settings.json"): "{ \"hooks\": along_hook.py",
+            ("codex", "hooks.json"): "[\"along_hook.py\"]",
+            ("dsh", "profiles", "desktop", "cordis.patch.yml"): "- id: along-hooks-bridge\n  - broken: [\n",
+        }
+        for parts, text in cases.items():
+            with self.subTest(file=parts[-1]):
+                self.install()
+                broken = self.path(*parts)
+                original = self.read(broken)
+                self.write(broken, text)
+                before = self.snapshot()
+                report = install.uninstall(self.homes.engine)
+                self.assertEqual(self.snapshot(), before)
+                self.assertEqual(report["removed"], [])
+                self.assertEqual(report["hooks_removed"], [])
+                self.assertEqual(len(report["hooks_failed"]), 1)
+                self.assertIn(broken, report["hooks_failed"][0])
+
+                result = proc.run_capture(
+                    [sys.executable, os.path.join(SCRIPTS_DIR, "install_manifest.py"), "uninstall",
+                     "--user-home", self.home, "--along-home", self.homes.along])
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(broken, result.stderr)
+                self.assertIn("No installed file was deleted", result.stderr)
+                self.assertEqual(self.snapshot(), before)
+
+                self.write(broken, original)
+                self.assertEqual(install.uninstall(self.homes.engine)["hooks_failed"], [])
+                self.assertEqual(self.mentions(), [])
+                shutil.rmtree(self.home)
+                os.makedirs(self.home)
+
+    def test_a_broken_file_without_along_hooks_is_none_of_our_business(self):
+        self.install()
+        broken = self.write(self.path("codex", "hooks.json"), "{ not json")
+        self.assertEqual(install.uninstall(self.homes.engine)["hooks_failed"], [])
+        self.assertEqual(self.read(broken), "{ not json")
+        self.assertEqual(self.mentions(), [])
+
+    def test_a_file_that_cannot_be_written_keeps_the_engine(self):
+        self.install()
+        with mock.patch.object(hook_config.textio, "write_text", side_effect=PermissionError("read-only")):
+            report = install.uninstall(self.homes.engine)
+        self.assertEqual(report["removed"], [])
+        self.assertIn("read-only", report["hooks_failed"][0])
+        self.assertTrue(os.path.isfile(os.path.join(self.homes.bin, "along_hook.py")))
+        self.assertTrue(os.path.isfile(install.manifest_path(self.homes.engine)))
+
+    def test_only_entries_of_this_engine_or_of_no_engine_go(self):
+        self.install()
+        other = self.write(os.path.join(self.home, "other engine", "bin", "along_hook.py"), "")
+        missing = os.path.join(self.home, "gone", "bin", "along_hook.py")
+        settings = self.path("claude", "settings.json")
+        entry = lambda script: {"hooks": [{"type": "command", "command": f'python3 "{script}" --event Stop'}]}
+        self.write(settings, json.dumps({"hooks": {"Stop": [
+            entry(other), entry(missing), entry("scripts/along_hook.py"),
+            entry(os.path.join(self.checkout, "scripts", "along_hook.py")),
+            # The copy in the OpenCode helper folder is an installed file like any other.
+            entry(self.path("opencode", "actdim-along", "along_hook.py"))]}}))
+        report = install.uninstall(self.homes.engine)
+        self.assertEqual(self.load(settings), {"hooks": {"Stop": [entry(other)]}})
+        self.assertEqual(len(report["hooks_kept"]), 1)
+        self.assertIn("other engine", report["hooks_kept"][0])
+
+    def test_dry_run_lists_the_entries_and_changes_nothing(self):
+        self.install()
+        before = self.snapshot()
+        report = install.uninstall(self.homes.engine, dry_run=True)
+        self.assertEqual(self.snapshot(), before)
+        listed = "\n".join(report["hooks_removed"])
+        self.assertIn(f"{self.path('claude', 'settings.json')} (PreToolUse, PostToolUse, Stop, UserPromptSubmit)",
+                      listed)
+        self.assertIn(self.path("opencode", "plugins", "along-gates.js"), listed)
+
+    def test_hooks_go_without_a_manifest_too(self):
+        self._fake_install(self.homes, [])
+        self.install_hooks()
+        shutil.rmtree(self.homes.along)
+        self.assertEqual(install.uninstall(self.homes.engine)["hooks_removed"], [])  # no homes known
+        result = proc.run_capture([sys.executable, os.path.join(SCRIPTS_DIR, "install_manifest.py"), "uninstall"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.mentions(), [])
+
+    @unittest.skipIf(sys.platform == "win32", "creating a symlink needs a privilege on Windows")
+    def test_a_linked_settings_file_stays_a_link(self):
+        real = self.write(os.path.join(self.home, "dotfiles", "settings.json"), "{}")
+        os.makedirs(self.homes.claude)
+        settings = self.path("claude", "settings.json")
+        self.install()
+        os.replace(settings, real)
+        os.symlink(real, settings)
+        install.uninstall(self.homes.engine)
+        self.assertTrue(os.path.islink(settings))
+        self.assertNotIn("along_hook.py", self.read(real))
+
+    def test_the_installer_itself(self):
+        """One real install and uninstall with every home below the throwaway one."""
+        settings = self.path("claude", "settings.json")
+        self.write(settings, json.dumps({"hooks": {"Stop": [self.FOREIGN_STOP]}}))
+        env = {**os.environ, "ALONG_VENV": hermetic.cached_runtime(self)}
+        if sys.platform == "win32":
+            homes = self.home_arguments(self.home, "ps1") + ["-NoPathUpdate"]
+            self.run_ps1(["-Target", "all"] + homes, env=env)
+        else:
+            homes = self.home_arguments(self.home, "sh")
+            self.run_sh(["--target=all"] + homes, env=env)
+        installed = self.load(settings)["hooks"]
+        self.assertIn(".along", installed["PreToolUse"][0]["hooks"][0]["command"].replace("ALONG~1", ".along"))
+        self.assertEqual(len(installed["Stop"]), 2)
+
+        broken = self.path("codex", "hooks.json")
+        original = self.read(broken)
+        self.write(broken, "{ along_hook.py")
+        stop = [os.path.join(self.checkout, "install.ps1" if sys.platform == "win32" else "install.sh")]
+        if sys.platform == "win32":
+            stop = [self.powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", *stop, "-Uninstall"]
+        else:
+            stop = [self.bash(), *stop, "--uninstall"]
+        stopped = proc.run_capture(stop + homes, cwd=self.checkout, timeout=600, env=env)
+        self.assertEqual(stopped.returncode, 1, stopped.stdout + stopped.stderr)
+        self.assertIn("The uninstall is not complete", stopped.stdout + stopped.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(self.homes.bin, "along_hook.py")))
+
+        self.write(broken, original)
+        done = proc.run_capture(stop + homes, cwd=self.checkout, timeout=600, env=env)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.mentions(), [])
+        self.assertEqual(self.load(settings)["hooks"], {"Stop": [self.FOREIGN_STOP]})
 
 
 class TestInstallNeverDeletesThroughALink(InstallerCase):

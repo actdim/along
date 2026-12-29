@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: uninstall-leaves-runtime-hooks
 type: bug
-status: open
+status: done
+completed: 2026-12-29
 priority: high
 created: 2026-12-27
-updated: 2026-12-27
+updated: 2026-12-29
 agent: unknown
 tags: [installer, hooks]
 blocked_by: []
@@ -31,6 +32,6 @@ Reproduced on Windows with `install.sh` in a throwaway home (2026-12-27): 638 of
 - REQ-3: The uninstall MUST NOT change hook entries or settings that Along did not write.
 
 ## Acceptance Criteria
-- [ ] Install then uninstall leaves no `along_hook.py` reference in any provider home (test).
-- [ ] A foreign `Stop` hook present before the install is still there after the uninstall (test).
-- [ ] Automated tests passing
+- [x] Install then uninstall leaves no `along_hook.py` reference in any provider home (test).
+- [x] A foreign `Stop` hook present before the install is still there after the uninstall (test).
+- [x] Automated tests passing
