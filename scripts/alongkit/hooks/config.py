@@ -308,6 +308,19 @@ def record_audit_entry(
         pass
 
 
+#: `along_hook.py` and the 8.3 names Windows gives it (`ALONG_~1.PY`, `AL5D17~1.PY`), which
+#: older versions wrote into hook commands when the home folder has a space in its path.
+_ALONG_HOOK_NAME_RE = re.compile(r"along_hook\.py|(?<=[/\\])(?:along_|al[0-9a-f]{4})~\d+\.py(?![\w.])",
+                                 re.IGNORECASE)
+
+
+def runs_along_hook(command: str) -> bool:
+    """True when a hook command starts `along_hook.py`, by its own or by its 8.3 name."""
+    match = _ALONG_HOOK_NAME_RE.search(command)
+    # A short name can belong to another script; `--runtime` is what Along always passes.
+    return bool(match) and ("~" not in match.group(0) or "--runtime" in command)
+
+
 def _format_hook_script_path(script_path: str) -> str:
     """Format script path safely across operating systems.
 
@@ -315,7 +328,8 @@ def _format_hook_script_path(script_path: str) -> str:
     causes quotes to be escaped as \\", which cmd.exe does not unescape, passing
     literal quotes into Python and triggering [Errno 22] Invalid argument.
     If whitespace is present on Windows, resolve the 8.3 short path. If no
-    whitespace exists (or short path succeeds), omit quotes.
+    whitespace exists (or short path succeeds), omit quotes. The file keeps its long
+    name: every check that looks for Along's hooks goes by it.
 
     On Windows the result always uses forward slashes: Claude Code runs hooks through
     Git Bash, which strips unquoted backslashes (`C:\\Users\\Admin` -> `C:UsersAdmin`),
@@ -329,7 +343,9 @@ def _format_hook_script_path(script_path: str) -> str:
                 norm = os.path.normpath(script_path)
                 buf = ctypes.create_unicode_buffer(500)
                 if ctypes.windll.kernel32.GetShortPathNameW(norm, buf, 500) > 0:
-                    return buf.value.replace("\\", "/")
+                    folder, _, name = buf.value.replace("\\", "/").rpartition("/")
+                    long_name = norm.replace("\\", "/").rpartition("/")[2]
+                    return f"{folder}/{name if ' ' in long_name else long_name}"
             except (AttributeError, OSError, ValueError, RuntimeError):
                 pass
             return '"' + script_path.replace("\\", "/") + '"'
@@ -775,6 +791,8 @@ def _extract_hook_script_token(command: str) -> Optional[str]:
         norm = tok.replace("\\", "/").lower()
         if norm == "along_hook.py" or norm.endswith("/along_hook.py"):
             return tok
+        if "~" in norm and _ALONG_HOOK_NAME_RE.search(norm) and runs_along_hook(command):
+            return tok
     if "along_hook.py" in command.lower():
         match = re.search(r"""(?:["']([^"']*along_hook\.py)["']|(\S*along_hook\.py))""", command, re.IGNORECASE)
         if match:
@@ -1140,7 +1158,7 @@ def is_along_hook_entry(item: Any, event_name: Optional[str] = None) -> bool:
         key = event_name.lower()
         targets = tuple(f"--event {name}".lower() for name in _HOOK_EVENT_ALIASES.get(key, (key,)))
     for command in hook_entry_commands(item):
-        if "along_hook.py" not in command:
+        if not runs_along_hook(command):
             continue
         if targets is None:
             return True
@@ -1158,7 +1176,7 @@ def _strip_along_hooks(entries: List[Any],
     `drop` only the Along commands it accepts are removed.
     """
     def ours(command: str) -> bool:
-        return "along_hook.py" in command and (drop is None or drop(command))
+        return runs_along_hook(command) and (drop is None or drop(command))
 
     kept: List[Any] = []
     modified = False
@@ -1419,7 +1437,7 @@ def _reconcile_nested_along_entries(
         if isinstance(inner, list) and "command" not in item:
             foreign = [
                 h for h in inner
-                if not (isinstance(h, dict) and "along_hook.py" in str(h.get("command", "")))
+                if not (isinstance(h, dict) and runs_along_hook(str(h.get("command", ""))))
             ]
         else:
             foreign = []
@@ -1578,7 +1596,7 @@ def audit_codex_hook_format(manifest: Any) -> Dict[str, Any]:
                     if not isinstance(hook, dict):
                         continue
                     cmd = str(hook.get("command", ""))
-                    if "along_hook.py" not in cmd:
+                    if not runs_along_hook(cmd):
                         continue
                     rt_flag = _extract_hook_runtime_flag(cmd)
                     if rt_flag != "codex":
@@ -2451,11 +2469,11 @@ def uninstall_global_hooks(
             return True
         return not os.path.isfile(script) or any(install.same_path(script, path) for path in deleted_hooks)
 
-    def read_if_ours(path: str, marker: str) -> Optional[str]:
+    def read_if_ours(path: str, marker: "re.Pattern[str]") -> Optional[str]:
         """The text of a file that mentions `marker`; a file without it is not Along's concern."""
         try:
             with open(path, "rb") as handle:
-                if marker.encode("ascii") not in handle.read():
+                if not marker.search(handle.read().decode("latin-1")):
                     return None
             return textio.read_text(path).lstrip("\ufeff")
         except FileNotFoundError:
@@ -2466,7 +2484,7 @@ def uninstall_global_hooks(
 
     def prepare_manifest(runtime: str, path: str, own_file: bool = False) -> bool:
         """Plan the change of one JSON manifest; False when hooks stay in an `own_file`."""
-        text = read_if_ours(path, "along_hook.py")
+        text = read_if_ours(path, _ALONG_HOOK_NAME_RE)
         if text is None:
             return not (own_file and os.path.isfile(path))
         try:
@@ -2481,7 +2499,7 @@ def uninstall_global_hooks(
         for event, entries in (_hooks_container(runtime, data) or {}).items():
             for entry in entries if isinstance(entries, list) else ():
                 for command in hook_entry_commands(entry):
-                    if "along_hook.py" not in command:
+                    if not runs_along_hook(command):
                         continue
                     if drop(command):
                         events.append(event)
@@ -2505,7 +2523,7 @@ def uninstall_global_hooks(
         folder = os.path.join(profiles_dir, profile)
         unused = prepare_manifest("dsh", os.path.join(folder, DSH_HOOKS_FILE_NAME), own_file=True)
         patch_file = os.path.join(folder, "cordis.patch.yml")
-        text = read_if_ours(patch_file, DSH_BRIDGE_ID)
+        text = read_if_ours(patch_file, re.compile(re.escape(DSH_BRIDGE_ID)))
         if text is None:
             continue
         if not unused:

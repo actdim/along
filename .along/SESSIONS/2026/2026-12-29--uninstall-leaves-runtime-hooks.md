@@ -31,3 +31,15 @@ Plan: kept with the issue (`plan/plan.md`, 1 revision(s)).
 #### Execution Trace: uninstall-leaves-runtime-hooks
 - 2026-12-29T18:38:54Z plan approved (approved issue plan; approved_via: issue-plan)
 - 2026-12-29T18:39:28Z plan recorded: revision 2 (along plan revise): Cases found while writing the tests
+
+## Blackboard Record (2, 2026-12-29T20:42:40Z)
+
+Execution mode: direct; plan revision 1; approved: true.
+
+Plan: kept with the issue (`plan/plan.md`, 2 revision(s)).
+
+### Execution Trace
+
+#### Execution Trace: uninstall-leaves-runtime-hooks
+- 2026-12-29T20:26:54Z plan approved (approved issue plan; approved_via: issue-plan)
+- 2026-12-29T20:28:31Z plan recorded: revision 3 (along plan revise): Windows CI: hooks registered under the 8.3 name of the script were not recognised

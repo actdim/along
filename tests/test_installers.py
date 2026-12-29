@@ -426,6 +426,37 @@ class TestUninstallUnregistersHooks(InstallerCase):
         self.assertEqual((again["hooks_removed"], again["hooks_failed"], again["failed"]), ([], [], []))
         self.assertEqual(self.snapshot(), before)
 
+    def test_a_command_with_the_windows_short_name_is_along_s(self):
+        """With a space in the home path, older versions wrote the 8.3 name of the script."""
+        short = [{"hooks": [{"type": "command", "command":
+                             f"python C:/Users/ME~1/ALONG~1/bin/{name} --runtime claude --event Stop"}]}
+                 for name in ("AL5D17~1.PY", "ALONG_~1.PY")]
+        # The same kind of name without Along's arguments, and another script's name.
+        foreign = [{"hooks": [{"type": "command", "command": command}]} for command in
+                   ("python C:/tools/ALONG_~1.PY --check", "python C:/tools/OTHER~1.PY --runtime claude")]
+        settings = self.path("claude", "settings.json")
+        self.write(settings, json.dumps({"hooks": {"Stop": [*short, *foreign]}}))
+        self.install()
+        stop = self.load(settings)["hooks"]["Stop"]
+        self.assertEqual(len(stop), 3, "the old entries are replaced, not added to")
+
+        self.write(settings, json.dumps({"hooks": {"Stop": [*short, *foreign]}}))
+        install.uninstall(self.homes.engine)
+        self.assertEqual(self.load(settings), {"hooks": {"Stop": foreign}})
+
+    def test_a_short_path_keeps_the_name_of_the_script(self):
+        def shorten(_path, buffer, _size):
+            buffer.value = "C:\\Users\\ME~1\\ALONG~1\\bin\\AL5D17~1.PY"
+            return len(buffer.value)
+
+        import ctypes
+        windll = mock.Mock()
+        windll.kernel32.GetShortPathNameW.side_effect = shorten
+        with mock.patch.object(hook_config.sys, "platform", "win32"), \
+                mock.patch.object(ctypes, "windll", windll, create=True):
+            self.assertEqual(hook_config._format_hook_script_path("C:/Users/Me Too/.along/bin/along_hook.py"),
+                             "C:/Users/ME~1/ALONG~1/bin/along_hook.py")
+
     def test_foreign_hooks_and_settings_are_unchanged(self):
         settings = self.path("claude", "settings.json")
         self.write(settings, json.dumps({"model": "sonn\u00e9", "hooks": {"Stop": [self.FOREIGN_STOP]}}))

@@ -99,3 +99,18 @@ Small additions to Steps 2 to 4, within the ticket's requirements:
   uninstall.
 - Documentation: also `docs/topic--setup-and-workflow.md`, `docs/topic--architecture.md` and `README.md`, which said
   that the uninstall removes only the recorded files.
+
+## Revision 3 (2026-12-29T20:28:31Z, along plan revise)
+
+Reason: Windows CI: hooks registered under the 8.3 name of the script were not recognised
+
+The first Windows run in CI failed: with a space in the home path the registered command names the script by its 8.3
+name (`AL5D17~1.PY`), and no check recognised it as Along's hook. The uninstall left the entries, and a second install
+added new ones beside them.
+
+- `_format_hook_script_path` shortens the folders and keeps the name `along_hook.py`.
+- `runs_along_hook` also recognises the short name together with `--runtime`, for entries that older versions wrote.
+  The install, the uninstall and the Codex check use it.
+- `install.uninstall` passes the homes in the platform's own form, so the report shows one kind of slash.
+- Two tests that run on every platform: a command with a short name is replaced and removed, a foreign one stays; a
+  shortened path keeps the script name.

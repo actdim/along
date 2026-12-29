@@ -901,6 +901,7 @@ def uninstall(along_home: str, *, dry_run: bool = False, homes: Optional[Homes] 
 
     hook_homes = {name: homes_recorded.get(name) or (homes.provider_home(name) if homes else "")
                   for name in PROVIDERS}
+    hook_homes = {name: os.path.normpath(home) if home else "" for name, home in hook_homes.items()}
     hooks = hook_config.uninstall_global_hooks(
         hook_homes, along_home, source_dir=manifest.get("source") or "",
         bridge_digests=manifest.get("hook_files"), deleted_files=files, dry_run=dry_run)
