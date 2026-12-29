@@ -76,3 +76,14 @@ Touches: `scripts/alongkit/worktree.py`, `tests/test_worktree.py`, `docs/topic--
 
 ## Out of scope
 - Removing exclude entries when a worktree is deleted; they do no harm.
+
+## Revision 2 (2026-12-29T18:32:30Z, along plan revise)
+
+Reason: An unreadable worktree must not be removed as clean
+
+Small additions to Steps 2 to 4, within the ticket's requirements:
+
+- `close_blockers` reports a worktree whose git status cannot be read. It used to count as clean, and the wrap then
+  removes the worktree with force.
+- `docs/topic--cli-reference.md` says that dependency links do not hold `along worktree remove`.
+- The fixture of `TestWorktreeLifecycleHardening` moved to a base class that the new tests share.

@@ -28,7 +28,7 @@ import sys
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import proc, repo, textio
 from .install import is_link
@@ -36,6 +36,8 @@ from .runtime import is_cross_os_mount
 
 MANIFEST_FILENAME: str = ".along-worktree.json"
 PENDING_TRASH_FILENAME: str = ".pending_worktrees.json"
+#: Folders of installed packages that a worktree links instead of installing again.
+DEPENDENCY_DIRS: Tuple[str, ...] = ("node_modules", ".venv", "venv", "env")
 
 
 def _utc_now_iso() -> str:
@@ -63,23 +65,63 @@ def get_worktree_path(repo_root: str, slug: str) -> str:
     return os.path.join(repo.state_dir(repo_root), "worktrees", clean_slug)
 
 
+def _status_entries(worktree_path: str, *extra: str) -> List[Tuple[str, str]]:
+    """(status, path) of every `git status --porcelain -z` entry; `ProcessError` when git fails.
+
+    With `-z` leading status spaces and quoted names survive. The source of a rename or copy,
+    a token of its own, is dropped.
+    """
+    res = proc.git(["status", "--porcelain", "-z", *extra], cwd=worktree_path, check=True)
+    entries: List[Tuple[str, str]] = []
+    tokens = iter((res.stdout or "").split("\0"))
+    for token in tokens:
+        if len(token) < 4:
+            continue
+        if token[0] in "RC":
+            next(tokens, None)
+        entries.append((token[:2], token[3:]))
+    return entries
+
+
+def _created_links(worktree_path: str) -> List[str]:
+    """Links Along made in this worktree and that are still links, `/`-separated.
+
+    A file or folder the user put in place of one is theirs and is not listed.
+    """
+    try:
+        data = json.loads(textio.read_text(os.path.join(worktree_path, MANIFEST_FILENAME)))
+        names = data.get("linked_dirs") or []
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+        return []
+    return [repo.normalize_posix(name) for name in names
+            if isinstance(name, str) and is_link(os.path.join(worktree_path, name))]
+
+
+def _is_created_link(status: str, rel: str, links: List[str]) -> bool:
+    """True for an untracked entry that is one of `links` or lies behind it.
+
+    A staged link still counts as a change: it holds an absolute path of this host and must
+    not be committed. [bug--worktree-links-not-ignored-posix] REQ-2
+    """
+    path = rel.rstrip("/")
+    return status == "??" and any(path == link or path.startswith(link + "/") for link in links)
+
+
 def close_blockers(repo_root: str, slug: str) -> List[str]:
     """Blockers preventing wrap and teardown of `slug`'s worktree."""
     wpath = get_worktree_path(repo_root, slug)
     if not os.path.isdir(wpath):
         return []
     out = []
-    st = proc.git(["status", "--porcelain"], cwd=wpath)
-    dirty = []
-    for line in st.lines():
-        line_str = line.strip()
-        if not line_str:
-            continue
-        rel = line_str[3:].strip() if len(line_str) > 3 else ""
-        norm = rel.replace("\\", "/")
-        if norm in (".along-worktree.json",) or norm.startswith(".along/.session"):
-            continue
-        dirty.append(line_str)
+    links = _created_links(wpath)
+    try:
+        entries = _status_entries(wpath)
+    except proc.ProcessError as exc:
+        entries = []
+        out.append(f"cannot read the state of {repo.safe_relpath(wpath, repo_root)}: {exc}")
+    dirty = [rel for status, rel in entries
+             if rel != MANIFEST_FILENAME and not rel.startswith(".along/.session")
+             and not _is_created_link(status, rel, links)]
     if dirty:
         out.append(f"{len(dirty)} uncommitted change(s) in {repo.safe_relpath(wpath, repo_root)}")
     branch = f"along/{slug}"
@@ -330,6 +372,18 @@ def is_worktree_supported(repo_root: str, force_cross_os: bool = False) -> Tuple
     return True, "Worktree isolation and environment readiness supported"
 
 
+def _is_dependency_folder(repo_root: str, name: str) -> bool:
+    """True when the root folder `name` holds installed packages, not sources.
+
+    `node_modules` and `.venv` always do. `venv` and `env` are also ordinary source names, so
+    they must be ignored by git or be a real virtual environment.
+    [bug--worktree-links-not-ignored-posix]
+    """
+    if name in ("node_modules", ".venv") or os.path.isfile(os.path.join(repo_root, name, "pyvenv.cfg")):
+        return True
+    return proc.git(["check-ignore", "-q", "--", name], cwd=repo_root).ok
+
+
 def link_environment(repo_root: str, worktree_path: str, slug: str) -> Tuple[List[str], List[str]]:
     """Link dependencies, propagate configurations, and link session blackboard into worktree."""
     repo_root_abs = os.path.abspath(repo_root)
@@ -338,11 +392,15 @@ def link_environment(repo_root: str, worktree_path: str, slug: str) -> Tuple[Lis
     copied_files: List[str] = []
 
     # 1. Root dependency folders
-    for dep_name in ("node_modules", ".venv", "venv", "env"):
+    for dep_name in DEPENDENCY_DIRS:
         dep_src = os.path.join(repo_root_abs, dep_name)
         if os.path.isdir(dep_src) and not is_link(dep_src):
             dep_dst = os.path.join(worktree_abs, dep_name)
             if not os.path.exists(dep_dst) and not is_link(dep_dst):
+                if not _is_dependency_folder(repo_root_abs, dep_name):
+                    print(f"[Note] {dep_name}/ is not linked into the worktree: git does not ignore it and it has "
+                          "no pyvenv.cfg, so it looks like a source folder.", file=sys.stderr)
+                    continue
                 if link_directory(dep_src, dep_dst):
                     linked_dirs.append(dep_name)
 
@@ -404,7 +462,7 @@ def unlink_environment(worktree_path: str) -> None:
         unlink_directory(target)
 
     # Fallback scan for common junction locations in worktree root
-    for dep_name in ("node_modules", ".venv", "venv", "env"):
+    for dep_name in DEPENDENCY_DIRS:
         target = os.path.join(worktree_abs, dep_name)
         if is_link(target):
             unlink_directory(target)
@@ -502,26 +560,43 @@ def _register_pending_trash(repo_root: str, trash_path: str) -> None:
         pass
 
 
-def _ensure_git_exclude(repo_root: str) -> None:
-    """Ensure .along/worktrees/ is excluded from Git status in .git/info/exclude."""
-    git_dir = proc._find_git_dir(repo_root)
-    if not git_dir:
+def _link_exclude_pattern(rel: str) -> str:
+    """Anchored ignore pattern of one dependency link.
+
+    Without a trailing slash: a pattern that ends with one matches directories only, and git
+    lists a symlink as untracked in spite of `node_modules/`.
+    """
+    escaped = "".join("\\" + ch if ch in "\\*?[" else ch for ch in rel)
+    if escaped.endswith(" "):
+        escaped = escaped[:-1] + "\\ "
+    return "/" + escaped
+
+
+def _ensure_git_exclude(repo_root: str, links: Sequence[str] = ()) -> None:
+    """Keep Along's own paths and the dependency `links` of a worktree out of Git status.
+
+    The entries go to `info/exclude` of the common git folder, which every worktree and the
+    primary read. [bug--worktree-links-not-ignored-posix] REQ-1
+    """
+    res = proc.git(["rev-parse", "--git-path", "info/exclude"], cwd=repo_root)
+    if not res.ok or not res.stdout.strip():
         return
-    info_dir = os.path.join(git_dir, "info")
-    os.makedirs(info_dir, exist_ok=True)
-    exclude_file = os.path.join(info_dir, "exclude")
+    exclude_file = os.path.join(os.path.abspath(repo_root), res.stdout.strip())
     try:
+        os.makedirs(os.path.dirname(exclude_file), exist_ok=True)
         content = textio.read_text(exclude_file) if os.path.isfile(exclude_file) else ""
+        present = set(content.splitlines())
         lines_to_add = [
             entry for entry in (
                 ".along/worktrees/",
                 ".along/.pending_worktrees.json",
                 ".along-worktree.json",
                 ".along/.session/",
-            ) if entry not in content
+                *(_link_exclude_pattern(link) for link in links),
+            ) if entry not in present
         ]
         if lines_to_add:
-            new_content = (content.rstrip() + "\n" + "\n".join(lines_to_add) + "\n").lstrip()
+            new_content = (content.rstrip("\r\n") + "\n" + "\n".join(lines_to_add) + "\n").lstrip("\n")
             textio.write_text(exclude_file, new_content)
     except (OSError, UnicodeDecodeError):
         pass
@@ -575,6 +650,9 @@ def create_worktree(
 
     # Link environment and dependencies
     linked_dirs, copied_files = link_environment(repo_root_abs, worktree_path, clean_slug)
+    # The session link needs no entry of its own: `.along/.session/` is excluded already.
+    _ensure_git_exclude(repo_root_abs, [d for d in map(repo.normalize_posix, linked_dirs)
+                                        if d.rsplit("/", 1)[-1] in DEPENDENCY_DIRS])
 
     info = WorktreeInfo(
         slug=clean_slug,
@@ -699,26 +777,15 @@ def _worktree_ignorable(rel: str) -> bool:
 def uncommitted_paths(worktree_path: str) -> List[str]:
     """Paths with uncommitted changes in `worktree_path`, minus projections and Along runtime files.
 
-    Parsed from `git status --porcelain -z`, so leading status spaces and quoted names survive.
-    [bug--worktree-start-remove-gaps] REQ-4
+    Dependency links that Along made are not work either. [bug--worktree-start-remove-gaps] REQ-4
     """
-    res = proc.git(["status", "--porcelain", "-z", "--untracked-files=all"], cwd=worktree_path)
-    if not res.ok:
-        return [f"(git status failed: {(res.stderr or res.stdout).strip()})"]
-    out: List[str] = []
-    tokens = (res.stdout or "").split("\0")
-    i = 0
-    while i < len(tokens):
-        entry = tokens[i]
-        i += 1
-        if len(entry) < 4:
-            continue
-        status, rel = entry[:2], entry[3:]
-        if status[0] in "RC":
-            i += 1  # the rename/copy source follows as its own token
-        if not _worktree_ignorable(rel):
-            out.append(rel)
-    return out
+    try:
+        entries = _status_entries(worktree_path, "--untracked-files=all")
+    except proc.ProcessError as exc:
+        return [f"(git status failed: {(exc.result.stderr or exc.result.stdout).strip()})"]
+    links = _created_links(worktree_path)
+    return [rel for status, rel in entries
+            if not _worktree_ignorable(rel) and not _is_created_link(status, rel, links)]
 
 
 def _delete_branch(repo_root: str, branch: str, force: bool) -> None:

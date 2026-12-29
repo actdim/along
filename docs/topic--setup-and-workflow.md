@@ -720,7 +720,8 @@ sequenceDiagram
 For complex or autonomous tasks requiring complete isolation from uncommitted developer work:
 - Run with `--worktree` flag (e.g. `/along-team <slug> --worktree` or `along worktree create <slug>`).
 - **Environment Readiness Contract** [gate: worktree-env-readiness]:
-  - Package dependencies (`node_modules`, `.venv`) are linked via NTFS directory junctions on Windows (`mklink /J`) or symlinks on POSIX (`os.symlink`) without duplicating storage.
+  - Package dependencies (`node_modules`, `.venv`) are linked via NTFS directory junctions on Windows (`mklink /J`) or symlinks on POSIX (`os.symlink`) without duplicating storage. The linked folders are `node_modules`, `.venv`, `venv` and `env` of the repository root and `packages/*/node_modules`. `venv` and `env` can also be source folders, so they are linked only when git ignores them or they contain `pyvenv.cfg`; otherwise a note says that they were left out.
+  - Each link gets an entry such as `/node_modules` in the repository's `info/exclude` (never in `.gitignore`), because a pattern with a trailing slash (`node_modules/`) does not match a symlink. Git reads that file for the primary tree too. `along wrap` and `along worktree remove` also skip these links on their own; a link staged with `git add -f` still counts as a change, because it holds a path of this machine.
   - Untracked configuration files (`.env`, `.env.local`) are copied to the worktree.
   - Ephemeral session blackboards (`.along/.session/<slug>/`) are shared in real time and preserved before teardown.
 - **Fail-Fast Policy**: If worktree isolation is requested but environment readiness cannot be satisfied, execution halts immediately in Phase 0.

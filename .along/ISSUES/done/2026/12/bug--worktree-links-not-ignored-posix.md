@@ -3,10 +3,11 @@ protocol: along
 protocol_version: "4.9.1"
 slug: worktree-links-not-ignored-posix
 type: bug
-status: open
+status: done
+completed: 2026-12-29
 priority: high
 created: 2026-12-27
-updated: 2026-12-27
+updated: 2026-12-29
 agent: unknown
 tags: [worktree, linux]
 blocked_by: []
@@ -35,6 +36,6 @@ On Windows the links are junctions, which git ignores as directories (checked 20
 - REQ-2: `along wrap` and `along worktree remove` MUST NOT count dependency links created by Along as uncommitted work.
 
 ## Acceptance Criteria
-- [ ] On Linux, with directory-only ignore patterns, `git status` in a new worktree lists no dependency link (test).
-- [ ] merge, commit and wrap of a worktree issue pass without `--force` or `--force-reason` (test).
-- [ ] Automated tests passing
+- [x] On Linux, with directory-only ignore patterns, `git status` in a new worktree lists no dependency link (test).
+- [x] merge, commit and wrap of a worktree issue pass without `--force` or `--force-reason` (test).
+- [x] Automated tests passing

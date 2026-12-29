@@ -596,7 +596,7 @@ class TestWorktreeIsolation(unittest.TestCase):
         self.assertIsNone(violation, f"Immediate child workspace node_modules must satisfy readiness: {violation}")
 
 
-class TestWorktreeLifecycleHardening(unittest.TestCase):
+class _WorktreeIssueCase(unittest.TestCase):
     def setUp(self):
         self.root = hermetic.make_repo_fixture(prefix="along-test-wt-harden-", test=self)
         proc.git(["init"], cwd=self.root)
@@ -629,6 +629,8 @@ class TestWorktreeLifecycleHardening(unittest.TestCase):
         session.update_state(self.root, slug, plan_approved=True)
         return slug
 
+
+class TestWorktreeLifecycleHardening(_WorktreeIssueCase):
     def test_close_blockers_empty_when_no_worktree(self):
         self.assertEqual(worktree.close_blockers(self.root, "no-such-issue"), [])
 
@@ -837,6 +839,170 @@ class TestWorktreeLifecycleHardening(unittest.TestCase):
         self.assertEqual(len(blockers), 1)
         self.assertIn("are staged but not committed", blockers[0])
         self.assertFalse(any("run 'along worktree merge" in b for b in blockers))
+
+
+class TestDependencyLinksAreNotWork(_WorktreeIssueCase):
+    """[bug--worktree-links-not-ignored-posix]: `node_modules/` in `.gitignore` matches a directory
+    only, so git lists a symlink of that name as untracked."""
+
+    LINKS = ("node_modules", ".venv", "packages/a/node_modules")
+
+    def setUp(self):
+        super().setUp()
+        textio.write_text(os.path.join(self.root, ".gitignore"), "node_modules/\n.venv/\n.along/.session/\n")
+        textio.write_text(os.path.join(self.root, "packages", "a", "index.js"), "1;\n")
+        proc.git(["add", "."], cwd=self.root)
+        proc.git(["commit", "-m", "ignore dependencies"], cwd=self.root)
+        for rel in self.LINKS:
+            textio.write_text(os.path.join(self.root, *rel.split("/"), "installed.txt"), "package\n")
+
+    def create(self, slug: str):
+        self._setup_issue(slug)
+        info = worktree.create_worktree(self.root, slug)
+        for rel in self.LINKS:
+            self.assertTrue(is_link(os.path.join(info.path, *rel.split("/"))), rel)
+        return info
+
+    def status(self, path: str) -> list:
+        return [line for line in proc.git(["status", "--porcelain"], cwd=path).lines() if line.strip()]
+
+    def exclude_file(self) -> str:
+        return os.path.join(self.root, ".git", "info", "exclude")
+
+    def without_link_entries(self) -> None:
+        """The state of a worktree created before the links were excluded."""
+        kept = [line for line in textio.read_text(self.exclude_file()).splitlines() if not line.startswith("/")]
+        textio.write_text(self.exclude_file(), "\n".join(kept) + "\n")
+
+    def need_symlinks(self, path: str) -> None:
+        if not os.path.islink(path):
+            self.skipTest("this account creates junctions, which git ignores like directories")
+
+    def test_new_worktree_lists_and_stages_no_link(self):
+        info = self.create("clean-links")
+        self.assertEqual(self.status(info.path), [])
+        proc.git(["add", "-A"], cwd=info.path)
+        self.assertEqual(self.status(info.path), [])
+        lines = textio.read_text(self.exclude_file()).splitlines()
+        self.assertLessEqual({"/node_modules", "/.venv", "/packages/a/node_modules"}, set(lines))
+
+        # A second worktree adds nothing twice.
+        self.create("clean-links-2")
+        self.assertEqual(textio.read_text(self.exclude_file()).splitlines(), lines)
+
+    def test_entries_are_compared_as_whole_lines(self):
+        textio.write_text(self.exclude_file(), "/packages/a/node_modules\n# .along-worktree.json is ours")
+        self.create("whole-lines")
+        lines = textio.read_text(self.exclude_file()).splitlines()
+        self.assertEqual(lines[:2], ["/packages/a/node_modules", "# .along-worktree.json is ours"])
+        self.assertEqual([lines.count(e) for e in ("/node_modules", ".along-worktree.json", "/packages/a/node_modules")],
+                         [1, 1, 1])
+
+    def test_pattern_matches_only_the_named_folder(self):
+        names = ["a [b]", "ab"] if os.name == "nt" else ["a [b]*?", "ab", "end "]
+        patterns = [worktree._link_exclude_pattern(f"packages/{name}") for name in names]
+        textio.write_text(self.exclude_file(), "\n".join(p for p, n in zip(patterns, names) if n != "ab") + "\n")
+        for name in names:
+            path = os.path.join(self.root, "packages", name)
+            ignored = proc.git(["check-ignore", "-q", "--", path], cwd=self.root).ok
+            self.assertEqual(ignored, name != "ab", name)
+
+    def test_links_of_an_older_worktree_are_not_uncommitted_work(self):
+        info = self.create("old-links")
+        self.without_link_entries()
+        self.assertEqual(worktree.uncommitted_paths(info.path), [])
+        self.assertEqual(worktree.close_blockers(self.root, "old-links"), [])
+
+        self.need_symlinks(os.path.join(info.path, "node_modules"))
+        self.assertEqual(len(self.status(info.path)), len(self.LINKS))
+        textio.write_text(os.path.join(info.path, "work.txt"), "work\n")
+        self.assertEqual(worktree.uncommitted_paths(info.path), ["work.txt"])
+        self.assertIn("1 uncommitted change(s)", worktree.close_blockers(self.root, "old-links")[0])
+
+    def test_staged_link_is_reported(self):
+        info = self.create("staged-link")
+        self.need_symlinks(os.path.join(info.path, "node_modules"))
+        self.without_link_entries()
+        proc.git(["add", "node_modules"], cwd=info.path)
+        self.assertEqual(worktree.uncommitted_paths(info.path), ["node_modules"])
+        self.assertIn("1 uncommitted change(s)", worktree.close_blockers(self.root, "staged-link")[0])
+
+    def test_unreadable_worktree_is_not_clean(self):
+        info = self.create("broken")
+        os.remove(os.path.join(info.path, ".git"))
+        textio.write_text(os.path.join(info.path, ".git"), "gitdir: nowhere\n")
+        self.assertIn("cannot read the state of", worktree.close_blockers(self.root, "broken")[0])
+        self.assertIn("git status failed", worktree.uncommitted_paths(info.path)[0])
+
+    def test_own_file_in_place_of_a_link_is_reported(self):
+        info = self.create("own-file")
+        self.without_link_entries()
+        worktree.unlink_directory(os.path.join(info.path, ".venv"))
+        textio.write_text(os.path.join(info.path, ".venv"), "not a link\n")
+        self.assertEqual(worktree.uncommitted_paths(info.path), [".venv"])
+        self.assertIn("1 uncommitted change(s)", worktree.close_blockers(self.root, "own-file")[0])
+
+    def test_changed_file_with_a_one_letter_name_is_reported(self):
+        textio.write_text(os.path.join(self.root, "a"), "1\n")
+        proc.git(["add", "a"], cwd=self.root)
+        proc.git(["commit", "-m", "a"], cwd=self.root)
+        info = self.create("short-name")
+        textio.write_text(os.path.join(info.path, "a"), "2\n")
+        self.assertEqual(worktree.uncommitted_paths(info.path), ["a"])
+        self.assertIn("1 uncommitted change(s)", worktree.close_blockers(self.root, "short-name")[0])
+
+    def test_merge_commit_and_wrap_need_no_force(self):
+        from alongkit import lifecycle
+        for slug, old in (("wrap-links", False), ("wrap-old-links", True)):
+            with self.subTest(slug=slug):
+                info = self.create(slug)
+                textio.write_text(os.path.join(info.path, slug + ".txt"), "feature\n")
+                proc.git(["add", "-A"], cwd=info.path)
+                proc.git(["commit", "-m", "work"], cwd=info.path)
+                self.assertTrue(worktree.merge_worktree(self.root, slug, strategy="squash").ok)
+                proc.git(["commit", "-m", "merge"], cwd=self.root)
+                self.assertNotIn("node_modules", proc.git(["ls-files"], cwd=self.root).stdout)
+                if old:
+                    self.without_link_entries()
+                out = io.StringIO()
+                with redirect_stdout(out), redirect_stderr(out):
+                    code = lifecycle.execute_wrap(self.root, slug, no_verify=True, no_commit=True)
+                self.assertEqual(code, 0, out.getvalue())
+                self.assertFalse(os.path.exists(info.path))
+                for rel in self.LINKS:
+                    self.assertTrue(os.path.isfile(os.path.join(self.root, *rel.split("/"), "installed.txt")), rel)
+
+    def test_remove_needs_no_force(self):
+        info = self.create("remove-links")
+        self.without_link_entries()
+        with redirect_stdout(io.StringIO()):
+            self.assertTrue(worktree.remove_worktree(self.root, "remove-links", force=False))
+        self.assertFalse(os.path.exists(info.path))
+        self.assertTrue(os.path.isfile(os.path.join(self.root, ".venv", "installed.txt")))
+
+    def test_source_folder_named_env_is_neither_linked_nor_hidden(self):
+        textio.write_text(os.path.join(self.root, "env", "settings.py"), "DEBUG = 1\n")
+        textio.write_text(os.path.join(self.root, "venv", "pyvenv.cfg"), "home = x\n")
+        err = io.StringIO()
+        with redirect_stderr(err):
+            info = self.create("env-sources")
+        self.assertFalse(os.path.lexists(os.path.join(info.path, "env")))
+        self.assertIn("env/ is not linked", err.getvalue())
+        self.assertIn("?? env/", self.status(self.root))
+        self.assertTrue(is_link(os.path.join(info.path, "venv")))  # a real virtual environment
+
+        with open(os.path.join(self.root, ".gitignore"), "a", encoding="utf-8") as handle:
+            handle.write("env/\n")
+        self.assertTrue(is_link(os.path.join(self.create("env-ignored").path, "env")))
+
+    @unittest.skipUnless(os.name == "nt", "directory junctions exist on Windows only")
+    def test_junctions(self):
+        with mock.patch.object(worktree.os, "symlink", side_effect=OSError("no privilege")):
+            info = self.create("junctions")
+        self.without_link_entries()
+        self.assertFalse(os.path.islink(os.path.join(info.path, "node_modules")))
+        self.assertEqual(worktree.uncommitted_paths(info.path), [])
+        self.assertEqual(worktree.close_blockers(self.root, "junctions"), [])
 
 
 class TestWrapInsideWorktree(unittest.TestCase):
