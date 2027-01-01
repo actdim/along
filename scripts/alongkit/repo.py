@@ -672,17 +672,36 @@ def _file_mentions(path: str, needle: str) -> bool:
         return False
 
 
+_PNPM_PACKAGES_RE = re.compile(r"^[\"']?packages[\"']?\s*:", re.MULTILINE)
+
+
+def declares_pnpm_workspace(directory: str) -> bool:
+    """True when `directory` has a `pnpm-workspace.yaml` with a top-level `packages` key.
+
+    pnpm 11 and later keep the settings of a single package in the same file, so the file
+    alone does not make a workspace. [task--pnpm-12-support]
+    """
+    try:
+        with open(os.path.join(directory, "pnpm-workspace.yaml"), "r",
+                  encoding="utf-8-sig", errors="replace") as handle:
+            return bool(_PNPM_PACKAGES_RE.search(handle.read()))
+    except OSError:
+        return False
+
+
 def monorepo_root_markers(path: str) -> List[str]:
     """The workspace-root markers present in `path` (empty when it is not a workspace root).
 
-    Solutions (`*.sln`, `*.slnx`), `MONOREPO_ROOT_MARKERS`, Cargo `[workspace]`,
-    `[tool.uv.workspace]` and a `package.json` with `workspaces`.
+    Solutions (`*.sln`, `*.slnx`), `MONOREPO_ROOT_MARKERS` (`pnpm-workspace.yaml` only with
+    `packages`), Cargo `[workspace]`, `[tool.uv.workspace]` and a `package.json` with `workspaces`.
     """
     try:
         names = os.listdir(path)
     except OSError:
         return []
     found = [n for n in sorted(names) if n in MONOREPO_ROOT_MARKERS or n.endswith(_SOLUTION_SUFFIXES)]
+    if "pnpm-workspace.yaml" in found and not declares_pnpm_workspace(path):
+        found.remove("pnpm-workspace.yaml")
     if "Cargo.toml" in names and _file_mentions(os.path.join(path, "Cargo.toml"), "[workspace]"):
         found.append("Cargo.toml [workspace]")
     if "pyproject.toml" in names and _file_mentions(os.path.join(path, "pyproject.toml"), "[tool.uv.workspace]"):

@@ -88,6 +88,8 @@ def detect_required_rules(repo_root: str) -> Set[str]:
     for root, dirs, files in os.walk(repo_root):
         dirs[:] = [d for d in dirs if d not in ignored_dirs and not d.startswith('.')]
         for f in files:
+            if f == "pnpm-workspace.yaml" and not repo.declares_pnpm_workspace(root):
+                continue
             if f in RULE_SIGNATURES:
                 for rule in RULE_SIGNATURES[f]:
                     required.add(rule)

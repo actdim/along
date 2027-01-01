@@ -39,6 +39,16 @@ class TestRulesEngine(unittest.TestCase):
             self.assertIn("languages/typescript.md", detected)
             self.assertIn("platforms/web.md", detected)
 
+    def test_detect_required_rules_pnpm_workspace_needs_packages(self):
+        """[task--pnpm-12-support] a settings-only pnpm-workspace.yaml is not a monorepo."""
+        with hermetic.repo_fixture() as repo:
+            marker = os.path.join(repo, "packages", "ui", "pnpm-workspace.yaml")
+            os.makedirs(os.path.dirname(marker), exist_ok=True)
+            textio.write_text(marker, "allowBuilds:\n  esbuild: false\n")
+            self.assertNotIn("platforms/monorepo.md", rules.detect_required_rules(repo))
+            textio.write_text(marker, "packages:\n  - apps/*\n")
+            self.assertIn("platforms/monorepo.md", rules.detect_required_rules(repo))
+
     def test_detect_required_rules_ignores_ignored_dirs(self):
         with hermetic.repo_fixture() as repo:
             ignored = os.path.join(repo, "node_modules", "some-pkg")

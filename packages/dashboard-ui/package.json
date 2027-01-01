@@ -3,6 +3,9 @@
   "version": "5.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "pnpm": ">=12"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

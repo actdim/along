@@ -1,0 +1,5 @@
+# pnpm settings of this package; not a workspace (no `packages` key).
+# pnpm 11 and later fail an install until each dependency build script is allowed or refused.
+allowBuilds:
+  # Not needed: the platform binary comes from the @esbuild/* packages.
+  esbuild: false

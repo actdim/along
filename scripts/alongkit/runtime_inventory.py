@@ -93,6 +93,29 @@ def _package_parts(pkg: str) -> Tuple[str, ...]:
     return tuple(part for part in pkg.split("/") if part)
 
 
+def _subdirs(path: str) -> List[str]:
+    try:
+        return [p for p in (os.path.join(path, n) for n in sorted(os.listdir(path))) if os.path.isdir(p)]
+    except OSError:
+        return []
+
+
+def _pnpm_global_node_modules(global_dir: str) -> List[str]:
+    """`node_modules` folders of pnpm's global installs.
+
+    pnpm 10 and older keep one per layout version (`global/5/node_modules`); newer versions
+    keep one per install (`global/v11/<install>/node_modules`).
+    """
+    found: List[str] = []
+    for slot in _subdirs(global_dir):
+        shared = os.path.join(slot, "node_modules")
+        if os.path.isdir(shared):
+            found.append(shared)
+            continue
+        found.extend(nm for nm in (os.path.join(d, "node_modules") for d in _subdirs(slot)) if os.path.isdir(nm))
+    return found
+
+
 def npm_package_of(
     exe: str,
     candidates: Sequence[str],
@@ -108,16 +131,7 @@ def npm_package_of(
     ]
     pnpm_home = _env_value(env, "PNPM_HOME")
     if pnpm_home and _is_within_dir(exe, pnpm_home):
-        global_dir = os.path.join(pnpm_home, "global")
-        if os.path.isdir(global_dir):
-            try:
-                slots = sorted(os.listdir(global_dir))
-            except OSError:
-                slots = []
-            for slot in slots:
-                nm_dir = os.path.join(global_dir, slot, "node_modules")
-                if os.path.isdir(nm_dir):
-                    search_roots.append(nm_dir)
+        search_roots.extend(_pnpm_global_node_modules(os.path.join(pnpm_home, "global")))
 
     for nm_root in search_roots:
         for pkg in candidates:

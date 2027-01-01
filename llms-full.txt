@@ -816,7 +816,7 @@ Following [ADR-2026-10-06](./decisions/ADR-2026-10-06--subproject-boundary-is-gi
 1. **A nested Git boundary**: A directory containing its own `.git` (Git submodule, nested clone, or worktree).
 2. **An explicit user initialization**: A directory where the user explicitly executed `along init`.
 
-Package manifests alone (`package.json`, `Cargo.toml`, `*.csproj`, `pyproject.toml`) do **not** establish a subproject boundary. In a monorepo workspace (e.g. `pnpm-workspace.yaml`, Cargo `[workspace]`, or npm workspaces), all package folders (`packages/*`) belong to the root Along context unless explicitly initialized.
+Package manifests alone (`package.json`, `Cargo.toml`, `*.csproj`, `pyproject.toml`) do **not** establish a subproject boundary. In a monorepo workspace (e.g. `pnpm-workspace.yaml` with a `packages` key, Cargo `[workspace]`, or npm workspaces), all package folders (`packages/*`) belong to the root Along context unless explicitly initialized.
 
 ### Monorepo Workspaces vs Git Submodules
 

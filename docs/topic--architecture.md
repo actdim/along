@@ -10,7 +10,7 @@ sources:
   - path: README.md
     hash: "867dd487c0f32b016b6322430b5104ce1ccdff616a64c6790ab99e7d0950f903"
   - path: dashboard/app.py
-    hash: "3cf2c6b387646edf1f2260a3defb6f44acc4c60be4df48362ce68c376ac24a2b"
+    hash: "941999788ef7ef7fe941cfff4a3ac6c7bc4b4e7547ded8970e2adcc66b459f7b"
   - path: skills/along-dash/SKILL.md
     hash: "44a321ec73621cbe06d81d0376b0d301bc1eee64e8e07c51b1e196c1a1903da1"
 ---
@@ -98,7 +98,7 @@ Following [ADR-2026-10-06](./decisions/ADR-2026-10-06--subproject-boundary-is-gi
 1. **A nested Git boundary**: A directory containing its own `.git` (Git submodule, nested clone, or worktree).
 2. **An explicit user initialization**: A directory where the user explicitly executed `along init`.
 
-Package manifests alone (`package.json`, `Cargo.toml`, `*.csproj`, `pyproject.toml`) do **not** establish a subproject boundary. In a monorepo workspace (e.g. `pnpm-workspace.yaml`, Cargo `[workspace]`, or npm workspaces), all package folders (`packages/*`) belong to the root Along context unless explicitly initialized.
+Package manifests alone (`package.json`, `Cargo.toml`, `*.csproj`, `pyproject.toml`) do **not** establish a subproject boundary. In a monorepo workspace (e.g. `pnpm-workspace.yaml` with a `packages` key, Cargo `[workspace]`, or npm workspaces), all package folders (`packages/*`) belong to the root Along context unless explicitly initialized.
 
 ### Monorepo Workspaces vs Git Submodules
 

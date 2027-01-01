@@ -540,6 +540,10 @@ class TestWorktreeIsolation(unittest.TestCase):
         violation = predicates.check_worktree_env_readiness(event, repo_root=pkg_dir)
         self.assertIsNone(violation, f"Ancestor workspace node_modules must satisfy readiness: {violation}")
 
+        # 4. A pnpm-workspace.yaml that only holds settings is no workspace root
+        textio.write_text(os.path.join(ws_root, "pnpm-workspace.yaml"), "allowBuilds:\n  esbuild: false\n")
+        self.assertFalse(predicates._has_workspace_node_modules(info.path, pkg_dir))
+
     def test_18_violation_message_diagnostics(self):
         os.makedirs(os.path.join(self.root, "node_modules"), exist_ok=True)
         info = worktree.create_worktree(self.root, "feat-diag-msg")

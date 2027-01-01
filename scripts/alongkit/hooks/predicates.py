@@ -2467,7 +2467,7 @@ def _find_enclosing_git_root(path: str) -> Optional[str]:
 
 def _is_workspace_root(directory: str) -> bool:
     """Check if `directory` is a monorepo workspace root."""
-    if os.path.isfile(os.path.join(directory, "pnpm-workspace.yaml")):
+    if repo.declares_pnpm_workspace(directory):
         return True
     if os.path.isfile(os.path.join(directory, "lerna.json")):
         return True

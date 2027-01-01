@@ -241,6 +241,21 @@ class TestWorkspaceRootOf(unittest.TestCase):
         os.makedirs(member)
         self.assertEqual(repo.workspace_root_of(member), os.path.abspath(self.root))
 
+    def test_pnpm_settings_file_without_packages_is_no_workspace(self):
+        """[task--pnpm-12-support] pnpm 12 keeps the settings of a single package in this file."""
+        marker = os.path.join(self.root, "pnpm-workspace.yaml")
+        member = os.path.join(self.root, "packages", "a")
+        os.makedirs(member)
+        for text in ("allowBuilds:\n  esbuild: false\n", "# packages: none\nallowBuilds:\n  packages: true\n", ""):
+            with self.subTest(text=text):
+                textio.write_text(marker, text)
+                self.assertEqual(repo.monorepo_root_markers(self.root), [])
+                self.assertIsNone(repo.workspace_root_of(member))
+        for text in ("allowBuilds:\n  esbuild: false\npackages:\n  - packages/*\n", "\"packages\": ['packages/*']\n"):
+            with self.subTest(text=text):
+                textio.write_text(marker, text)
+                self.assertEqual(repo.monorepo_root_markers(self.root), ["pnpm-workspace.yaml"])
+
     def test_workspace_root_itself_is_none(self):
         textio.write_text(os.path.join(self.root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n")
         self.assertIsNone(repo.workspace_root_of(self.root))

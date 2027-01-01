@@ -220,7 +220,21 @@ def render_cli(collector: EntityCollector):
         print(f"Knowledge Base: {m.total_kb_articles} | Decisions: {m.total_decisions} | Risks: {m.active_risks}")
 
 
-def run_dev_mode(collector: EntityCollector, host: str = "127.0.0.1", port: int = 8765):
+def start_vite_dev_server(ui_dir: Path) -> Optional[subprocess.Popen]:
+    """Start `pnpm run dev` in `ui_dir`; None, with a warning, when it cannot be started."""
+    # On Windows pnpm is `pnpm.cmd` (npm, corepack) or a native `pnpm.exe`: take what PATH has.
+    pnpm = shutil.which("pnpm")
+    if not pnpm:
+        print("[Warning] Could not start Vite dev server: pnpm was not found in PATH.")
+        return None
+    try:
+        return subprocess.Popen([pnpm, "run", "dev"], cwd=str(ui_dir))
+    except OSError as e:
+        print(f"[Warning] Could not start Vite dev server ({e}). Make sure pnpm is installed in PATH.")
+        return None
+
+
+def run_dev_mode(collector: EntityCollector,host: str = "127.0.0.1", port: int = 8765):
     """Run full development mode with Vite HMR frontend (port 5173) and FastAPI backend (port 8765)."""
     ui_dir = collector.repo_root / "packages" / "dashboard-ui"
     vite_url = "http://localhost:5173"
@@ -234,17 +248,7 @@ def run_dev_mode(collector: EntityCollector, host: str = "127.0.0.1", port: int 
     print(f"  -> OpenAPI Swagger UI:     {api_url}/docs")
     print("  Press Ctrl+C to terminate both servers.\n")
 
-    vite_proc = None
-    if ui_dir.exists():
-        # Check if pnpm is installed
-        pnpm_cmd = "pnpm.cmd" if sys.platform == "win32" else "pnpm"
-        try:
-            vite_proc = subprocess.Popen(
-                [pnpm_cmd, "run", "dev"],
-                cwd=str(ui_dir),
-            )
-        except OSError as e:
-            print(f"[Warning] Could not start Vite dev server ({e}). Make sure pnpm is installed in PATH.")
+    vite_proc = start_vite_dev_server(ui_dir) if ui_dir.exists() else None
 
     # Open browser to Vite frontend
     time.sleep(1)

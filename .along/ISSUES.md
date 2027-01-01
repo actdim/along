@@ -37,9 +37,9 @@
 <!-- 79 older backlog issue(s) in .along/ISSUES/; run 'along issue list --compact' -->
 
 ## Done (recent)
+- [x] `(task)` [pnpm-12-support](ISSUES/done/2027/01/task--pnpm-12-support.md)
 - [x] `(bug)` [worktree-links-not-ignored-posix](ISSUES/done/2026/12/bug--worktree-links-not-ignored-posix.md)
 - [x] `(bug)` [uninstall-leaves-runtime-hooks](ISSUES/done/2026/12/bug--uninstall-leaves-runtime-hooks.md)
 - [x] `(bug)` [test-runner-uses-engine-venv](ISSUES/done/2026/12/bug--test-runner-uses-engine-venv.md)
 - [x] `(feat)` [daemon-run-and-follow](ISSUES/done/2026/12/feat--daemon-run-and-follow.md)
-- [x] `(bug)` [hooks-fail-open-in-subfolders](ISSUES/done/2026/12/bug--hooks-fail-open-in-subfolders.md)
-<!-- 494 older completed issue(s) archived in .along/ISSUES/done/ -->
+<!-- 495 older completed issue(s) archived in .along/ISSUES/done/ -->

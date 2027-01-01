@@ -101,6 +101,24 @@ class DoctorRuntimesTests(unittest.TestCase):
             info["hints"],
         )
 
+    def test_opencode_deprecated_variant_hint_pnpm_12_layout(self):
+        """[task--pnpm-12-support] shims in PNPM_HOME/bin, one folder per global install."""
+        pnpm_bin = os.path.join(self.pnpm_home, "bin")
+        _dr_write_fake_cli(pnpm_bin, "opencode", f"opencode {runtime.OPENCODE_MIN_VERSION}")
+        _dr_write_json(
+            os.path.join(self.pnpm_home, "global", "v11", "8aa0-18f6552337155338-0",
+                         "node_modules", "opencode-ai", "package.json"),
+            {"name": "opencode-ai", "version": runtime.OPENCODE_MIN_VERSION},
+        )
+        with mock.patch.dict(os.environ, {"PATH": pnpm_bin}):
+            info = runtime_inventory.probe_cli("opencode")
+        self.assertTrue(info["found"])
+        self.assertEqual(info["package"], "opencode-ai")
+        self.assertTrue(
+            any("deprecated package 'opencode-ai'" in hint for hint in info["hints"]),
+            info["hints"],
+        )
+
     def test_opencode_below_min_version_warns(self):
         _dr_write_fake_cli(self.bin_dir, "opencode", "2.0.0")
         info = runtime_inventory.probe_cli("opencode")
